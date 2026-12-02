@@ -1,15 +1,15 @@
-# grwtsk.com — correspondence log
+# grwtsk.com
 
-**Start here.** This repository is the record of my letters, when I sent them,
-and the responses I received. The website is generated from that record. I do
-not have to remember how to program the site in order to maintain it.
+The public website has one page. The embedded template and generator
+constants supply its content. The offline writing tools and communications
+service have separate workflows in this repository.
 
 ## What do I want to do?
 
 | Task | Where to go |
 | --- | --- |
 | Review communication drafts or check operations | [Writing review #11](https://github.com/grwtsk/grwtsk.com/issues/11) and [operations #6](https://github.com/grwtsk/grwtsk.com/issues/6) |
-| Write another letter | [Add an article](source/data/README.md#1-add-a-letter) |
+| Write an offline letter | [Add an article](source/data/README.md#1-add-a-letter) |
 | Record that I sent a letter | [Record a send](source/data/README.md#2-record-a-send) |
 | Record a response | [Record a response](source/data/README.md#3-record-a-response) |
 | Add a public-record link to a response | [Attach a public record](source/data/README.md#4-attach-a-public-record) |
@@ -18,14 +18,9 @@ not have to remember how to program the site in order to maintain it.
 | Change the design | [Templates](source/generator/templates/README.md) and [stylesheet](source/generator/assets/README.md) |
 | Understand how it works | [Architecture](source/README.md) |
 
-Current first letter: [Formal Complaint and Demand for Independent Investigation](source/data/articles/formal-complaint-and-demand-for-independent-investigation/article.md).
-Its [status and send history](source/data/articles/formal-complaint-and-demand-for-independent-investigation/status.md)
-[incoming responses](source/data/articles/formal-complaint-and-demand-for-independent-investigation/in/),
-and [unsent email drafts](source/data/articles/formal-complaint-and-demand-for-independent-investigation/out/) are separate from its authored text.
-
 ## The four rules to remember
 
-1. Write and record facts in `source/data/`. Do not edit generated HTML.
+1. Edit homepage copy in its template or generator. Record offline correspondence in `source/data/`.
 2. Writing, publication, sending and receiving a response are distinct events.
    Record only events that actually occurred, with their actual timestamps.
 3. Keep the original letter and its slug stable. Append sends and add response
@@ -33,7 +28,7 @@ and [unsent email drafts](source/data/articles/formal-complaint-and-demand-for-i
 4. This repository and the website are public. Review documents and linked
    records before committing. A no-index directive is not access control.
 
-## Make an ordinary content change
+## Work on offline correspondence
 
 On GitHub, open [source/data/articles](https://github.com/grwtsk/grwtsk.com/tree/main/source/data/articles).
 Find the article by its directory name. Use the pencil to edit a file, or
@@ -45,18 +40,17 @@ then merge the verified change into main.
 
 A green GitHub build means the source builds and the tests pass. It does **not**
 mean the public host has deployed the new version. For publication, follow
-the [public verification procedure](source/web/README.md#publish-and-verify).
+the [public verification procedure](source/web/README.md#publish-and-verify). The production generator always builds only the homepage.
 
 ## How the site behaves
 
-- The homepage, `/`, displays “A doctor tried to kill me. I bled so.” in one-inch
-  serif type. A half-inch logo sits at the left of the fixed homepage footer
-  and changes colors with the reader’s light or dark mode. Hover, focus or tap
-  the logo for tracking information, traffic and the latest letter’s status.
-- The footer includes the copyright notice and the
+- The homepage displays a one-inch serif statement with a default-size
+  subtitle. Light mode and print use editorial redactions. Dark mode
+  displays the original wording.
+- The half-inch sprite sits to the left of the fixed footer and responds to
+  the reader’s color scheme. Hover, focus or tap the logo for the site
+  analytics tooltip. The footer includes the copyright notice and the
   [grwtsk/math](https://github.com/grwtsk/math) link.
-- Each letter has a permanent `/articles/<slug>/` page with its full text,
-  timestamp, status, send history and response links.
 
 ## Local commands
 
@@ -70,7 +64,7 @@ npm --prefix source/web run dev
 ```
 
 Open the local address printed by Vite. Press Ctrl+C to stop. After editing
-Markdown, regenerate the site and restart the dev command.
+embedded templates, copy or CSS, regenerate the site and restart the dev command.
 
 ```sh
 npm --prefix source/web test
@@ -89,7 +83,7 @@ source/
   data/       Articles, addressees and correspondence history
   parser/     C++20: YAML and CommonMark/GFM parsing
   generator/  Rust: validation, chronology, embedded HTML and CSS
-  web/        Vite: multi-page build and static HTTP service
+  web/        Vite: homepage build and static HTTP service
 ```
 
 The two canonical correspondence inputs are the [article directories](source/data/articles/README.md) and the unified [addressee taxonomy](source/data/addressees/README.md). The [offline writing proposal](source/data/OFFLINE-WRITING.md) is not implemented.

@@ -1,7 +1,7 @@
 # Manage correspondence (no programming required)
 
-This is the source of truth. Read this page when writing, sending or receiving
-a letter. Four records are deliberately independent: the original letter,
+This guide describes the offline correspondence format. The public site builds
+only its homepage and does not read these files. Four records are deliberately independent: the original letter,
 its actual send history, incoming responses (`in/`), and unsent outgoing email
 drafts (`out/`). Publishing a letter or preparing a draft does not mean it
 has been sent to anyone.
@@ -16,8 +16,7 @@ commits even if a file is later deleted.
 
 Create a directory under `source/data/articles/` using a permanent lowercase ASCII
 slug (letters, numbers and single hyphens, up to 120 characters). For example,
-`request-for-records`. Once published, do not rename it: it determines the
-permalink and response links.
+`request-for-records`. Keep this slug stable so offline document and response references continue to resolve.
 
 Inside the directory create these four entries:
 
@@ -110,15 +109,10 @@ sends: []
 ---
 ```
 
-Leave `in/` and `out/` empty except for .gitkeep when creating an article. The site automatically shows
+Leave `in/` and `out/` empty except for .gitkeep when creating an article. The offline renderer shows
 Written, No sends recorded, and No responses recorded.
 
-### What happens after a verified build?
-
-The most recently written article becomes the homepage. Every older article
-moves into the index under it, without changing its permanent link
-`https://grwtsk.com/articles/<slug>/`. Ties are resolved by slug. If only
-one article exists, no past-articles index appears.
+The public homepage is independent of the offline fixture directory.
 
 ## 2. Record a send
 
@@ -186,8 +180,7 @@ Replace the example fields with facts. Only `title`, `from` and
 `received_at` are required. The optional `public_record` field is
 described below. Do not add an example file to the live directory.
 
-The website links to each response file in this repository; it does not
-copy the response body into the article. Responses are sorted by actual
+The offline renderer links to each response file in this repository. Responses are sorted by actual
 receipt time. A response does not automatically create a send record or
 change status: record any send independently if it occurred.
 Do not put a README, PDF, private attachment or other non-Markdown file
@@ -201,7 +194,7 @@ directory is for preparation and review only. Drafts must be clearly marked
 unsent, and must not include confidential records, private addresses, private
 messages or sensitive recipient-specific material. This Git repository is
 public; excluding drafts from website generation does not make them private.
-Use protected storage for nonpublic drafts. The site ignores `out/` completely;
+Use protected storage for nonpublic drafts. The offline renderer ignores `out/`;
 no file there changes `status.md`, establishes delivery, or authorizes sending.
 The generation and review procedure remains a proposal in [OFFLINE-WRITING.md](OFFLINE-WRITING.md).
 
@@ -216,27 +209,15 @@ public_record: "https://example.org/actual-record"
 ```
 
 Replace that illustrative URL with the real public URL. If the public
-record is not available yet, omit the field. The next build displays
+record is not available yet, omit the field. An offline article render displays
 both the repository-hosted response and the public-record link. Leave
 the receipt date, original letter and send history unchanged.
 
-## 5. Preview, verify and publish
+## 5. Check offline formatting
 
-From the repository root:
-
-```sh
-npm --prefix source/web test
-npm --prefix source/web run dev
-```
-
-Alternatively, propose the data change through GitHub and check its
-[build workflow](https://github.com/grwtsk/grwtsk.com/actions).
-The test suite uses synthetic fixtures for status and response cases;
-those fixtures are not published.
-
-Check the actual article text, timestamp, status, send records and links.
-Then follow the [web deployment guide](../web/README.md#publish-and-verify).
-A passing build does not itself establish that the website has been updated.
+Run the generator against a directory of synthetic article fixtures.
+The web test suite also exercises the offline formats. To preview or deploy
+the public homepage, use the [web guide](../web/README.md).
 
 ## Markdown and validation rules
 
@@ -254,15 +235,15 @@ or unknown fields, invalid times, duplicate or unsafe slugs, and invalid
 status and response structures. Fix the indicated Markdown file rather
 than disabling validation.
 
-The existing first letter lives in
-[its article directory](articles/formal-complaint-and-demand-for-independent-investigation/).
-These instructions govern all article directories. Do not store alternate
-revisions in the data tree; use Git history.
+Keep a single maintained version of each offline document and use Git
+history for its revisions.
 
 ## Reuse research across letters
 
 The two canonical correspondence inputs are [articles](articles/README.md) and [addressees](addressees/README.md). Each article directory contains only its article, status, incoming responses and outgoing drafts. Each addressee leaf contains its contact data, role, scope and public source observations. Derive writing objectives from the selected article and recipient context from the relevant addressee leaf. Do not maintain separate evidence or outreach catalogs, or persist derived context packages as source data. [Writing themes](writing-themes.json) provide a shared vocabulary; the [offline writing proposal](OFFLINE-WRITING.md) describes a future implementation. Missing support must remain unresolved rather than be invented. No draft is a send.
 
-The static generator reads only `source/data/articles/`. Addressee data and writing themes are not static-site inputs. The public article URLs remain `https://grwtsk.com/articles/<slug>/`. The offline classifier, context packaging and writing engine are proposals only.
+The production generator reads its embedded homepage. The offline renderer
+takes a caller-supplied article directory. Addressee data and writing
+themes are separate inputs to the proposed offline writing workflow.
 
 [Return to the operating guide](../../README.md).

@@ -16,14 +16,13 @@ const run = (program, args) => {
 run('cmake', ['-S', join(source, 'parser'), '-B', parserBuild, '-DCMAKE_BUILD_TYPE=Release']);
 run('cmake', ['--build', parserBuild, '--config', 'Release', '--parallel']);
 run('cargo', ['build', '--locked', '--release', '--manifest-path', cargoManifest, '--target-dir', join(source, 'generator', 'target')]);
-const parser = join(parserBuild, 'markdown-parser' + suffix);
 const generator = join(source, 'generator', 'target', 'release', 'site-generator' + suffix);
 const stage = mkdtempSync(join(web, '.generation-'));
 const candidate = join(stage, 'site');
 const old = join(stage, 'previous');
 const live = join(web, '.generated');
 try {
-  run(generator, [parser, join(source, 'data', 'articles'), candidate]);
+  run(generator, ['--homepage', candidate]);
   if (existsSync(live)) renameSync(live, old);
   try { renameSync(candidate, live); }
   catch (error) {

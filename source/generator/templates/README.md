@@ -1,13 +1,13 @@
 # Embedded HTML templates
 
-The site has exactly **two page templates**. The other two files are
-shared components, not additional public pages.
+The public build renders the homepage in the shared HTML shell. The
+offline generator also supports article fixtures.
 
 | File | Intent |
 | --- | --- |
 | [homepage.html](homepage.html) | Homepage heading and footer information tooltip |
-| [article.html](article.html) | One full article at its permanent URL, with a return link |
-| [full-article.html](full-article.html) | Timestamp, correspondence definition list, article title, rendered Markdown and response links on each article permalink |
+| [article.html](article.html) | Offline article fixture and return link |
+| [full-article.html](full-article.html) | Timestamp, correspondence definition list, article title, rendered Markdown and response links in an offline fixture |
 | [layout.html](layout.html) | Shared HTML document shell, language, title, canonical link, metadata, stylesheet, main landmark and copyright/footer |
 
 MiniJinja embeds these files into the Rust binary using include_str!.
@@ -16,7 +16,8 @@ Do not insert correspondence directly into HTML templates.
 
 ## Where to change a visible element
 
-- Edit `HOME_WORDS` in the [generator](../src/main.rs) to change the text of the homepage heading.
+- Edit `HOME_WORDS` in the [generator](../src/main.rs) to change the dark-mode homepage statement. The light-mode wording and
+  both subtitle variants are in [homepage.html](homepage.html).
 - Edit [full-article.html](full-article.html) for an article's timestamp, status, sends, responses and body.
 - The return link lives in [article.html](article.html).
 - The shared footer in [layout.html](layout.html) contains the copyright and grwtsk/math link.
@@ -26,7 +27,7 @@ Do not insert correspondence directly into HTML templates.
 ## Semantic and security rules
 
 Each page has one h1. Markdown section headings within an article begin at h2.
-Keep the main and footer landmarks on both routes. Preserve the article and
+Keep the main and footer landmarks. Preserve the article and
 header elements, meaningful link text, the correspondence definition list,
 data elements, machine-readable timestamps and canonical URLs on article pages.
 
@@ -38,17 +39,17 @@ document, not declare a legal or medical finding.
 
 Do not add a script dependency to read the article. Use the
 [stylesheet guide](../assets/README.md) for accessible appearance.
-After template changes, run the full test suite and preview both routes.
+After template changes, run the full test suite and preview the homepage in each color scheme.
 
 [Generator guide](../README.md).
 
 ## Identity and data signals
 
-The homepage keeps the browser title “Correspondence log” and a self-canonical
-URL. Its description uses the homepage wording. Its JSON-LD graph identifies
-the WebSite and WebPage.
+The homepage uses the browser title “GRWTSK” and a self-canonical URL.
+The description and shared previews use theme-neutral copy. Its JSON-LD
+graph identifies the WebSite and WebPage.
 
-Each article has its own self-canonical permalink and a stable `#article`
+Each offline article fixture has its own self-canonical permalink and a stable `#article`
 identifier. Its graph connects the WebSite, WebPage and Article, with incoming
 responses linked as Message records through `subjectOf`. The HTML article
 exposes its slug and normalized status as data attributes, and the visible
@@ -60,7 +61,7 @@ and modification times when recorded.
 
 The shared document head installs the owner-supplied Google Tag Manager
 container GTM-TMB9CVJW once per page. The dataLayer bootstrap is initialized
-before the asynchronous loader; the letter remains readable without JavaScript.
+before the asynchronous loader. The homepage statement also works with JavaScript disabled.
 No article body, correspondence metadata, visitor identifier or custom
 tracking event is supplied by this implementation. The published GTM
 container determines which tags and destinations actually run.

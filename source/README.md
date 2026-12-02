@@ -2,11 +2,9 @@
 
 ## Intent
 
-Keep content independent from the implementation. C++ understands Markdown;
-Rust understands the correspondence model and generates documents; Vite
-builds the static distribution. Code in one language stays with that language.
-The website's public interface is generated HTML and CSS, not a live database,
-a browser application, or a collection of manually maintained pages.
+The production generator renders one HTML page from embedded templates. Vite
+bundles its CSS and logo sprites into the static distribution. The repository
+also contains a Markdown parser and an offline correspondence renderer.
 
 ## Exact maintained layout
 
@@ -16,17 +14,7 @@ source/
 ├── communications/  (headless service; see its README)
 ├── data/
 │   ├── README.md
-│   ├── articles/
-│   │   ├── README.md
-│   │   └── <article-slug>/
-│   │       ├── article.md
-│   │       ├── status.md
-│   │       ├── in/
-│   │       │   ├── .gitkeep
-│   │       │   └── <response-slug>.md  (only when a real response exists)
-│   │       └── out/
-│   │           ├── .gitkeep
-│   │           └── <draft-slug>.md  (public-safe unsent email drafts)
+│   ├── articles/  (offline file format)
 │   ├── addressees/  (sector/function/individual addressee JSON leaves)
 │   ├── writing-themes.json
 │   └── OFFLINE-WRITING.md  (proposal only)
@@ -49,7 +37,9 @@ source/
 │   │   ├── grwtsk-sprite.png
 │   │   ├── grwtsk-sprite-3x.png
 │   │   ├── grwtsk-sprite-4x.png
-│   │   └── style.css
+│   │   ├── common.css
+│   │   ├── article.css  (offline article renderer)
+│   │   └── style.css  (homepage)
 │   └── templates/
 │       ├── README.md
 │       ├── homepage.html
@@ -67,31 +57,24 @@ source/
     │   └── generate.mjs
     └── test/
         ├── README.md
+        ├── layout.browser.mjs
         └── site.test.mjs
 ```
 
-The root retains the README, LICENSE, Dockerfile, ignore rules and GitHub
-Actions workflow. New articles belong only under data/articles/ and follow
-the same article, status, in/ and out/ contract; do not add per-response
-README files or example responses. Incoming responses alone feed the response
-index. Outgoing drafts and shared data are not static-site inputs.
-The generator reads data/articles/ and preserves /articles/<slug>/ URLs. Put data instructions in
-[data/README.md](data/README.md). The two dependency lockfiles are intentional
-source-controlled inputs, not compiled output.
-
-## Data flow and responsibility
+## Public build
 
 ```mermaid
-flowchart TD
-    D["data/articles: Markdown and YAML metadata"] --> P["C++: cmark-gfm and yaml-cpp"]
-    P --> J["Versioned JSON over stdout"]
-    J --> R["Rust: typed validation and chronology"]
-    R --> H["Embedded homepage and article templates"]
-    H --> G[".generated: HTML and CSS"]
-    G --> V["Vite: multi-page production build"]
-    V --> S["dist: static files"]
-    S --> W["Static HTTP server"]
+flowchart LR
+    T["Homepage template and styles"] --> R["Rust homepage generator"]
+    R --> G["Generated homepage and assets"]
+    G --> V["Vite"]
+    V --> D["dist"]
+    D --> S["Static HTTP server"]
 ```
+
+The production build generates a fresh homepage and bundles its referenced
+assets. The site has a single HTML entry point. The static server returns
+HTTP 404 for unpublished paths.
 
 | Component | Owns | Does not own |
 | --- | --- | --- |
@@ -107,20 +90,19 @@ foreign-function interface. Process exit status, JSON stdout and diagnostic
 stderr are the cross-language contract. Explicit process boundaries also
 keep the C++ library details out of the Rust generator.
 
-Both page templates use the shared layout. Article permalinks render the
-full-article partial. The Rust binary embeds templates, CSS and the logo sprite.
-The article's Markdown is supplied at generation time. Vite builds all
-HTML entry points, including every permanent article route.
+The separate three-argument generator command accepts an explicit Markdown
+fixture directory for offline rendering. The production command takes only
+an output directory and renders the homepage.
 
 ## Find the right source file
 
 | Change | File or guide |
 | --- | --- |
 | Manage the headless communication system | [Operations #6](https://github.com/grwtsk/grwtsk.com/issues/6) and [communications](communications/README.md) |
-| Write or record published correspondence | [data/README.md](data/README.md) |
+| Inspect the offline correspondence format | [data/README.md](data/README.md) |
 | Add a metadata field | [generator/src/README.md](generator/src/README.md) (typed model first, then template and tests) |
 | Change Markdown handling | [parser/src/README.md](parser/src/README.md) |
-| Change archive or chronology | [generator/src/main.rs](generator/src/main.rs) |
+| Change offline article chronology | [generator/src/main.rs](generator/src/main.rs) |
 | Change HTML semantics | [generator/templates/README.md](generator/templates/README.md) |
 | Change type, spacing or contrast | [generator/assets/README.md](generator/assets/README.md) |
 | Change generation or delivery | [web/scripts/README.md](web/scripts/README.md) and [web/README.md](web/README.md) |

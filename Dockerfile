@@ -1,12 +1,8 @@
 FROM rust:bookworm AS generator
-RUN apt-get update && apt-get install -y --no-install-recommends cmake g++ libcmark-gfm-dev libcmark-gfm-extensions-dev libyaml-cpp-dev nlohmann-json3-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY source/parser source/parser
-RUN cmake -S source/parser -B /tmp/parser -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/parser --parallel
 COPY source/generator source/generator
 RUN cargo build --locked --release --manifest-path source/generator/Cargo.toml
-COPY source/data/articles source/data/articles
-RUN mkdir -p source/web && source/generator/target/release/site-generator /tmp/parser/markdown-parser source/data/articles source/web/.generated
+RUN mkdir -p source/web && source/generator/target/release/site-generator --homepage source/web/.generated
 
 FROM node:22-bookworm-slim AS vite
 WORKDIR /app/source/web

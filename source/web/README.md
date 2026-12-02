@@ -1,6 +1,6 @@
 # Build, preview, publish and recover
 
-This layer turns the Rust-generated files into a Vite multi-page static
+This layer turns the Rust-generated files into a single-page static
 distribution, then serves only that distribution. It does not interpret
 Markdown or modify correspondence.
 
@@ -67,13 +67,11 @@ npm --prefix source/web run dev
 
 This compiles C++ and Rust, generates the HTML and CSS, then starts
 Vite on the local address printed in the terminal (normally
-http://localhost:5173/). Open that address and the article's permanent
-path. Press Ctrl+C in the terminal to stop it.
+http://localhost:5173/). Open that address. Press Ctrl+C in the terminal to stop it.
 
-After changing Markdown, templates or the stylesheet, stop and rerun
-this command. Markdown-to-HTML regeneration is an explicit step, not a
-background watcher. Vite's reload behavior applies to the generated
-files, not arbitrary source Markdown.
+After changing embedded copy, templates or stylesheets, stop and rerun
+this command. Vite watches the generated files. Restart the command to
+recompile and regenerate them from source.
 
 For a production-like local preview:
 
@@ -113,7 +111,7 @@ public deployment.
 
 Use a static host for the built `source/web/dist/` directory, or build and
 run the root Dockerfile. The Docker image builds C++ and Rust, generates
-the pages, runs Vite, and then copies only the built files and Node
+the homepage, runs Vite, and then copies only the built files and Node
 production runtime into the final image. It runs as a non-root user.
 
 ```sh
@@ -141,34 +139,21 @@ source or static artifact through the host.
 1. Confirm the merged commit and successful CI build.
 2. Confirm the host deployed **that commit or artifact**, not an older
    build. Inspect its deployment ID, build result and routing.
-3. Open the [homepage](https://grwtsk.com/) in a fresh browser tab. Its heading
-   reads “A doctor tried to kill me. I bled so.” in one-inch serif type.
-   Check that the half-inch logo stays on the left of the bottom footer with
-   the copyright notice and the working grwtsk/math link. Switch between light
-   and dark mode and check that the logo's dominant color follows the mode.
-   Hover, focus or tap the logo to check its tooltip. Escape dismisses it.
-4. Open the [original letter at its permalink](https://grwtsk.com/articles/formal-complaint-and-demand-for-independent-investigation/).
-   Compare its title, full text, written timestamp, status, send history and
-   response links with the expected build. Open any newly added links.
-5. Fetch the public HTML independently and inspect the actual content.
-   The health endpoint only establishes that a server is responding.
-
-For a terminal check, use:
+3. Open the [homepage](https://grwtsk.com/) and switch between light and dark
+   mode. Check the one-inch serif heading, matching imagery subtitle and
+   half-inch footer logo. Light mode and print use the redacted text. The
+   analytics tooltip opens on hover, focus or tap and closes with Escape.
+4. Compare the public homepage with the exact tested build. Verify the
+   distribution contains a single HTML document and unknown page paths
+   return HTTP 404.
 
 ```sh
 curl -fsS https://grwtsk.com/healthz
-curl -fsS -H 'Cache-Control: no-cache' https://grwtsk.com/ \
-  -o /tmp/grwtsk-homepage.html
-grep -F '<h1>A doctor tried to kill me. I bled so.</h1>' /tmp/grwtsk-homepage.html
-sed -n '/<footer>/,/<\/footer>/p' /tmp/grwtsk-homepage.html
-curl -fsS -H 'Cache-Control: no-cache' \
-  https://grwtsk.com/articles/formal-complaint-and-demand-for-independent-investigation/ \
-  -o /tmp/grwtsk-letter.html
-grep -E '<h1|<dt>(Status|Send history|Responses):' /tmp/grwtsk-letter.html
+curl -fsS -H 'Cache-Control: no-cache' https://grwtsk.com/ -o /tmp/grwtsk-homepage.html
+cmp source/web/dist/index.html /tmp/grwtsk-homepage.html
+find source/web/dist -name '*.html'
+curl -sS -o /dev/null -w '%{http_code}\n' https://grwtsk.com/unpublished-page/
 ```
-
-For a new letter or response, also check the affected article's permalink.
-If the content differs from the expected build, check the deployed revision and routing.
 
 ## Recover from a problem
 
@@ -181,11 +166,10 @@ If the content differs from the expected build, check the deployed revision and 
 | Local preview shows old content | Stop dev, regenerate with run dev, verify the correct local port |
 | Vite missing HTML entry | Check .generated and the generator error; build before preview |
 | Public page shows old content | Compare host source commit and actual served HTML, then request a fresh build of the intended source |
-| Health check works but article missing | Inspect dist, server routing and the actual public document |
+| Health check works but homepage is missing | Inspect the homepage in dist, the deployed revision and the domain routing |
 
 Keep the last working deployment until a replacement has been verified.
-For rollback, use the host's known good deployment or revert the responsible
-Git commit and rebuild. Do not manually rewrite the generated HTML or
+For rollback, use a verified homepage-only revision and rebuild. Do not manually rewrite the generated HTML or
 delete authored correspondence as a recovery mechanism.
 
 Generated files are ignored by Git. Build errors leave the previous
@@ -196,9 +180,8 @@ build must not be deployed. Review the diagnostic before rebuilding.
 
 - [scripts/generate.mjs](scripts/README.md) owns native compilation and
   generation staging.
-- [vite.config.mjs](vite.config.mjs) uses .generated as root, discovers
-  all article HTML entry points and produces dist; it has no publicDir or
-  SPA catch-all.
+- [vite.config.mjs](vite.config.mjs) bundles the homepage and its assets
+  into dist. Unknown paths return HTTP 404.
 - [server.mjs](server.mjs) uses sirv to serve dist only. It supports GET
   and HEAD, returns 404 for unknown paths and 405 for other methods,
   exposes /healthz and sends security headers.
@@ -212,8 +195,8 @@ build must not be deployed. Review the diagnostic before rebuilding.
 ## Analytics
 
 The site's Google Tag Manager container is **GTM-TMB9CVJW**. It is installed
-in the shared [HTML layout](../generator/templates/layout.html), so both
-page templates load it once. Manage the container's tags and triggers at
+in the shared [HTML layout](../generator/templates/layout.html), and the public
+homepage loads it once. Manage the container's tags and triggers at
 https://tagmanager.google.com/. Publish the desired analytics tag inside
 that container; the container ID alone does not establish that Google
 Analytics is receiving events.
@@ -226,9 +209,7 @@ The original no-referrer policy remains in place. If you edit either inline scri
 compute a new SHA-256 CSP hash over the exact script text (including
 whitespace) and update the server policy and tests together.
 
-This website contains sensitive correspondence. Do not configure the GTM
-container to capture article contents, health information, personal
-identifiers, form data or response records. Review URL/title collection,
+Keep personal information and authored text out of analytics tags. Review URL/title collection,
 consent settings, advertising features and retention in the analytics
 account before enabling tags. The script installation does not configure
 those account settings. The site's built-in bootstrap sends no custom

@@ -1,13 +1,8 @@
 # Rust static generator
 
-**Purpose:** turn parsed correspondence into a deterministic static website.
-This binary validates the data, determines the latest article, embeds the
-two page templates and shared components, generates semantic HTML and
-schema.org metadata, and writes the complete candidate site.
-
-Rust does not parse Markdown itself. It invokes the native C++ parser
-for each document and deserializes the parser's protocol-1 JSON. The
-generator owns the typed correspondence schema and output routes.
+The production command renders the homepage from the embedded template,
+copy and styles. A separate offline command validates and renders synthetic
+article fixtures using protocol-1 JSON from the C++ parser.
 
 ## Build and run
 
@@ -18,33 +13,30 @@ cargo build --locked --release --manifest-path source/generator/Cargo.toml
 npm --prefix source/web run generate
 ```
 
-The latter is the normal entry point because it builds both native programs
-and promotes the complete generated site. For an isolated generator run,
-after building the C++ parser, use a new output directory:
+The npm command invokes `site-generator --homepage <new-output-dir>` and
+promotes the generated homepage and assets. This mode takes no article input.
+
+To exercise the offline article renderer, build the C++ parser and pass its
+executable, an explicit fixture directory, and a fresh output directory.
 
 ```sh
 source/generator/target/release/site-generator \
   source/parser/build/markdown-parser \
-  source/data/articles \
-  /tmp/grwtsk-site-check
+  /path/to/offline-article-fixtures \
+  /tmp/grwtsk-offline-render
 ```
 
-Choose a fresh output directory if that name exists. The generator refuses
-to overwrite an existing output directory. This command is a local
-generation check, not publication. Do not pass a directory containing
-authored data as the output.
+The three-argument command reads fixtures supplied by the caller. The
+web build always uses `--homepage`.
 
-The second argument is the article root, `source/data/articles/`. The generator does not traverse shared organization or evidence data. Repository response links point into each article's `in/` directory; `out/` is never read by the generator. Public article permalinks remain unchanged.
-
-## What the generator guarantees
+## Offline correspondence rendering
 
 - Strict typed metadata; unknown fields are rejected.
 - Directory names equal the validated slugs; response filenames are safe.
 - RFC 3339 timestamps are interpreted as absolute instants; chronology
   and the status/send relationship are validated.
 - All articles are ordered newest written instant first, with slug
-  tie-breaking. Each gets a stable permalink. The homepage archive contains
-  only older articles and is omitted when empty.
+  tie-breaking. The offline renderer can write an article page for each fixture.
 - All pages are rendered before the first output file is written.
   The web wrapper uses a temporary staging directory to retain the
   previous generated site when generation fails.
@@ -52,9 +44,8 @@ The second argument is the article root, `source/data/articles/`. The generator 
   values. The C++ safe-rendered body is the only authored HTML trusted
   by the template. JSON-LD is separately escaped for script context.
 
-Structured data describes the **document** using schema.org WebSite, WebPage,
-Article and conditional ItemList; response references appear as separate
-Message works linked through subjectOf. The shared stable article ID
+The homepage graph identifies the WebSite and WebPage. An offline article
+graph also includes Article and links its response references through subjectOf. The shared stable article ID
 resolves to the permalink's #article.
 Dates, author, category, tags, citations and word count come from the
 validated model or parsed document. It does not assert the article's

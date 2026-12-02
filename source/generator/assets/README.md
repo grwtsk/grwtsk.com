@@ -1,12 +1,14 @@
 # Stylesheet
 
-[style.css](style.css) styles both page templates.
-It is embedded in the Rust binary, emitted during generation, and processed
-by Vite into the production CSS asset.
+The homepage loads [style.css](style.css), which imports the base styles from
+[common.css](common.css). Rust embeds the source stylesheets and Vite bundles
+the CSS and PNG assets for delivery. [article.css](article.css) is the
+separate stylesheet for the offline article renderer.
 
 ## Approved visual contract
 
 The homepage uses one-inch Georgia type with a default-size serif subtitle.
+Light mode and print show redacted wording. Dark mode shows the original.
 Its borderless footer spans the viewport and casts a contrasting shadow at
 0.13% opacity with a half-inch spread. The logo is 48 CSS pixels square.
 Its position in the footer compensates for the crescent’s leftward weight.
@@ -23,26 +25,11 @@ The 144-pixel frame covers densities reported by at least 87.8% of the
 worldwide coverage among devices still receiving security updates.
 [Mozilla study](https://fingerprinting.study/) · [Published density counts](https://fingerprinting.study/test/data/screen.json)
 
-Article permalinks retain the original correspondence layout. Preserve the 720px maximum reading column, 48px total desktop
-gutter, 64px top inset, 19px Georgia body at 1.68 line height, 14px stacked
-correspondence metadata, original heading scale and spacing, muted color
-palette and footer. At 560px or narrower use the original 40px total
-gutter, 30px top inset and 17px body. Maintain the original light/dark
-and print rules. The definition list retains the visual appearance of
-the original four lines; semantic changes must not introduce new borders,
-cards or columns. New article types may use the additive table, image,
-blockquote and code styles.
-
-The article design uses a single article
-column, serif body text, compact correspondence metadata, responsive line
-length, accessible links, automatic light/dark color schemes and a print
-stylesheet.
-
-Change this file for type size, spacing, widths, borders and contrast.
-Keep focus outlines visible, allow text to wrap, make tables and code
-scroll safely on small screens, and check zoom, dark mode and print.
-Do not put different styles into different article data files or embed
-remote trackers, scripts or fonts.
+The offline article stylesheet owns the reading column, correspondence
+metadata, send and response histories, and return link. Keep these
+selectors in the offline entry. The homepage imports only the shared base.
+Check keyboard focus, tooltip placement, zoom and printing when changing
+the homepage layout.
 
 To review a change from the repository root:
 
@@ -51,7 +38,7 @@ npm --prefix source/web run dev
 ```
 
 After an edit to the embedded stylesheet, restart generation/development
-so Rust recompiles it. Check both the homepage and an article permalink.
+so Rust recompiles it. Check the homepage in both color schemes.
 Run the [site tests](../../web/test/README.md) before publishing.
 
 [Templates](../templates/README.md) · [Generator guide](../README.md).

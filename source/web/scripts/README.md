@@ -9,10 +9,10 @@ From the repository root, run:
 npm --prefix source/web run generate
 ```
 
-The script resolves paths from its own location, builds the C++ parser
-with CMake in parser/build, builds the Rust release generator using the
-Cargo lockfile, and calls the generator with the source/data/articles directory; shared organization and evidence data are not passed to the site generator.
-It uses child processes with argument arrays rather than shell interpolation.
+The script resolves paths from its own location and runs the Rust generator
+with `--homepage` and a fresh output directory. This builds the homepage
+independently of any correspondence files. The native tools also support
+the offline fixtures used by the tests.
 
 The candidate site is rendered into a fresh temporary directory under
 web/.generation-*. Only a completed candidate replaces web/.generated.

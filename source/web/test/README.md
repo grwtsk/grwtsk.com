@@ -6,8 +6,8 @@ Run the entire verification suite from the repository root:
 npm --prefix source/web test
 ```
 
-This builds the native parser and Rust generator, generates the real
-correspondence site, builds the Vite distribution, runs Rust unit tests
+This builds the native parser and Rust generator, generates the homepage,
+builds the Vite distribution, runs Rust unit tests
 and runs Node integration tests. [site.test.mjs](site.test.mjs) uses
 temporary synthetic Markdown fixtures for behavior that may not occur
 in the current data, and parses HTML with parse5 to check its actual DOM
@@ -17,14 +17,13 @@ rather than raw escape spellings.
 
 | Area | Expected behavior |
 | --- | --- |
-| Chronology and page templates | The homepage tooltip identifies the latest written letter. Each full article has a permanent page |
-| Single article | Accurate initial status and empty correspondence histories in the fixture |
-| Responses | Article permalinks link to the repository response and optional public record |
+| Homepage | The tooltip contains site analytics. The production homepage HTML is identical to the homepage from an offline fixture with tracked correspondence |
+| Offline article fixtures | The generator renders temporary articles with accurate status, send histories, and response links |
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files; response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
-| Real site | Every authored article's permalink is present; Vite preserves generated document semantics; the static server delivers current content and stylesheet |
-| Visual layout | Original column, font sizes, stacked metadata, mobile and dark-mode rules checked in a real browser |
+| Real site | The production build has exactly one HTML page. The homepage and its assets are served, and archive routes return 404 |
+| Visual layout | Mobile and desktop typography, accessible wording, footer, and both color schemes are checked in a real browser |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
 The actual-data smoke test must remain independent of which letter is
@@ -47,9 +46,9 @@ obligation: inspect actual public HTML after deployment using the
 [layout.browser.mjs](layout.browser.mjs) checks the built static distribution,
 not a copy of the initial HTML. Chromium evaluates computed styles and
 geometry at desktop, mobile and narrow widths, in light/dark modes, and
-checks print behavior. It verifies the homepage type, color-scheme sprite frames, fixed footer and
-tooltip interactions. On article pages it checks the stacked metadata lines,
-column width, spacing, type scale and colors. It saves viewport screenshots as CI
+checks print behavior. It verifies the homepage type, screen-reader output, redaction on theme
+changes and in print, color-scheme sprite frames, fixed footer, and tooltip interactions.
+It saves viewport screenshots as CI
 artifacts, not as checked-in historical layouts. Assertions are based on
 the approved design contract, not the length or number of current letters.
 

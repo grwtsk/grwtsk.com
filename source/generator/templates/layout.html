@@ -19,7 +19,7 @@
   {% if article.published_at %}<meta property="article:published_time" content="{{ article.published_at }}">{% endif %}
   {% if article.modified_at %}<meta property="article:modified_time" content="{{ article.modified_at }}">{% endif %}
   {% endif %}
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="{% block stylesheet %}/style.css{% endblock %}">
   <script>
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
@@ -29,7 +29,7 @@
   <script type="application/ld+json">{{ structured | safe }}</script>
 </head>
 <body{% if page_type == "website" %} class="homepage"{% endif %}>
-<main id="main" aria-label="Correspondence log">
+<main id="main">
 {% block content %}{% endblock %}
 </main>
 <footer>

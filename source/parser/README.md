@@ -18,8 +18,7 @@ Run from the repository root:
 ```sh
 cmake -S source/parser -B source/parser/build -DCMAKE_BUILD_TYPE=Release
 cmake --build source/parser/build --config Release --parallel
-source/parser/build/markdown-parser \
-  source/data/formal-complaint-and-demand-for-independent-investigation/article.md
+source/parser/build/markdown-parser /path/to/local-fixture.md
 ```
 
 This last command prints the parsed article as JSON. It does not write

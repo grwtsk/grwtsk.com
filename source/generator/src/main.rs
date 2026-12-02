@@ -8,8 +8,9 @@ use url::Url;
 
 const ORIGIN: &str = "https://grwtsk.com";
 const REPO: &str = "https://github.com/grwtsk/grwtsk.com/blob/main/source/data/articles";
-const SITE_TITLE: &str = "Correspondence log";
+const SITE_TITLE: &str = "GRWTSK";
 const HOME_WORDS: &str = "A doctor tried to kill me. I bled so.";
+const HOME_DESCRIPTION: &str = "A personal statement from GRWTSK.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -77,8 +78,6 @@ struct TrackedThread {
     #[serde(deserialize_with = "count")]
     delivery_notices: u64,
     last_message_at: String,
-    #[serde(skip_deserializing)]
-    last_message_display: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -244,11 +243,10 @@ fn load_article(parser: &Path, dir: &Path) -> Result<Article> {
     let status_path = dir.join("status.md");
     let status_doc = parse(parser, &status_path)?;
     ensure!(status_doc.plain_text.trim().is_empty(), "status.md is metadata only");
-    let mut state: StatusMeta = typed(status_doc.metadata, &status_path)?;
-    if let Some(thread) = &mut state.tracked_thread {
+    let state: StatusMeta = typed(status_doc.metadata, &status_path)?;
+    if let Some(thread) = &state.tracked_thread {
         let last = timestamp(&thread.last_message_at)?;
         ensure!(last >= created, "last tracked message precedes writing");
-        thread.last_message_display = display_date(&last);
     }
     let sent = !state.sends.is_empty() || state.tracked_thread.as_ref().is_some_and(|thread| thread.sent_messages > 0);
     ensure!((state.status == Status::Sent) == sent,
@@ -371,16 +369,10 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let env = templates()?;
     let mut pages = Vec::new();
     let home_url = format!("{ORIGIN}/");
-    let home_page = page_schema(&home_url, SITE_TITLE, HOME_WORDS, "en", None);
-    let letter = articles.first().map(|article| json!({
-        "written_at": article.meta.written_at, "display_date": article.display_date,
-        "status": article.status, "sends": article.sends.len(), "responses": article.responses.len(),
-        "tracked_thread": article.tracked_thread
-    }));
+    let home_page = page_schema(&home_url, SITE_TITLE, HOME_DESCRIPTION, "en", None);
     let homepage = json!({
-        "letter": letter,
         "home_words": HOME_WORDS, "canonical": home_url, "page_type": "website",
-        "page_title": SITE_TITLE, "description": HOME_WORDS, "language": "en",
+        "page_title": SITE_TITLE, "description": HOME_DESCRIPTION, "language": "en",
         "structured": script_json(&json!({"@context":"https://schema.org","@graph":[website_schema(), home_page]}))?
     });
     pages.push((PathBuf::from("index.html"),
@@ -397,13 +389,16 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
             env.get_template("article.html")?.render(TemplateValue::from_serialize(context))?));
     }
     pages.push((PathBuf::from("style.css"), include_str!("../assets/style.css").to_owned()));
+    pages.push((PathBuf::from("common.css"), include_str!("../assets/common.css").to_owned()));
+    if !articles.is_empty() {
+        pages.push((PathBuf::from("article.css"), include_str!("../assets/article.css").to_owned()));
+    }
     Ok(pages)
 }
 
-fn generate(parser: &Path, data: &Path, out: &Path) -> Result<()> {
+fn generate(articles: &[Article], out: &Path) -> Result<()> {
     ensure!(!out.exists(), "output directory must not exist: {}", out.display());
-    let articles = load_articles(parser, data)?;
-    let pages = render_site(&articles)?;
+    let pages = render_site(articles)?;
     // Validate and render every page before writing any output. The caller builds
     // into a fresh staging directory and promotes only after success.
     fs::create_dir(out)?;
@@ -427,8 +422,14 @@ fn generate(parser: &Path, data: &Path, out: &Path) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    ensure!(args.len() == 3, "usage: site-generator <markdown-parser> <articles-dir> <new-output-dir>");
-    generate(Path::new(&args[0]), Path::new(&args[1]), Path::new(&args[2]))
+    match args.as_slice() {
+        [flag, out] if flag == "--homepage" => generate(&[], Path::new(out)),
+        [parser, data, out] => {
+            let articles = load_articles(Path::new(parser), Path::new(data))?;
+            generate(&articles, Path::new(out))
+        }
+        _ => bail!("usage: site-generator --homepage <new-output-dir> or site-generator <markdown-parser> <articles-dir> <new-output-dir>"),
+    }
 }
 
 #[cfg(test)]

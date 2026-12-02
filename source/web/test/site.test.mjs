@@ -72,24 +72,26 @@ function temporary(t) {
 function checkHomepage(doc) {
   const main = elements(doc, 'main')[0];
   const heading = elements(main, 'h1');
-  const words = 'A doctor tried to kill me. I bled so.';
-  const disclaimer = 'This site contains dark imagery throughout.';
   assert.equal(heading.length, 1);
-  assert.equal(text(heading[0]).trim(), words);
+  const dark = elements(heading[0], 'span').find(el => attr(el, 'class') === 'dark-copy');
+  const light = elements(heading[0], 'span').find(el => attr(el, 'class') === 'light-copy');
+  assert.equal(text(dark).trim(), 'A doctor tried to kill me. I bled so.');
+  assert.doesNotMatch(text(light), /\b(kill|bled)\b/i);
   const subtitle = elements(main, 'p').find(el => attr(el, 'class') === 'home-subtitle');
   assert.ok(subtitle);
-  assert.equal(text(subtitle).trim(), disclaimer);
-  assert.equal(text(main).replace(/\s+/g, ' ').trim(), words + ' ' + disclaimer);
+  assert.match(text(subtitle), /light/);
+  assert.match(text(subtitle), /dark/);
   assert.equal(elements(main, 'article').length, 0);
   assert.equal(elements(main, 'nav').length, 0);
   const footer = elements(doc, 'footer')[0];
   const button = elements(footer, 'button')[0];
   const tip = select(footer, el => attr(el, 'role') === 'tooltip')[0];
   assert.equal(attr(button, 'class'), 'footer-logo');
+  assert.equal(attr(button, 'aria-label'), 'Site analytics');
   assert.equal(attr(button, 'aria-describedby'), attr(tip, 'id'));
   assert.equal(attr(button, 'aria-expanded'), 'false');
   assert.notEqual(attr(tip, 'hidden'), undefined);
-  assert.deepEqual(elements(tip, 'dt').map(text), ['Tracking', 'Traffic', 'Latest letter']);
+  assert.deepEqual(elements(tip, 'dt').map(text), ['Tracking', 'Traffic']);
   assert.deepEqual(hrefs(tip), []);
   assert.match(text(tip), /GTM-TMB9CVJW/);
   assert.match(text(tip), /37 successful homepage requests on November 30, 2026/);
@@ -101,8 +103,12 @@ function checkHomepage(doc) {
   assert.ok(graph.some(entry => entry['@type'] === 'WebSite'));
   const page = graph.find(entry => entry['@id'] === 'https://grwtsk.com/');
   assert.equal(page['@type'], 'WebPage');
-  assert.equal(page.description, words);
-  assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'name') === 'description'), 'content'), words);
+  assert.equal(text(elements(doc, 'title')[0]), 'GRWTSK');
+  const description = 'A personal statement from GRWTSK.';
+  assert.equal(page.description, description);
+  const meta = elements(doc, 'meta');
+  assert.equal(attr(meta.find(node => attr(node, 'name') === 'description'), 'content'), description);
+  assert.equal(attr(meta.find(node => attr(node, 'property') === 'og:description'), 'content'), description);
   assert.equal(page.mainEntity, undefined);
   assert.equal(page.hasPart, undefined);
   assert.ok(!graph.some(entry => entry['@type'] === 'Article'));
@@ -132,10 +138,7 @@ test('homepage statement and subtitle, complete article permalinks and response 
   const page = readFileSync(join(out, 'articles/newer/index.html'), 'utf8');
   const homeDoc = parse(home), articleDoc = parse(page);
   checkHomepage(homeDoc);
-  const tip = select(homeDoc, el => attr(el, 'role') === 'tooltip')[0];
-  assert.equal(attr(elements(tip, 'time').at(-1), 'datetime'), '2026-11-24T01:21:26-08:00');
-  assert.match(text(tip), /Status: Sent · Sends: 1 · Responses: 1/);
-  assert.doesNotMatch(home, /Newest|Full article text|articles\/older|articles\/newer/);
+  assert.doesNotMatch(home, /Newest|Full article text|2026-11-24|correspondence|\bletter\b|\/articles\/|\bstatus:|\bsends:|\bresponses:/i);
   const full = elements(articleDoc, 'article')[0];
   assert.equal(elements(articleDoc, 'h1').length, 1);
   assert.equal(text(elements(full, 'h1')[0]), 'Newest </script><script>alert(1)</script>');
@@ -219,12 +222,17 @@ test('tracked conversation counts stay distinct from public records and drafts',
   writeFileSync(join(mixed, 'out/draft.md'), 'Unsent fixture draft.');
   const result = run(data, out);
   assert.equal(result.status, 0, result.stderr);
-  const home = parse(readFileSync(join(out, 'index.html'), 'utf8'));
-  const tip = select(home, el => attr(el, 'role') === 'tooltip')[0];
-  assert.match(text(tip), /Status: Sent/);
-  assert.match(text(tip), /Sent messages: 3 · Replies: 2 · Automated delivery notices: 8/);
-  assert.equal(attr(elements(tip, 'time').at(-1), 'datetime'), '2026-11-26T12:00:00-08:00');
-  assert.doesNotMatch(text(tip), /Published agency|Unsent fixture draft/);
+  const emptyData = join(dir, 'empty-data'), emptyOut = join(dir, 'empty-site');
+  mkdirSync(emptyData);
+  const empty = run(emptyData, emptyOut);
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.deepEqual(readFileSync(join(out, 'index.html')), readFileSync(join(emptyOut, 'index.html')),
+    'homepage HTML is independent of letters, sends, replies, and drafts');
+  const publicOut = join(dir, 'homepage');
+  const production = spawnSync(generator, ['--homepage', publicOut], { encoding: 'utf8' });
+  assert.equal(production.status, 0, production.stderr);
+  assert.deepEqual(readFileSync(join(publicOut, 'index.html')), readFileSync(join(emptyOut, 'index.html')));
+  assert.ok(!readdirSync(publicOut).includes('articles'));
   const page = parse(readFileSync(join(out, 'articles/mixed/index.html'), 'utf8'));
   assert.equal(select(page, el => attr(el, 'data-record-type') === 'send').length, 1);
   assert.equal(select(page, el => attr(el, 'data-record-type') === 'response').length, 1);
@@ -260,68 +268,48 @@ test('reject raw HTML, dangerous links, invalid dates and inconsistent status be
     assert.throws(() => readFileSync(join(out, 'index.html')));
   }
 });
-test('real Vite distribution preserves generated articles and serves only static files', async t => {
+test('production serves only the homepage and its assets', async t => {
+  const files = readdirSync(dist, { recursive: true });
+  assert.deepEqual(files.filter(path => path.endsWith('.html')), ['index.html']);
+  assert.ok(!files.some(path => /^(?:articles|source|data)(?:[\\/]|$)|\.md$/i.test(path)),
+    'the production directory excludes archives and source records');
   const server = createStaticServer(dist).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   const origin = 'http://127.0.0.1:' + server.address().port;
-  const generated = fileURLToPath(new URL('../.generated/', import.meta.url));
-  const authoredSlugs = readdirSync(join(source, 'data', 'articles'), { withFileTypes: true })
-    .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
-
-  async function checkPage(path, generatedPath) {
-    const response = await fetch(origin + path);
-    assert.equal(response.status, 200, path);
-    const policy = response.headers.get('content-security-policy');
-    assert.match(policy, /default-src 'none'/);
-    const actual = parse(await response.text());
-    const { bootstrap, tooltip } = analyticsScripts(actual);
-    for (const script of [bootstrap, tooltip].filter(Boolean)) {
-      const digest = createHash('sha256').update(text(script)).digest('base64');
-      assert.ok(policy.includes("'sha256-" + digest + "'"), 'CSP must authorize the exact emitted script');
-    }
-    assert.match(policy, /script-src [^;]*https:\/\/www\.googletagmanager\.com/);
-    assert.match(policy, /connect-src [^;]*google-analytics\.com/);
-    assert.doesNotMatch(policy, /'unsafe-inline'|'unsafe-eval'/);
-    const expected = parse(readFileSync(join(generated, generatedPath), 'utf8'));
-    assert.equal(elements(actual, 'h1').length, 1);
-    assert.equal(text(elements(actual, 'h1')[0]), text(elements(expected, 'h1')[0]));
-    const actualArticle = elements(actual, 'article'), expectedArticle = elements(expected, 'article');
-    assert.equal(actualArticle.length, expectedArticle.length);
-    if (expectedArticle.length) {
-      assert.equal(text(actualArticle[0]), text(expectedArticle[0]), 'article text and metadata preserved');
-      assert.deepEqual(hrefs(actualArticle[0]), hrefs(expectedArticle[0]), 'response and body links preserved');
-      assert.deepEqual(articleSchema(actual), articleSchema(expected), 'structured data preserved');
-    }
-    const expectedArchive = elements(expected, 'nav');
-    const actualArchive = elements(actual, 'nav');
-    assert.equal(actualArchive.length, expectedArchive.length);
-    assert.deepEqual(actualArchive.flatMap(hrefs), expectedArchive.flatMap(hrefs));
-    return actual;
-  }
-
-  const home = await checkPage('/', 'index.html');
+  const response = await fetch(origin + '/');
+  assert.equal(response.status, 200);
+  const policy = response.headers.get('content-security-policy');
+  assert.match(policy, /default-src 'none'/);
+  const html = await response.text();
+  assert.doesNotMatch(html, /correspondence|\bletter\b|\/articles\//i);
+  const home = parse(html);
   checkHomepage(home);
-
-  for (const slug of authoredSlugs) {
-    const path = '/articles/' + slug + '/';
-    const page = await checkPage(path, 'articles/' + slug + '/index.html');
-    assert.equal(elements(page, 'nav').length, 0);
-    assert.equal(articleSchema(page).url, 'https://grwtsk.com' + path);
+  const { bootstrap, tooltip } = analyticsScripts(home);
+  for (const script of [bootstrap, tooltip]) {
+    const digest = createHash('sha256').update(text(script)).digest('base64');
+    assert.ok(policy.includes("'sha256-" + digest + "'"), 'CSP must authorize the exact emitted script');
   }
-
-  const css = attr(elements(home, 'link').find(link => attr(link, 'rel') === 'stylesheet'), 'href');
-  assert.ok(css);
-  const stylesheet = await fetch(new URL(css, origin));
-  assert.equal(stylesheet.status, 200);
-  assert.match(stylesheet.headers.get('content-type'), /text\/css/);
+  assert.match(policy, /script-src [^;]*https:\/\/www\.googletagmanager\.com/);
+  assert.match(policy, /connect-src [^;]*google-analytics\.com/);
+  assert.doesNotMatch(policy, /'unsafe-inline'|'unsafe-eval'/);
+  const styles = elements(home, 'link').filter(link => attr(link, 'rel') === 'stylesheet');
+  assert.ok(styles.length > 0);
+  for (const link of styles) {
+    const stylesheet = await fetch(new URL(attr(link, 'href'), origin));
+    assert.equal(stylesheet.status, 200);
+    assert.match(stylesheet.headers.get('content-type'), /text\/css/);
+    assert.doesNotMatch(await stylesheet.text(), /\.(?:letter-body|entry-meta|send-history|responses|archive|return)\b/);
+  }
   assert.equal((await fetch(origin + '/healthz')).status, 200);
-  assert.equal((await fetch(origin + '/not-a-route/')).status, 404);
-  assert.equal((await fetch(origin + '/source/data/README.md')).status, 404);
-  assert.equal((await fetch(origin + '/source/data/organizations/outreach-registry.json')).status, 404);
-  assert.equal((await fetch(origin + '/source/data/evidence/professional-evidence.json')).status, 404);
-  assert.equal((await fetch(origin + '/articles/organizations/')).status, 404);
-  assert.equal((await fetch(origin + '/articles/evidence/')).status, 404);
+  for (const path of [
+    '/not-a-route/', '/articles/', '/articles/retired/', '/articles/retired/index.html',
+    '/source/data/README.md', '/source/data/articles/retired/article.md',
+    '/source/data/organizations/outreach-registry.json', '/source/data/evidence/professional-evidence.json',
+    '/articles/organizations/', '/articles/evidence/'
+  ]) {
+    assert.equal((await fetch(origin + path)).status, 404, path);
+  }
   assert.equal((await fetch(origin + '/', { method: 'POST' })).status, 405);
   const head = await fetch(origin + '/', { method: 'HEAD' });
   assert.equal(head.status, 200);
