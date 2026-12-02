@@ -46,9 +46,10 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 
 - The homepage displays a one-inch serif statement with a default-size
   subtitle. Light mode and print use a literary image of light. Dark mode
-  displays the original wording. The imagery heading explains the appearance.
-  Below it, each analysis compares the displayed edition with the other edition
-  and explains its score. The typing analysis uses the index and middle fingers
+  displays the original wording. The imagery subtitle and the three analysis
+  headings link to the statement at `#primary-header`. Keyboard skip links
+  lead to the main reading and the first analysis. Each analysis compares
+  the two editions and explains its score. The typing analysis uses the index and middle fingers
   of both hands. Expressivity places the author’s reading on one of five spokes.
   Its sign records whether attention turns toward another person or toward the self.
   The pentagon and table show each form’s distance from zero.

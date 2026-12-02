@@ -20,6 +20,11 @@
 .home-reading {
   margin-block: auto;
 }
+.home-reading [tabindex="-1"] { scroll-margin-block-start: .5rem; }
+.home-reading [tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+}
 .homepage h1 {
   margin: 0;
   font: 400 1in/1.08 Georgia, 'Times New Roman', serif;
@@ -133,7 +138,7 @@
   position: relative;
   justify-self: center;
 }
-.homepage footer > a { justify-self: end; }
+.homepage footer > a { justify-self: end; padding-block: .25em; }
 .logo-control::before {
   content: "";
   position: absolute;

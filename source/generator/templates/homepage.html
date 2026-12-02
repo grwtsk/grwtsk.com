@@ -1,6 +1,9 @@
 {% extends "layout.html" %}
+{% macro primary_heading() -%}
+  <a href="#primary-header">primary heading</a>
+{%- endmacro %}
 {% macro comparison(label, metric, direction) -%}
-  <h3 class="effort-summary">This screen has {{ label }} of {% for mode, other in [("light", "dark"), ("dark", "light")] -%}
+  <h3 class="effort-summary" id="{{ metric }}-analysis" tabindex="-1">The {{ primary_heading() }} has {{ label }} of {% for mode, other in [("light", "dark"), ("dark", "light")] -%}
     <span class="{{ mode }}-copy">{{ scores[mode][metric] }} compared with {{ scores[other][metric] }} in {{ other }} mode.</span>
   {%- endfor %} {{ direction }}</h3>
 {%- endmacro %}
@@ -86,12 +89,12 @@
 {% endblock %}
 {% block content %}
   <div class="home-reading">
-    <h1>
+    <h1 id="primary-header" tabindex="-1">
       <span class="light-copy">{{ light_home_words }}</span>
       <span class="dark-copy">{{ home_words }}</span>
     </h1>
     <h2 class="home-subtitle">
-      As <span class="automatic-result">{% if default_theme %}this reading has the higher combined score{% else %}the combined scores are tied and your device sets the appearance{% endif %},</span><span class="manual-result">you selected this reading,</span><span class="print-result">the print edition uses the light reading,</span> this site contains <button class="theme-word" type="button"><strong><span class="light-copy">light</span><span class="dark-copy">dark</span></strong></button> imagery throughout.
+      As <span class="automatic-result">{% if default_theme %}this reading has the higher combined score{% else %}the combined scores are tied and your device sets the appearance{% endif %},</span><span class="manual-result">you selected this reading,</span><span class="print-result">the print edition uses the light reading,</span> the {{ primary_heading() }} contains <button class="theme-word" type="button"><strong><span class="light-copy">light</span><span class="dark-copy">dark</span></strong></button> imagery throughout.
     </h2>
     <p class="combined-score">Speaking, typing, and expressivity each contribute one-third. The combined score is {{ dark_percent }}% for dark mode and {{ light_percent }}% for light mode.</p>
     <section class="speech-rating">
@@ -158,12 +161,12 @@
             </tbody>
           </table>
         </div>
-        <p>The weights express the author’s interpretation of these passages. For the traditional vocabulary, see <a href="https://stnicholasla.com/files/O101Fall2021/Orthodox-Christian-Faith-and-Practice---Lesson-8.pdf#page=5">Orthodox teaching on four forms of love</a> and <a href="https://www.oca.org/orthodoxy/the-orthodox-faith/spirituality/the-greatest-virtue-is-love/love-of-neighbor">Love of Neighbor</a>.</p>
+        <p>The weights express the author’s interpretation of these passages. For the traditional vocabulary, see {{ external_link("https://stnicholasla.com/files/O101Fall2021/Orthodox-Christian-Faith-and-Practice---Lesson-8.pdf#page=5", "Orthodox teaching on four forms of love (PDF)") }} and {{ external_link("https://www.oca.org/orthodoxy/the-orthodox-faith/spirituality/the-greatest-virtue-is-love/love-of-neighbor", "Love of Neighbor") }}.</p>
       </div>
     </section>
     <section class="remembrance">
       <h2>Remembrance of death</h2>
-      <p><i lang="la">Memento mori</i> means “remember that you will die.” An Orthodox Christian prayer attributed to St. John of Damascus gives the person going to bed a question to ask God. Will I see another morning? Fr. Steven Kostoff connects that question to hope in Christ’s resurrection in <a href="https://www.oca.org/reflections/fr.-steven-kostoff/the-remembrance-of-death">The Remembrance of Death</a>.</p>
+      <p><i lang="la">Memento mori</i> means “remember that you will die.” An Orthodox Christian prayer attributed to St. John of Damascus gives the person going to bed a question to ask God. Will I see another morning? Fr. Steven Kostoff connects that question to hope in Christ’s resurrection in {{ external_link("https://www.oca.org/reflections/fr.-steven-kostoff/the-remembrance-of-death", "The Remembrance of Death") }}.</p>
       <p>
         <span class="light-copy">A light can go out. Yet what the speaker remembers is how it poured. Read beside the evening prayer, the words “my light” raise a question. If the speaker wakes to another day, who might share in that light?</span>
         <span class="dark-copy">“I bled so” is in the past tense. Between the moment of danger and the breath it takes to tell it, the speaker has been given time. The author hears the doctor’s name in those three words, too. Even this memory of facing death holds another person.</span>

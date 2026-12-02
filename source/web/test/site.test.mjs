@@ -77,14 +77,34 @@ function checkHomepage(doc, expectedTraffic = 'The daily count is available on t
   assert.equal(attr(elements(doc, 'html')[0], 'data-default-theme'), 'dark',
     'the generated homepage selects the higher combined score');
   const main = elements(doc, 'main')[0];
+  assert.equal(attr(main, 'id'), 'main');
+  assert.equal(attr(main, 'tabindex'), '-1');
   const heading = elements(main, 'h1');
   assert.equal(heading.length, 1);
+  assert.equal(attr(heading[0], 'id'), 'primary-header');
+  assert.equal(attr(heading[0], 'tabindex'), '-1');
   const dark = elements(heading[0], 'span').find(el => attr(el, 'class') === 'dark-copy');
   const light = elements(heading[0], 'span').find(el => attr(el, 'class') === 'light-copy');
   assert.equal(text(dark).trim(), 'A doctor tried to kill me. I bled so.');
   assert.equal(text(light).trim(), 'A doctor tried to put out my light. How it poured from me.');
   const subtitle = elements(main, 'h2').find(el => attr(el, 'class') === 'home-subtitle');
   assert.ok(subtitle);
+  assert.deepEqual(hrefs(subtitle), ['#primary-header']);
+  const links = elements(doc, 'a');
+  assert.deepEqual(links.slice(0, 2).map(el => attr(el, 'href')), ['#main', '#speaking-analysis']);
+  for (const link of links) {
+    const href = attr(link, 'href');
+    if (href.startsWith('#')) {
+      assert.equal(select(doc, el => attr(el, 'id') === href.slice(1)).length, 1, href + ' has one destination');
+      assert.equal(attr(link, 'target') ?? '_self', '_self');
+    } else {
+      assert.match(href, /^https:\/\//);
+      assert.equal(attr(link, 'target'), '_blank');
+      const rel = new Set(attr(link, 'rel')?.split(/\s+/));
+      for (const token of ['external', 'noopener', 'noreferrer']) assert.ok(rel.has(token), href + ' declares ' + token);
+      assert.match(text(link), /\(external link, opens in a new window\)/i);
+    }
+  }
   const readingOrder = select(main, el => el.tagName === 'h1' ||
     ['home-subtitle', 'speech-rating', 'typing-rating', 'expressivity-rating', 'remembrance', 'reading-details'].includes(attr(el, 'class')));
   assert.deepEqual(readingOrder.map(el => attr(el, 'class') ?? el.tagName),
@@ -94,8 +114,10 @@ function checkHomepage(doc, expectedTraffic = 'The daily count is available on t
     assert.deepEqual(content.map(node => attr(node, 'class')), ['effort-summary', 'effort-explanation']);
     const [summary, explanation] = content;
     assert.equal(summary.tagName, 'h3');
+    assert.deepEqual(hrefs(summary), ['#primary-header']);
+    assert.equal(attr(summary, 'tabindex'), '-1');
     assert.ok(elements(explanation, 'p').length > 0);
-    assert.equal(select(rating, el => el.tagName === 'button' || attr(el, 'role') === 'tooltip'
+    assert.equal(select(explanation, el => el.tagName === 'button' || attr(el, 'role') === 'tooltip'
       || attr(el, 'hidden') !== undefined || attr(el, 'tabindex') !== undefined).length, 0,
       'each scoring explanation is ordinary document content');
   }
@@ -160,7 +182,7 @@ function checkHomepage(doc, expectedTraffic = 'The daily count is available on t
   assert.equal(bodyText.match(/© 2026 R\.A\. Jacob Martone/g)?.length, 1);
   assert.equal(select(traffic, el => attr(el, 'data-traffic-summary') !== undefined).length, 1);
   assert.doesNotMatch(text(footer), /©|Traffic|homepage requests|Tracking|Google Tag Manager|GTM-TMB9CVJW/);
-  assert.equal(text(elements(footer, 'a')[0]), 'grwtsk/math');
+  assert.match(text(elements(footer, 'a')[0]).trim(), /^grwtsk\/math\b/);
   assert.deepEqual(hrefs(footer), ['https://github.com/grwtsk/math']);
   const graph = JSON.parse(text(analyticsScripts(doc).structured))['@graph'];
   assert.ok(graph.some(entry => entry['@type'] === 'WebSite'));
@@ -215,7 +237,7 @@ test('homepage statement and subtitle, complete article permalinks and response 
   assert.ok(hrefs(full).includes(repoResponse));
   assert.ok(hrefs(articleDoc).includes('https://example.org/record'));
   assert.ok(elements(articleDoc, 'dd').some(dd => text(dd) === 'Sent'));
-  assert.equal(elements(articleDoc, 'nav').length, 0);
+  assert.deepEqual(elements(articleDoc, 'nav').map(hrefs), [['#main']]);
   const schema = articleSchema(articleDoc);
   assert.equal(schema.dateCreated, '2026-11-24T01:21:26-08:00');
   assert.equal(schema.headline, 'Newest </script><script>alert(1)</script>');

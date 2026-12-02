@@ -1,6 +1,9 @@
 <!doctype html>
 {%- set gtm_container = "GTM-TMB9CVJW" %}
 {%- set copyright_notice = "© 2026 R.A. Jacob Martone" %}
+{%- macro external_link(url, label) -%}
+  <a href="{{ url }}" target="_blank" rel="external noopener noreferrer">{{ label }} (external link, opens in a new window)</a>
+{%- endmacro %}
 <html lang="{{ language }}"{% if page_type == "website" and default_theme %} data-default-theme="{{ default_theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
@@ -32,13 +35,17 @@
   <script type="application/ld+json">{{ structured | safe }}</script>
 </head>
 <body{% if page_type == "website" %} class="homepage"{% endif %}>
-<main id="main">
+<nav class="skip-links" aria-label="Skip links">
+  <a href="#main">Skip to main content</a>
+  {% if page_type == "website" %}<a href="#speaking-analysis">Skip to analysis</a>{% endif %}
+</nav>
+<main id="main" tabindex="-1">
 {% block content %}{% endblock %}
 </main>
 <footer>
   {% block footer_mark %}{% endblock %}
   {% if page_type == "article" %}<span>{{ copyright_notice }}</span>{% endif %}
-  <a href="https://github.com/grwtsk/math">grwtsk/math</a>
+  {{ external_link("https://github.com/grwtsk/math", "grwtsk/math") }}
 </footer>
 </body>
 </html>

@@ -10,6 +10,21 @@ html { font-size: 100%; }
 body { margin: 0; background: var(--paper); color: var(--ink); font-family: Georgia, 'Times New Roman', serif; font-size: 19px; line-height: 1.68; overflow-wrap: break-word; }
 a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.skip-links { position: fixed; inset: 0 auto auto 0; z-index: 2; }
+.skip-links a {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translateY(-150%);
+  width: max-content;
+  max-width: calc(100vw - 1rem);
+  padding: .5em 1em;
+  color: var(--ink);
+  background: var(--paper);
+}
+.skip-links a:focus { transform: none; left: .5rem; top: .5rem; }
+main:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
 footer { font: 14px/1.6 system-ui, -apple-system, sans-serif; color: var(--muted); }
 @media (max-width: 560px) { body { font-size: 17px; line-height: 1.65; } }
 @media print { :root { color-scheme: light; --paper: #fff; --ink: #000; --muted: #444; --rule: #aaa; } body { font-size: 11pt; line-height: 1.45; } }
+@media print { .skip-links { display: none; } }

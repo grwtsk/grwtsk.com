@@ -88,10 +88,10 @@ async function verifyHomepageReading(page, dark) {
     return 'this reading has the higher combined score';
   });
   const notice = (await subtitle.innerText()).replace(/\s+/g, ' ').trim();
-  assert.equal(notice, 'As ' + reason + ', this site contains ' + mode + ' imagery throughout.');
+  assert.equal(notice, 'As ' + reason + ', the primary heading contains ' + mode + ' imagery throughout.');
   assert.ok(await main.getByRole('heading', { level: 2, name: notice, exact: true }).isVisible());
   assert.ok(await subtitle.getByRole('button', { name: mode, exact: true }).isVisible());
-  assert.match(accessible, /this site contains/);
+  assert.ok(await subtitle.getByRole('link', { name: /primary heading/i }).isVisible());
   assert.match(accessible, /imagery throughout\./);
   const remembrance = main.locator('section.remembrance');
   assert.ok(await remembrance.getByRole('heading', { level: 2 }).isVisible());
@@ -113,7 +113,7 @@ async function verifyHomepageReading(page, dark) {
   const comparisons = summaries.map(([metric, lightValue, darkValue, direction]) => {
     const current = dark ? darkValue : lightValue;
     const opposite = dark ? lightValue : darkValue;
-    return 'This screen has ' + metric + ' of ' + current + ' compared with ' + opposite +
+    return 'The primary heading has ' + metric + ' of ' + current + ' compared with ' + opposite +
       ' in ' + otherMode + ' mode. ' + direction;
   });
   const headings = main.getByRole('heading', { level: 3 });
@@ -191,6 +191,44 @@ async function verifyHomepageReading(page, dark) {
     assert.doesNotMatch(accessible, violentWords, 'light-mode accessibility tree');
     assert.doesNotMatch(accessible, /dark imagery/);
   }
+}
+async function verifyNavigation(page) {
+  const skip = page.getByRole('navigation', { name: 'Skip links', exact: true });
+  const main = page.getByRole('main');
+  await page.keyboard.press('Tab');
+  const skipMain = skip.locator('a[href="#main"]');
+  assert.ok(await skipMain.evaluate(el => el === document.activeElement));
+  const bounds = await skipMain.boundingBox();
+  assert.ok(bounds && bounds.x >= 0 && bounds.y >= 0 && bounds.y < page.viewportSize().height);
+  await page.keyboard.press('Enter');
+  assert.ok(await main.evaluate(el => el === document.activeElement));
+
+  await page.goto(origin + '/?skip=analysis');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  assert.ok(await skip.getByRole('link', { name: 'Skip to analysis' }).evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'speaking-analysis');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').getAttribute('href'), '#primary-header');
+  await page.keyboard.press('Enter');
+  const heading = main.getByRole('heading', { level: 1 });
+  assert.ok(await heading.evaluate(el => el === document.activeElement));
+  assert.equal(new URL(page.url()).hash, '#primary-header');
+
+  const outward = page.locator('a[rel~="external"]');
+  const marked = page.getByRole('link', { name: /\(external link, opens in a new window\)/i });
+  assert.equal(await marked.count(), await outward.count(), 'each external link announces the new window');
+  for (const link of await outward.all()) assert.match(await link.innerText(), /\(external link, opens in a new window\)/i);
+  const repository = page.getByRole('contentinfo').getByRole('link', { name: /grwtsk\/math/i });
+  const popupEvent = page.waitForEvent('popup');
+  await repository.press('Enter');
+  const popup = await popupEvent;
+  await popup.waitForLoadState();
+  assert.equal(popup.url(), await repository.getAttribute('href'));
+  assert.ok(await popup.evaluate(() => window.opener === null));
+  assert.equal(new URL(page.url()).hash, '#primary-header');
+  await popup.close();
 }
 async function verifyLogoHalo(page, spriteUrl, darkPage, label) {
   const screenshot = await page.locator('.footer-logo').screenshot({ scale: 'css' });
@@ -413,7 +451,9 @@ async function validateHomepage(page, home, config) {
 try {
   browser = await chromium.launch({ headless: true });
   const scriptless = await browser.newPage({ javaScriptEnabled: false });
-  await scriptless.route('https://**/*', route => route.abort());
+  await scriptless.context().route('https://**/*', route => route.fulfill({ contentType: 'text/html', body: '' }));
+  await scriptless.goto(origin);
+  await verifyNavigation(scriptless);
   for (const colorScheme of ['light', 'dark']) {
     await scriptless.emulateMedia({ colorScheme });
     await scriptless.goto(origin + '/');
