@@ -9,8 +9,8 @@ offline generator also supports article fixtures.
 | [meaning.html](meaning.html) | Meaning of the heading, name association and Orthodox reflection |
 | [communication.html](communication.html) | Clinical distinctions, functional anatomy, reading, comprehension and listener responsibilities |
 | [comparison.html](comparison.html) | Tables for both wordings, assumptions, meaning and proposed communication profile |
-| [preferences.html](preferences.html) | Heading wording selector and reading settings dialog |
-| [appearance.html](appearance.html) | Preference initialization and persistence, position adjustment, accessible logo label and traffic refresh |
+| [preferences.html](preferences.html) | Settings dialog for reading mode, text size, spacing and line length |
+| [appearance.html](appearance.html) | Reading preferences, dialog behavior, reading position and traffic refresh |
 | [article.html](article.html) | Offline article fixture and return link |
 | [full-article.html](full-article.html) | Timestamp, correspondence definition list, article title, rendered Markdown and response links in an offline fixture |
 | [layout.html](layout.html) | Shared HTML document shell, language, title, canonical link, metadata, stylesheet, main landmark and copyright/footer |
@@ -31,7 +31,7 @@ Do not insert correspondence directly into HTML templates.
   the tracking disclosure and the copyright. The web server fills the
   `data-traffic-summary` span with the count and its Pacific date.
   The disclosure uses the same container ID as the tag loader in [layout.html](layout.html).
-  The footer holds the grwtsk/math link. The homepage adds the logo appearance toggle and a Reading settings button through `footer_mark`.
+  The footer holds the grwtsk/math link and the logo button that opens the settings dialog.
 - The [stylesheet](../assets/style.css) sets the homepage type size, footer position and sprite position for each color scheme.
 
 ## Illustrative speech-feature count
@@ -63,6 +63,15 @@ travel in key-widths to one repositioning pause per syllable, including the firs
 then rounds to the nearest whole point. The comparison table lists travel, assumed pauses and rounded points
 separately. These are model units. The duration of a pause depends on the typist.
 [Scoring implementation](../src/typing.rs) · [ANSI keyboard geometry](https://github.com/qmk/qmk_firmware/blob/master/layouts/default/60_ansi/info.json)
+
+## Automatic reading
+
+The generator compares each reading’s total speech features and rounded keyboard
+points. Automatic uses the reading favored by these two measures and falls back
+to light imagery if neither reading has an advantage across the pair.
+For the current text, the direct reading has 14 speech features and 63 keyboard
+points, compared with 20 and 107 for light imagery. Its automatic appearance is
+dark. The counts describe the text and the modeled keyboard movements.
 
 ## Semantic and security rules
 

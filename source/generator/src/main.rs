@@ -391,6 +391,16 @@ impl SpeechFeatures {
     }
 }
 
+fn recommended_mode(light: (usize, u32), dark: (usize, u32)) -> &'static str {
+    let (light_speech, light_typing) = light;
+    let (dark_speech, dark_typing) = dark;
+    if dark_speech <= light_speech && dark_typing <= light_typing && dark != light {
+        "dark"
+    } else {
+        "light"
+    }
+}
+
 fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let env = templates()?;
     let mut pages = Vec::new();
@@ -398,11 +408,17 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let home_page = page_schema(&home_url, SITE_TITLE, HOME_DESCRIPTION, "en", None);
     let dark = typing::measure(DARK_SYLLABLES)?;
     let light = typing::measure(LIGHT_SYLLABLES)?;
+    let light_speech = SpeechFeatures::new(light.typing.pauses, 2, 4);
+    let dark_speech = SpeechFeatures::new(dark.typing.pauses, 2, 2);
+    let recommendation = recommended_mode(
+        (light_speech.total, light.typing.score),
+        (dark_speech.total, dark.typing.score),
+    );
     let homepage = json!({
         "home_words": dark.words, "light_home_words": light.words,
-        "light_speech": SpeechFeatures::new(light.typing.pauses, 2, 4),
-        "dark_speech": SpeechFeatures::new(dark.typing.pauses, 2, 2),
+        "light_speech": light_speech, "dark_speech": dark_speech,
         "dark_typing": dark.typing, "light_typing": light.typing,
+        "recommended_mode": recommendation,
         "canonical": home_url, "page_type": "website",
         "page_title": SITE_TITLE, "description": HOME_DESCRIPTION, "language": "en",
         "structured": script_json(&json!({"@context":"https://schema.org","@graph":[website_schema(), home_page]}))?
@@ -479,6 +495,16 @@ mod tests {
         let encoded = script_json(&original).unwrap();
         assert!(!encoded.contains('<'));
         assert_eq!(serde_json::from_str::<Value>(&encoded).unwrap(), original);
+    }
+    #[test]
+    fn recommendation_uses_both_model_totals() {
+        let light = (20, 107);
+        for dark in [(14, 63), (20, 63), (14, 107)] {
+            assert_eq!(recommended_mode(light, dark), "dark");
+        }
+        for dark in [(20, 107), (14, 108), (21, 63), (21, 108)] {
+            assert_eq!(recommended_mode(light, dark), "light");
+        }
     }
     #[test]
     fn homepage_displays_its_words_without_articles() {

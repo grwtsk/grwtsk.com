@@ -74,7 +74,6 @@ function temporary(t) {
 }
 
 function checkHomepage(doc, expectedTraffic = 'The daily count is available on the live site.') {
-  assert.equal(attr(elements(doc, 'html')[0], 'data-default-theme'), undefined);
   const main = elements(doc, 'main')[0];
   assert.equal(attr(main, 'id'), 'main');
   assert.equal(attr(main, 'tabindex'), '-1');
@@ -131,23 +130,39 @@ function checkHomepage(doc, expectedTraffic = 'The daily count is available on t
   assert.match(text(sections[1]), /Memento mori/i);
   assert.match(text(sections[2]), /SCA14/);
   assert.match(text(sections[6]), /direct observation/i);
-  const settings = select(main, el => attr(el, 'id') === 'reading-settings')[0];
-  assert.ok(settings && attr(settings, 'popover') !== undefined);
-  for (const id of ['reading-choice', 'appearance-choice', 'text-size-choice', 'spacing-choice', 'measure-choice']) {
-    const control = elements(main, 'select').find(el => attr(el, 'id') === id);
-    assert.ok(control);
-    assert.ok(elements(main, 'label').some(label => attr(label, 'for') === id));
-  }
+  assert.equal(elements(main, 'select').length, 0, 'reader preferences belong in the footer dialog');
+  assert.equal(elements(main, 'button').length, 0, 'the main reading has no duplicate settings trigger');
   assert.equal(elements(main, 'article').length, 0);
   const details = select(main, el => attr(el, 'class') === 'reading-details')[0];
   const footer = elements(doc, 'footer')[0];
-  const button = elements(footer, 'button')[0];
-  assert.equal(attr(button, 'class'), 'footer-logo');
-  assert.match(attr(button, 'aria-label'), /appearance/i);
-  assert.doesNotMatch(attr(button, 'aria-label'), /traffic|analytics/i);
-  for (const name of ['title', 'aria-describedby', 'aria-expanded', 'aria-controls']) {
-    assert.equal(attr(button, name), undefined);
+  const [settings] = elements(footer, 'dialog');
+  assert.equal(elements(doc, 'dialog').length, 1);
+  assert.equal(attr(settings, 'id'), 'reading-settings');
+  assert.equal(attr(settings, 'open'), undefined, 'the settings start closed');
+  const title = select(settings, el => attr(el, 'id') === attr(settings, 'aria-labelledby'))[0];
+  assert.match(text(title), /reading settings/i);
+  const controls = elements(settings, 'select');
+  assert.deepEqual(controls.map(el => attr(el, 'id')),
+    ['reading-choice', 'text-size-choice', 'spacing-choice', 'measure-choice']);
+  assert.equal(elements(doc, 'select').length, controls.length);
+  for (const control of controls) {
+    assert.ok(elements(settings, 'label').some(label => attr(label, 'for') === attr(control, 'id')));
   }
+  const options = elements(controls[0], 'option');
+  assert.deepEqual(options.map(option => attr(option, 'value')), ['system', 'light', 'dark']);
+  assert.deepEqual(options.map(text), ['Automatic', 'Light', 'Dark']);
+  const explanationId = attr(controls[0], 'aria-describedby');
+  const explanation = select(settings, el => attr(el, 'id') === explanationId)[0];
+  assert.match(text(explanation), /light imagery/i);
+  assert.match(text(explanation), /direct testimony/i);
+  const dialogButtons = elements(settings, 'button');
+  assert.equal(elements(doc, 'button').filter(el => !dialogButtons.includes(el)).length, 1);
+  const button = elements(footer, 'button').find(el => attr(el, 'class') === 'footer-logo');
+  assert.equal(attr(button, 'aria-label'), 'Reading settings');
+  assert.equal(attr(button, 'aria-haspopup'), 'dialog');
+  assert.equal(attr(button, 'commandfor'), attr(settings, 'id'));
+  assert.equal(attr(button, 'command'), 'show-modal');
+  assert.equal(attr(button, 'title'), undefined);
   assert.equal(select(footer, el => attr(el, 'role') === 'tooltip').length, 0);
   const traffic = details.childNodes.find(node => node.tagName);
   assert.equal(traffic.tagName, 'dl');

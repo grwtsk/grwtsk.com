@@ -170,11 +170,13 @@ date. If a snapshot is unavailable, the page labels the count unavailable.
 1. Confirm the merged commit and successful CI build.
 2. Confirm the host deployed **that commit or artifact**, not an older
    build. Inspect its deployment ID, build result and routing.
-3. Open the [homepage](https://grwtsk.com/). Use **Heading wording** to select each
-   reading. Change appearance with **Reading settings** and the logo. Check that both
-   wordings work with each appearance and that print preview retains the selected
-   heading. Check the standard one-inch heading and half-inch logo, then try the
-   text size, spacing and line length controls. Follow the contents link to the
+3. Open the [homepage](https://grwtsk.com/). Activate the half-inch footer logo
+   to open **Reading settings**. Try each reading mode. Light should show light
+   imagery on a light background and Dark should show direct testimony on a dark
+   background. Automatic should select the recommended reading. Confirm that
+   print preview preserves the chosen heading. Check the standard one-inch
+   heading, then try text size, spacing and line length. Dismiss the dialog
+   with the keyboard and check that focus returns to the logo. Follow the contents link to the
    comparison and check the speech and keyboard tables. At the end of the reading,
    verify the traffic count, date, counting method, tracking and copyright.
 4. Compare the public HTML with the tested build. The contents of

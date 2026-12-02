@@ -2,18 +2,23 @@
   (() => {
     const root = document.documentElement;
     const preferences = [
-      { id: 'appearance-choice', attribute: 'theme', key: 'grwtsk-theme', values: ['system', 'light', 'dark'] },
-      { id: 'reading-choice', attribute: 'reading', key: 'grwtsk-reading', values: ['light', 'dark'] },
+      { id: 'reading-choice', attribute: 'reading', key: 'grwtsk-mode', values: ['system', 'light', 'dark'] },
       { id: 'text-size-choice', attribute: 'textSize', key: 'grwtsk-text-size', values: ['standard', 'large', 'extra-large'] },
       { id: 'spacing-choice', attribute: 'spacing', key: 'grwtsk-spacing', values: ['standard', 'relaxed'] },
       { id: 'measure-choice', attribute: 'measure', key: 'grwtsk-measure', values: ['standard', 'narrow', 'wide'] }
     ];
-    const appearance = preferences[0];
+    // Preserve the last explicit wording choice when combining the old controls.
+    try {
+      if (localStorage.getItem('grwtsk-mode') === null) {
+        const prior = [localStorage.getItem('grwtsk-reading'), localStorage.getItem('grwtsk-theme')]
+          .find(value => value === 'light' || value === 'dark');
+        if (prior) localStorage.setItem('grwtsk-mode', prior);
+      }
+    } catch {}
 
     function apply(preference, value) {
       const selected = preference.values.includes(value) ? value : preference.values[0];
-      if (preference === appearance && selected === 'system') delete root.dataset.theme;
-      else root.dataset[preference.attribute] = selected;
+      root.dataset[preference.attribute] = selected;
       return selected;
     }
 
@@ -27,20 +32,9 @@
     document.addEventListener('DOMContentLoaded', () => {
       const main = document.querySelector('main');
       const logo = document.querySelector('button.footer-logo');
-      const themeWord = document.querySelector('button.theme-word');
-      const device = matchMedia('(prefers-color-scheme: dark)');
-      const nextAppearance = { system: 'light', light: 'dark', dark: 'system' };
-
-      function updateAppearanceButtons() {
-        const current = root.dataset.theme || 'system';
-        const dark = current === 'dark' || (current === 'system' && device.matches);
-        const visible = dark ? 'Dark appearance' : 'Light appearance';
-        const next = nextAppearance[current];
-        const label = visible + (current === 'system' ? ' (following device).' : '.') +
-          ' Switch to ' + (next === 'system' ? 'device appearance' : next + ' appearance');
-        themeWord.textContent = visible;
-        themeWord.setAttribute('aria-label', label);
-        logo.setAttribute('aria-label', label);
+      const dialog = document.getElementById('reading-settings');
+      if (!('commandForElement' in HTMLButtonElement.prototype)) {
+        logo.addEventListener('click', () => dialog.showModal());
       }
 
       function readingAnchor() {
@@ -48,7 +42,6 @@
         const top = main.getBoundingClientRect().top;
         // Follow the first visible passage when the controls reflow the reading.
         for (const passage of main.querySelectorAll('h1, h2, h3, p, dt, dd, li, summary, tr')) {
-          if (passage.closest('[popover]')) continue;
           const closed = passage.closest('details:not([open])');
           if (closed && passage !== closed.querySelector('summary')) continue;
           const rect = passage.getBoundingClientRect();
@@ -60,17 +53,15 @@
       }
 
       function change(preference, value, save) {
-        const anchor = preference === appearance ? null : readingAnchor();
+        const anchor = readingAnchor();
         const selected = apply(preference, value);
         document.getElementById(preference.id).value = selected;
         if (anchor && anchor.passage.getClientRects().length) {
           main.scrollTop += anchor.passage.getBoundingClientRect().top - anchor.top;
         }
-        if (preference === appearance) updateAppearanceButtons();
         if (save) {
           try {
-            if (selected === preference.values[0]) localStorage.removeItem(preference.key);
-            else localStorage.setItem(preference.key, selected);
+            localStorage.setItem(preference.key, selected);
           } catch {}
         }
       }
@@ -80,14 +71,6 @@
         control.value = root.dataset[preference.attribute] || preference.values[0];
         control.addEventListener('change', () => change(preference, control.value, true));
       }
-      function cycleAppearance() {
-        change(appearance, nextAppearance[root.dataset.theme || 'system'], true);
-      }
-      logo.addEventListener('click', cycleAppearance);
-      themeWord.addEventListener('click', cycleAppearance);
-      device.addEventListener('change', updateAppearanceButtons);
-      updateAppearanceButtons();
-
       window.addEventListener('storage', event => {
         for (const preference of preferences) {
           if (event.key === null || event.key === preference.key) {

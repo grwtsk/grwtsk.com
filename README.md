@@ -44,13 +44,14 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 
 ## How the site behaves
 
-- The **Heading wording** menu selects **Light imagery** or **Direct testimony**.
-  Light imagery is the initial reading. Print preserves the selected wording.
-  The primary heading uses one-inch serif type at the standard text size.
-- **Reading settings**, available beside the heading and in the footer, changes
-  appearance, text size, spacing and line length. Appearance initially follows
-  the device. The half-inch footer logo cycles through light, dark and device
-  appearance. With JavaScript enabled, the site remembers each preference.
+- Select the half-inch footer logo to open **Reading settings**. This dialog
+  holds the reading mode, text size, spacing and line length controls. Light
+  pairs light imagery with a light background. Dark pairs direct testimony
+  with a dark background. Print preserves the selected wording.
+- The initial **Automatic** setting currently selects direct testimony. It has
+  fewer counted speech features (14 versus 20) and fewer modeled keyboard
+  points (63 versus 107). Individual effort depends on the reader. The primary
+  heading uses one-inch serif type at standard size.
 - A contents list links to seven sections, including Orthodox reflection,
   the movement disorder, anatomy, comprehension, the comparison and its sources.
   Readers can open optional detail. The comparison tables give an illustrative

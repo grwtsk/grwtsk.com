@@ -4,7 +4,7 @@
 {%- macro external_link(url, label) -%}
   <a href="{{ url }}" target="_blank" rel="external noopener noreferrer">{{ label }} (external link, opens in a new window)</a>
 {%- endmacro %}
-<html lang="{{ language }}">
+<html lang="{{ language }}"{% if page_type == "website" %} data-recommended-mode="{{ recommended_mode }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

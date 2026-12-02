@@ -158,9 +158,9 @@ async function verifyNavigation(page) {
   assert.equal(new URL(page.url()).hash, '#primary-header');
   await popup.close();
 }
-async function verifyLogoHalo(page, spriteUrl, darkPage, label) {
+async function sampleLogo(page, spriteUrl, darkPage) {
   const screenshot = await page.locator('.footer-logo').screenshot({ scale: 'css' });
-  const samples = await page.evaluate(async ({ png, spriteUrl, darkPage }) => {
+  return page.evaluate(async ({ png, spriteUrl, darkPage }) => {
     const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
     const painted = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
     const { width, height } = painted;
@@ -185,6 +185,16 @@ async function verifyLogoHalo(page, spriteUrl, darkPage, label) {
     context.drawImage(sprite, darkPage ? 0 : -width, 0, 2 * width, height);
     return { actual, expected: sample() };
   }, { png: screenshot.toString('base64'), spriteUrl, darkPage });
+}
+async function verifyLogoHalo(page, spriteUrl, darkPage, label) {
+  // A touch on the settings launcher briefly paints the native tap highlight
+  // over the sprite after the dialog closes. Compare its resting appearance.
+  const until = Date.now() + 1_000;
+  let samples;
+  do {
+    samples = await sampleLogo(page, spriteUrl, darkPage);
+    if (samples.actual.every((value, i) => Math.abs(value - samples.expected[i]) <= 2)) break;
+  } while (Date.now() < until);
   for (const [i, part] of ['left rim', 'opaque crescent', 'center', 'right rim'].entries()) {
     near(samples.actual[i], samples.expected[i], label + ' ' + part + ' with a 13% halo', 2);
   }
@@ -207,7 +217,6 @@ async function verifyEffortLayout(page, minSize) {
     }
     const elements = main.querySelectorAll('h2, h3, p, summary, th, td, dt, dd');
     return Array.from(elements).filter(element => {
-      if (element.closest('[popover]')) return false;
       const closed = element.closest('details:not([open])');
       return (!closed || element === closed.querySelector('summary')) && element.getBoundingClientRect().height > 0;
     }).map(element => {
@@ -255,79 +264,121 @@ async function verifyAppearance(page, spriteUrl, dark, label) {
   await verifyEffortLayout(page, 16);
   if (!footer.print) await verifyLogoHalo(page, spriteUrl, dark, label);
 }
-async function verifyThemeCycle(page, spriteUrl, config) {
-  const logo = page.locator('.footer-logo');
-  const settings = page.getByRole('dialog', { name: 'Reading settings' });
-  const trigger = page.getByRole('main').getByRole('button', { name: 'Reading settings' });
-  const footerTrigger = page.getByRole('contentinfo').getByRole('button', { name: 'Reading settings' });
-  const wording = page.locator('#reading-choice');
-  const activate = control => config.width <= 560 ? control.tap() : control.click();
+async function verifyReadingSettings(page, spriteUrl, config) {
+  const logo = page.getByRole('contentinfo').getByRole('button', { name: 'Reading settings', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Reading settings', exact: true });
+  const wording = dialog.locator('#reading-choice');
+  const done = dialog.getByRole('button', { name: 'Done', exact: true });
+  const open = () => config.width <= 560 ? logo.tap() : logo.click();
   const verify = (dark, state) => verifyAppearance(page, spriteUrl, dark, config.name + ' ' + state);
-  assert.equal(await wording.inputValue(), 'light');
-  await verifyHomepageReading(page, false);
-  await verify(config.dark, 'device appearance');
+
+  assert.ok(await dialog.isHidden());
+  await verifyHomepageReading(page, true);
+  await verify(true, 'recommended reading on first visit');
   await page.getByRole('main').evaluate(main => { main.scrollTop = 0; });
   await page.screenshot({ path: join(output, config.name + '-home.png') });
 
-  await wording.selectOption('dark');
-  await verifyHomepageReading(page, true);
-  await verify(config.dark, 'wording change preserves appearance');
-  await activate(trigger);
-  assert.ok(await settings.isVisible());
-  await settings.locator('#appearance-choice').selectOption('dark');
-  await settings.locator('#text-size-choice').selectOption('large');
-  await settings.locator('#spacing-choice').selectOption('relaxed');
-  await settings.locator('#measure-choice').selectOption('narrow');
-  await settings.getByRole('button', { name: 'Done' }).click();
-  assert.ok(await settings.isHidden());
+  await logo.press('Enter');
+  assert.ok(await dialog.evaluate(el => el.matches(':modal')));
+  assert.ok(await wording.evaluate(el => el === document.activeElement));
+  assert.equal(await wording.inputValue(), 'system');
+  await page.locator('h1').evaluate(heading => heading.focus());
+  assert.ok(await dialog.evaluate(el => el.contains(document.activeElement)),
+    'background content cannot take focus while the settings are modal');
+  await wording.focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await dialog.evaluate(el => el.contains(document.activeElement)));
+  await page.keyboard.press('Escape');
+  assert.ok(await dialog.isHidden());
+  assert.ok(await logo.evaluate(el => el === document.activeElement), 'Escape restores focus to the logo');
+
+  await open();
+  await wording.selectOption('light');
+  await dialog.locator('#text-size-choice').selectOption('large');
+  await dialog.locator('#spacing-choice').selectOption('relaxed');
+  await dialog.locator('#measure-choice').selectOption('narrow');
+  await done.click();
+  assert.ok(await dialog.isHidden());
+  await verifyHomepageReading(page, false);
+  await verify(false, 'light imagery and light colors');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await verify(false, 'explicit light reading on a dark device');
   await page.reload();
-  assert.equal(await wording.inputValue(), 'dark');
+
   await page.locator('#comparison').evaluate(heading => {
     heading.scrollIntoView({ block: 'start' });
     const main = heading.closest('main');
     main.scrollTop += heading.getBoundingClientRect().top - main.getBoundingClientRect().top + 4;
   });
   const comparisonTop = (await page.locator('#comparison').boundingBox()).y;
-  await activate(footerTrigger);
-  for (const [id, expected] of [['appearance-choice', 'dark'], ['text-size-choice', 'large'],
+  await open();
+  for (const [id, expected] of [['reading-choice', 'light'], ['text-size-choice', 'large'],
     ['spacing-choice', 'relaxed'], ['measure-choice', 'narrow']]) {
-    assert.equal(await settings.locator('#' + id).inputValue(), expected);
+    assert.equal(await dialog.locator('#' + id).inputValue(), expected);
   }
-  await settings.locator('#text-size-choice').selectOption('extra-large');
-  await settings.locator('#measure-choice').selectOption('wide');
-  await settings.getByRole('button', { name: 'Done' }).press('Enter');
+  await dialog.locator('#text-size-choice').selectOption('extra-large');
+  await dialog.locator('#measure-choice').selectOption('wide');
+  await done.press('Enter');
   near((await page.locator('#comparison').boundingBox()).y, comparisonTop, 'reading position after reflow', 2);
   await verifyEffortLayout(page, 16);
-  await verify(true, 'explicit dark retains direct testimony');
-  await page.emulateMedia({ media: 'print', colorScheme: 'light' });
-  await verifyHomepageReading(page, true);
-  assert.ok(await settings.isHidden());
-  await verify(false, 'print palette');
-  await page.emulateMedia({ media: 'screen', colorScheme: 'light' });
-  assert.ok(await wording.isVisible());
-  await activate(footerTrigger);
-  await settings.locator('#text-size-choice').selectOption('standard');
-  await settings.locator('#measure-choice').selectOption('standard');
-  await settings.locator('#spacing-choice').selectOption('standard');
-  await settings.getByRole('button', { name: 'Done' }).click();
 
-  // From explicit dark, the logo cycles through device, light and dark.
-  await logo.press('Enter');
-  await verify(false, 'device appearance on light system');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await verify(true, 'device appearance follows operating system');
-  await page.locator('button.theme-word').press('Enter');
-  await verify(false, 'top word sets light appearance on dark system');
-  assert.equal(await wording.inputValue(), 'dark');
   await logo.press('Space');
-  await verify(true, 'dark override');
+  await wording.selectOption('dark');
+  await dialog.locator('#text-size-choice').selectOption('standard');
+  await dialog.locator('#measure-choice').selectOption('standard');
+  await dialog.locator('#spacing-choice').selectOption('standard');
+  await done.press('Enter');
+  assert.ok(await logo.evaluate(el => el === document.activeElement), 'Done restores focus to the logo');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await verifyHomepageReading(page, true);
+  await verify(true, 'direct testimony and dark colors on a light device');
+  await page.emulateMedia({ media: 'print' });
+  await verifyHomepageReading(page, true);
+  assert.ok(await dialog.isHidden());
+  await verify(false, 'print palette');
+  await page.emulateMedia({ media: 'screen' });
+
+  await open();
+  await wording.selectOption('system');
+  await done.click();
+  await page.reload();
+  await verifyHomepageReading(page, true);
+  await verify(true, 'return to recommended reading on a light device');
+  await open();
+  assert.equal(await wording.inputValue(), 'system');
   await wording.selectOption('light');
-  await verifyHomepageReading(page, false);
+  await done.click();
   await page.emulateMedia({ media: 'print' });
   await verifyHomepageReading(page, false);
   await page.emulateMedia({ media: 'screen', colorScheme: config.dark ? 'dark' : 'light' });
-  await logo.press('Enter');
-  assert.doesNotMatch(await logo.getAttribute('aria-label'), /traffic|analytics/i);
+}
+
+async function verifySavedReadingMigration(browser) {
+  const page = await browser.newPage();
+  await page.route('https://**/*', route => route.abort());
+  await page.goto(origin);
+  const logo = page.getByRole('button', { name: 'Reading settings', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Reading settings', exact: true });
+  const wording = dialog.locator('#reading-choice');
+  for (const [oldSettings, expected] of [
+    [{ 'grwtsk-reading': 'light', 'grwtsk-theme': 'dark' }, 'light'],
+    [{ 'grwtsk-theme': 'light' }, 'light'],
+    [{ 'grwtsk-mode': 'system', 'grwtsk-reading': 'light' }, 'system']
+  ]) {
+    await page.evaluate(settings => {
+      localStorage.clear();
+      for (const [key, value] of Object.entries(settings)) localStorage.setItem(key, value);
+    }, oldSettings);
+    await page.reload();
+    await logo.click();
+    assert.equal(await wording.inputValue(), expected);
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    const light = expected === 'light';
+    assert.equal(await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor),
+      light ? 'rgb(255, 255, 255)' : 'rgb(21, 21, 21)');
+    assert.ok(await page.locator(light ? 'h1 .light-copy' : 'h1 .dark-copy').isVisible());
+  }
+  await page.close();
 }
 
 async function validateHomepage(page, home, config) {
@@ -373,14 +424,15 @@ async function validateHomepage(page, home, config) {
   assert.match(new URL(sprite.url).pathname, /\.webp$/i);
   assert.equal(sprite.width, 423);
   assert.equal(sprite.height, 212);
-  assert.equal(sprite.position, config.dark ? '0%' : '100%', 'logo contrasts with device appearance');
+  assert.equal(sprite.position, '0%', 'the light logo frame contrasts with the recommended dark reading');
   assert.equal(sprite.verticalPosition, '50%');
   assert.equal(sprite.size, '200%');
-  await verifyThemeCycle(page, sprite.url, config);
+  await verifyReadingSettings(page, sprite.url, config);
   await button.focus();
   assert.equal(await page.getByRole('tooltip', { includeHidden: true }).count(), 0);
   await page.keyboard.press('Tab');
-  assert.ok(await page.locator('footer :focus').count(), 'footer controls are adjacent in keyboard order');
+  assert.ok(await page.locator('footer > a').evaluate(el => el === document.activeElement),
+    'Tab moves directly from the logo to the repository link');
 
   await page.getByRole('main').evaluate(main => { main.scrollTop = main.scrollHeight; });
   const scrolled = await inspect(page);
@@ -402,15 +454,22 @@ try {
   for (const colorScheme of ['light', 'dark']) {
     await scriptless.emulateMedia({ colorScheme });
     await scriptless.goto(origin + '/');
-    await verifyHomepageReading(scriptless, false);
+    await verifyHomepageReading(scriptless, true);
     assert.equal(await scriptless.locator('body').evaluate(el => getComputedStyle(el).backgroundColor),
-      colorScheme === 'dark' ? 'rgb(21, 21, 21)' : 'rgb(255, 255, 255)', 'device palette renders without JavaScript');
+      'rgb(21, 21, 21)', 'the recommended reading and palette work without JavaScript');
   }
-  await scriptless.locator('#reading-choice').selectOption('dark');
-  await verifyHomepageReading(scriptless, true);
-  await scriptless.emulateMedia({ media: 'print', colorScheme: 'light' });
-  await verifyHomepageReading(scriptless, true);
+  await scriptless.getByRole('button', { name: 'Reading settings', exact: true }).press('Enter');
+  const dialog = scriptless.getByRole('dialog', { name: 'Reading settings', exact: true });
+  assert.ok(await dialog.evaluate(el => el.matches(':modal')));
+  await dialog.locator('#reading-choice').selectOption('light');
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  assert.ok(await dialog.isHidden());
+  await verifyHomepageReading(scriptless, false);
+  assert.equal(await scriptless.locator('body').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');
+  await scriptless.emulateMedia({ media: 'print', colorScheme: 'dark' });
+  await verifyHomepageReading(scriptless, false);
   await scriptless.close();
+  await verifySavedReadingMigration(browser);
   const openPage = await browser.newPage();
   await openPage.route('https://**/*', route => route.abort());
   await openPage.clock.install();

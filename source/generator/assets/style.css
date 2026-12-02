@@ -80,16 +80,8 @@
 .home-reading :is(th, td):last-child { padding-inline-end: 0; }
 .home-reading thead th { border-color: var(--ink); }
 
-.reading-preferences {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .5em .65em;
-  margin-block: 1em;
-}
-.reading-preferences label { font-weight: bold; }
 .homepage :is(button, select):not(.footer-logo) {
-  min-height: 2.5em;
+  min-height: max(44px, 2.5em);
   max-width: 100%;
   padding: .35em .6em;
   border: 1px solid currentColor;
@@ -101,18 +93,25 @@
 }
 #reading-settings {
   box-sizing: border-box;
-  width: min(24rem, calc(100% - 2rem));
+  width: min(27rem, calc(100% - 2rem));
+  max-width: calc(100% - 2rem);
   max-height: calc(100dvh - 2rem);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 1.25em;
+  padding: 1.25rem;
   border: 1px solid var(--ink);
   border-radius: .3em;
   background: var(--paper);
   color: var(--ink);
   font: var(--reading-size, 1rem)/1.5 Georgia, 'Times New Roman', serif;
 }
-#reading-settings::backdrop { background: rgb(0 0 0 / 20%); }
+#reading-settings::backdrop { background: rgb(0 0 0 / 50%); }
+#reading-settings h2 { margin: 0 0 .8em; font-size: 1.5em; line-height: 1.15; }
+.mode-label { display: block; margin-bottom: .3em; font-weight: bold; }
+#reading-choice { width: 100%; }
+#recommended-reading { margin: .5em 0 1.25em; color: var(--muted); }
+#reading-settings form { margin: 1.25em 0 0; text-align: end; }
+#reading-settings form button { padding-inline: 1.25em; color: var(--paper); background: var(--ink); }
 .setting-fields {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -129,12 +128,27 @@
 .reading-details p { margin: 0; }
 .traffic dt { color: var(--ink); }
 
-/* Native selects also control the page when scripting is unavailable. */
-.dark-copy { display: none; }
-:root[data-reading="dark"] .light-copy,
-:root:not(.has-reader-script):has(#reading-choice option[value="dark"]:checked) .light-copy { display: none; }
-:root[data-reading="dark"] .dark-copy,
-:root:not(.has-reader-script):has(#reading-choice option[value="dark"]:checked) .dark-copy { display: revert; }
+/* In automatic mode the generated recommendation selects both words and palette.
+   With scripting disabled native selections still take precedence. */
+:root, :root[data-reading="light"],
+:root:not(.has-reader-script):has(#reading-choice option[value="light"]:checked) {
+  --reading-scheme: light;
+  --screen-logo-frame: right;
+  --light-copy-display: initial;
+  --dark-copy-display: none;
+}
+:root:where([data-recommended-mode="dark"]), :root[data-reading="dark"],
+:root:not(.has-reader-script):has(#reading-choice option[value="dark"]:checked) {
+  --reading-scheme: dark;
+  --screen-logo-frame: left;
+  --light-copy-display: none;
+  --dark-copy-display: initial;
+}
+.light-copy { display: var(--light-copy-display, revert); }
+.dark-copy { display: var(--dark-copy-display, revert); }
+@media screen {
+  :root { color-scheme: var(--reading-scheme); --logo-frame: var(--screen-logo-frame); }
+}
 :root[data-text-size="large"],
 :root:not(.has-reader-script):has(#text-size-choice option[value="large"]:checked) {
   --reading-size: 1.25rem;
@@ -156,26 +170,10 @@
 :root[data-measure="wide"],
 :root:not(.has-reader-script):has(#measure-choice option[value="wide"]:checked) { --reading-measure: 88ch; }
 
-@media screen and (prefers-color-scheme: dark) {
-  :root { --logo-frame: left; }
-}
-@media screen {
-  :root[data-theme="light"],
-  :root:not(.has-reader-script):has(#appearance-choice option[value="light"]:checked) {
-    color-scheme: light;
-    --logo-frame: right;
-  }
-  :root[data-theme="dark"],
-  :root:not(.has-reader-script):has(#appearance-choice option[value="dark"]:checked) {
-    color-scheme: dark;
-    --logo-frame: left;
-  }
-}
-
 .homepage footer {
   width: 100%;
   display: grid;
-  grid-template-columns: calc(.5in + 16px) minmax(0, 1fr) auto;
+  grid-template-columns: calc(.5in + 16px) minmax(0, 1fr);
   align-items: center;
   gap: .25em 16px;
   margin-top: 0;
@@ -188,7 +186,6 @@
 }
 .logo-control { position: relative; justify-self: center; }
 .homepage footer > a { justify-self: end; padding-block: .25em; }
-.footer-settings { justify-self: start; }
 .logo-control::before {
   content: "";
   position: absolute;
@@ -199,7 +196,7 @@
   pointer-events: none;
   print-color-adjust: exact;
 }
-.footer-logo, :root:not(.has-reader-script) .logo-control::after {
+.footer-logo {
   position: relative;
   display: block;
   width: .5in;
@@ -209,27 +206,21 @@
   background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") var(--logo-frame, right) center / 200% auto no-repeat;
 }
 .footer-logo { cursor: pointer; }
-:root:not(.has-reader-script) :is(.footer-logo, .theme-word) { display: none; }
-:root:not(.has-reader-script) .logo-control::after { content: ""; }
-
 @media (max-width: 560px) {
   .homepage { --footer-gutter: 20px; }
   .homepage main { padding-inline: 20px; }
   .homepage footer {
-    grid-template-columns: calc(.5in + 16px) minmax(0, 1fr);
     padding-block: .5em max(.5em, env(safe-area-inset-bottom));
   }
-  .logo-control { grid-row: span 2; }
-  .homepage footer > a { grid-column: 2; justify-self: start; }
 }
 @media print {
   .homepage { display: block; height: auto; }
   .homepage main { display: block; overflow: visible; padding: 0; }
   .home-reading { max-width: none; }
-  .reading-preferences, #reading-settings, .footer-settings { display: none; }
+  #reading-settings, #reading-settings::backdrop { display: none; }
   .homepage footer { grid-template-columns: auto 1fr; margin-top: 2rem; padding-inline: 0; box-shadow: none; }
   .homepage footer > a { grid-column: 2; justify-self: end; }
   .home-reading :is(h1, h2, h3, h4, caption, summary) { break-after: avoid; }
   .home-reading details::details-content { content-visibility: visible; }
-  .footer-logo, .logo-control::after { print-color-adjust: exact; }
+  .footer-logo { print-color-adjust: exact; }
 }

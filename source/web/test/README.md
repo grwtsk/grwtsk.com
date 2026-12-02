@@ -47,10 +47,10 @@ obligation: inspect actual public HTML after deployment using the
 [layout.browser.mjs](layout.browser.mjs) checks the built static distribution,
 not a copy of the initial HTML. Chromium evaluates computed styles and
 geometry of the served page at desktop, mobile and narrow widths. It checks
-the accessible primary heading for each wording, the contents and comparison
-tables, wording and appearance controls, persisted reading settings and
-the selected wording in print. It also checks the native controls with
-JavaScript disabled. Each density uses the same supplied WebP. The browser
+the accessible primary heading and matching appearance for each reading,
+the contents and comparison tables, the settings dialog opened by the footer
+logo, saved preferences and the selected wording in print. It also checks
+the automatic reading with JavaScript disabled. Each density uses the same supplied WebP. The browser
 checks the logo’s theme frames, the footer and visibility of the traffic text.
 It saves viewport screenshots as CI
 artifacts, not as checked-in historical layouts. Assertions are based on
