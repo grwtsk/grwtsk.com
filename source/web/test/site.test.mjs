@@ -67,7 +67,34 @@ function temporary(t) {
   return dir;
 }
 
-test('latest full article, deterministic archive, responses and stable canonical paths', t => {
+function checkHomepage(doc) {
+  const main = elements(doc, 'main')[0];
+  const heading = elements(main, 'h1');
+  const words = 'A doctor tried to kill me. I bled so.';
+  assert.equal(heading.length, 1);
+  assert.equal(text(heading[0]).trim(), words);
+  assert.equal(text(main).trim(), words);
+  assert.equal(elements(main, 'article').length, 0);
+  assert.equal(elements(main, 'nav').length, 0);
+  const footer = elements(doc, 'footer')[0];
+  assert.equal(elements(footer, 'svg').length, 1);
+  assert.match(text(footer), /© \d{4} \S/);
+  assert.equal(text(elements(footer, 'a')[0]), 'grwtsk/math');
+  assert.deepEqual(hrefs(footer), ['https://github.com/grwtsk/math']);
+  const graph = JSON.parse(text(analyticsScripts(doc).structured))['@graph'];
+  assert.ok(graph.some(entry => entry['@type'] === 'WebSite'));
+  const page = graph.find(entry => entry['@id'] === 'https://grwtsk.com/');
+  assert.equal(page['@type'], 'WebPage');
+  assert.equal(page.description, words);
+  assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'name') === 'description'), 'content'), words);
+  assert.equal(page.mainEntity, undefined);
+  assert.equal(page.hasPart, undefined);
+  assert.ok(!graph.some(entry => entry['@type'] === 'Article'));
+  assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'property') === 'og:type'), 'content'), 'website');
+  assert.equal(attr(elements(doc, 'link').find(node => attr(node, 'rel') === 'canonical'), 'href'), 'https://grwtsk.com/');
+}
+
+test('word-only homepage, complete article permalinks and response metadata', t => {
   const dir = temporary(t), data = join(dir, 'data', 'articles'), out = join(dir, 'site');
   mkdirSync(join(dir, 'data', 'organizations'), { recursive: true });
   writeFileSync(join(dir, 'data', 'organizations', 'example.json'), '{"organization":"Synthetic test resource"}\n');
@@ -88,21 +115,23 @@ test('latest full article, deterministic archive, responses and stable canonical
   assert.doesNotMatch(home, /Synthetic test (resource|evidence)/);
   const page = readFileSync(join(out, 'articles/newer/index.html'), 'utf8');
   const homeDoc = parse(home), articleDoc = parse(page);
-  const full = elements(homeDoc, 'article')[0];
-  assert.equal(elements(homeDoc, 'h1').length, 1);
-  assert.equal(text(elements(homeDoc, 'h1')[0]), 'Newest </script><script>alert(1)</script>');
+  checkHomepage(homeDoc);
+  assert.doesNotMatch(home, /Newest|Full article text|articles\/older|articles\/newer/);
+  const full = elements(articleDoc, 'article')[0];
+  assert.equal(elements(articleDoc, 'h1').length, 1);
+  assert.equal(text(elements(full, 'h1')[0]), 'Newest </script><script>alert(1)</script>');
+  const older = parse(readFileSync(join(out, 'articles/older/index.html'), 'utf8'));
+  assert.equal(text(elements(older, 'h1')[0]), 'older');
+  assert.equal(articleSchema(older).dateCreated, '2026-11-24T00:00:00Z');
   assert.ok(text(full).includes('Full article text.'));
   assert.equal(elements(full, 'table').length, 1);
-  const archive = elements(homeDoc, 'nav')[0];
-  assert.ok(text(archive).includes('Past articles'));
-  assert.deepEqual(hrefs(archive), ['/articles/older/']);
   const repoResponse = 'https://github.com/grwtsk/grwtsk.com/blob/main/source/data/articles/newer/in/agency.md';
   assert.ok(hrefs(full).includes(repoResponse));
-  assert.ok(hrefs(articleDoc).includes(repoResponse));
   assert.ok(hrefs(articleDoc).includes('https://example.org/record'));
   assert.ok(elements(articleDoc, 'dd').some(dd => text(dd) === 'Sent'));
   assert.equal(elements(articleDoc, 'nav').length, 0);
-  const schema = articleSchema(homeDoc);
+  const schema = articleSchema(articleDoc);
+  assert.equal(schema.dateCreated, '2026-11-24T01:21:26-08:00');
   assert.equal(schema.headline, 'Newest </script><script>alert(1)</script>');
   assert.equal(schema.url, 'https://grwtsk.com/articles/newer/');
   assert.equal(schema.subjectOf[0].url, repoResponse);
@@ -116,19 +145,13 @@ test('latest full article, deterministic archive, responses and stable canonical
   assert.equal(attr(full, 'data-slug'), 'newer');
   assert.equal(attr(elements(full, 'data')[0], 'value'), 'sent');
   assert.equal(text(elements(full, 'data')[0]), 'Sent');
-  const graph = JSON.parse(text(analyticsScripts(homeDoc).structured))['@graph'];
-  const homePage = graph.find(x => x['@id'] === 'https://grwtsk.com/');
-  assert.equal(homePage.mainEntity['@id'], schema['@id']);
-  assert.equal(homePage.hasPart.mainEntity.numberOfItems, 1);
-  assert.equal(homePage.hasPart.mainEntity.itemListElement[0].item.url, 'https://grwtsk.com/articles/older/');
-  assert.ok(graph.some(x => x['@type'] === 'WebSite'));
-  assert.ok(graph.some(x => x['@type'] === 'WebPage' && x['@id'] === schema.url));
-  assert.equal(text(elements(homeDoc, 'title')[0]), 'Correspondence log');
-  assert.equal(attr(elements(homeDoc, 'meta').find(x => attr(x, 'property') === 'og:type'), 'content'), 'website');
   assert.equal(attr(elements(articleDoc, 'meta').find(x => attr(x, 'property') === 'og:type'), 'content'), 'article');
   assert.ok(!elements(articleDoc, 'meta').some(x => attr(x, 'property') === 'article:published_time'));
   assert.equal(schema.datePublished, undefined);
-  assert.equal(articleSchema(articleDoc)['@id'], schema['@id']);
+  const graph = JSON.parse(text(analyticsScripts(articleDoc).structured))['@graph'];
+  const articlePage = graph.find(entry => entry['@id'] === schema.url);
+  assert.equal(articlePage.mainEntity['@id'], schema['@id']);
+  assert.ok(graph.some(entry => entry['@type'] === 'WebSite'));
   assert.equal(attr(elements(articleDoc, 'link').find(link => attr(link, 'rel') === 'canonical'), 'href'), schema.url);
 });
 
@@ -146,7 +169,7 @@ test('unsent outgoing drafts are ignored and do not alter empty correspondence f
   const page = readFileSync(join(out, 'articles/only/index.html'), 'utf8');
   assert.doesNotMatch(page, /Synthetic unsent draft|Synthetic response-shaped draft|Still unsent/);
   assert.deepEqual(readdirSync(join(out, 'articles/only')), ['index.html']);
-  const doc = parse(home);
+  const doc = parse(page);
   const full = elements(doc, 'article')[0];
   assert.equal(attr(full, 'data-status'), 'written');
   assert.equal(attr(elements(full, 'data')[0], 'value'), 'written');
@@ -155,8 +178,8 @@ test('unsent outgoing drafts are ignored and do not alter empty correspondence f
   assert.equal(elements(full, 'time').length, 1);
   assert.equal(attr(elements(full, 'time')[0], 'datetime'), '2026-11-24T00:00:00Z');
   assert.equal(articleSchema(doc).subjectOf, undefined);
-  assert.match(home, /No sends recorded/);
-  assert.match(home, /No responses recorded/);
+  assert.match(page, /No sends recorded/);
+  assert.match(page, /No responses recorded/);
 });
 test('reject raw HTML, dangerous links, invalid dates and inconsistent status before output', t => {
   const dir = temporary(t);
@@ -212,15 +235,7 @@ test('real Vite distribution preserves generated articles and serves only static
   }
 
   const home = await checkPage('/', 'index.html');
-  assert.equal(elements(home, 'article').length, authoredSlugs.length ? 1 : 0);
-  assert.equal(elements(home, 'nav').length, authoredSlugs.length > 1 ? 1 : 0);
-  if (authoredSlugs.length) {
-    const latest = articleSchema(home).url;
-    const latestPath = new URL(latest).pathname;
-    assert.ok(authoredSlugs.some(slug => latestPath === '/articles/' + slug + '/'));
-    const archivePaths = elements(home, 'nav').flatMap(hrefs).sort();
-    assert.deepEqual(archivePaths, authoredSlugs.map(slug => '/articles/' + slug + '/').filter(path => path !== latestPath).sort());
-  }
+  checkHomepage(home);
 
   for (const slug of authoredSlugs) {
     const path = '/articles/' + slug + '/';

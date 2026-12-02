@@ -5,9 +5,9 @@ shared components, not additional public pages.
 
 | File | Intent |
 | --- | --- |
-| [homepage.html](homepage.html) | Newest full article, followed by a conditional archive of older article links; empty-site state |
+| [homepage.html](homepage.html) | Homepage heading and inline SVG in the footer |
 | [article.html](article.html) | One full article at its permanent URL, with a return link |
-| [full-article.html](full-article.html) | Shared timestamp, correspondence definition list, article title, rendered Markdown and response links |
+| [full-article.html](full-article.html) | Timestamp, correspondence definition list, article title, rendered Markdown and response links on each article permalink |
 | [layout.html](layout.html) | Shared HTML document shell, language, title, canonical link, metadata, stylesheet, main landmark and copyright/footer |
 
 MiniJinja embeds these files into the Rust binary using include_str!.
@@ -16,23 +16,19 @@ Do not insert correspondence directly into HTML templates.
 
 ## Where to change a visible element
 
-- Timestamp, status, sends, response display or article markup:
-  full-article.html. Changes apply to both page types.
-- Ordering and archive: generator chronology, then homepage.html for
-  markup. The archive must not render when past articles are absent.
-- Return link: article.html.
-- Document head or footer: layout.html. Keep the site unbranded;
-  footer contains only the copyright and grwtsk/math link.
-- Visual appearance: [assets/style.css](../assets/style.css), not inline
-  styles or extra client scripts.
+- Edit `HOME_WORDS` in the [generator](../src/main.rs) to change the text of the homepage heading.
+- Edit [full-article.html](full-article.html) for an article's timestamp, status, sends, responses and body.
+- The return link lives in [article.html](article.html).
+- The shared footer in [layout.html](layout.html) contains the copyright and grwtsk/math link.
+  The homepage inserts its [SVG logo](../assets/grwtsk.svg) through the `footer_mark` block.
+- The [stylesheet](../assets/style.css) sets the homepage type size, footer position and light and dark logo colors.
 
 ## Semantic and security rules
 
-Use one h1 for the full article. Markdown section headings begin at h2.
-Maintain the article, header, main, nav, footer, definition list, time and data semantics, meaningful
-link text, the correspondence definition list, and canonical URLs. Include
-machine-readable timestamps in datetime attributes. Keep a single source for
-shared markup so the homepage and permalink cannot drift apart.
+Each page has one h1. Markdown section headings within an article begin at h2.
+Keep the main and footer landmarks on both routes. Preserve the article and
+header elements, meaningful link text, the correspondence definition list,
+data elements, machine-readable timestamps and canonical URLs on article pages.
 
 Normal dynamic values must remain escaped by MiniJinja. The two intentional
 safe insertions are the validated C++ renderer output for article HTML and
@@ -48,18 +44,17 @@ After template changes, run the full test suite and preview both routes.
 
 ## Identity and data signals
 
-The rolling homepage keeps the browser title Correspondence log and a
-self-canonical URL. A permalink is independently self-canonical. The
-featured article keeps the same stable permalink + #article identity on
-both pages. The HTML article exposes its slug and normalized status as
-data attributes, and the visible status is a data element. Times have
-RFC 3339 datetime attributes; written, published, modified, send and
-receipt events are not conflated. The JSON-LD graph connects WebSite,
-WebPage, Article, conditional archive ItemList and response Message
-records. Responses are separate works about the article (subjectOf),
-not components of its immutable body. Head metadata and sharing metadata
-derive from the same validated model; no image, publication date or
-sender type is invented. No new search-indexing policy is introduced.
+The homepage keeps the browser title “Correspondence log” and a self-canonical
+URL. Its description uses the homepage wording. Its JSON-LD graph identifies
+the WebSite and WebPage.
+
+Each article has its own self-canonical permalink and a stable `#article`
+identifier. Its graph connects the WebSite, WebPage and Article, with incoming
+responses linked as Message records through `subjectOf`. The HTML article
+exposes its slug and normalized status as data attributes, and the visible
+status is a data element. RFC 3339 datetime attributes distinguish the written,
+published, modified, send and receipt events. Head and sharing metadata derive
+from the same validated model.
 
 ## Analytics
 

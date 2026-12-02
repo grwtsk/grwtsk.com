@@ -6,8 +6,12 @@ by Vite into the production CSS asset.
 
 ## Approved visual contract
 
-The initial public correspondence page is the reference, not a new
-redesign. Preserve its 720px maximum reading column, 48px total desktop
+The homepage uses one-inch Georgia type and keeps the half-inch
+[SVG logo](grwtsk.svg) to the left of its footer text. The main text scrolls
+above the footer on short screens. The logo exchanges its white and charcoal
+fills in dark mode.
+
+Article permalinks retain the original correspondence layout. Preserve the 720px maximum reading column, 48px total desktop
 gutter, 64px top inset, 19px Georgia body at 1.68 line height, 14px stacked
 correspondence metadata, original heading scale and spacing, muted color
 palette and footer. At 560px or narrower use the original 40px total
@@ -17,11 +21,10 @@ the original four lines; semantic changes must not introduce new borders,
 cards or columns. New article types may use the additive table, image,
 blockquote and code styles.
 
-The intention is a quiet, readable, unbranded document: a single article
+The article design uses a single article
 column, serif body text, compact correspondence metadata, responsive line
 length, accessible links, automatic light/dark color schemes and a print
-stylesheet. No logos, decoration, external fonts or client-side theme
-controller are required.
+stylesheet.
 
 Change this file for type size, spacing, widths, borders and contrast.
 Keep focus outlines visible, allow text to wrap, make tables and code

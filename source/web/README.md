@@ -141,10 +141,15 @@ source or static artifact through the host.
 1. Confirm the merged commit and successful CI build.
 2. Confirm the host deployed **that commit or artifact**, not an older
    build. Inspect its deployment ID, build result and routing.
-3. Visit https://grwtsk.com/ in a fresh browser tab. Verify the expected
-   title, full newest letter, status, sends, responses and conditional
-   archive. Open its permanent article path and any newly added links.
-4. Fetch the public HTML independently and inspect the actual content.
+3. Open the [homepage](https://grwtsk.com/) in a fresh browser tab. Its heading
+   reads “A doctor tried to kill me. I bled so.” in one-inch serif type.
+   Check that the half-inch logo stays on the left of the bottom footer with
+   the copyright notice and the working grwtsk/math link. Switch between light
+   and dark mode and check that the logo's dominant color follows the mode.
+4. Open the [original letter at its permalink](https://grwtsk.com/articles/formal-complaint-and-demand-for-independent-investigation/).
+   Compare its title, full text, written timestamp, status, send history and
+   response links with the expected build. Open any newly added links.
+5. Fetch the public HTML independently and inspect the actual content.
    The health endpoint only establishes that a server is responding.
 
 For a terminal check, use:
@@ -153,13 +158,16 @@ For a terminal check, use:
 curl -fsS https://grwtsk.com/healthz
 curl -fsS -H 'Cache-Control: no-cache' https://grwtsk.com/ \
   -o /tmp/grwtsk-homepage.html
-grep -n '<title>\|<h1\|<dt>Status\|<dt>Responses' /tmp/grwtsk-homepage.html
+grep -F '<h1>A doctor tried to kill me. I bled so.</h1>' /tmp/grwtsk-homepage.html
+sed -n '/<footer>/,/<\/footer>/p' /tmp/grwtsk-homepage.html
+curl -fsS -H 'Cache-Control: no-cache' \
+  https://grwtsk.com/articles/formal-complaint-and-demand-for-independent-investigation/ \
+  -o /tmp/grwtsk-letter.html
+grep -E '<h1|<dt>(Status|Send history|Responses):' /tmp/grwtsk-letter.html
 ```
 
-Compare the title and the actual correspondence fields with the expected
-build. For a first article or new response, inspect the permanent article
-URL too. If you still see the old homepage, publication is **not verified**.
-A green deployment status, a certificate or HTTP 200 alone is insufficient.
+For a new letter or response, also check the affected article's permalink.
+If the content differs from the expected build, check the deployed revision and routing.
 
 ## Recover from a problem
 

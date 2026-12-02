@@ -45,3 +45,55 @@ th, td { border: 1px solid var(--rule); padding: .5em; text-align: start; }
   .archive, .return { display: none; }
   h1, h3, h4, h5, h6 { break-after: avoid; }
 }
+
+/* The homepage scrolls within its main landmark, keeping the footer in view
+   even when the statement wraps across several lines. */
+.homepage {
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.homepage main {
+  width: 100%;
+  overflow-y: auto;
+  padding: 2rem max(24px, calc((100% - 720px) / 2));
+  display: flex;
+  flex-direction: column;
+}
+.homepage h1 {
+  margin-block: auto;
+  font: 400 1in/1.08 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+}
+.homepage footer {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0 16px;
+  margin-top: 0;
+  padding-block: 16px max(16px, env(safe-area-inset-bottom));
+  background: var(--paper);
+}
+.footer-logo {
+  width: .5in;
+  height: .5in;
+}
+@media (prefers-color-scheme: dark) {
+  .footer-logo { --logo-ink: #fff; --logo-field: #1e1e1e; }
+}
+@media (max-width: 560px) {
+  .homepage main { padding-inline: 20px; }
+}
+@media (max-width: 400px) {
+  .homepage footer { grid-template-columns: auto 1fr; }
+  .footer-logo { grid-row: span 2; }
+  .homepage footer a { justify-self: start; }
+}
+@media print {
+  .homepage { display: block; height: auto; }
+  .homepage main { display: block; overflow: visible; padding: 0; }
+  .homepage footer { margin-top: 2rem; }
+  .footer-logo { --logo-ink: #1e1e1e; --logo-field: #fff; }
+}

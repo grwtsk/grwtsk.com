@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
@@ -12,6 +12,10 @@ assert.ok(modulePath, 'Set PLAYWRIGHT_MODULE to the installed playwright-core/in
 const { chromium } = await import(pathToFileURL(resolve(modulePath)).href);
 const output = resolve(process.env.LAYOUT_ARTIFACT_DIR ?? '.layout-check');
 mkdirSync(output, { recursive: true });
+const articlesDirectory = new URL('../dist/articles/', import.meta.url);
+const articleFolder = existsSync(articlesDirectory)
+  ? readdirSync(articlesDirectory, { withFileTypes: true }).find(entry => entry.isDirectory())
+  : undefined;
 const server = createStaticServer().listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
@@ -39,7 +43,7 @@ async function inspect(page) {
       const r = element.getBoundingClientRect();
       const css = getComputedStyle(element);
       return {
-        x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom,
+        x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom, right: r.right,
         font: css.fontFamily, size: parseFloat(css.fontSize), line: parseFloat(css.lineHeight),
         top: parseFloat(css.paddingTop), marginTop: parseFloat(css.marginTop),
         marginBottom: parseFloat(css.marginBottom), bottomPadding: parseFloat(css.paddingBottom),
@@ -54,7 +58,7 @@ async function inspect(page) {
       body: capture('body'), main: capture('main'), meta: capture('.entry-meta'),
       title: capture('h1'), intro: capture('.letter-body h1 + p'),
       section: capture('.letter-body h2'), footer: capture('footer'),
-      archive: capture('.archive'), back: capture('.return'),
+      logo: capture('footer svg'), copyright: capture('footer span'), back: capture('.return'),
       rows: metadata.map(row => {
         const rect = row.getBoundingClientRect();
         const dt = row.querySelector('dt'), dd = row.querySelector('dd');
@@ -68,7 +72,7 @@ async function inspect(page) {
     };
   });
 }
-function validate(m, mobile, dark) {
+function validateArticle(m, mobile, dark) {
   const width = mobile ? m.viewport - 40 : Math.min(m.viewport - 48, 720);
   near(m.main.width, width, 'reading column');
   near(m.main.x, (m.viewport - width) / 2, 'centered reading column');
@@ -86,7 +90,8 @@ function validate(m, mobile, dark) {
   near(m.footer.borderTop, 1, 'footer rule');
   assert.equal(m.titleCount, 1);
   assert.ok(m.scrollWidth <= m.viewport + 1, 'page must not horizontally overflow');
-  if (!m.article) return;
+  assert.ok(m.article);
+  assert.equal(m.logo, null);
   near(m.meta.x, m.main.x, 'metadata column');
   near(m.meta.y, m.main.top, 'metadata top');
   near(m.meta.size, 14, 'metadata font size');
@@ -112,6 +117,38 @@ function validate(m, mobile, dark) {
   }
   assert.equal(m.mainEntity, 'https://grwtsk.com/articles/' + m.article + '/#article');
 }
+async function validateHomepage(page, home, dark) {
+  assert.equal(home.titleCount, 1);
+  near(home.title.size, 96, 'one-inch homepage type');
+  assert.match(home.title.font, /(?:^|,\s*)serif(?:\s*,|$)/i);
+  assert.equal(home.article, null);
+  assert.equal(home.canonical, 'https://grwtsk.com/');
+  assert.ok(home.scrollWidth <= home.viewport + 1, 'homepage must fit horizontally');
+  near(home.logo.width, 48, 'half-inch logo width');
+  near(home.logo.height, 48, 'half-inch logo height');
+  assert.ok(home.logo.right <= home.copyright.x, 'logo must be left of the copyright');
+  assert.ok(home.logo.y >= home.footer.y && home.logo.bottom <= home.footer.bottom);
+  near(home.footer.bottom, page.viewportSize().height, 'footer at bottom of viewport');
+
+  const colors = await page.locator('footer svg').evaluate(svg => ({
+    base: getComputedStyle(svg.querySelector('circle')).fill,
+    lobe: getComputedStyle(svg.querySelector('path')).fill
+  }));
+  assert.equal(colors.lobe, dark ? 'rgb(30, 30, 30)' : 'rgb(255, 255, 255)');
+  assert.equal(colors.base, dark ? 'rgb(255, 255, 255)' : 'rgb(30, 30, 30)');
+  // Force the heading to extend beyond the viewport to exercise scrolling at every size.
+  await page.evaluate(() => {
+    const heading = document.querySelector('main h1');
+    for (let i = 0; i < 10; i++) heading.append(document.createElement('br'), 'More text');
+    heading.scrollIntoView({ block: 'end' });
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  });
+  const scrolled = await inspect(page);
+  near(scrolled.logo.y, home.logo.y, 'logo remains anchored while scrolling');
+  near(scrolled.footer.y, home.footer.y, 'footer remains anchored while scrolling');
+  assert.ok(scrolled.title.bottom <= scrolled.footer.y + 1, 'final line can scroll clear of the footer');
+}
+
 try {
   browser = await chromium.launch({ headless: true });
   for (const config of [
@@ -149,26 +186,16 @@ try {
     await page.evaluate(() => document.fonts.ready);
     await verifyAnalytics(page);
     const home = await inspect(page);
-    validate(home, config.width <= 560, config.dark);
-    assert.equal(home.canonical, 'https://grwtsk.com/');
     await page.screenshot({ path: join(output, config.name + '-home.png') });
-    if (home.article) {
-      const path = '/articles/' + home.article + '/';
+    await validateHomepage(page, home, config.dark);
+    if (articleFolder) {
+      const path = '/articles/' + articleFolder.name + '/';
       assert.equal((await page.goto(origin + path, { waitUntil: 'load' })).status(), 200);
       await page.evaluate(() => document.fonts.ready);
       await verifyAnalytics(page);
       const permalink = await inspect(page);
-      validate(permalink, config.width <= 560, config.dark);
+      validateArticle(permalink, config.width <= 560, config.dark);
       assert.equal(permalink.canonical, 'https://grwtsk.com' + path);
-      assert.equal(permalink.mainEntity, home.mainEntity);
-      assert.equal(permalink.archive, null);
-      for (const field of ['meta', 'title', 'intro', 'section']) {
-        if (home[field]) {
-          for (const dimension of ['x', 'y', 'width', 'height']) {
-            near(permalink[field][dimension], home[field][dimension], 'shared ' + field + ' ' + dimension);
-          }
-        }
-      }
       await page.screenshot({ path: join(output, config.name + '-article.png') });
       await page.emulateMedia({ media: 'print', colorScheme: 'light' });
       const print = await inspect(page);
@@ -178,7 +205,7 @@ try {
     }
     assert.deepEqual(errors, []);
     await page.close();
-    console.log('Verified original visual contract: ' + config.name);
+    console.log('Verified homepage and article layout: ' + config.name);
   }
 } finally {
   if (browser) await browser.close();

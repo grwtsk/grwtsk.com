@@ -8,6 +8,8 @@ use url::Url;
 
 const ORIGIN: &str = "https://grwtsk.com";
 const REPO: &str = "https://github.com/grwtsk/grwtsk.com/blob/main/source/data/articles";
+const SITE_TITLE: &str = "Correspondence log";
+const HOME_WORDS: &str = "A doctor tried to kill me. I bled so.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -319,12 +321,13 @@ fn templates() -> Result<Environment<'static>> {
     env.add_template("full-article.html", include_str!("../templates/full-article.html"))?;
     env.add_template("homepage.html", include_str!("../templates/homepage.html"))?;
     env.add_template("article.html", include_str!("../templates/article.html"))?;
+    env.add_template("grwtsk.svg", include_str!("../assets/grwtsk.svg"))?;
     Ok(env)
 }
 
 fn website_schema() -> Value {
     json!({"@type":"WebSite","@id":format!("{ORIGIN}/#website"),"url":format!("{ORIGIN}/"),
-        "name":"Correspondence log"})
+        "name":SITE_TITLE})
 }
 
 fn page_schema(canonical: &str, title: &str, description: &str, language: &str,
@@ -341,34 +344,12 @@ fn page_schema(canonical: &str, title: &str, description: &str, language: &str,
 fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let env = templates()?;
     let mut pages = Vec::new();
-    let latest = articles.first();
-    let past = articles.get(1..).unwrap_or_default();
     let home_url = format!("{ORIGIN}/");
-    let language = latest.map(|a| a.meta.language.as_str()).unwrap_or("en");
-    let description = latest.map(|a| a.meta.description.as_str()).unwrap_or("Correspondence log");
-    let mut home_page = page_schema(&home_url, "Correspondence log", description, language, latest);
-    if !past.is_empty() {
-        home_page["hasPart"] = json!({"@type":"WebPageElement","@id":format!("{home_url}#archive"),
-            "name":"Past articles","mainEntity":{
-                "@type":"ItemList","itemListOrder":"https://schema.org/ItemListOrderDescending",
-                "numberOfItems":past.len(),
-                "itemListElement":past.iter().enumerate().map(|(i, a)| json!({
-                    "@type":"ListItem","position":i+1,"item":{"@type":"Article",
-                        "@id":format!("{}#article",a.canonical),"name":a.meta.title,"url":a.canonical}
-                })).collect::<Vec<_>>() }});
-    }
-    let mut graph = vec![website_schema(), home_page];
-    if let Some(article) = latest {
-        // Include the stable permalink page node so mainEntityOfPage resolves
-        // even while the same article is featured at the rolling homepage.
-        graph.push(page_schema(&article.canonical, &article.meta.title, &article.meta.description,
-            &article.meta.language, Some(article)));
-        graph.push(article_schema(article));
-    }
+    let home_page = page_schema(&home_url, SITE_TITLE, HOME_WORDS, "en", None);
     let homepage = json!({
-        "article": latest, "past": past, "canonical": home_url, "page_type": "website",
-        "page_title": "Correspondence log", "description": description, "language": language,
-        "structured": script_json(&json!({"@context":"https://schema.org","@graph":graph}))?
+        "home_words": HOME_WORDS, "canonical": home_url, "page_type": "website",
+        "page_title": SITE_TITLE, "description": HOME_WORDS, "language": "en",
+        "structured": script_json(&json!({"@context":"https://schema.org","@graph":[website_schema(), home_page]}))?
     });
     pages.push((PathBuf::from("index.html"),
         env.get_template("homepage.html")?.render(TemplateValue::from_serialize(homepage))?));
@@ -434,8 +415,11 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&encoded).unwrap(), original);
     }
     #[test]
-    fn empty_site_has_no_archive() {
+    fn homepage_displays_its_words_without_articles() {
         let pages = render_site(&[]).unwrap();
-        assert!(!pages[0].1.contains("Past articles"));
+        let (_, main) = pages[0].1.split_once("<main").unwrap();
+        let (main, _) = main.split_once("</main>").unwrap();
+        assert!(main.contains(HOME_WORDS));
+        assert!(!main.contains("<article"));
     }
 }
