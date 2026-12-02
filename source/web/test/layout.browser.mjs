@@ -70,13 +70,13 @@ async function verifyHomepageReading(page, dark) {
     assert.equal(visibleHeading, original);
     assert.equal(await main.getByRole('heading', { name: original, exact: true }).count(), 1);
   } else {
-    assert.match(visibleHeading, /A doctor/);
-    assert.ok(visibleHeading.includes('🩹'), 'light-mode heading contains the bandage symbol');
+    assert.equal(visibleHeading, 'A doctor tried to put out my light. How it poured from me.');
+    assert.equal(await main.getByRole('heading', { name: visibleHeading, exact: true }).count(), 1,
+      'assistive technology reads the same prose shown on screen');
+    assert.equal(await heading.getByRole('img').count(), 0);
     assert.doesNotMatch(await main.innerText(), violentWords, 'light-mode visible text');
     assert.doesNotMatch(accessible, violentWords, 'light-mode accessibility tree');
     assert.doesNotMatch(accessible, /dark imagery/);
-    assert.match(accessible, /Word redacted/);
-    assert.match(accessible, /Bandage symbol replacing a word/);
   }
 }
 async function validateHomepage(page, home, config) {
@@ -105,7 +105,7 @@ async function validateHomepage(page, home, config) {
   assert.match(home.footer.shadow, / 48px 48px$/, 'half-inch shadow blur and spread');
   const shadowColor = home.footer.shadow.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+) \/ ([\d.]+)\)/);
   assert.ok(shadowColor, 'shadow retains its low-alpha sRGB color');
-  near(Number(shadowColor[4]), .0013, 'shadow opacity', .000001);
+  near(Number(shadowColor[4]), .0087, 'shadow opacity', .000001);
   assert.ok(shadowColor.slice(1, 4).every(channel => config.dark ? Number(channel) > .7 : Number(channel) < .3),
     'shadow contrasts with the active color scheme');
   near(home.footer.bottom, page.viewportSize().height, 'footer at bottom of viewport');
@@ -115,21 +115,21 @@ async function validateHomepage(page, home, config) {
   const sprite = await button.evaluate(async element => {
     const css = getComputedStyle(element);
     const requests = performance.getEntriesByType('resource').filter(entry =>
-      new URL(entry.name).pathname.startsWith('/assets/grwtsk-sprite-')
+      css.backgroundImage.includes(entry.name)
     );
     if (requests.length !== 1) throw new Error('Expected one logo request, observed ' + requests.length);
     const image = new Image();
     image.src = requests[0].name;
     await image.decode();
-    return { width: image.naturalWidth, height: image.naturalHeight,
-      fromButton: css.backgroundImage.includes(image.src),
-      position: css.backgroundPositionX, size: css.backgroundSize };
+    return { url: image.src, width: image.naturalWidth, height: image.naturalHeight,
+      position: css.backgroundPositionX, verticalPosition: css.backgroundPositionY, size: css.backgroundSize };
   });
-  assert.ok(sprite.fromButton, 'loaded file must be a background image candidate on the logo');
-  assert.equal(sprite.height, 48 * config.density, 'sprite frame matches device pixel ratio');
-  assert.equal(sprite.width, 2 * sprite.height);
+  assert.match(new URL(sprite.url).pathname, /\.webp$/i);
+  assert.equal(sprite.width, 423);
+  assert.equal(sprite.height, 212);
   assert.equal(sprite.position, config.dark ? '100%' : '0%');
-  assert.equal(sprite.size, '200% 100%');
+  assert.equal(sprite.verticalPosition, '50%');
+  assert.equal(sprite.size, '200%');
   await verifyHomepageReading(page, config.dark);
   await page.emulateMedia({ colorScheme: config.dark ? 'light' : 'dark' });
   await verifyHomepageReading(page, !config.dark);

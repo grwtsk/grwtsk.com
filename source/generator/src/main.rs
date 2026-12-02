@@ -407,15 +407,7 @@ fn generate(articles: &[Article], out: &Path) -> Result<()> {
         fs::create_dir_all(target.parent().context("output parent")?)?;
         fs::write(target, content)?;
     }
-    const SPRITES: &[(&str, &[u8])] = &[
-        ("grwtsk-sprite-1x.png", include_bytes!("../assets/grwtsk-sprite-1x.png")),
-        ("grwtsk-sprite.png", include_bytes!("../assets/grwtsk-sprite.png")),
-        ("grwtsk-sprite-3x.png", include_bytes!("../assets/grwtsk-sprite-3x.png")),
-        ("grwtsk-sprite-4x.png", include_bytes!("../assets/grwtsk-sprite-4x.png")),
-    ];
-    for (name, bytes) in SPRITES {
-        fs::write(out.join(name), bytes)?;
-    }
+    fs::write(out.join("GRWTSK Logo Sprite.webp"), include_bytes!("../assets/GRWTSK Logo Sprite.webp"))?;
     println!("Generated {} article(s) and homepage", articles.len());
     Ok(())
 }

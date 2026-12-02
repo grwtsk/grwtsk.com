@@ -3,7 +3,7 @@
 ## Intent
 
 The production generator renders one HTML page from embedded templates. Vite
-bundles its CSS and logo sprites into the static distribution. The repository
+bundles its CSS and logo sprite into the static distribution. The repository
 also contains a Markdown parser and an offline correspondence renderer.
 
 ## Exact maintained layout
@@ -33,10 +33,7 @@ source/
 │   │   └── main.rs
 │   ├── assets/
 │   │   ├── README.md
-│   │   ├── grwtsk-sprite-1x.png
-│   │   ├── grwtsk-sprite.png
-│   │   ├── grwtsk-sprite-3x.png
-│   │   ├── grwtsk-sprite-4x.png
+│   │   ├── GRWTSK Logo Sprite.webp
 │   │   ├── common.css
 │   │   ├── article.css  (offline article renderer)
 │   │   └── style.css  (homepage)

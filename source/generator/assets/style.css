@@ -4,7 +4,7 @@
    even when the statement wraps across several lines. */
 .homepage {
   --footer-gutter: 24px;
-  --footer-shadow: color(srgb 0 0 0 / .13%);
+  --footer-shadow: color(srgb 0 0 0 / .87%);
   height: 100vh;
   height: 100dvh;
   display: grid;
@@ -33,13 +33,6 @@
   color: var(--muted);
 }
 .dark-copy { display: none; }
-.word-blackout {
-  display: inline-block;
-  width: 1em;
-  height: .68em;
-  overflow: hidden;
-  border-block-start: .68em solid currentColor;
-}
 @media screen and (prefers-color-scheme: dark) {
   .light-copy { display: none; }
   .dark-copy { display: inline; }
@@ -66,13 +59,7 @@
   height: .5in;
   padding: 0;
   border: 0;
-  background: transparent url("./grwtsk-sprite.png?no-inline") left center / 200% 100% no-repeat;
-  background-image: image-set(
-    url("./grwtsk-sprite-1x.png?no-inline") 1x,
-    url("./grwtsk-sprite.png?no-inline") 2x,
-    url("./grwtsk-sprite-3x.png?no-inline") 3x,
-    url("./grwtsk-sprite-4x.png?no-inline") 4x
-  );
+  background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") left center / 200% auto no-repeat;
   cursor: pointer;
 }
 .footer-logo:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
@@ -94,7 +81,7 @@
 .logo-tooltip dt { font-weight: 600; }
 .logo-tooltip dd + dt { margin-top: .5em; }
 @media (prefers-color-scheme: dark) {
-  .homepage { --footer-shadow: color(srgb 1 1 1 / .13%); }
+  .homepage { --footer-shadow: color(srgb 1 1 1 / .87%); }
   .footer-logo { background-position: right center; }
 }
 @media (max-width: 560px) {

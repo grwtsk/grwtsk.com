@@ -45,7 +45,7 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 ## How the site behaves
 
 - The homepage displays a one-inch serif statement with a default-size
-  subtitle. Light mode and print use editorial redactions. Dark mode
+  subtitle. Light mode and print use a literary image of light. Dark mode
   displays the original wording.
 - The half-inch sprite sits to the left of the fixed footer and responds to
   the reader’s color scheme. Hover, focus or tap the logo for the site

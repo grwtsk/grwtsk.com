@@ -141,7 +141,7 @@ source or static artifact through the host.
    build. Inspect its deployment ID, build result and routing.
 3. Open the [homepage](https://grwtsk.com/) and switch between light and dark
    mode. Check the one-inch serif heading, matching imagery subtitle and
-   half-inch footer logo. Light mode and print use the redacted text. The
+   half-inch footer logo. Light mode and print use the literary reading. The
    analytics tooltip opens on hover, focus or tap and closes with Escape.
 4. Compare the public homepage with the exact tested build. Verify the
    distribution contains a single HTML document and unknown page paths

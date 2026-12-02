@@ -76,7 +76,7 @@ function checkHomepage(doc) {
   const dark = elements(heading[0], 'span').find(el => attr(el, 'class') === 'dark-copy');
   const light = elements(heading[0], 'span').find(el => attr(el, 'class') === 'light-copy');
   assert.equal(text(dark).trim(), 'A doctor tried to kill me. I bled so.');
-  assert.doesNotMatch(text(light), /\b(kill|bled)\b/i);
+  assert.equal(text(light).trim(), 'A doctor tried to put out my light. How it poured from me.');
   const subtitle = elements(main, 'p').find(el => attr(el, 'class') === 'home-subtitle');
   assert.ok(subtitle);
   assert.match(text(subtitle), /light/);
@@ -277,6 +277,15 @@ test('production serves only the homepage and its assets', async t => {
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   const origin = 'http://127.0.0.1:' + server.address().port;
+  const logoFiles = files.filter(file => /\.(?:png|jpe?g|webp|svg|gif|avif)$/i.test(file));
+  assert.equal(logoFiles.length, 1, 'the homepage ships one logo file');
+  assert.match(logoFiles[0], /\.webp$/i);
+  const logo = await fetch(new URL(logoFiles[0], origin));
+  assert.equal(logo.status, 200);
+  assert.match(logo.headers.get('content-type'), /image\/webp/);
+  assert.deepEqual(Buffer.from(await logo.arrayBuffer()),
+    readFileSync(join(source, 'generator', 'assets', 'GRWTSK Logo Sprite.webp')),
+    'the server returns the supplied sprite byte-for-byte');
   const response = await fetch(origin + '/');
   assert.equal(response.status, 200);
   const policy = response.headers.get('content-security-policy');
