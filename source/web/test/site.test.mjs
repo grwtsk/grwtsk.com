@@ -86,9 +86,12 @@ function checkHomepage(doc) {
   const subtitle = elements(main, 'p').find(el => attr(el, 'class') === 'home-subtitle');
   assert.ok(subtitle);
   const readingOrder = select(main, el => el.tagName === 'h1' ||
-    ['home-subtitle', 'speech-rating', 'typing-rating'].includes(attr(el, 'class')));
+    ['home-subtitle', 'speech-rating', 'typing-rating', 'expressivity-rating'].includes(attr(el, 'class')));
   assert.deepEqual(readingOrder.map(el => attr(el, 'class') ?? el.tagName),
-    ['h1', 'home-subtitle', 'speech-rating', 'typing-rating'], 'speech and typing effort follow the mode');
+    ['h1', 'home-subtitle', 'speech-rating', 'typing-rating', 'expressivity-rating']);
+  const expressivity = readingOrder[4];
+  assert.deepEqual(expressivity.childNodes.filter(node => node.tagName).map(node => attr(node, 'class')),
+    ['effort-summary', 'effort-explanation'], 'the expressivity explanation follows the score inline');
   for (const [rating, type, baseline] of [[readingOrder[2], 'speaking', 20], [readingOrder[3], 'typing', 107]]) {
     const content = rating.childNodes.filter(node => node.tagName);
     assert.deepEqual(content.map(node => attr(node, 'class')), ['effort-summary', 'effort-explanation']);

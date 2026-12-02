@@ -49,7 +49,7 @@ async function inspect(page) {
       defaultSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
       scrollWidth: document.documentElement.scrollWidth,
       title: capture('h1'), subtitle: capture('main .home-subtitle'), rating: capture('main .speech-rating'),
-      typing: capture('main .typing-rating'),
+      typing: capture('main .typing-rating'), expressivity: capture('main .expressivity-rating'),
       footer: capture('footer'), logo: capture('.footer-logo'),
       copyright: capture('footer > span'), footerLink: capture('footer > a'),
       titleCount: document.querySelectorAll('h1').length,
@@ -82,6 +82,24 @@ async function verifyHomepageReading(page, dark) {
   assert.ok(await speaking.isVisible() && await typing.isVisible(), 'both explanations are always present');
   const speechMethod = await speaking.innerText();
   const typingMethod = await typing.innerText();
+  const expressivity = main.locator('.expressivity-rating');
+  const expressivityScore = 'Expressivity score of ' + (dark ? 1 : 0) + ' out of 1';
+  assert.ok(await expressivity.getByRole('heading', { level: 2, name: expressivityScore, exact: true }).isVisible());
+  const interpretation = expressivity.locator('.effort-explanation');
+  const visibleReading = await interpretation.innerText();
+  const accessibleReading = await interpretation.ariaSnapshot();
+  for (const reading of [visibleReading, accessibleReading]) {
+    assert.match(reading, /second meaning/i);
+    if (dark) {
+      assert.match(reading, /I bled so/i);
+      assert.match(reading, /doctor/i);
+      assert.match(reading, /name/i);
+      assert.doesNotMatch(reading, /my light/i);
+    } else {
+      assert.match(reading, /my light/i);
+      assert.doesNotMatch(reading, violentWords);
+    }
+  }
   const speechRatio = (dark ? '1.40' : '1.43') + ' points per syllable';
   const syllables = dark ? 10 : 14;
   const placementChanges = dark ? 2 : 4;
@@ -267,6 +285,7 @@ async function validateHomepage(page, home, config) {
   assert.ok(home.subtitle.y >= home.title.bottom - .15, 'the mode follows the statement');
   assert.ok(home.rating.y >= home.subtitle.bottom - .15, 'the reading effort follows the mode');
   assert.ok(home.typing.y >= home.rating.bottom - .15, 'typing effort follows speaking effort');
+  assert.ok(home.expressivity.y >= home.typing.bottom - .15, 'expressivity follows typing effort');
   assert.equal(home.canonical, 'https://grwtsk.com/');
   assert.ok(home.scrollWidth <= home.viewport + 1, 'homepage must fit horizontally');
   near(home.logo.width, 48, 'half-inch logo width');
@@ -339,12 +358,12 @@ async function validateHomepage(page, home, config) {
   await page.evaluate(() => {
     const heading = document.querySelector('main h1');
     for (let i = 0; i < 10; i++) heading.append(document.createElement('br'), 'More text');
-    document.querySelector('.typing-rating .effort-explanation p:last-child').scrollIntoView({ block: 'end' });
+    document.querySelector('.expressivity-rating').scrollIntoView({ block: 'end' });
   });
   const scrolled = await inspect(page);
   near(scrolled.logo.y, home.logo.y, 'logo remains anchored while scrolling');
   near(scrolled.footer.y, home.footer.y, 'footer remains anchored while scrolling');
-  assert.ok(scrolled.typing.bottom > 0 && scrolled.typing.bottom <= scrolled.footer.y + 1,
+  assert.ok(scrolled.expressivity.bottom > 0 && scrolled.expressivity.bottom <= scrolled.footer.y + 1,
     'the last line of the final explanation is reachable above the footer');
   await page.locator('.home-subtitle').scrollIntoViewIfNeeded();
   const disclaimer = await page.locator('.home-subtitle').boundingBox();
@@ -406,9 +425,9 @@ try {
       await page.reload();
       near((await inspect(page)).defaultSize, home.defaultSize * 2, '200% browser default text size');
       await verifyEffortLayout(page, 32);
-      await page.locator('.typing-rating .effort-explanation p:last-child').evaluate(p => p.scrollIntoView({ block: 'end' }));
+      await page.locator('.expressivity-rating').evaluate(section => section.scrollIntoView({ block: 'end' }));
       const enlarged = await inspect(page);
-      assert.ok(enlarged.typing.bottom > 0 && enlarged.typing.bottom <= enlarged.footer.y + 1,
+      assert.ok(enlarged.expressivity.bottom > 0 && enlarged.expressivity.bottom <= enlarged.footer.y + 1,
         'at double text size the last line can still scroll above the footer');
       await session.detach();
     }

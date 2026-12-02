@@ -50,6 +50,8 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
   compares the current speaking effort with the light edition. A second
   sentence compares typing effort using the index and middle fingers of both
   hands. Each comparison has its scoring explanation directly beneath it.
+  An expressivity score follows. The author assigns one point when the words
+  carry a second meaning grounded in personal experience.
 - On the first visit, system default selects the edition with the lower
   average of its speaking and typing scores. Each score has a weight of ½.
   A tie follows the device’s appearance preference. Click the
