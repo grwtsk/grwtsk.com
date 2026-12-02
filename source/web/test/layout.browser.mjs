@@ -353,6 +353,32 @@ async function verifyReadingSettings(page, spriteUrl, config) {
   await page.emulateMedia({ media: 'screen', colorScheme: config.dark ? 'dark' : 'light' });
 }
 
+async function verifySubtitleLinks(page, withScript) {
+  const subtitle = page.locator('.home-subtitle');
+  const heading = page.locator('#primary-header');
+  // A fresh session starts in Automatic, which currently displays direct testimony.
+  for (const [phrase, next] of [['direct testimony about violence', 'light'], ['light imagery', 'dark']]) {
+    const toggle = subtitle.getByRole('link', { name: new RegExp(phrase + '.*switch to.*' + next, 'i') });
+    assert.equal(await subtitle.getByRole('link').count(), 2, 'one heading link and one reading link');
+    assert.equal(await toggle.locator('strong').innerText(), phrase);
+    assert.equal(await toggle.getAttribute('href'), '/?reading=' + next + '#primary-header');
+    await toggle.press('Enter');
+    await heading.locator('.' + next + '-copy').waitFor({ state: 'visible' });
+    await page.locator('#primary-header:focus').waitFor();
+    assert.equal(await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor),
+      next === 'light' ? 'rgb(255, 255, 255)' : 'rgb(21, 21, 21)');
+    const url = new URL(page.url());
+    assert.equal(url.hash, '#primary-header');
+    assert.equal(url.searchParams.get('reading'), withScript ? null : next);
+    assert.equal(await page.locator('#reading-choice').inputValue(), next);
+    if (withScript) {
+      await page.reload();
+      assert.equal(await page.locator('#reading-choice').inputValue(), next, 'the reading persists');
+      assert.ok(await heading.locator('.' + next + '-copy').isVisible());
+    }
+  }
+}
+
 async function verifySavedReadingMigration(browser) {
   const page = await browser.newPage();
   await page.route('https://**/*', route => route.abort());
@@ -458,6 +484,7 @@ try {
     assert.equal(await scriptless.locator('body').evaluate(el => getComputedStyle(el).backgroundColor),
       'rgb(21, 21, 21)', 'the recommended reading and palette work without JavaScript');
   }
+  await verifySubtitleLinks(scriptless, false);
   await scriptless.getByRole('button', { name: 'Reading settings', exact: true }).press('Enter');
   const dialog = scriptless.getByRole('dialog', { name: 'Reading settings', exact: true });
   assert.ok(await dialog.evaluate(el => el.matches(':modal')));
@@ -472,6 +499,12 @@ try {
   await verifySavedReadingMigration(browser);
   const openPage = await browser.newPage();
   await openPage.route('https://**/*', route => route.abort());
+  await openPage.goto(origin);
+  await verifySubtitleLinks(openPage, true);
+  await openPage.goto(origin + '/?reading=light#primary-header');
+  assert.ok(await openPage.locator('#primary-header .light-copy').isVisible(),
+    'opening a reading link directly takes precedence over the saved dark reading');
+  assert.equal(await openPage.locator('#reading-choice').inputValue(), 'light');
   await openPage.clock.install();
   await openPage.goto(origin);
   const summary = openPage.locator('[data-traffic-summary]');

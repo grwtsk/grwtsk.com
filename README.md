@@ -47,7 +47,8 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 - Select the half-inch footer logo to open **Reading settings**. This dialog
   holds the reading mode, text size, spacing and line length controls. Light
   pairs light imagery with a light background. Dark pairs direct testimony
-  with a dark background. Print preserves the selected wording.
+  with a dark background. The bold phrase beneath the heading switches to the
+  other reading. Print preserves the selected wording.
 - The initial **Automatic** setting currently selects direct testimony. It has
   fewer counted speech features (14 versus 20) and fewer modeled keyboard
   points (63 versus 107). Individual effort depends on the reader. The primary

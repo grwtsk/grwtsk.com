@@ -1,8 +1,9 @@
 <script>
   (() => {
     const root = document.documentElement;
+    const reading = { id: 'reading-choice', attribute: 'reading', key: 'grwtsk-mode', values: ['system', 'light', 'dark'] };
     const preferences = [
-      { id: 'reading-choice', attribute: 'reading', key: 'grwtsk-mode', values: ['system', 'light', 'dark'] },
+      reading,
       { id: 'text-size-choice', attribute: 'textSize', key: 'grwtsk-text-size', values: ['standard', 'large', 'extra-large'] },
       { id: 'spacing-choice', attribute: 'spacing', key: 'grwtsk-spacing', values: ['standard', 'relaxed'] },
       { id: 'measure-choice', attribute: 'measure', key: 'grwtsk-measure', values: ['standard', 'narrow', 'wide'] }
@@ -27,6 +28,16 @@
     }
 
     for (const preference of preferences) apply(preference, stored(preference));
+    const entryUrl = new URL(location.href);
+    const linkedModes = entryUrl.searchParams.getAll('reading');
+    if (linkedModes.length === 1 && ['light', 'dark'].includes(linkedModes[0])) {
+      const mode = apply(reading, linkedModes[0]);
+      try {
+        localStorage.setItem(reading.key, mode);
+        entryUrl.searchParams.delete('reading');
+        history.replaceState(history.state, '', entryUrl);
+      } catch {}
+    }
     root.classList.add('has-reader-script');
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -71,6 +82,24 @@
         control.value = root.dataset[preference.attribute] || preference.values[0];
         control.addEventListener('change', () => change(preference, control.value, true));
       }
+      for (const link of document.querySelectorAll('.reading-toggle')) {
+        link.addEventListener('click', event => {
+          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+          event.preventDefault();
+          const mode = new URL(link.href).searchParams.get('reading');
+          change(reading, mode, true);
+
+          const url = new URL(location.href);
+          if (stored(reading) === mode) url.searchParams.delete('reading');
+          else url.searchParams.set('reading', mode);
+          url.hash = 'primary-header';
+          history.replaceState(history.state, '', url);
+          const heading = document.getElementById('primary-header');
+          heading.focus({ preventScroll: true });
+          heading.scrollIntoView({ block: 'start' });
+        });
+      }
+
       window.addEventListener('storage', event => {
         for (const preference of preferences) {
           if (event.key === null || event.key === preference.key) {

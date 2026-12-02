@@ -87,13 +87,23 @@ function checkHomepage(doc, expectedTraffic = 'The daily count is available on t
   assert.equal(text(light).trim(), 'A doctor tried to put out my light. How it poured from me.');
   const subtitle = elements(main, 'h2').find(el => attr(el, 'class') === 'home-subtitle');
   assert.ok(subtitle);
-  assert.deepEqual(hrefs(subtitle), ['#primary-header']);
+  const [headingLink, ...readingLinks] = elements(subtitle, 'a');
+  assert.equal(attr(headingLink, 'href'), '#primary-header');
+  assert.equal(text(headingLink), 'primary heading');
+  assert.deepEqual(readingLinks.map(link => [
+    text(elements(link, 'strong')[0]), attr(link, 'href')
+  ]), [
+    ['light imagery', '/?reading=dark#primary-header'],
+    ['direct testimony about violence', '/?reading=light#primary-header']
+  ]);
   const links = elements(doc, 'a');
   assert.deepEqual(links.slice(0, 2).map(el => attr(el, 'href')), ['#main', '#comparison']);
   for (const link of links) {
     const href = attr(link, 'href');
-    if (href.startsWith('#')) {
-      assert.equal(select(doc, el => attr(el, 'id') === href.slice(1)).length, 1, href + ' has one destination');
+    const destination = new URL(href, 'https://grwtsk.com/');
+    if (destination.origin === 'https://grwtsk.com') {
+      assert.equal(destination.pathname, '/');
+      assert.equal(select(doc, el => attr(el, 'id') === destination.hash.slice(1)).length, 1, href + ' has one destination');
       assert.equal(attr(link, 'target') ?? '_self', '_self');
     } else {
       assert.match(href, /^https:\/\//);

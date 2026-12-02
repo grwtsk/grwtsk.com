@@ -17,6 +17,15 @@ function trafficSummary({ date, count }) {
   return count + ' successful homepage ' + requests + ' on ' + time + '.';
 }
 
+function homepageForReading(html, target) {
+  const modes = new URL(target, 'http://localhost').searchParams.getAll('reading');
+  const [reading] = modes;
+  if (modes.length !== 1 || (reading !== 'light' && reading !== 'dark')) return html;
+  const option = `<option value="${reading}"`;
+  return html.replace(/<select id="reading-choice"[^>]*>[\s\S]*?<\/select>/,
+    select => select.replace(option + '>', option + ' selected>'));
+}
+
 export function createStaticServer(directory = join(here, 'dist'), getTraffic = createDailyTraffic()) {
   const homepage = readFileSync(join(directory, 'index.html'), 'utf8');
   if (!summarySlot.test(homepage)) throw new Error('Rebuild the homepage with its traffic summary before serving');
@@ -28,7 +37,7 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     // The hashes authorize the dataLayer bootstrap and homepage appearance and traffic updates.
     // The integration tests verify both against the emitted script text.
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'sha256-ncN3GiMXXUNS5+4lYiHaTmEmdKZkqNRyoFhUZpR8Bco=' 'sha256-rUdx+CVq9Cn9tsE8kxEgmmodJ75qrYzFsmImiis1hMQ=' https://www.googletagmanager.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; style-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'sha256-ncN3GiMXXUNS5+4lYiHaTmEmdKZkqNRyoFhUZpR8Bco=' 'sha256-Tkq0jfixVe1TrQ6eyK/7dktlYdME9aXF8FR9gNKdOZ0=' https://www.googletagmanager.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; style-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Method not allowed\n');
@@ -51,7 +60,7 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
       }
       const { date, count } = report;
       const body = json ? JSON.stringify({ date, count }) :
-        homepage.replace(summarySlot, (_, open, close) => open + trafficSummary({ date, count }) + close);
+        homepageForReading(homepage, req.url).replace(summarySlot, (_, open, close) => open + trafficSummary({ date, count }) + close);
       res.setHeader('Content-Length', Buffer.byteLength(body));
       return res.end(req.method === 'HEAD' ? undefined : body);
     }
