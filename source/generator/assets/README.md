@@ -15,9 +15,9 @@ Its borderless footer spans the viewport and casts a contrasting shadow at
 The logo is centered in its footer slot. A circular CSS gradient at 13%
 opacity shows through the sprite’s translucent rim.
 The site serves the supplied [WebP sprite](GRWTSK%20Logo%20Sprite.webp)
-byte-for-byte at every display density. CSS selects its left frame for light
-mode and print, and its right frame for dark mode. The main text scrolls
-above the footer on short screens.
+byte-for-byte at every display density. Light mode and print use the sprite’s
+dark (right) frame. Dark mode uses its light (left) frame. The main text
+scrolls above the footer on short screens.
 
 The offline article stylesheet owns the reading column, correspondence
 metadata, send and response histories, and return link. Keep these

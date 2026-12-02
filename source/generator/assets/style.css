@@ -72,7 +72,7 @@
   height: .5in;
   padding: 0;
   border: 0;
-  background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") left center / 200% auto no-repeat;
+  background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") right center / 200% auto no-repeat;
   cursor: pointer;
 }
 .footer-logo:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
@@ -93,9 +93,9 @@
 .logo-tooltip dl, .logo-tooltip dd { margin: 0; }
 .logo-tooltip dt { font-weight: 600; }
 .logo-tooltip dd + dt { margin-top: .5em; }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   .homepage { --footer-shadow: color(srgb 1 1 1 / .87%); }
-  .footer-logo { background-position: right center; }
+  .footer-logo { background-position: left center; }
 }
 @media (max-width: 560px) {
   .homepage { --footer-gutter: 20px; }
@@ -110,6 +110,6 @@
   .homepage { display: block; height: auto; }
   .homepage main { display: block; overflow: visible; padding: 0; }
   .homepage footer { margin-top: 2rem; padding-inline: 0; box-shadow: none; }
-  .footer-logo { background-position: left center; print-color-adjust: exact; }
+  .footer-logo { print-color-adjust: exact; }
   .logo-tooltip { display: none; }
 }

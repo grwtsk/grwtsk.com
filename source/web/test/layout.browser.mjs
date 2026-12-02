@@ -79,15 +79,15 @@ async function verifyHomepageReading(page, dark) {
     assert.doesNotMatch(accessible, /dark imagery/);
   }
 }
-async function verifyLogoHalo(page, spriteUrl, dark, label) {
+async function verifyLogoHalo(page, spriteUrl, darkPage, label) {
   const screenshot = await page.locator('.footer-logo').screenshot({ scale: 'css' });
-  const samples = await page.evaluate(async ({ png, spriteUrl, dark }) => {
+  const samples = await page.evaluate(async ({ png, spriteUrl, darkPage }) => {
     const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
     const painted = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
     const { width, height } = painted;
     const context = new OffscreenCanvas(width, height).getContext('2d');
     // Both rim samples are on the gradient's solid end stops. The crescent is opaque.
-    const sample = () => [3, 10, 45].map(x => context.getImageData(x, 24, 1, 1).data[0]);
+    const sample = () => [3, 10, 24, 45].map(x => context.getImageData(x, 24, 1, 1).data[0]);
     context.drawImage(painted, 0, 0);
     const actual = sample();
     painted.close();
@@ -102,10 +102,11 @@ async function verifyLogoHalo(page, spriteUrl, dark, label) {
     const sprite = new Image();
     sprite.src = spriteUrl;
     await sprite.decode();
-    context.drawImage(sprite, dark ? -width : 0, 0, 2 * width, height);
+    // The left frame is the light logo and the right frame is the dark logo.
+    context.drawImage(sprite, darkPage ? 0 : -width, 0, 2 * width, height);
     return { actual, expected: sample() };
-  }, { png: screenshot.toString('base64'), spriteUrl, dark });
-  for (const [i, part] of ['left rim', 'opaque crescent', 'right rim'].entries()) {
+  }, { png: screenshot.toString('base64'), spriteUrl, darkPage });
+  for (const [i, part] of ['left rim', 'opaque crescent', 'center', 'right rim'].entries()) {
     near(samples.actual[i], samples.expected[i], label + ' ' + part + ' with a 13% halo', 2);
   }
 }
@@ -157,7 +158,7 @@ async function validateHomepage(page, home, config) {
   assert.match(new URL(sprite.url).pathname, /\.webp$/i);
   assert.equal(sprite.width, 423);
   assert.equal(sprite.height, 212);
-  assert.equal(sprite.position, config.dark ? '100%' : '0%');
+  assert.equal(sprite.position, config.dark ? '0%' : '100%', 'logo contrasts with the page theme');
   assert.equal(sprite.verticalPosition, '50%');
   assert.equal(sprite.size, '200%');
   await verifyLogoHalo(page, sprite.url, config.dark, config.name);
@@ -166,6 +167,7 @@ async function validateHomepage(page, home, config) {
   await verifyLogoHalo(page, sprite.url, !config.dark, config.name + ' after theme change');
   await verifyHomepageReading(page, !config.dark);
   await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
+  await verifyLogoHalo(page, sprite.url, false, config.name + ' in print');
   await verifyHomepageReading(page, false);
   await page.emulateMedia({ media: 'screen', colorScheme: config.dark ? 'dark' : 'light' });
   assert.ok(await tip.isHidden());
