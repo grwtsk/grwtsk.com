@@ -52,9 +52,9 @@ Each article has its own self-canonical permalink and a stable `#article`
 identifier. Its graph connects the WebSite, WebPage and Article, with incoming
 responses linked as Message records through `subjectOf`. The HTML article
 exposes its slug and normalized status as data attributes, and the visible
-status is a data element. RFC 3339 datetime attributes distinguish the written,
-published, modified, send and receipt events. Head and sharing metadata derive
-from the same validated model.
+status is a data element. Machine-readable timestamps identify when a letter was
+written or sent and when a response was received. The head includes publication
+and modification times when recorded.
 
 ## Analytics
 
