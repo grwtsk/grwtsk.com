@@ -60,6 +60,11 @@ async function inspect(page) {
 async function verifyHomepageReading(page, dark) {
   const main = page.getByRole('main');
   const details = main.locator('.reading-details');
+  const traffic = details.locator('.traffic');
+  assert.ok(await traffic.getByRole('term').isVisible());
+  assert.equal(await traffic.getByRole('term').innerText(), 'Traffic');
+  assert.ok(await traffic.getByRole('definition').isVisible());
+  assert.match(await traffic.getByRole('definition').innerText(), /including repeat and automated requests\./);
   for (const line of ['Tracking · Google Tag Manager (GTM-TMB9CVJW)', '© 2026 R.A. Jacob Martone']) {
     assert.ok(await details.getByText(line, { exact: true }).isVisible());
     assert.equal(await page.getByRole('contentinfo').getByText(line, { exact: true }).count(), 0);
@@ -233,7 +238,7 @@ async function verifyEffortLayout(page, minSize) {
     }
     const elements = main.querySelectorAll(
       '.home-subtitle, .combined-score, .effort-summary, .effort-explanation p, .expressivity-rating th,' +
-      ' .expressivity-rating td, .remembrance h2, .remembrance p, .reading-details p'
+      ' .expressivity-rating td, .remembrance h2, .remembrance p, .traffic dt, .traffic dd, .reading-details p'
     );
     return Array.from(elements, element => {
       const box = element.getBoundingClientRect();
@@ -289,7 +294,6 @@ async function verifyAppearance(page, spriteUrl, dark, label) {
 async function verifyThemeCycle(page, spriteUrl, config) {
   const word = page.locator('.home-subtitle').getByRole('button');
   const logo = page.locator('.footer-logo');
-  const tip = page.locator('#analytics-tip');
   const verify = (dark, state) => verifyAppearance(page, spriteUrl, dark, config.name + ' ' + state);
   const activate = control => config.width <= 560 ? control.tap() : control.click();
   assert.equal(await word.count(), 1, 'the theme word is a button in the disclaimer');
@@ -305,7 +309,8 @@ async function verifyThemeCycle(page, spriteUrl, config) {
 
   await page.emulateMedia({ colorScheme: 'light' });
   await activate(logo);
-  assert.ok(await tip.isVisible(), 'activating the logo also reveals analytics');
+  assert.equal(await page.getByRole('tooltip', { includeHidden: true }).count(), 0);
+  assert.doesNotMatch(await logo.getAttribute('aria-label'), /traffic|analytics/i);
   await verifyHomepageReading(page, true);
   await page.reload();
   await verify(true, 'saved dark on light system');
@@ -322,14 +327,12 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   // Reverse which control advances each step so both controls exercise all three choices.
   await logo.press('Enter');
   await verifyHomepageReading(page, false);
-  await page.keyboard.press('Escape');
   await activate(word);
   await page.emulateMedia({ colorScheme: 'light' });
   await verifyHomepageReading(page, true);
   await logo.press('Space');
   await verifyHomepageReading(page, true);
   assert.match(await logo.getAttribute('aria-label'), /dark appearance.*system default/i);
-  await page.mouse.move(0, 0);
   await page.reload();
   await page.emulateMedia({ colorScheme: config.dark ? 'dark' : 'light' });
   await verify(true, 'higher-scoring default after reload');
@@ -365,7 +368,6 @@ async function validateHomepage(page, home, config) {
   near(home.footer.bottom, page.viewportSize().height, 'footer at bottom of viewport');
 
   const button = page.locator('.footer-logo');
-  const tip = page.locator('#analytics-tip');
   const sprite = await button.evaluate(async element => {
     const css = getComputedStyle(element);
     const requests = performance.getEntriesByType('resource').filter(entry =>
@@ -385,46 +387,20 @@ async function validateHomepage(page, home, config) {
   assert.equal(sprite.verticalPosition, '50%');
   assert.equal(sprite.size, '200%');
   await verifyThemeCycle(page, sprite.url, config);
-  assert.ok(await tip.isHidden());
   await button.focus();
-  assert.ok(await tip.isVisible(), 'keyboard focus reveals the tooltip');
-  assert.match(await button.getAttribute('aria-label'), /\. Site traffic$/);
-  assert.match(await tip.innerText(), /37 successful homepage requests/);
-  assert.doesNotMatch(await tip.innerText(), /Tracking|Google Tag Manager|GTM-TMB9CVJW/);
-  const bounds = await tip.boundingBox();
-  assert.ok(bounds.x >= 0 && bounds.y >= 0);
-  assert.ok(bounds.x + bounds.width <= home.viewport && bounds.y + bounds.height <= home.logo.y + 1);
-  await page.screenshot({ path: join(output, config.name + '-tooltip.png') });
-  await page.keyboard.press('Escape');
-  assert.ok(await tip.isHidden());
-  await page.keyboard.press('Enter');
-  assert.ok(await tip.isVisible());
+  assert.equal(await page.getByRole('tooltip', { includeHidden: true }).count(), 0);
   await page.keyboard.press('Tab');
-  assert.ok(await tip.isHidden(), 'moving focus dismisses the tooltip');
-  if (await page.evaluate(() => navigator.maxTouchPoints > 0)) {
-    await button.tap();
-    assert.ok(await tip.isVisible(), 'tap reveals the tooltip');
-    await button.tap();
-    assert.ok(await tip.isHidden(), 'tapping again dismisses the tooltip');
-    await button.tap();
-    await page.locator('main').tap({ position: { x: 2, y: 2 } });
-    assert.ok(await tip.isHidden(), 'tapping outside dismisses the tooltip');
-  } else {
-    await button.hover();
-    assert.ok(await tip.isVisible());
-    await tip.hover();
-    assert.ok(await tip.isVisible(), 'tooltip can itself be hovered');
-    await page.keyboard.press('Escape');
-    assert.ok(await tip.isHidden());
-  }
+  assert.ok(await page.getByRole('link', { name: 'grwtsk/math' }).evaluate(el => el === document.activeElement),
+    'the keyboard can move directly from the logo to the repository link');
 
   await page.getByRole('main').evaluate(main => { main.scrollTop = main.scrollHeight; });
   const scrolled = await inspect(page);
   near(scrolled.logo.y, home.logo.y, 'logo remains anchored while scrolling');
   near(scrolled.footer.y, home.footer.y, 'footer remains anchored while scrolling');
-  assert.ok(scrolled.details.y < home.details.y, 'tracking and copyright scroll with the page');
+  assert.ok(scrolled.details.y < home.details.y, 'the traffic report scrolls with the page');
   assert.ok(scrolled.details.y >= 0 && scrolled.details.bottom <= scrolled.footer.y + 1,
-    'tracking and copyright are both readable above the footer at the end of the page');
+    'traffic, tracking and copyright are readable above the footer at the end of the page');
+  await page.screenshot({ path: join(output, config.name + '-traffic.png') });
   await page.locator('.home-subtitle').scrollIntoViewIfNeeded();
   const disclaimer = await page.locator('.home-subtitle').boundingBox();
   assert.ok(disclaimer.y >= -1 && disclaimer.y + disclaimer.height <= home.footer.y + 1,
@@ -485,10 +461,13 @@ try {
       await page.reload();
       near((await inspect(page)).defaultSize, home.defaultSize * 2, '200% browser default text size');
       await verifyEffortLayout(page, 32);
+      await page.locator('main .traffic').evaluate(el => el.scrollIntoView({ block: 'start' }));
+      const traffic = await page.locator('main .traffic').boundingBox();
+      assert.ok(traffic.y >= -1 && traffic.y < home.footer.y, 'the start of the traffic note is reachable at double text size');
       await page.getByRole('main').evaluate(main => { main.scrollTop = main.scrollHeight; });
       const enlarged = await inspect(page);
-      assert.ok(enlarged.details.y >= 0 && enlarged.details.bottom <= enlarged.footer.y + 1,
-        'at double text size the disclosure and copyright are reachable above the footer');
+      assert.ok(enlarged.details.bottom > 0 && enlarged.details.bottom <= enlarged.footer.y + 1,
+        'the end of the notices is reachable above the footer at double text size');
       await session.detach();
     }
     assert.deepEqual(errors, []);

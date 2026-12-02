@@ -5,7 +5,7 @@ offline generator also supports article fixtures.
 
 | File | Intent |
 | --- | --- |
-| [homepage.html](homepage.html) | Homepage heading and footer information tooltip |
+| [homepage.html](homepage.html) | Homepage reading, traffic disclosure and appearance controls |
 | [article.html](article.html) | Offline article fixture and return link |
 | [full-article.html](full-article.html) | Timestamp, correspondence definition list, article title, rendered Markdown and response links in an offline fixture |
 | [layout.html](layout.html) | Shared HTML document shell, language, title, canonical link, metadata, stylesheet, main landmark and copyright/footer |
@@ -22,9 +22,10 @@ Do not insert correspondence directly into HTML templates.
   analysis-heading template are in [homepage.html](homepage.html).
 - Edit [full-article.html](full-article.html) for an article's timestamp, status, sends, responses and body.
 - The return link lives in [article.html](article.html).
-- The homepage reading ends with a reflection, the tracking disclosure and the copyright.
+- The homepage reading ends with a reflection, the traffic count and its counting method,
+  the tracking disclosure and the copyright.
   The disclosure uses the same container ID as the tag loader in [layout.html](layout.html).
-  The footer holds the grwtsk/math link and the homepage adds the logo and traffic tooltip through `footer_mark`.
+  The footer holds the grwtsk/math link and the homepage adds its appearance toggle through `footer_mark`.
 - The [stylesheet](../assets/style.css) sets the homepage type size, footer position and sprite position for each color scheme.
 
 ## Speaking-effort estimate
@@ -115,4 +116,4 @@ container determines which tags and destinations actually run.
 
 See the [web analytics guide](../../web/README.md#analytics) before changing
 the container or bootstrap. The server authorizes each inline script by its exact CSP hash. Update the
-corresponding hash when editing the analytics bootstrap or the homepage appearance and tooltip script.
+corresponding hash when editing the analytics bootstrap or the homepage appearance script.

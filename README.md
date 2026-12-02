@@ -59,9 +59,9 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
   subtitle’s “light” or “dark” word or the half-inch footer logo to cycle
   through light, dark and system. The site remembers the choice. The word
   always names the visible appearance. The main reading closes with a reflection
-  on the Orthodox remembrance of death, the Google Tag Manager container ID and
-  the copyright notice. The footer holds the logo and the
-  [grwtsk/math](https://github.com/grwtsk/math) link. Hover, focus or tap the logo for the traffic count.
+  on the Orthodox remembrance of death, the dated traffic count and its counting
+  method, the Google Tag Manager container ID and the copyright notice. The
+  footer holds the logo and the [grwtsk/math](https://github.com/grwtsk/math) link.
 
 ## Local commands
 

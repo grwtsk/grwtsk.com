@@ -50,8 +50,11 @@
   color: var(--ink);
   font-size: 1.25rem;
 }
-.reading-details { margin-top: 2rem; overflow-wrap: anywhere; }
+.reading-details { max-width: 68ch; margin-top: 2rem; overflow-wrap: anywhere; }
 .reading-details p { margin: 0; }
+.traffic { margin: 0 0 1rem; }
+.traffic dt { font-weight: bold; color: var(--ink); }
+.traffic dd { margin: 0; }
 .love-distances {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
@@ -152,23 +155,6 @@
   cursor: pointer;
 }
 .footer-logo:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
-.logo-tooltip {
-  position: absolute;
-  bottom: 100%;
-  left: 0;
-  z-index: 1;
-  overflow-y: auto;
-  padding: .75em 1em;
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  background: var(--paper);
-  color: var(--ink);
-  width: max-content;
-  max-width: min(22rem, calc(100vw - 48px));
-  max-height: calc(100dvh - 6rem);
-}
-.logo-tooltip dl, .logo-tooltip dd { margin: 0; }
-.logo-tooltip dt { font-weight: 600; }
 @media (max-width: 560px) {
   .homepage { --footer-gutter: 20px; }
   .homepage main { padding-inline: 20px; }
@@ -182,5 +168,4 @@
   .theme-word { text-decoration: none; }
   .effort-summary, .remembrance h2 { break-after: avoid; }
   .footer-logo { print-color-adjust: exact; }
-  .logo-tooltip { display: none; }
 }

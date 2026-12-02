@@ -141,8 +141,10 @@ source or static artifact through the host.
    build. Inspect its deployment ID, build result and routing.
 3. Open the [homepage](https://grwtsk.com/) and switch between light and dark
    mode. Check the one-inch serif heading, matching imagery subtitle and
-   half-inch footer logo. Light mode and print use the literary reading. The
-   analytics tooltip opens on hover, focus or tap and closes with Escape.
+   half-inch footer logo. Light mode and print use the literary reading. Scroll
+   to the end of the reading and check the traffic count, date and counting
+   method above the tracking and copyright lines. Activate the logo to cycle
+   through light, dark and system preferences.
 4. Compare the public homepage with the exact tested build. Verify the
    distribution contains a single HTML document and unknown page paths
    return HTTP 404.
@@ -202,7 +204,7 @@ that container; the container ID alone does not establish that Google
 Analytics is receiving events.
 
 The static server's Content Security Policy authorizes only the exact
-hashed dataLayer bootstrap and homepage appearance and tooltip script, Google Tag Manager's script origin and
+hashed dataLayer bootstrap and homepage appearance script, Google Tag Manager's script origin and
 the Google Analytics connection endpoints. It does not permit arbitrary
 inline scripts, eval or additional advertising script/connection origins.
 The original no-referrer policy remains in place. If you edit either inline script,

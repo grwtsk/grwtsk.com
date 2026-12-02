@@ -22,7 +22,7 @@ scrolls above the footer on short screens.
 The offline article stylesheet owns the reading column, correspondence
 metadata, send and response histories, and return link. Keep these
 selectors in the offline entry. The homepage imports only the shared base.
-Check keyboard focus, tooltip placement, zoom and printing when changing
+Check keyboard focus, traffic text wrapping, zoom and printing when changing
 the homepage layout.
 
 To review a change from the repository root:

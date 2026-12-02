@@ -17,7 +17,7 @@ rather than raw escape spellings.
 
 | Area | Expected behavior |
 | --- | --- |
-| Homepage | The tooltip contains site analytics. The production homepage HTML is identical to the homepage from an offline fixture with tracked correspondence |
+| Homepage | The main reading displays the complete traffic text above the tracking disclosure and copyright. The production homepage HTML is identical to the homepage from an offline fixture with tracked correspondence |
 | Offline article fixtures | The generator renders temporary articles with accurate status, send histories, and response links |
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
@@ -48,7 +48,7 @@ not a copy of the initial HTML. Chromium evaluates computed styles and
 geometry at desktop, mobile and narrow widths, in light/dark modes, and
 checks print behavior. It verifies the literary wording on screen and with a screen
 reader as the theme changes and in print. Each density uses the same supplied
-WebP. The browser checks its theme frames, the fixed footer and tooltip interactions.
+WebP. The browser checks the logo’s theme frames, the fixed footer and the visibility of the traffic text.
 It saves viewport screenshots as CI
 artifacts, not as checked-in historical layouts. Assertions are based on
 the approved design contract, not the length or number of current letters.
@@ -75,7 +75,7 @@ evidence that the public host has deployed the build.
 
 The HTML5/HTTP suite requires exactly one analytics bootstrap, the approved
 asynchronous GTM container loader and the inert JSON-LD block in each
-generated page. The homepage adds one script for appearance and the analytics tooltip. The test hashes both inline scripts
+generated page. The homepage adds one script for appearance. The test hashes both inline scripts
 and verifies that the server CSP authorizes their exact text.
 Chromium tests intercept the Google loader with a deterministic local stub,
 check that dataLayer was initialized first and check CSP violations. No

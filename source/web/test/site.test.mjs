@@ -138,12 +138,20 @@ function checkHomepage(doc) {
   assert.equal(elements(main, 'nav').length, 0);
   const footer = elements(doc, 'footer')[0];
   const button = elements(footer, 'button')[0];
-  const tip = select(footer, el => attr(el, 'role') === 'tooltip')[0];
   assert.equal(attr(button, 'class'), 'footer-logo');
-  assert.equal(attr(button, 'aria-label'), 'Change appearance and show site traffic');
-  assert.equal(attr(button, 'aria-describedby'), attr(tip, 'id'));
-  assert.equal(attr(button, 'aria-expanded'), 'false');
-  assert.notEqual(attr(tip, 'hidden'), undefined);
+  assert.match(attr(button, 'aria-label'), /appearance/i);
+  assert.doesNotMatch(attr(button, 'aria-label'), /traffic|analytics/i);
+  for (const name of ['title', 'aria-describedby', 'aria-expanded', 'aria-controls']) {
+    assert.equal(attr(button, name), undefined);
+  }
+  assert.equal(select(footer, el => attr(el, 'role') === 'tooltip').length, 0);
+  const traffic = details.childNodes.find(node => node.tagName);
+  assert.equal(traffic.tagName, 'dl');
+  assert.deepEqual(elements(traffic, 'dt').map(text), ['Traffic']);
+  assert.deepEqual(elements(traffic, 'dd').map(node => text(node).trim()), [
+    '37 successful homepage requests on November 30, 2026 (Pacific). Railway counted GET / responses with HTTP 200, including repeat and automated requests.'
+  ]);
+  assert.equal(attr(elements(traffic, 'time')[0], 'datetime'), '2026-11-30');
   assert.deepEqual(elements(details, 'p').map(p => text(p).trim()), [
     'Tracking · Google Tag Manager (GTM-TMB9CVJW)', '© 2026 R.A. Jacob Martone'
   ]);
@@ -151,12 +159,8 @@ function checkHomepage(doc) {
   const bodyText = text(elements(doc, 'body')[0]);
   assert.equal(bodyText.match(/GTM-TMB9CVJW/g)?.length, 1);
   assert.equal(bodyText.match(/© 2026 R\.A\. Jacob Martone/g)?.length, 1);
-  assert.deepEqual(elements(tip, 'dt').map(text), ['Traffic']);
-  assert.deepEqual(hrefs(tip), []);
-  assert.doesNotMatch(text(tip), /Tracking|Google Tag Manager|GTM-TMB9CVJW/);
-  assert.match(text(tip), /37 successful homepage requests on November 30, 2026/);
-  assert.match(text(tip), /Railway counted GET \/ responses with HTTP 200/);
-  assert.doesNotMatch(text(footer), /©|Tracking|Google Tag Manager|GTM-TMB9CVJW/);
+  assert.equal(bodyText.match(/37 successful homepage requests/g)?.length, 1);
+  assert.doesNotMatch(text(footer), /©|Traffic|homepage requests|Tracking|Google Tag Manager|GTM-TMB9CVJW/);
   assert.equal(text(elements(footer, 'a')[0]), 'grwtsk/math');
   assert.deepEqual(hrefs(footer), ['https://github.com/grwtsk/math']);
   const graph = JSON.parse(text(analyticsScripts(doc).structured))['@graph'];
