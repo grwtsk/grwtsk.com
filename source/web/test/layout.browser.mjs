@@ -134,13 +134,19 @@ async function validateHomepage(page, home, config) {
   const tip = page.locator('#analytics-tip');
   const sprite = await button.evaluate(async element => {
     const css = getComputedStyle(element);
+    const requests = performance.getEntriesByType('resource').filter(entry =>
+      new URL(entry.name).pathname.startsWith('/assets/grwtsk-sprite-')
+    );
+    if (requests.length !== 1) throw new Error('Expected one logo request, observed ' + requests.length);
     const image = new Image();
-    image.src = css.backgroundImage.match(/^url\("(.*)"\)$/)[1];
+    image.src = requests[0].name;
     await image.decode();
     return { width: image.naturalWidth, height: image.naturalHeight,
+      fromButton: css.backgroundImage.includes(image.src),
       position: css.backgroundPositionX, size: css.backgroundSize };
   });
-  assert.ok(sprite.height > 0);
+  assert.ok(sprite.fromButton, 'loaded file must be a background image candidate on the logo');
+  assert.equal(sprite.height, 48 * config.density, 'sprite frame matches device pixel ratio');
   assert.equal(sprite.width, 2 * sprite.height);
   assert.equal(sprite.position, config.dark ? '100%' : '0%');
   assert.equal(sprite.size, '200% 100%');
@@ -190,14 +196,14 @@ async function validateHomepage(page, home, config) {
 try {
   browser = await chromium.launch({ headless: true });
   for (const config of [
-    { name: 'desktop-light', width: 1440, height: 1050, dark: false },
-    { name: 'mobile-light', width: 390, height: 844, dark: false },
-    { name: 'mobile-dark', width: 390, height: 844, dark: true },
-    { name: 'narrow-dark', width: 320, height: 780, dark: true }
+    { name: 'desktop-light', width: 1440, height: 1050, dark: false, density: 1 },
+    { name: 'mobile-light', width: 390, height: 844, dark: false, density: 2 },
+    { name: 'mobile-dark', width: 390, height: 844, dark: true, density: 3 },
+    { name: 'narrow-dark', width: 320, height: 780, dark: true, density: 4 }
   ]) {
     const page = await browser.newPage({
       viewport: { width: config.width, height: config.height },
-      colorScheme: config.dark ? 'dark' : 'light', deviceScaleFactor: 1,
+      colorScheme: config.dark ? 'dark' : 'light', deviceScaleFactor: config.density,
       reducedMotion: 'reduce', hasTouch: config.width <= 560
     });
     const errors = [];

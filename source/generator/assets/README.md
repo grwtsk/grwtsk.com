@@ -6,11 +6,19 @@ by Vite into the production CSS asset.
 
 ## Approved visual contract
 
-The homepage uses one-inch Georgia type and keeps the half-inch
-[PNG sprite](grwtsk-sprite.png) to the left of its footer text. The left frame
-supplies the light appearance. The right frame exchanges white and charcoal for
-dark mode. Both frames retain the source transparency. The main text scrolls
-above the footer on short screens.
+The homepage uses one-inch Georgia type. The half-inch logo to the left of its
+footer text is 48 CSS pixels square. Each PNG contains two side-by-side frames
+with matching transparency. The left frame supplies the light appearance, and
+the right frame exchanges white and charcoal for dark mode. The main text
+scrolls above the footer on short screens.
+
+Export each size from the layered Pixelmator master. The 1×, 2×, 3× and 4×
+sprites are 96×48, 192×96, 288×144 and 384×192 pixels. CSS selects a sprite
+by screen density and uses the [2× PNG](grwtsk-sprite.png) as the fallback.
+The 144-pixel frame covers densities reported by at least 87.8% of the
+24.87 million Firefox clients in Mozilla’s study. The study does not establish
+worldwide coverage among devices still receiving security updates.
+[Mozilla study](https://fingerprinting.study/) · [Published density counts](https://fingerprinting.study/test/data/screen.json)
 
 Article permalinks retain the original correspondence layout. Preserve the 720px maximum reading column, 48px total desktop
 gutter, 64px top inset, 19px Georgia body at 1.68 line height, 14px stacked

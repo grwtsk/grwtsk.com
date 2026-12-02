@@ -45,7 +45,10 @@ source/
 │   │   └── main.rs
 │   ├── assets/
 │   │   ├── README.md
+│   │   ├── grwtsk-sprite-1x.png
 │   │   ├── grwtsk-sprite.png
+│   │   ├── grwtsk-sprite-3x.png
+│   │   ├── grwtsk-sprite-4x.png
 │   │   └── style.css
 │   └── templates/
 │       ├── README.md

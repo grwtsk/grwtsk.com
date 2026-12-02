@@ -84,6 +84,12 @@ th, td { border: 1px solid var(--rule); padding: .5em; text-align: start; }
   padding: 0;
   border: 0;
   background: transparent url("./grwtsk-sprite.png?no-inline") left center / 200% 100% no-repeat;
+  background-image: image-set(
+    url("./grwtsk-sprite-1x.png?no-inline") 1x,
+    url("./grwtsk-sprite.png?no-inline") 2x,
+    url("./grwtsk-sprite-3x.png?no-inline") 3x,
+    url("./grwtsk-sprite-4x.png?no-inline") 4x
+  );
   cursor: pointer;
 }
 .footer-logo:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
