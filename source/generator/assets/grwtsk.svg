@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="footer-logo" viewBox="-846 -846 1692 1692" width="48" height="48" aria-hidden="true" focusable="false">
-  <ellipse cy="-4" rx="846" ry="842" fill="var(--logo-ink, #1e1e1e)" fill-opacity=".1333"/>
-  <circle r="646" fill="var(--logo-ink, #1e1e1e)"/>
-  <path d="M0 -646 A646 646 0 0 1 0 646 C-180 646 -268 319 -268 0 S-180 -646 0 -646Z" fill="var(--logo-field, #fff)"/>
-</svg>

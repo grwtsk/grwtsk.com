@@ -17,11 +17,11 @@ rather than raw escape spellings.
 
 | Area | Expected behavior |
 | --- | --- |
-| Chronology and page templates | Newest full article, older links only in the homepage archive, permanent article pages |
-| Single article | No archive, accurate initial status and empty histories in the fixture |
-| Responses | Both full-article views link to the repository response, plus optional public record |
+| Chronology and page templates | The homepage tooltip identifies the latest written letter. Each full article has a permanent page |
+| Single article | Accurate initial status and empty correspondence histories in the fixture |
+| Responses | Article permalinks link to the repository response and optional public record |
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |
-| JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, conditional ItemList, separate response Messages and safe escaping |
+| JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files; response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
 | Real site | Every authored article's permalink is present; Vite preserves generated document semantics; the static server delivers current content and stylesheet |
 | Visual layout | Original column, font sizes, stacked metadata, mobile and dark-mode rules checked in a real browser |
@@ -47,9 +47,9 @@ obligation: inspect actual public HTML after deployment using the
 [layout.browser.mjs](layout.browser.mjs) checks the built static distribution,
 not a copy of the initial HTML. Chromium evaluates computed styles and
 geometry at desktop, mobile and narrow widths, in light/dark modes, and
-checks print behavior. It verifies the exact shared article geometry on
-the homepage and permalink, the stacked metadata lines, column width,
-spacing, type scale and colors. It saves viewport screenshots as CI
+checks print behavior. It verifies the homepage type, color-scheme sprite frames, fixed footer and
+tooltip interactions. On article pages it checks the stacked metadata lines,
+column width, spacing, type scale and colors. It saves viewport screenshots as CI
 artifacts, not as checked-in historical layouts. Assertions are based on
 the approved design contract, not the length or number of current letters.
 
@@ -75,8 +75,8 @@ evidence that the public host has deployed the build.
 
 The HTML5/HTTP suite requires exactly one analytics bootstrap, the approved
 asynchronous GTM container loader and the inert JSON-LD block in each
-generated page. It hashes the emitted bootstrap and checks that the server
-CSP authorizes that exact text without permitting arbitrary inline code.
+generated page. The homepage adds one tooltip script. The test hashes both inline scripts
+and verifies that the server CSP authorizes their exact text.
 Chromium tests intercept the Google loader with a deterministic local stub,
 check that dataLayer was initialized first and check CSP violations. No
 actual analytics events are sent by CI. Live collection must be checked

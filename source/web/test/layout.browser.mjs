@@ -58,7 +58,7 @@ async function inspect(page) {
       body: capture('body'), main: capture('main'), meta: capture('.entry-meta'),
       title: capture('h1'), intro: capture('.letter-body h1 + p'),
       section: capture('.letter-body h2'), footer: capture('footer'),
-      logo: capture('footer svg'), copyright: capture('footer span'), back: capture('.return'),
+      logo: capture('.footer-logo'), copyright: capture('footer > span'), back: capture('.return'),
       rows: metadata.map(row => {
         const rect = row.getBoundingClientRect();
         const dt = row.querySelector('dt'), dd = row.querySelector('dd');
@@ -117,7 +117,7 @@ function validateArticle(m, mobile, dark) {
   }
   assert.equal(m.mainEntity, 'https://grwtsk.com/articles/' + m.article + '/#article');
 }
-async function validateHomepage(page, home, dark) {
+async function validateHomepage(page, home, config) {
   assert.equal(home.titleCount, 1);
   near(home.title.size, 96, 'one-inch homepage type');
   assert.match(home.title.font, /(?:^|,\s*)serif(?:\s*,|$)/i);
@@ -130,12 +130,50 @@ async function validateHomepage(page, home, dark) {
   assert.ok(home.logo.y >= home.footer.y && home.logo.bottom <= home.footer.bottom);
   near(home.footer.bottom, page.viewportSize().height, 'footer at bottom of viewport');
 
-  const colors = await page.locator('footer svg').evaluate(svg => ({
-    base: getComputedStyle(svg.querySelector('circle')).fill,
-    lobe: getComputedStyle(svg.querySelector('path')).fill
-  }));
-  assert.equal(colors.lobe, dark ? 'rgb(30, 30, 30)' : 'rgb(255, 255, 255)');
-  assert.equal(colors.base, dark ? 'rgb(255, 255, 255)' : 'rgb(30, 30, 30)');
+  const button = page.getByRole('button', { name: 'Site and letter information' });
+  const tip = page.locator('#analytics-tip');
+  const sprite = await button.evaluate(async element => {
+    const css = getComputedStyle(element);
+    const image = new Image();
+    image.src = css.backgroundImage.match(/^url\("(.*)"\)$/)[1];
+    await image.decode();
+    return { width: image.naturalWidth, height: image.naturalHeight,
+      position: css.backgroundPositionX, size: css.backgroundSize };
+  });
+  assert.ok(sprite.height > 0);
+  assert.equal(sprite.width, 2 * sprite.height);
+  assert.equal(sprite.position, config.dark ? '100%' : '0%');
+  assert.equal(sprite.size, '200% 100%');
+  assert.ok(await tip.isHidden());
+  await button.focus();
+  assert.ok(await tip.isVisible(), 'keyboard focus reveals the tooltip');
+  const bounds = await tip.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.y >= 0);
+  assert.ok(bounds.x + bounds.width <= home.viewport && bounds.y + bounds.height <= home.logo.y + 1);
+  await page.screenshot({ path: join(output, config.name + '-tooltip.png') });
+  await page.keyboard.press('Escape');
+  assert.ok(await tip.isHidden());
+  await page.keyboard.press('Enter');
+  assert.ok(await tip.isVisible());
+  await page.keyboard.press('Tab');
+  assert.ok(await tip.isHidden(), 'moving focus dismisses the tooltip');
+  if (await page.evaluate(() => navigator.maxTouchPoints > 0)) {
+    await button.tap();
+    assert.ok(await tip.isVisible(), 'tap reveals the tooltip');
+    await button.tap();
+    assert.ok(await tip.isHidden(), 'tapping again dismisses the tooltip');
+    await button.tap();
+    await page.locator('main').tap({ position: { x: 2, y: 2 } });
+    assert.ok(await tip.isHidden(), 'tapping outside dismisses the tooltip');
+  } else {
+    await button.hover();
+    assert.ok(await tip.isVisible());
+    await tip.hover();
+    assert.ok(await tip.isVisible(), 'tooltip can itself be hovered');
+    await page.keyboard.press('Escape');
+    assert.ok(await tip.isHidden());
+  }
+
   // Force the heading to extend beyond the viewport to exercise scrolling at every size.
   await page.evaluate(() => {
     const heading = document.querySelector('main h1');
@@ -160,7 +198,7 @@ try {
     const page = await browser.newPage({
       viewport: { width: config.width, height: config.height },
       colorScheme: config.dark ? 'dark' : 'light', deviceScaleFactor: 1,
-      reducedMotion: 'reduce'
+      reducedMotion: 'reduce', hasTouch: config.width <= 560
     });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -187,7 +225,7 @@ try {
     await verifyAnalytics(page);
     const home = await inspect(page);
     await page.screenshot({ path: join(output, config.name + '-home.png') });
-    await validateHomepage(page, home, config.dark);
+    await validateHomepage(page, home, config);
     if (articleFolder) {
       const path = '/articles/' + articleFolder.name + '/';
       assert.equal((await page.goto(origin + path, { waitUntil: 'load' })).status(), 200);

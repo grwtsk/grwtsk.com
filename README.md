@@ -50,8 +50,9 @@ the [public verification procedure](source/web/README.md#publish-and-verify).
 ## How the site behaves
 
 - The homepage, `/`, displays “A doctor tried to kill me. I bled so.” in one-inch
-  serif type. A half-inch SVG logo sits at the left of the fixed homepage footer
-  and changes colors with the reader’s light or dark mode.
+  serif type. A half-inch logo sits at the left of the fixed homepage footer
+  and changes colors with the reader’s light or dark mode. Hover, focus or tap
+  the logo for tracking information, traffic and the latest letter’s status.
 - The footer includes the copyright notice and the
   [grwtsk/math](https://github.com/grwtsk/math) link.
 - Each letter has a permanent `/articles/<slug>/` page with its full text,

@@ -5,7 +5,7 @@ shared components, not additional public pages.
 
 | File | Intent |
 | --- | --- |
-| [homepage.html](homepage.html) | Homepage heading and inline SVG in the footer |
+| [homepage.html](homepage.html) | Homepage heading and footer information tooltip |
 | [article.html](article.html) | One full article at its permanent URL, with a return link |
 | [full-article.html](full-article.html) | Timestamp, correspondence definition list, article title, rendered Markdown and response links on each article permalink |
 | [layout.html](layout.html) | Shared HTML document shell, language, title, canonical link, metadata, stylesheet, main landmark and copyright/footer |
@@ -20,8 +20,8 @@ Do not insert correspondence directly into HTML templates.
 - Edit [full-article.html](full-article.html) for an article's timestamp, status, sends, responses and body.
 - The return link lives in [article.html](article.html).
 - The shared footer in [layout.html](layout.html) contains the copyright and grwtsk/math link.
-  The homepage inserts its [SVG logo](../assets/grwtsk.svg) through the `footer_mark` block.
-- The [stylesheet](../assets/style.css) sets the homepage type size, footer position and light and dark logo colors.
+  The homepage inserts the logo button and its plain-text tooltip through the `footer_mark` block.
+- The [stylesheet](../assets/style.css) sets the homepage type size, footer position and sprite position for each color scheme.
 
 ## Semantic and security rules
 
@@ -66,5 +66,5 @@ tracking event is supplied by this implementation. The published GTM
 container determines which tags and destinations actually run.
 
 See the [web analytics guide](../../web/README.md#analytics) before changing
-the container or bootstrap. The inline bootstrap is authorized by its exact
-CSP hash; changing it requires updating the policy and verification together.
+the container or bootstrap. The server authorizes each inline script by its exact CSP hash. Update the
+corresponding hash when editing the analytics bootstrap or tooltip script.

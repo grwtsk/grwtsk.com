@@ -25,8 +25,10 @@ const elements = (node, tag) => select(node, x => x.tagName === tag);
 const hrefs = node => elements(node, 'a').map(a => attr(a, 'href'));
 function analyticsScripts(node) {
   const scripts = elements(node, 'script');
-  assert.equal(scripts.length, 3, 'only the approved analytics pair and inert JSON-LD are permitted');
-  const [bootstrap, loader, structured] = scripts;
+  const homepage = attr(elements(node, 'body')[0], 'class') === 'homepage';
+  assert.equal(scripts.length, homepage ? 4 : 3);
+  const [bootstrap, loader, structured, tooltip] = scripts;
+  if (homepage) assert.equal(attr(tooltip, 'src'), undefined);
   assert.equal(attr(bootstrap, 'src'), undefined);
   assert.equal(text(bootstrap).trim(), "window.dataLayer = window.dataLayer || [];\n    function gtag(){dataLayer.push(arguments);}\n    gtag('js', new Date());");
   assert.equal(attr(loader, 'src'), 'https://www.googletagmanager.com/gtm.js?id=GTM-TMB9CVJW');
@@ -35,7 +37,7 @@ function analyticsScripts(node) {
   assert.equal(text(loader).trim(), '');
   assert.equal(attr(structured, 'type'), 'application/ld+json');
   assert.equal(attr(structured, 'src'), undefined);
-  return { bootstrap, structured };
+  return { bootstrap, structured, tooltip };
 }
 function articleSchema(node) {
   const { structured } = analyticsScripts(node);
@@ -77,7 +79,17 @@ function checkHomepage(doc) {
   assert.equal(elements(main, 'article').length, 0);
   assert.equal(elements(main, 'nav').length, 0);
   const footer = elements(doc, 'footer')[0];
-  assert.equal(elements(footer, 'svg').length, 1);
+  const button = elements(footer, 'button')[0];
+  const tip = select(footer, el => attr(el, 'role') === 'tooltip')[0];
+  assert.equal(attr(button, 'class'), 'footer-logo');
+  assert.equal(attr(button, 'aria-describedby'), attr(tip, 'id'));
+  assert.equal(attr(button, 'aria-expanded'), 'false');
+  assert.notEqual(attr(tip, 'hidden'), undefined);
+  assert.deepEqual(elements(tip, 'dt').map(text), ['Tracking', 'Traffic', 'Latest letter']);
+  assert.deepEqual(hrefs(tip), []);
+  assert.match(text(tip), /GTM-TMB9CVJW/);
+  assert.match(text(tip), /37 successful homepage requests on November 30, 2026/);
+  assert.match(text(tip), /Railway counted GET \/ responses with HTTP 200/);
   assert.match(text(footer), /© \d{4} \S/);
   assert.equal(text(elements(footer, 'a')[0]), 'grwtsk/math');
   assert.deepEqual(hrefs(footer), ['https://github.com/grwtsk/math']);
@@ -116,6 +128,9 @@ test('word-only homepage, complete article permalinks and response metadata', t 
   const page = readFileSync(join(out, 'articles/newer/index.html'), 'utf8');
   const homeDoc = parse(home), articleDoc = parse(page);
   checkHomepage(homeDoc);
+  const tip = select(homeDoc, el => attr(el, 'role') === 'tooltip')[0];
+  assert.equal(attr(elements(tip, 'time').at(-1), 'datetime'), '2026-11-24T01:21:26-08:00');
+  assert.match(text(tip), /Status: Sent · Sends: 1 · Responses: 1/);
   assert.doesNotMatch(home, /Newest|Full article text|articles\/older|articles\/newer/);
   const full = elements(articleDoc, 'article')[0];
   assert.equal(elements(articleDoc, 'h1').length, 1);
@@ -211,9 +226,11 @@ test('real Vite distribution preserves generated articles and serves only static
     const policy = response.headers.get('content-security-policy');
     assert.match(policy, /default-src 'none'/);
     const actual = parse(await response.text());
-    const { bootstrap } = analyticsScripts(actual);
-    const digest = createHash('sha256').update(text(bootstrap)).digest('base64');
-    assert.ok(policy.includes("'sha256-" + digest + "'"), 'CSP hash must authorize the exact emitted bootstrap');
+    const { bootstrap, tooltip } = analyticsScripts(actual);
+    for (const script of [bootstrap, tooltip].filter(Boolean)) {
+      const digest = createHash('sha256').update(text(script)).digest('base64');
+      assert.ok(policy.includes("'sha256-" + digest + "'"), 'CSP must authorize the exact emitted script');
+    }
     assert.match(policy, /script-src [^;]*https:\/\/www\.googletagmanager\.com/);
     assert.match(policy, /connect-src [^;]*google-analytics\.com/);
     assert.doesNotMatch(policy, /'unsafe-inline'|'unsafe-eval'/);

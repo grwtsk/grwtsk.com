@@ -45,6 +45,7 @@ source/
 │   │   └── main.rs
 │   ├── assets/
 │   │   ├── README.md
+│   │   ├── grwtsk-sprite.png
 │   │   └── style.css
 │   └── templates/
 │       ├── README.md
@@ -103,8 +104,8 @@ foreign-function interface. Process exit status, JSON stdout and diagnostic
 stderr are the cross-language contract. Explicit process boundaries also
 keep the C++ library details out of the Rust generator.
 
-The two page templates compose the same full-article partial and shared
-layout. Templates and CSS are embedded in the Rust binary at compilation.
+Both page templates use the shared layout. Article permalinks render the
+full-article partial. The Rust binary embeds templates, CSS and the logo sprite.
 The article's Markdown is supplied at generation time. Vite builds all
 HTML entry points, including every permanent article route.
 

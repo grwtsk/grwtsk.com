@@ -76,24 +76,49 @@ th, td { border: 1px solid var(--rule); padding: .5em; text-align: start; }
   padding-block: 16px max(16px, env(safe-area-inset-bottom));
   background: var(--paper);
 }
+.logo-control { position: relative; }
 .footer-logo {
+  display: block;
   width: .5in;
   height: .5in;
+  padding: 0;
+  border: 0;
+  background: transparent url("./grwtsk-sprite.png?no-inline") left center / 200% 100% no-repeat;
+  cursor: pointer;
 }
+.footer-logo:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+.logo-tooltip {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 48px));
+  max-height: calc(100dvh - 6rem);
+  overflow-y: auto;
+  padding: .75em 1em;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.logo-tooltip dl, .logo-tooltip dd { margin: 0; }
+.logo-tooltip dt { font-weight: 600; }
+.logo-tooltip dd + dt { margin-top: .5em; }
 @media (prefers-color-scheme: dark) {
-  .footer-logo { --logo-ink: #fff; --logo-field: #1e1e1e; }
+  .footer-logo { background-position: right center; }
 }
 @media (max-width: 560px) {
   .homepage main { padding-inline: 20px; }
 }
 @media (max-width: 400px) {
   .homepage footer { grid-template-columns: auto 1fr; }
-  .footer-logo { grid-row: span 2; }
+  .logo-control { grid-row: span 2; }
   .homepage footer a { justify-self: start; }
 }
 @media print {
   .homepage { display: block; height: auto; }
   .homepage main { display: block; overflow: visible; padding: 0; }
   .homepage footer { margin-top: 2rem; }
-  .footer-logo { --logo-ink: #1e1e1e; --logo-field: #fff; }
+  .footer-logo { background-position: left center; print-color-adjust: exact; }
+  .logo-tooltip { display: none; }
 }

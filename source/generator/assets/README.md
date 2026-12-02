@@ -1,15 +1,16 @@
 # Stylesheet
 
-[style.css](style.css) is the entire visual layer for both page templates.
+[style.css](style.css) styles both page templates.
 It is embedded in the Rust binary, emitted during generation, and processed
 by Vite into the production CSS asset.
 
 ## Approved visual contract
 
 The homepage uses one-inch Georgia type and keeps the half-inch
-[SVG logo](grwtsk.svg) to the left of its footer text. The main text scrolls
-above the footer on short screens. The logo exchanges its white and charcoal
-fills in dark mode.
+[PNG sprite](grwtsk-sprite.png) to the left of its footer text. The left frame
+supplies the light appearance. The right frame exchanges white and charcoal for
+dark mode. Both frames retain the source transparency. The main text scrolls
+above the footer on short screens.
 
 Article permalinks retain the original correspondence layout. Preserve the 720px maximum reading column, 48px total desktop
 gutter, 64px top inset, 19px Georgia body at 1.68 line height, 14px stacked

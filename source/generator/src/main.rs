@@ -321,7 +321,6 @@ fn templates() -> Result<Environment<'static>> {
     env.add_template("full-article.html", include_str!("../templates/full-article.html"))?;
     env.add_template("homepage.html", include_str!("../templates/homepage.html"))?;
     env.add_template("article.html", include_str!("../templates/article.html"))?;
-    env.add_template("grwtsk.svg", include_str!("../assets/grwtsk.svg"))?;
     Ok(env)
 }
 
@@ -346,7 +345,12 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let mut pages = Vec::new();
     let home_url = format!("{ORIGIN}/");
     let home_page = page_schema(&home_url, SITE_TITLE, HOME_WORDS, "en", None);
+    let letter = articles.first().map(|article| json!({
+        "written_at": article.meta.written_at, "display_date": article.display_date,
+        "status": article.status, "sends": article.sends.len(), "responses": article.responses.len()
+    }));
     let homepage = json!({
+        "letter": letter,
         "home_words": HOME_WORDS, "canonical": home_url, "page_type": "website",
         "page_title": SITE_TITLE, "description": HOME_WORDS, "language": "en",
         "structured": script_json(&json!({"@context":"https://schema.org","@graph":[website_schema(), home_page]}))?
@@ -380,6 +384,7 @@ fn generate(parser: &Path, data: &Path, out: &Path) -> Result<()> {
         fs::create_dir_all(target.parent().context("output parent")?)?;
         fs::write(target, content)?;
     }
+    fs::write(out.join("grwtsk-sprite.png"), include_bytes!("../assets/grwtsk-sprite.png"))?;
     println!("Generated {} article(s) and homepage", articles.len());
     Ok(())
 }

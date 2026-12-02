@@ -146,6 +146,7 @@ source or static artifact through the host.
    Check that the half-inch logo stays on the left of the bottom footer with
    the copyright notice and the working grwtsk/math link. Switch between light
    and dark mode and check that the logo's dominant color follows the mode.
+   Hover, focus or tap the logo to check its tooltip. Escape dismisses it.
 4. Open the [original letter at its permalink](https://grwtsk.com/articles/formal-complaint-and-demand-for-independent-investigation/).
    Compare its title, full text, written timestamp, status, send history and
    response links with the expected build. Open any newly added links.
@@ -218,10 +219,10 @@ that container; the container ID alone does not establish that Google
 Analytics is receiving events.
 
 The static server's Content Security Policy authorizes only the exact
-hashed dataLayer bootstrap, Google Tag Manager's script origin and
+hashed dataLayer bootstrap and footer tooltip script, Google Tag Manager's script origin and
 the Google Analytics connection endpoints. It does not permit arbitrary
 inline scripts, eval or additional advertising script/connection origins.
-The original no-referrer policy remains in place. If you edit the bootstrap,
+The original no-referrer policy remains in place. If you edit either inline script,
 compute a new SHA-256 CSP hash over the exact script text (including
 whitespace) and update the server policy and tests together.
 
