@@ -79,6 +79,38 @@ async function verifyHomepageReading(page, dark) {
     assert.doesNotMatch(accessible, /dark imagery/);
   }
 }
+async function verifyLogoBalance(page, box, label) {
+  // Include one column of the surrounding footer as a reference for each row.
+  const png = await page.screenshot({
+    scale: 'css',
+    clip: { x: Math.round(box.x) - 1, y: Math.round(box.y), width: box.width + 1, height: box.height }
+  });
+  const { center, leftShare } = await page.evaluate(async base64 => {
+    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    context.drawImage(image, 0, 0);
+    const { width, height, data } = context.getImageData(0, 0, image.width, image.height);
+    image.close();
+    const logoWidth = width - 1;
+    const luminance = i => 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    let contrast = 0, left = 0, moment = 0;
+    for (let y = 0; y < height; y++) {
+      const row = 4 * y * width;
+      const background = luminance(row);
+      for (let x = 0; x < logoWidth; x++) {
+        const weight = Math.abs(luminance(row + 4 * (x + 1)) - background);
+        contrast += weight;
+        moment += weight * (x + 0.5);
+        if (x < logoWidth / 2) left += weight;
+      }
+    }
+    if (contrast === 0) throw new Error('The footer logo is invisible');
+    return { center: moment / contrast, leftShare: left / contrast };
+  }, png.toString('base64'));
+  near(center, box.width / 2, label + ' horizontal center of visible contrast', 2);
+  near(leftShare, 0.5, label + ' fraction of visible contrast in the left half', 0.1);
+}
 async function validateHomepage(page, home, config) {
   assert.equal(home.titleCount, 1);
   near(home.title.size, 96, 'one-inch homepage type');
@@ -100,8 +132,8 @@ async function validateHomepage(page, home, config) {
   near(home.footer.right, home.viewport, 'right edge of footer');
   assert.equal(home.footer.borderWidth, '0px', 'footer has no border');
   const gutter = config.width <= 560 ? 20 : 24;
-  near(home.logo.x, gutter + 16, '48px logo at the right of its 64px slot');
-  near(home.copyright.x - home.logo.right, 16, 'space from the logo to the copyright');
+  near(home.logo.x, gutter + 8, '48px logo centered in its 64px slot');
+  near(home.copyright.x - home.logo.right, 24, 'space from the logo to the copyright');
   assert.match(home.footer.shadow, / 48px 48px$/, 'half-inch shadow blur and spread');
   const shadowColor = home.footer.shadow.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+) \/ ([\d.]+)\)/);
   assert.ok(shadowColor, 'shadow retains its low-alpha sRGB color');
@@ -130,8 +162,10 @@ async function validateHomepage(page, home, config) {
   assert.equal(sprite.position, config.dark ? '100%' : '0%');
   assert.equal(sprite.verticalPosition, '50%');
   assert.equal(sprite.size, '200%');
+  await verifyLogoBalance(page, home.logo, config.name);
   await verifyHomepageReading(page, config.dark);
   await page.emulateMedia({ colorScheme: config.dark ? 'light' : 'dark' });
+  await verifyLogoBalance(page, home.logo, config.name + ' after theme change');
   await verifyHomepageReading(page, !config.dark);
   await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
   await verifyHomepageReading(page, false);

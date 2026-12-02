@@ -12,7 +12,8 @@ Light mode and print carry the image of light through both sentences.
 Dark mode shows the original wording.
 Its borderless footer spans the viewport and casts a contrasting shadow at
 0.87% opacity with a half-inch spread. The logo is 48 CSS pixels square.
-Its position in the footer compensates for the crescent’s leftward weight.
+The logo is centered in its footer slot. A circular CSS gradient shows
+through the sprite’s translucent right rim to balance the crescent on the left.
 The site serves the supplied [WebP sprite](GRWTSK%20Logo%20Sprite.webp)
 byte-for-byte at every display density. CSS selects its left frame for light
 mode and print, and its right frame for dark mode. The main text scrolls

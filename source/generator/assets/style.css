@@ -51,8 +51,14 @@
   box-shadow: 0 0 .5in .5in var(--footer-shadow);
   background: var(--paper);
 }
-/* The crescent's visual center sits 8px left of the sprite's midpoint. */
-.logo-control { position: relative; justify-self: end; }
+.logo-control {
+  position: relative;
+  justify-self: center;
+  border-radius: 50%;
+  /* The backing shows through the translucent rim opposite the opaque crescent. */
+  background: linear-gradient(90deg, var(--paper) 10%, var(--ink) 90%);
+  print-color-adjust: exact;
+}
 .footer-logo {
   display: block;
   width: .5in;
