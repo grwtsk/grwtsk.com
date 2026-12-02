@@ -45,6 +45,32 @@
   font-weight: bold;
 }
 .effort-explanation p { margin: .5em 0 0; }
+.love-distances {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: center;
+  gap: 1.25rem;
+  margin-block: 1.25rem;
+}
+.love-distances figure { margin: 0; text-align: center; }
+.love-polygon {
+  display: block;
+  width: min(100%, 19rem);
+  height: auto;
+  margin-inline: auto;
+  color: var(--ink);
+}
+.love-grid { fill: none; stroke: var(--muted); stroke-width: 1; }
+.love-radius { stroke: currentColor; stroke-width: 3; }
+.love-marker, .love-center, .love-polygon text { fill: currentColor; }
+.love-polygon text { font: 18px Georgia, 'Times New Roman', serif; }
+.love-weights { width: 100%; border-collapse: collapse; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.love-weights caption { text-align: start; color: var(--ink); font-weight: bold; }
+.love-weights th, .love-weights td { padding: .3em 0; text-align: end; vertical-align: baseline; border-bottom: 1px solid var(--rule); }
+.love-weights th:first-child { text-align: start; padding-inline-end: .5em; }
+.love-weights td, .love-weights th + th { padding-inline-start: .5em; }
+.love-weights th[scope="row"] { font-weight: normal; }
+.love-weights th span { display: block; }
 .theme-word {
   padding: 0;
   border: 0;

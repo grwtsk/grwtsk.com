@@ -60,8 +60,17 @@ separately. These are model units. The duration of a pause depends on the typist
 The homepage statement is the h1, the imagery heading is the h2, and each analysis has an h3.
 The comparison template reads both values from the same score table used by system default.
 For each effort measure, an edition earns the other edition’s score divided by the sum of the two.
-For expressivity it earns its own score divided by that sum. A pair of zeros earns half for each.
+For expressivity it earns its absolute score divided by the sum of the two absolute scores.
+A pair of zeros earns half for each.
 The combined score averages these three shares. An exact tie follows the device appearance.
+
+The [expressivity model](../src/expressivity.rs) assigns each reading one form and a signed
+distance in half-unit steps. The dark reading places reverence for the doctor on the agape
+spoke at +1. The light reading places instructional self-love on philautia at −0.5. All
+other spokes stay at zero for that reading. The plotted distance and the contribution to
+the overall score use the same magnitude. The numerical weights are editorial choices.
+[Four traditional forms of love](https://stnicholasla.com/files/O101Fall2021/Orthodox-Christian-Faith-and-Practice---Lesson-8.pdf#page=5) ·
+[Orthodox teaching on self-love](https://www.oca.org/orthodoxy/the-orthodox-faith/spirituality/the-greatest-virtue-is-love/love-of-neighbor)
 
 Each page has one h1. Markdown section headings within an article begin at h2.
 Keep the main and footer landmarks. Preserve the article and

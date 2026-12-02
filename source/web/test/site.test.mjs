@@ -102,6 +102,26 @@ function checkHomepage(doc) {
   assert.match(text(readingOrder[2]), /Difficulty ratio/i);
   assert.match(text(readingOrder[3]), /key-widths of finger travel/i);
   assert.match(text(readingOrder[3]), /repositioning pauses/i);
+  const loveTable = elements(readingOrder[4], 'table')[0];
+  assert.ok(loveTable, 'the polygon has a text equivalent for each radius');
+  const [columnHeaders, ...rows] = elements(loveTable, 'tr');
+  assert.deepEqual(elements(columnHeaders, 'th').map(th => text(th).trim()), ['Form of love', 'Light', 'Dark']);
+  const radii = rows.map(row => {
+    const header = elements(row, 'th')[0];
+    assert.equal(attr(header, 'scope'), 'row');
+    const name = text(elements(header, 'strong')[0]).trim();
+    assert.ok(text(header).trim().length > name.length, 'each form has a definition beside its name');
+    const distances = elements(row, 'td').map(cell => {
+      const value = text(cell).trim();
+      assert.match(value, /^\d+(?:\.\d+)?$/);
+      return Number(value);
+    });
+    return [name, ...distances];
+  });
+  assert.deepEqual(radii, [
+    ['Agape', 0, 1], ['Philia', 0, 0], ['Storge', 0, 0],
+    ['Eros', 0, 0], ['Philautia', 0.5, 0]
+  ]);
   const wordButtons = elements(subtitle, 'button');
   assert.equal(wordButtons.length, 1);
   assert.equal(attr(wordButtons[0], 'type'), 'button');

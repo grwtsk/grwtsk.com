@@ -49,11 +49,12 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
   displays the original wording. The imagery heading explains the appearance.
   Below it, each analysis compares the displayed edition with the other edition
   and explains its score. The typing analysis uses the index and middle fingers
-  of both hands. Expressivity earns one point for a second meaning grounded in
-  the author’s experience.
+  of both hands. Expressivity places the author’s reading on one of five spokes.
+  Its sign records whether attention turns toward another person or toward the self.
+  The pentagon and table show each form’s distance from zero.
 - System default selects the edition with the higher combined score. Speaking,
   typing, and expressivity each contribute one-third. Lower effort earns a larger
-  share for speaking and typing. Higher expressivity earns a larger share for meaning.
+  share for speaking and typing. Greater absolute expressivity earns a larger share for meaning.
   A tie follows the device’s appearance preference. Click the
   subtitle’s “light” or “dark” word or the half-inch footer logo to cycle
   through light, dark and system. The site remembers the choice. The word

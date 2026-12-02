@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, env, fs, path::{Path, PathBuf}, process::Command};
 use url::Url;
 
+mod expressivity;
 mod typing;
 
 const ORIGIN: &str = "https://grwtsk.com";
@@ -375,7 +376,8 @@ fn page_schema(canonical: &str, title: &str, description: &str, language: &str,
 struct ReadingScores {
     speaking: u32,
     typing: u32,
-    expressivity: u8,
+    #[serde(serialize_with = "expressivity::serialize_signed")]
+    expressivity: i8, // signed half-units from the center of the love diagram
 }
 
 struct ThemeComparison {
@@ -390,7 +392,7 @@ fn compare_readings(light: &ReadingScores, dark: &ReadingScores) -> ThemeCompari
     let votes = [
         (dark.speaking, light.speaking),
         (dark.typing, light.typing),
-        (u32::from(light.expressivity), u32::from(dark.expressivity)),
+        (u32::from(light.expressivity.unsigned_abs()), u32::from(dark.expressivity.unsigned_abs())),
     ];
     let mut light_points = 0;
     let mut denominator = 1;
@@ -426,12 +428,14 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let home_page = page_schema(&home_url, SITE_TITLE, HOME_DESCRIPTION, "en", None);
     let dark = typing::measure(DARK_SYLLABLES)?;
     let light = typing::measure(LIGHT_SYLLABLES)?;
-    let light_scores = ReadingScores { speaking: LIGHT_SPEAKING, typing: light.typing.score, expressivity: 0 };
-    let dark_scores = ReadingScores { speaking: DARK_SPEAKING, typing: dark.typing.score, expressivity: 1 };
+    let light_scores = ReadingScores { speaking: LIGHT_SPEAKING, typing: light.typing.score, expressivity: expressivity::LIGHT.half_units };
+    let dark_scores = ReadingScores { speaking: DARK_SPEAKING, typing: dark.typing.score, expressivity: expressivity::DARK.half_units };
     let comparison = compare_readings(&light_scores, &dark_scores);
+    let love = expressivity::diagram();
     let homepage = json!({
         "home_words": dark.words, "light_home_words": light.words,
         "scores": { "light": light_scores, "dark": dark_scores }, "default_theme": comparison.default_theme,
+        "love_forms": love.forms, "love_outline": love.outline, "love_markers": love.markers,
         "light_percent": comparison.light_percent, "dark_percent": comparison.dark_percent,
         "dark_typing": dark.typing, "light_typing": light.typing,
         "canonical": home_url, "page_type": "website",
@@ -536,6 +540,20 @@ mod tests {
         let close = compare_readings(&scores(u32::MAX, u32::MAX, 1), &scores(u32::MAX - 1, u32::MAX, 1));
         assert_eq!(close.light_percent, close.dark_percent);
         assert_eq!(close.default_theme, Some("dark"));
+    }
+    #[test]
+    fn expressivity_contributes_its_absolute_distance() {
+        let reading = |expressivity| ReadingScores { speaking: 14, typing: 63, expressivity };
+        assert_eq!(compare_readings(&reading(-2), &reading(2)).default_theme, None);
+        assert_eq!(compare_readings(&reading(-1), &reading(0)).default_theme, Some("light"));
+
+        let light = ReadingScores { speaking: 20, typing: 107, expressivity: expressivity::LIGHT.half_units };
+        let dark = reading(expressivity::DARK.half_units);
+        let combined = compare_readings(&light, &dark);
+        assert_eq!(json!(light)["expressivity"], "−0.5");
+        assert_eq!(json!(dark)["expressivity"], "+1");
+        assert_eq!(combined.light_percent, "37.2");
+        assert_eq!(combined.dark_percent, "62.8");
     }
     #[test]
     fn homepage_displays_its_words_without_articles() {

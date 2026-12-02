@@ -2,7 +2,7 @@
 {% macro comparison(label, metric, direction) -%}
   <h3 class="effort-summary">This screen has {{ label }} of {% for mode, other in [("light", "dark"), ("dark", "light")] -%}
     <span class="{{ mode }}-copy">{{ scores[mode][metric] }} compared with {{ scores[other][metric] }} in {{ other }} mode.</span>
-  {%- endfor %} {{ direction }} is better.</h3>
+  {%- endfor %} {{ direction }}</h3>
 {%- endmacro %}
 {% block appearance %}
   <script>
@@ -108,7 +108,7 @@
     </h2>
     <p class="combined-score">Speaking, typing, and expressivity each contribute one-third. The combined score is {{ dark_percent }}% for dark mode and {{ light_percent }}% for light mode.</p>
     <section class="speech-rating">
-      {{ comparison("a speaking effort", "speaking", "Lower") }}
+      {{ comparison("a speaking effort", "speaking", "Lower is better.") }}
       <div class="effort-explanation">
         <p>Difficulty ratio · <span class="light-copy">1.43</span><span class="dark-copy">1.40</span> points per syllable.</p>
         <p>
@@ -119,7 +119,7 @@
       </div>
     </section>
     <section class="typing-rating">
-      {{ comparison("a typing effort", "typing", "Lower") }}
+      {{ comparison("a typing effort", "typing", "Lower is better.") }}
       <div class="effort-explanation">
         <p><span class="light-copy">{{ light_typing.travel }} key-widths of finger travel and {{ light_typing.pauses }} repositioning pauses.</span><span class="dark-copy">{{ dark_typing.travel }} key-widths of finger travel and {{ dark_typing.pauses }} repositioning pauses.</span></p>
         <p>On a US QWERTY keyboard, the index fingers start on F and J and the middle fingers on D and K. The right index presses Space. The opposite middle finger holds Shift for capitals. The estimate includes periods.</p>
@@ -127,13 +127,51 @@
       </div>
     </section>
     <section class="expressivity-rating">
-      {{ comparison("an expressivity score", "expressivity", "Higher") }}
+      {{ comparison("an expressivity score", "expressivity", "A greater distance from zero earns a larger share.") }}
       <div class="effort-explanation">
-        <p>One point marks a second meaning rooted in the author’s experience.</p>
         <p>
-          <span class="light-copy">The author uses “my light” as a straightforward image for the speaker’s life.</span>
-          <span class="dark-copy">“I bled so” describes what happened to the patient. In those same sounds, the author also hears the name of the doctor now responsible for the patient’s care.</span>
+          <span class="light-copy">“My light” and “from me” both bring attention back to the speaker. The author reads this as philautia, a selfish form of self-love. Its virtue here is instructional. Recognizing the inward turn is the first step toward asking what someone else needs.</span>
+          <span class="dark-copy">In “I bled so,” the author also hears the name of the doctor now responsible for the patient’s care. The author reads that echo as reverence within the doctor–patient relationship. Its form is agape, love that turns attention toward another person’s good.</span>
         </p>
+        <p>Each spoke names a form of love. In the author’s reading, the center (0) means the form is absent. The inner ring (0.5) marks a lesson about love. The outer ring (1) marks love experienced in the relationship itself.</p>
+        <p>A positive score marks attention given to another person. A negative score marks attention turned toward the self. The combined score uses the absolute value of the signed score.</p>
+        <div class="love-distances">
+          <figure>
+            <svg class="love-polygon" viewBox="-150 -135 300 253" role="img" aria-labelledby="love-title love-description">
+              <title id="love-title">Forms of love around a zero center</title>
+              <desc id="love-description">Five spokes share a center. The inner pentagon marks a distance of 0.5 and the outer pentagon marks 1. The table gives the distances for both readings.</desc>
+              <g class="love-grid">
+                <polygon points="{{ love_outline }}"/>
+                <polygon points="{{ love_outline }}" transform="scale(0.5)" stroke-dasharray="3 3"/>
+                {% for form in love_forms %}
+                <line class="love-spoke" data-form="{{ form.name }}" x1="0" y1="0" x2="{{ form.x }}" y2="{{ form.y }}"/>
+                {% endfor %}
+              </g>
+              {% for mode in ["light", "dark"] %}
+              <g class="{{ mode }}-copy">
+                <line class="love-radius" x1="0" y1="0" x2="{{ love_markers[mode].x }}" y2="{{ love_markers[mode].y }}"/>
+                <circle class="love-marker" cx="{{ love_markers[mode].x }}" cy="{{ love_markers[mode].y }}" r="5"/>
+              </g>
+              {% endfor %}
+              <circle class="love-center" cx="0" cy="0" r="2.5"/>
+              <text x="12" y="6">0</text>
+              {% for form in love_forms %}
+              <text x="{{ form.x }}" y="{{ form.y }}" dy="{{ -10 if loop.first else (-32 if form.y < 0 else 21) }}" text-anchor="middle">{{ form.name }}</text>
+              {% endfor %}
+            </svg>
+            <figcaption>The large dot marks this reading. The rings are 0.5 and 1 unit from zero.</figcaption>
+          </figure>
+          <table class="love-weights">
+            <caption>Distance from zero</caption>
+            <thead><tr><th scope="col">Form of love</th><th scope="col">Light</th><th scope="col">Dark</th></tr></thead>
+            <tbody>
+              {% for form in love_forms %}
+              <tr><th scope="row"><strong>{{ form.name }}</strong><span>{{ form.meaning }}</span></th><td>{{ form.light_radius }}</td><td>{{ form.dark_radius }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p>The weights express the author’s interpretation of these passages. For the traditional vocabulary, see <a href="https://stnicholasla.com/files/O101Fall2021/Orthodox-Christian-Faith-and-Practice---Lesson-8.pdf#page=5">Orthodox teaching on four forms of love</a> and <a href="https://www.oca.org/orthodoxy/the-orthodox-faith/spirituality/the-greatest-virtue-is-love/love-of-neighbor">Love of Neighbor</a>.</p>
       </div>
     </section>
   </div>

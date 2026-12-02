@@ -83,20 +83,20 @@ async function verifyHomepageReading(page, dark) {
 
   const combined = main.locator('.combined-score');
   const combinedText = await combined.innerText();
-  for (const part of ['each contribute one-third', '73.9% for dark mode', '26.1% for light mode']) {
+  for (const part of ['each contribute one-third', '62.8% for dark mode', '37.2% for light mode']) {
     assert.ok(combinedText.includes(part) && accessible.includes(part), 'combined explanation includes ' + part);
   }
 
   const summaries = [
-    ['a speaking effort', 20, 14, 'Lower'],
-    ['a typing effort', 107, 63, 'Lower'],
-    ['an expressivity score', 0, 1, 'Higher']
+    ['a speaking effort', 20, 14, 'Lower is better.'],
+    ['a typing effort', 107, 63, 'Lower is better.'],
+    ['an expressivity score', '−0.5', '+1', 'A greater distance from zero earns a larger share.']
   ];
   const comparisons = summaries.map(([metric, lightValue, darkValue, direction]) => {
     const current = dark ? darkValue : lightValue;
     const opposite = dark ? lightValue : darkValue;
     return 'This screen has ' + metric + ' of ' + current + ' compared with ' + opposite +
-      ' in ' + otherMode + ' mode. ' + direction + ' is better.';
+      ' in ' + otherMode + ' mode. ' + direction;
   });
   const headings = main.getByRole('heading', { level: 3 });
   assert.deepEqual((await headings.allInnerTexts()).map(s => s.replace(/\s+/g, ' ').trim()), comparisons);
@@ -113,17 +113,37 @@ async function verifyHomepageReading(page, dark) {
   const visibleReading = await interpretation.innerText();
   const accessibleReading = await interpretation.ariaSnapshot();
   for (const reading of [visibleReading, accessibleReading]) {
-    assert.match(reading, /second meaning/i);
+    assert.match(reading, /zero/i);
+    assert.match(reading, /absolute/i);
     if (dark) {
       assert.match(reading, /I bled so/i);
       assert.match(reading, /doctor/i);
       assert.match(reading, /name/i);
+      assert.match(reading, /reverence/i);
       assert.doesNotMatch(reading, /my light/i);
     } else {
       assert.match(reading, /my light/i);
+      assert.match(reading, /from me/i);
+      assert.match(reading, /instruction/i);
       assert.doesNotMatch(reading, violentWords);
     }
   }
+  const polygon = expressivity.locator('svg.love-polygon');
+  assert.ok(await expressivity.getByRole('img', { name: /forms of love around a zero center/i }).isVisible());
+  const activeForm = dark ? 'agape' : 'philautia';
+  const activeSpoke = polygon.locator('line.love-spoke[data-form="' + activeForm + '" i]');
+  const [tip, marker] = await Promise.all([
+    activeSpoke.evaluate(el => [el.x2.baseVal.value, el.y2.baseVal.value]),
+    polygon.locator('circle.love-marker:visible').evaluate(el => [el.cx.baseVal.value, el.cy.baseVal.value])
+  ]);
+  assert.equal(await polygon.locator('line.love-spoke').count(), 5);
+  near(Math.hypot(...tip), 100, mode + ' full radius');
+  const radius = dark ? 1 : 0.5;
+  near(marker[0], tip[0] * radius, mode + ' marker x');
+  near(marker[1], tip[1] * radius, mode + ' marker y');
+  const weights = expressivity.getByRole('table');
+  assert.ok(await weights.isVisible());
+  assert.equal(await weights.getByRole('rowheader').count(), 5);
   const speechRatio = (dark ? '1.40' : '1.43') + ' points per syllable';
   const syllables = dark ? 10 : 14;
   const placementChanges = dark ? 2 : 4;
@@ -201,7 +221,7 @@ async function verifyEffortLayout(page, minSize) {
       });
       return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
     }
-    const elements = main.querySelectorAll('.home-subtitle, .combined-score, .effort-summary, .effort-explanation p');
+    const elements = main.querySelectorAll('.home-subtitle, .combined-score, .effort-summary, .effort-explanation p, .expressivity-rating th, .expressivity-rating td');
     return Array.from(elements, element => {
       const box = element.getBoundingClientRect();
       const css = getComputedStyle(element);
@@ -212,7 +232,7 @@ async function verifyEffortLayout(page, minSize) {
       const paper = luminance(backgrounds);
       const ink = luminance([...backgrounds, css.color]);
       return {
-        top: box.top, bottom: box.bottom, left: box.left, right: box.right,
+        top: box.top, bottom: box.bottom, left: box.left, right: box.right, tableCell: element.matches('th, td'),
         size: parseFloat(css.fontSize), contrast: (Math.max(paper, ink) + .05) / (Math.min(paper, ink) + .05)
       };
     });
@@ -223,8 +243,11 @@ async function verifyEffortLayout(page, minSize) {
     assert.ok(amount.size >= minSize, 'score and explanation text must be at least ' + minSize + 'px');
     assert.ok(amount.contrast >= 4.5, 'score and explanation text contrast was ' + amount.contrast);
     assert.ok(amount.left >= -1 && amount.right <= viewport + 1, 'the analysis fits horizontally');
-    assert.ok(amount.top >= previousBottom - 1 && amount.bottom > amount.top, 'analysis text follows reading order without overlap');
-    previousBottom = amount.bottom;
+    assert.ok(amount.bottom > amount.top, 'analysis text has visible height');
+    if (!amount.tableCell) {
+      assert.ok(amount.top >= previousBottom - 1, 'analysis paragraphs follow reading order without overlap');
+      previousBottom = amount.bottom;
+    }
   }
   assert.ok(await page.getByRole('main').evaluate(main => main.scrollWidth <= main.clientWidth + 1),
     'main content reflows without horizontal scrolling');
