@@ -1,4 +1,5 @@
 <!doctype html>
+{%- set gtm_container = "GTM-TMB9CVJW" %}
 <html lang="{{ language }}"{% if page_type == "website" and default_theme %} data-default-theme="{{ default_theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
@@ -26,7 +27,7 @@
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
   </script>
-  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TMB9CVJW" referrerpolicy="no-referrer"></script>
+  <script async src="https://www.googletagmanager.com/gtm.js?id={{ gtm_container }}" referrerpolicy="no-referrer"></script>
   <script type="application/ld+json">{{ structured | safe }}</script>
 </head>
 <body{% if page_type == "website" %} class="homepage"{% endif %}>
@@ -35,7 +36,7 @@
 </main>
 <footer>
   {% block footer_mark %}{% endblock %}
-  <span>© 2026 R.A. Jacob Martone</span>
+  <span>© 2026 R.A. Jacob Martone{% block footer_tracking %}{% endblock %}</span>
   <a href="https://github.com/grwtsk/math">grwtsk/math</a>
 </footer>
 </body>

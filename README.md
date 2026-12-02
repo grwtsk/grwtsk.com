@@ -58,8 +58,9 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
   A tie follows the device’s appearance preference. Click the
   subtitle’s “light” or “dark” word or the half-inch footer logo to cycle
   through light, dark and system. The site remembers the choice. The word
-  always names the visible appearance. Hover, focus or tap the logo for the site
-  analytics tooltip. The footer includes the copyright notice and the
+  always names the visible appearance. The footer displays the Google Tag Manager
+  container ID. Hover, focus or tap the logo for the traffic count.
+  The footer also includes the copyright notice and the
   [grwtsk/math](https://github.com/grwtsk/math) link.
 
 ## Local commands

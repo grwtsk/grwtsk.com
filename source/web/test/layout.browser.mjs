@@ -58,6 +58,8 @@ async function inspect(page) {
   });
 }
 async function verifyHomepageReading(page, dark) {
+  const disclosure = page.getByRole('contentinfo').getByText('Tracking · Google Tag Manager (GTM-TMB9CVJW)', { exact: true });
+  assert.ok(await disclosure.isVisible(), 'tracking information is visible in the footer');
   const main = page.getByRole('main');
   const heading = main.getByRole('heading', { level: 1 });
   const mode = dark ? 'dark' : 'light';
@@ -374,6 +376,9 @@ async function validateHomepage(page, home, config) {
   assert.ok(await tip.isHidden());
   await button.focus();
   assert.ok(await tip.isVisible(), 'keyboard focus reveals the tooltip');
+  assert.match(await button.getAttribute('aria-label'), /\. Site traffic$/);
+  assert.match(await tip.innerText(), /37 successful homepage requests/);
+  assert.doesNotMatch(await tip.innerText(), /Tracking|Google Tag Manager|GTM-TMB9CVJW/);
   const bounds = await tip.boundingBox();
   assert.ok(bounds.x >= 0 && bounds.y >= 0);
   assert.ok(bounds.x + bounds.width <= home.viewport && bounds.y + bounds.height <= home.logo.y + 1);

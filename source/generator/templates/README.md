@@ -23,7 +23,8 @@ Do not insert correspondence directly into HTML templates.
 - Edit [full-article.html](full-article.html) for an article's timestamp, status, sends, responses and body.
 - The return link lives in [article.html](article.html).
 - The shared footer in [layout.html](layout.html) contains the copyright and grwtsk/math link.
-  The homepage inserts the logo button and its plain-text tooltip through the `footer_mark` block.
+  The homepage inserts the logo and its traffic tooltip through `footer_mark`.
+  The `footer_tracking` block displays the same container ID used by the page’s tag loader.
 - The [stylesheet](../assets/style.css) sets the homepage type size, footer position and sprite position for each color scheme.
 
 ## Speaking-effort estimate

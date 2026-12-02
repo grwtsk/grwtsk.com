@@ -123,6 +123,12 @@
   position: relative;
   justify-self: center;
 }
+.footer-tracking {
+  display: block;
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .logo-control::before {
   content: "";
   position: absolute;
@@ -161,7 +167,6 @@
 }
 .logo-tooltip dl, .logo-tooltip dd { margin: 0; }
 .logo-tooltip dt { font-weight: 600; }
-.logo-tooltip dd + dt { margin-top: .5em; }
 @media (max-width: 560px) {
   .homepage { --footer-gutter: 20px; }
   .homepage main { padding-inline: 20px; }
