@@ -79,37 +79,35 @@ async function verifyHomepageReading(page, dark) {
     assert.doesNotMatch(accessible, /dark imagery/);
   }
 }
-async function verifyLogoBalance(page, box, label) {
-  // Include one column of the surrounding footer as a reference for each row.
-  const png = await page.screenshot({
-    scale: 'css',
-    clip: { x: Math.round(box.x) - 1, y: Math.round(box.y), width: box.width + 1, height: box.height }
-  });
-  const { center, leftShare } = await page.evaluate(async base64 => {
-    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
-    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
-    context.drawImage(image, 0, 0);
-    const { width, height, data } = context.getImageData(0, 0, image.width, image.height);
-    image.close();
-    const logoWidth = width - 1;
-    const luminance = i => 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-    let contrast = 0, left = 0, moment = 0;
-    for (let y = 0; y < height; y++) {
-      const row = 4 * y * width;
-      const background = luminance(row);
-      for (let x = 0; x < logoWidth; x++) {
-        const weight = Math.abs(luminance(row + 4 * (x + 1)) - background);
-        contrast += weight;
-        moment += weight * (x + 0.5);
-        if (x < logoWidth / 2) left += weight;
-      }
-    }
-    if (contrast === 0) throw new Error('The footer logo is invisible');
-    return { center: moment / contrast, leftShare: left / contrast };
-  }, png.toString('base64'));
-  near(center, box.width / 2, label + ' horizontal center of visible contrast', 2);
-  near(leftShare, 0.5, label + ' fraction of visible contrast in the left half', 0.1);
+async function verifyLogoHalo(page, spriteUrl, dark, label) {
+  const screenshot = await page.locator('.footer-logo').screenshot({ scale: 'css' });
+  const samples = await page.evaluate(async ({ png, spriteUrl, dark }) => {
+    const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+    const painted = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const { width, height } = painted;
+    const context = new OffscreenCanvas(width, height).getContext('2d');
+    // Both rim samples are on the gradient's solid end stops. The crescent is opaque.
+    const sample = () => [3, 10, 45].map(x => context.getImageData(x, 24, 1, 1).data[0]);
+    context.drawImage(painted, 0, 0);
+    const actual = sample();
+    painted.close();
+
+    const palette = getComputedStyle(document.documentElement);
+    context.fillStyle = palette.getPropertyValue('--paper');
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = palette.getPropertyValue('--ink');
+    context.globalAlpha = 0.13;
+    context.fillRect(width / 2, 0, width / 2, height);
+    context.globalAlpha = 1;
+    const sprite = new Image();
+    sprite.src = spriteUrl;
+    await sprite.decode();
+    context.drawImage(sprite, dark ? -width : 0, 0, 2 * width, height);
+    return { actual, expected: sample() };
+  }, { png: screenshot.toString('base64'), spriteUrl, dark });
+  for (const [i, part] of ['left rim', 'opaque crescent', 'right rim'].entries()) {
+    near(samples.actual[i], samples.expected[i], label + ' ' + part + ' with a 13% halo', 2);
+  }
 }
 async function validateHomepage(page, home, config) {
   assert.equal(home.titleCount, 1);
@@ -162,10 +160,10 @@ async function validateHomepage(page, home, config) {
   assert.equal(sprite.position, config.dark ? '100%' : '0%');
   assert.equal(sprite.verticalPosition, '50%');
   assert.equal(sprite.size, '200%');
-  await verifyLogoBalance(page, home.logo, config.name);
+  await verifyLogoHalo(page, sprite.url, config.dark, config.name);
   await verifyHomepageReading(page, config.dark);
   await page.emulateMedia({ colorScheme: config.dark ? 'light' : 'dark' });
-  await verifyLogoBalance(page, home.logo, config.name + ' after theme change');
+  await verifyLogoHalo(page, sprite.url, !config.dark, config.name + ' after theme change');
   await verifyHomepageReading(page, !config.dark);
   await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
   await verifyHomepageReading(page, false);
