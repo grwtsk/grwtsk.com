@@ -23,7 +23,8 @@ Do not insert correspondence directly into HTML templates.
 - Edit [full-article.html](full-article.html) for an article's timestamp, status, sends, responses and body.
 - The return link lives in [article.html](article.html).
 - The homepage reading ends with a reflection, the traffic count and its counting method,
-  the tracking disclosure and the copyright.
+  the tracking disclosure and the copyright. The web server fills the
+  `data-traffic-summary` span with the count and its Pacific date.
   The disclosure uses the same container ID as the tag loader in [layout.html](layout.html).
   The footer holds the grwtsk/math link and the homepage adds its appearance toggle through `footer_mark`.
 - The [stylesheet](../assets/style.css) sets the homepage type size, footer position and sprite position for each color scheme.
@@ -116,4 +117,4 @@ container determines which tags and destinations actually run.
 
 See the [web analytics guide](../../web/README.md#analytics) before changing
 the container or bootstrap. The server authorizes each inline script by its exact CSP hash. Update the
-corresponding hash when editing the analytics bootstrap or the homepage appearance script.
+corresponding hash when editing an inline script.

@@ -1,8 +1,7 @@
 # Build, preview, publish and recover
 
-This layer turns the Rust-generated files into a single-page static
-distribution, then serves only that distribution. It does not interpret
-Markdown or modify correspondence.
+This layer bundles the Rust-generated homepage and its assets. The web server
+adds the daily Pacific traffic count when it serves the page.
 
 ## First-time setup
 
@@ -109,8 +108,9 @@ public deployment.
 
 ### Hosting configuration (one-time setup)
 
-Use a static host for the built `source/web/dist/` directory, or build and
-run the root Dockerfile. The Docker image builds C++ and Rust, generates
+Run the root Dockerfile to serve the built homepage with daily traffic.
+A standalone copy of `source/web/dist/` directs readers to the live site for
+the count. The Docker image builds the generator, generates
 the homepage, runs Vite, and then copies only the built files and Node
 production runtime into the final image. It runs as a non-root user.
 
@@ -131,8 +131,39 @@ the private reader separate and migrate the public domain deliberately.
 This guide specifies the desired deployment, not a claim that the current
 Railway service is configured this way. Check the actual host configuration.
 Once repository-based automatic deployments are configured, a verified
-main commit can trigger a new build. Otherwise deploy the exact verified
-source or static artifact through the host.
+main commit can trigger a new build. Otherwise deploy the verified commit
+with the production server through the host.
+
+### Daily traffic
+
+The Mac’s launchd agent uses the signed-in `railway` CLI to read HTTP metrics
+for the production website service. It publishes the date and count to
+`source/web/traffic-snapshot.json` on `main` with the signed-in `gh` CLI.
+Install the agent from the repository root in the macOS account that has
+Node.js and these two CLI logins.
+
+```sh
+source/web/scripts/install-traffic-publisher.sh
+launchctl print "gui/$(id -u)/com.grwtsk.traffic"
+```
+
+The agent runs at login and every ten minutes while the Mac is awake and the
+user is logged in. Publication begins after 12:10 a.m. Pacific to allow
+Railway to finish recording the previous day. After sleep or a shutdown, the
+next run catches up with the latest completed day. To run the installed job
+immediately, use `launchctl kickstart "gui/$(id -u)/com.grwtsk.traffic"`.
+
+Each count covers one calendar day in `America/Los_Angeles`, from one local
+midnight to the next. This includes 23- and 25-hour days when the clocks
+change. Railway counts HTTP 200 responses to `GET /` across deployments of
+the service, including repeat and automated requests.
+
+The server starts with the bundled snapshot and checks the public repository
+for updates. The server renders the count and its date in the initial HTML
+and serves the same values at `/traffic.json`. Readers can see the count
+with JavaScript disabled. An open page with JavaScript refreshes the figure.
+If a refresh fails, the page keeps the last verified count with its original
+date. If a snapshot is unavailable, the page labels the count unavailable.
 
 ### Confirm the public website after every publication
 
@@ -145,14 +176,16 @@ source or static artifact through the host.
    to the end of the reading and check the traffic count, date and counting
    method above the tracking and copyright lines. Activate the logo to cycle
    through light, dark and system preferences.
-4. Compare the public homepage with the exact tested build. Verify the
-   distribution contains a single HTML document and unknown page paths
-   return HTTP 404.
+4. Compare the public HTML with the tested build. The contents of
+   `data-traffic-summary` should be the only difference. Check that its
+   count and Pacific date agree with `/traffic.json`. Verify that the build
+   has a single HTML document and unknown page paths return HTTP 404.
 
 ```sh
 curl -fsS https://grwtsk.com/healthz
 curl -fsS -H 'Cache-Control: no-cache' https://grwtsk.com/ -o /tmp/grwtsk-homepage.html
-cmp source/web/dist/index.html /tmp/grwtsk-homepage.html
+diff -u source/web/dist/index.html /tmp/grwtsk-homepage.html
+curl -fsS https://grwtsk.com/traffic.json
 find source/web/dist -name '*.html'
 curl -sS -o /dev/null -w '%{http_code}\n' https://grwtsk.com/unpublished-page/
 ```
@@ -168,6 +201,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://grwtsk.com/unpublished-page/
 | Local preview shows old content | Stop dev, regenerate with run dev, verify the correct local port |
 | Vite missing HTML entry | Check .generated and the generator error; build before preview |
 | Public page shows old content | Compare host source commit and actual served HTML, then request a fresh build of the intended source |
+| Traffic is unavailable or shows an older date | Check the snapshot on `main`, the Mac agent’s last run and its Railway and GitHub logins, then compare the public `/traffic.json` response |
 | Health check works but homepage is missing | Inspect the homepage in dist, the deployed revision and the domain routing |
 
 Keep the last working deployment until a replacement has been verified.
@@ -184,9 +218,9 @@ build must not be deployed. Review the diagnostic before rebuilding.
   generation staging.
 - [vite.config.mjs](vite.config.mjs) bundles the homepage and its assets
   into dist. Unknown paths return HTTP 404.
-- [server.mjs](server.mjs) uses sirv to serve dist only. It supports GET
-  and HEAD, returns 404 for unknown paths and 405 for other methods,
-  exposes /healthz and sends security headers.
+- [server.mjs](server.mjs) serves the homepage, traffic summary, health endpoint
+  and built assets. It supports GET and HEAD, returns 404 for unknown paths
+  and 405 for other methods, and sends security headers.
 - [test/README.md](test/README.md) describes the verification suite.
 - package.json and package-lock.json define the Node service dependencies.
   Run npm ci for normal work. Update dependencies intentionally, commit
@@ -203,9 +237,9 @@ https://tagmanager.google.com/. Publish the desired analytics tag inside
 that container; the container ID alone does not establish that Google
 Analytics is receiving events.
 
-The static server's Content Security Policy authorizes only the exact
-hashed dataLayer bootstrap and homepage appearance script, Google Tag Manager's script origin and
-the Google Analytics connection endpoints. It does not permit arbitrary
+The server’s Content Security Policy authorizes the exact hashed inline scripts,
+Google Tag Manager’s script origin, same-origin traffic updates and the configured
+analytics connections. It does not permit arbitrary
 inline scripts, eval or additional advertising script/connection origins.
 The original no-referrer policy remains in place. If you edit either inline script,
 compute a new SHA-256 CSP hash over the exact script text (including

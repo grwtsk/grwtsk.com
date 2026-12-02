@@ -17,7 +17,8 @@ rather than raw escape spellings.
 
 | Area | Expected behavior |
 | --- | --- |
-| Homepage | The main reading displays the complete traffic text above the tracking disclosure and copyright. The production homepage HTML is identical to the homepage from an offline fixture with tracked correspondence |
+| Homepage | The server renders the dated traffic count above tracking and copyright. The generator produces the same homepage template with and without offline correspondence |
+| Daily traffic | Check Pacific midnight boundaries across daylight saving changes, successful and failed metric queries, legitimate zero counts, and matching reports in the HTML and JSON |
 | Offline article fixtures | The generator renders temporary articles with accurate status, send histories, and response links |
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
@@ -45,7 +46,7 @@ obligation: inspect actual public HTML after deployment using the
 
 [layout.browser.mjs](layout.browser.mjs) checks the built static distribution,
 not a copy of the initial HTML. Chromium evaluates computed styles and
-geometry at desktop, mobile and narrow widths, in light/dark modes, and
+geometry of the served page at desktop, mobile and narrow widths, in light/dark modes, and
 checks print behavior. It verifies the literary wording on screen and with a screen
 reader as the theme changes and in print. Each density uses the same supplied
 WebP. The browser checks the logo’s theme frames, the fixed footer and the visibility of the traffic text.
@@ -55,7 +56,7 @@ the approved design contract, not the length or number of current letters.
 
 CI installs the explicitly pinned playwright-core test tool in an isolated
 temporary directory and provisions its Chromium version. It is not a
-dependency of the static production service. To run the same check locally
+dependency of the production service. To run the same check locally
 after a successful build, from the repository root:
 
 ```sh
@@ -75,8 +76,8 @@ evidence that the public host has deployed the build.
 
 The HTML5/HTTP suite requires exactly one analytics bootstrap, the approved
 asynchronous GTM container loader and the inert JSON-LD block in each
-generated page. The homepage adds one script for appearance. The test hashes both inline scripts
-and verifies that the server CSP authorizes their exact text.
+generated page. The tests hash the inline scripts and verify that the server
+CSP authorizes their exact text.
 Chromium tests intercept the Google loader with a deterministic local stub,
 check that dataLayer was initialized first and check CSP violations. No
 actual analytics events are sent by CI. Live collection must be checked

@@ -49,12 +49,20 @@ source/
     ├── package-lock.json
     ├── vite.config.mjs
     ├── server.mjs
+    ├── daily-traffic.mjs
+    ├── traffic-snapshot.json
     ├── scripts/
     │   ├── README.md
-    │   └── generate.mjs
+    │   ├── com.grwtsk.traffic.plist
+    │   ├── generate.mjs
+    │   ├── install-traffic-publisher.sh
+    │   └── publish-traffic.mjs
     └── test/
         ├── README.md
         ├── layout.browser.mjs
+        ├── daily-traffic.test.mjs
+        ├── traffic-http.test.mjs
+        ├── traffic-publisher.test.mjs
         └── site.test.mjs
 ```
 
@@ -66,12 +74,16 @@ flowchart LR
     R --> G["Generated homepage and assets"]
     G --> V["Vite"]
     V --> D["dist"]
-    D --> S["Static HTTP server"]
+    D --> S["Homepage server"]
+    M["Railway HTTP metrics"] --> A["Mac publisher"]
+    A --> J["Daily traffic snapshot"]
+    J --> S
 ```
 
 The production build generates a fresh homepage and bundles its referenced
-assets. The site has a single HTML entry point. The static server returns
-HTTP 404 for unpublished paths.
+assets. The server fills in the daily traffic figure when serving the homepage
+and exposes the same count and Pacific date at `/traffic.json`.
+The site has one HTML entry point and returns HTTP 404 for unpublished paths.
 
 | Component | Owns | Does not own |
 | --- | --- | --- |

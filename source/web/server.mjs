@@ -1,29 +1,59 @@
 import { createServer } from 'node:http';
-import { statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sirv from 'sirv';
+import { createDailyTraffic, previousPacificDay } from './daily-traffic.mjs';
 
 const here = fileURLToPath(new URL('./', import.meta.url));
-export function createStaticServer(directory = join(here, 'dist')) {
-  if (!statSync(join(directory, 'index.html')).isFile()) throw new Error('Run npm run build before serving');
+const summarySlot = /(<span data-traffic-summary(?:="")?>)[\s\S]*?(<\/span>)/;
+const displayDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+
+function trafficSummary({ date, count }) {
+  const day = new Date(date + 'T00:00:00Z');
+  const time = '<time datetime="' + day.toISOString().slice(0, 10) + '">' + displayDate.format(day) + '</time> (Pacific time)';
+  if (count === null) return 'The traffic count for ' + time + ' is unavailable.';
+  const requests = count === 1 ? 'request' : 'requests';
+  return count + ' successful homepage ' + requests + ' on ' + time + '.';
+}
+
+export function createStaticServer(directory = join(here, 'dist'), getTraffic = createDailyTraffic()) {
+  const homepage = readFileSync(join(directory, 'index.html'), 'utf8');
+  if (!summarySlot.test(homepage)) throw new Error('Rebuild the homepage with its traffic summary before serving');
   const assets = sirv(directory, { etag: true, maxAge: 0, single: false, dotfiles: false });
-  return createServer((req, res) => {
+  return createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    // The hashes authorize the dataLayer bootstrap and homepage appearance controls.
+    // The hashes authorize the dataLayer bootstrap and homepage appearance and traffic updates.
     // The integration tests verify both against the emitted script text.
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'sha256-ncN3GiMXXUNS5+4lYiHaTmEmdKZkqNRyoFhUZpR8Bco=' 'sha256-DcWglyl4SisNl6nWNIsU9kKvNMlWof2o6R+f62meFmU=' https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; style-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'sha256-ncN3GiMXXUNS5+4lYiHaTmEmdKZkqNRyoFhUZpR8Bco=' 'sha256-dcoESTD0ZFciJlPPRMD8+NCvjH/g8tL3xGtu0qCz85Y=' https://www.googletagmanager.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; style-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Method not allowed\n');
     }
-    const pathname = (req.url ?? '/').split('?')[0];
+    let pathname = (req.url ?? '/').split('?')[0];
+    try { pathname = decodeURI(pathname); } catch { /* Leave malformed paths to the static handler. */ }
     if (pathname === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(req.method === 'HEAD' ? undefined : 'ok\n');
+    }
+    const json = pathname === '/traffic.json';
+    if (json || /^\/(?:index(?:\.html)?\/?)?$/.test(pathname)) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', (json ? 'application/json' : 'text/html') + '; charset=utf-8');
+      let report;
+      try {
+        report = await getTraffic();
+      } catch {
+        report = { date: previousPacificDay().date, count: null };
+      }
+      const { date, count } = report;
+      const body = json ? JSON.stringify({ date, count }) :
+        homepage.replace(summarySlot, (_, open, close) => open + trafficSummary({ date, count }) + close);
+      res.setHeader('Content-Length', Buffer.byteLength(body));
+      return res.end(req.method === 'HEAD' ? undefined : body);
     }
     assets(req, res, () => {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });

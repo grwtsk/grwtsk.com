@@ -12,7 +12,8 @@ assert.ok(modulePath, 'Set PLAYWRIGHT_MODULE to the installed playwright-core/in
 const { chromium } = await import(pathToFileURL(resolve(modulePath)).href);
 const output = resolve(process.env.LAYOUT_ARTIFACT_DIR ?? '.layout-check');
 mkdirSync(output, { recursive: true });
-const server = createStaticServer().listen(0, '127.0.0.1');
+const sampleTraffic = { date: '2026-12-01', count: 21 };
+const server = createStaticServer(undefined, async () => sampleTraffic).listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
 let browser;
@@ -64,6 +65,8 @@ async function verifyHomepageReading(page, dark) {
   assert.ok(await traffic.getByRole('term').isVisible());
   assert.equal(await traffic.getByRole('term').innerText(), 'Traffic');
   assert.ok(await traffic.getByRole('definition').isVisible());
+  assert.equal(await traffic.locator('[data-traffic-summary]').innerText(),
+    '21 successful homepage requests on December 1, 2026 (Pacific time).');
   assert.match(await traffic.getByRole('definition').innerText(), /including repeat and automated requests\./);
   for (const line of ['Tracking · Google Tag Manager (GTM-TMB9CVJW)', '© 2026 R.A. Jacob Martone']) {
     assert.ok(await details.getByText(line, { exact: true }).isVisible());
@@ -419,6 +422,17 @@ try {
       'rgb(21, 21, 21)', 'the higher-scoring palette renders without JavaScript');
   }
   await scriptless.close();
+  const openPage = await browser.newPage();
+  await openPage.route('https://**/*', route => route.abort());
+  await openPage.clock.install();
+  await openPage.goto(origin);
+  const summary = openPage.locator('[data-traffic-summary]');
+  assert.equal(await summary.locator('time').getAttribute('datetime'), sampleTraffic.date);
+  await openPage.route('**/traffic.json', route => route.fulfill({ json: { date: '2026-12-02', count: 1 } }));
+  await openPage.clock.fastForward('15:01');
+  await summary.getByText('December 2, 2026').waitFor();
+  assert.equal(await summary.innerText(), '1 successful homepage request on December 2, 2026 (Pacific time).');
+  await openPage.close();
   for (const config of [
     { name: 'desktop-light', width: 1440, height: 1050, dark: false, density: 1 },
     { name: 'mobile-light', width: 390, height: 844, dark: false, density: 2 },

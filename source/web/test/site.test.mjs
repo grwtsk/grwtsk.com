@@ -73,7 +73,7 @@ function temporary(t) {
   return dir;
 }
 
-function checkHomepage(doc) {
+function checkHomepage(doc, expectedTraffic = 'The daily count is available on the live site.') {
   assert.equal(attr(elements(doc, 'html')[0], 'data-default-theme'), 'dark',
     'the generated homepage selects the higher combined score');
   const main = elements(doc, 'main')[0];
@@ -149,9 +149,8 @@ function checkHomepage(doc) {
   assert.equal(traffic.tagName, 'dl');
   assert.deepEqual(elements(traffic, 'dt').map(text), ['Traffic']);
   assert.deepEqual(elements(traffic, 'dd').map(node => text(node).trim()), [
-    '37 successful homepage requests on November 30, 2026 (Pacific). Railway counted GET / responses with HTTP 200, including repeat and automated requests.'
+    expectedTraffic + ' Railway counts GET / responses with HTTP 200, including repeat and automated requests.'
   ]);
-  assert.equal(attr(elements(traffic, 'time')[0], 'datetime'), '2026-11-30');
   assert.deepEqual(elements(details, 'p').map(p => text(p).trim()), [
     'Tracking · Google Tag Manager (GTM-TMB9CVJW)', '© 2026 R.A. Jacob Martone'
   ]);
@@ -159,7 +158,7 @@ function checkHomepage(doc) {
   const bodyText = text(elements(doc, 'body')[0]);
   assert.equal(bodyText.match(/GTM-TMB9CVJW/g)?.length, 1);
   assert.equal(bodyText.match(/© 2026 R\.A\. Jacob Martone/g)?.length, 1);
-  assert.equal(bodyText.match(/37 successful homepage requests/g)?.length, 1);
+  assert.equal(select(traffic, el => attr(el, 'data-traffic-summary') !== undefined).length, 1);
   assert.doesNotMatch(text(footer), /©|Traffic|homepage requests|Tracking|Google Tag Manager|GTM-TMB9CVJW/);
   assert.equal(text(elements(footer, 'a')[0]), 'grwtsk/math');
   assert.deepEqual(hrefs(footer), ['https://github.com/grwtsk/math']);
@@ -338,7 +337,7 @@ test('production serves only the homepage and its assets', async t => {
   assert.deepEqual(files.filter(path => path.endsWith('.html')), ['index.html']);
   assert.ok(!files.some(path => /^(?:articles|source|data)(?:[\\/]|$)|\.md$/i.test(path)),
     'the production directory excludes archives and source records');
-  const server = createStaticServer(dist).listen(0, '127.0.0.1');
+  const server = createStaticServer(dist, async () => ({ date: '2026-12-01', count: 21 })).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -358,7 +357,7 @@ test('production serves only the homepage and its assets', async t => {
   const html = await response.text();
   assert.doesNotMatch(html, /correspondence|\bletter\b|\/articles\//i);
   const home = parse(html);
-  checkHomepage(home);
+  checkHomepage(home, '21 successful homepage requests on December 1, 2026 (Pacific time).');
   const { bootstrap, appearance } = analyticsScripts(home);
   for (const script of [bootstrap, appearance]) {
     const digest = createHash('sha256').update(text(script)).digest('base64');
