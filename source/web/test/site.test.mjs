@@ -86,16 +86,24 @@ function checkHomepage(doc) {
   const readingOrder = select(main, el => el.tagName === 'h1' ||
     ['home-subtitle', 'speech-rating'].includes(attr(el, 'class')));
   assert.deepEqual(readingOrder.map(el => attr(el, 'class') ?? el.tagName),
-    ['home-subtitle', 'h1', 'speech-rating'], 'the DOM reading order matches the page');
+    ['h1', 'home-subtitle', 'speech-rating'], 'read the statement, then the mode, then the effort');
   const rating = readingOrder[2];
   assert.equal(rating.tagName, 'details');
   assert.notEqual(attr(rating, 'open'), undefined, 'the generated HTML opens the entire rating by default');
   const summary = elements(rating, 'summary');
   assert.equal(summary.length, 1);
-  const scores = elements(summary[0], 'span').map(el => [attr(el, 'class'), text(el).trim()]);
-  assert.deepEqual(Object.fromEntries(scores), { 'light-copy': '20 points', 'dark-copy': '14 points' });
+  assert.match(text(summary[0]), /Difficulty ratio/i);
+  for (const [theme, score, ratio] of [['light-copy', '20 points', '1.43'], ['dark-copy', '14 points', '1.40']]) {
+    const themeText = elements(summary[0], 'span').filter(el => attr(el, 'class') === theme).map(text).join(' ');
+    assert.ok(themeText.includes(score));
+    assert.ok(themeText.includes(ratio));
+  }
   const wordButtons = elements(subtitle, 'button');
   assert.equal(wordButtons.length, 1);
+  const modeLabel = elements(subtitle, 'label')[0];
+  assert.ok(modeLabel, 'the mode phrase labels the existing theme control');
+  assert.ok(attr(modeLabel, 'for'));
+  assert.equal(attr(modeLabel, 'for'), attr(wordButtons[0], 'id'));
   assert.equal(attr(wordButtons[0], 'type'), 'button');
   assert.match(text(wordButtons[0]), /light/);
   assert.match(text(wordButtons[0]), /dark/);

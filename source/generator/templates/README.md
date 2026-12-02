@@ -29,6 +29,7 @@ Do not insert correspondence directly into HTML templates.
 When either statement changes, recount its score in the homepage template.
 This editorial estimate adds one point per syllable, per onset of two or more consonants,
 and per change of consonant place across a syllable boundary. A period breaks the sequence.
+The difficulty ratio is the score divided by the number of syllables, rounded to two decimal places.
 The examples assume a rhotic American English reading. [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict/blob/74790861f652b15e4ac49015a90074ad62a27690/cmudict.dict) · [IPA consonant chart](https://www.internationalphoneticassociation.org/IPAcharts/IPA_charts_EI/IPA_charts_EI.html)
 
 | Edition | Syllables | Onset clusters | Adjacent consonants with a change of place | Points |

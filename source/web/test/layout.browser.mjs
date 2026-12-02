@@ -59,19 +59,26 @@ async function inspect(page) {
 async function verifyHomepageReading(page, dark) {
   const main = page.getByRole('main');
   const heading = main.getByRole('heading', { level: 1 });
-  const notice = 'This site contains ' + (dark ? 'dark' : 'light') + ' imagery throughout.';
+  const mode = dark ? 'Dark mode' : 'Light mode';
+  const notice = mode + ' · This site contains ' + (dark ? 'dark' : 'light') + ' imagery throughout.';
   const original = 'A doctor tried to kill me. I bled so.';
   const violentWords = /\b(kill|bled)\b/i;
   const visibleHeading = (await heading.innerText()).replace(/\s+/g, ' ').trim();
   const accessible = await main.ariaSnapshot();
   const subtitle = main.locator('.home-subtitle');
+  const label = subtitle.locator('label');
+  assert.equal((await label.innerText()).trim(), mode);
+  assert.ok(await label.evaluate(el => Number(getComputedStyle(el).fontWeight) >= 700), 'the mode phrase is bold');
   assert.equal((await subtitle.innerText()).replace(/\s+/g, ' ').trim(), notice);
   assert.match(accessible, /This site contains/);
   assert.match(accessible, /imagery throughout\./);
   const summary = main.locator('details.speech-rating > summary');
-  const score = dark ? '14 points' : '20 points';
-  assert.equal((await summary.innerText()).replace(/\s+/g, ' ').trim(), 'Estimated speaking effort · ' + score);
-  assert.ok((await summary.ariaSnapshot()).includes(score), 'the active score is announced');
+  const points = dark ? 14 : 20;
+  const syllables = dark ? 10 : 14;
+  const ratio = (points / syllables).toFixed(2) + ' points per syllable';
+  const summaryText = 'Estimated speaking effort · ' + points + ' points · Difficulty ratio ' + ratio;
+  assert.equal((await summary.innerText()).replace(/\s+/g, ' ').trim(), summaryText);
+  assert.ok((await summary.ariaSnapshot()).includes(summaryText), 'the active score and difficulty ratio are announced');
   if (dark) {
     assert.equal(visibleHeading, original);
     assert.equal(await main.getByRole('heading', { name: original, exact: true }).count(), 1);
@@ -186,7 +193,8 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   // Reverse which control advances each step so both controls exercise all three choices.
   await logo.press('Enter');
   await verifyHomepageReading(page, false);
-  await word.press('Enter');
+  await page.keyboard.press('Escape');
+  await activate(page.locator('.home-subtitle label'));
   await page.emulateMedia({ colorScheme: 'light' });
   await verifyHomepageReading(page, true);
   await logo.press('Space');
@@ -204,8 +212,8 @@ async function validateHomepage(page, home, config) {
   assert.ok(home.rating, 'the reading effort rating appears in the main content');
   assert.match(home.subtitle.font, /(?:^|,\s*)serif(?:\s*,|$)/i);
   near(home.subtitle.size, home.defaultSize, 'subtitle uses the browser default font size');
-  assert.ok(home.subtitle.bottom <= home.title.y + .15, 'the disclaimer appears above the statement');
-  assert.ok(home.rating.y >= home.title.bottom - .15, 'the reading effort appears below the statement');
+  assert.ok(home.subtitle.y >= home.title.bottom - .15, 'the mode follows the statement');
+  assert.ok(home.rating.y >= home.subtitle.bottom - .15, 'the reading effort follows the mode');
   assert.equal(home.canonical, 'https://grwtsk.com/');
   assert.ok(home.scrollWidth <= home.viewport + 1, 'homepage must fit horizontally');
   near(home.logo.width, 48, 'half-inch logo width');
@@ -294,7 +302,7 @@ async function validateHomepage(page, home, config) {
   await page.locator('.home-subtitle').scrollIntoViewIfNeeded();
   const disclaimer = await page.locator('.home-subtitle').boundingBox();
   assert.ok(disclaimer.y >= -1 && disclaimer.y + disclaimer.height <= home.footer.y + 1,
-    'the disclaimer remains reachable at the start of the statement');
+    'the mode remains reachable between the statement and effort');
 }
 
 try {

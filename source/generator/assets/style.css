@@ -31,8 +31,9 @@
   line-height: 1.5;
   color: var(--muted);
 }
-.home-subtitle { margin: 0 0 1rem; }
-.speech-rating { margin: 1rem 0 0; }
+.home-subtitle { margin: 1rem 0 0; }
+.home-subtitle label { cursor: pointer; }
+.speech-rating { margin: .5rem 0 0; }
 .speech-rating summary { width: fit-content; cursor: pointer; }
 .speech-rating p { max-width: 62ch; margin: .5rem 0 0; }
 .theme-word {
