@@ -43,6 +43,16 @@
   color: var(--muted);
   font: inherit;
 }
+.settings-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
 .home-reading > section, .contents { margin-block-start: 2.25em; }
 .home-reading :is(h2, h3, h4):not(.home-subtitle) {
   color: var(--ink);
@@ -80,7 +90,7 @@
 .home-reading :is(th, td):last-child { padding-inline-end: 0; }
 .home-reading thead th { border-color: var(--ink); }
 
-.homepage :is(button, select):not(.footer-logo) {
+#reading-settings :is(button, select) {
   min-height: max(44px, 2.5em);
   max-width: 100%;
   padding: .35em .6em;
@@ -217,7 +227,7 @@
   .homepage { display: block; height: auto; }
   .homepage main { display: block; overflow: visible; padding: 0; }
   .home-reading { max-width: none; }
-  #reading-settings, #reading-settings::backdrop { display: none; }
+  .settings-link, #reading-settings, #reading-settings::backdrop { display: none; }
   .homepage footer { grid-template-columns: auto 1fr; margin-top: 2rem; padding-inline: 0; box-shadow: none; }
   .homepage footer > a { grid-column: 2; justify-self: end; }
   .home-reading :is(h1, h2, h3, h4, caption, summary) { break-after: avoid; }

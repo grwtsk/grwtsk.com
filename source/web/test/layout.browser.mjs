@@ -355,6 +355,8 @@ async function verifyReadingSettings(page, spriteUrl, config) {
 
 async function verifySubtitleLinks(page, withScript) {
   const subtitle = page.locator('.home-subtitle');
+  const settings = subtitle.getByRole('button', { name: 'Settings', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Reading settings', exact: true });
   const heading = page.locator('#primary-header');
   // A fresh session starts in Automatic, which currently displays direct testimony.
   for (const [phrase, next] of [['direct testimony about violence', 'light'], ['light imagery', 'dark']]) {
@@ -362,6 +364,16 @@ async function verifySubtitleLinks(page, withScript) {
     assert.equal(await subtitle.getByRole('link').count(), 2, 'one heading link and one reading link');
     assert.equal(await toggle.locator('strong').innerText(), phrase);
     assert.equal(await toggle.getAttribute('href'), '/?reading=' + next + '#primary-header');
+    assert.equal((await subtitle.innerText()).replace(/\s+/g, ' ').trim(),
+      'The primary heading uses ' + phrase + '. Settings');
+    await toggle.focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await settings.evaluate(el => el === document.activeElement));
+    await settings.press('Enter');
+    assert.ok(await dialog.evaluate(el => el.matches(':modal')));
+    await dialog.getByRole('button', { name: 'Done', exact: true }).press('Enter');
+    assert.ok(await dialog.isHidden());
+    assert.ok(await settings.evaluate(el => el === document.activeElement), 'Done returns focus to Settings');
     await toggle.press('Enter');
     await heading.locator('.' + next + '-copy').waitFor({ state: 'visible' });
     await page.locator('#primary-header:focus').waitFor();

@@ -42,10 +42,14 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       const main = document.querySelector('main');
-      const logo = document.querySelector('button.footer-logo');
       const dialog = document.getElementById('reading-settings');
       if (!('commandForElement' in HTMLButtonElement.prototype)) {
-        logo.addEventListener('click', () => dialog.showModal());
+        for (const trigger of document.querySelectorAll('button[commandfor="reading-settings"]')) {
+          trigger.addEventListener('click', () => {
+            trigger.focus({ preventScroll: true });
+            dialog.showModal();
+          });
+        }
       }
 
       function readingAnchor() {

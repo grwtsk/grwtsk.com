@@ -141,7 +141,11 @@ function checkHomepage(doc, expectedTraffic = 'The daily count is available on t
   assert.match(text(sections[2]), /SCA14/);
   assert.match(text(sections[6]), /direct observation/i);
   assert.equal(elements(main, 'select').length, 0, 'reader preferences belong in the footer dialog');
-  assert.equal(elements(main, 'button').length, 0, 'the main reading has no duplicate settings trigger');
+  const mainButtons = elements(main, 'button');
+  const inlineSettings = elements(subtitle, 'button')[0];
+  assert.equal(mainButtons.length, 1);
+  assert.equal(mainButtons[0], inlineSettings);
+  assert.equal(text(inlineSettings).trim(), 'Settings');
   assert.equal(elements(main, 'article').length, 0);
   const details = select(main, el => attr(el, 'class') === 'reading-details')[0];
   const footer = elements(doc, 'footer')[0];
@@ -166,13 +170,15 @@ function checkHomepage(doc, expectedTraffic = 'The daily count is available on t
   assert.match(text(explanation), /light imagery/i);
   assert.match(text(explanation), /direct testimony/i);
   const dialogButtons = elements(settings, 'button');
-  assert.equal(elements(doc, 'button').filter(el => !dialogButtons.includes(el)).length, 1);
-  const button = elements(footer, 'button').find(el => attr(el, 'class') === 'footer-logo');
-  assert.equal(attr(button, 'aria-label'), 'Reading settings');
-  assert.equal(attr(button, 'aria-haspopup'), 'dialog');
-  assert.equal(attr(button, 'commandfor'), attr(settings, 'id'));
-  assert.equal(attr(button, 'command'), 'show-modal');
-  assert.equal(attr(button, 'title'), undefined);
+  assert.equal(elements(doc, 'button').filter(el => !dialogButtons.includes(el)).length, 2);
+  const logo = elements(footer, 'button').find(el => attr(el, 'class') === 'footer-logo');
+  assert.equal(attr(logo, 'aria-label'), 'Reading settings');
+  assert.equal(attr(logo, 'title'), undefined);
+  for (const trigger of [inlineSettings, logo]) {
+    assert.equal(attr(trigger, 'aria-haspopup'), 'dialog');
+    assert.equal(attr(trigger, 'commandfor'), attr(settings, 'id'));
+    assert.equal(attr(trigger, 'command'), 'show-modal');
+  }
   assert.equal(select(footer, el => attr(el, 'role') === 'tooltip').length, 0);
   const traffic = details.childNodes.find(node => node.tagName);
   assert.equal(traffic.tagName, 'dl');
