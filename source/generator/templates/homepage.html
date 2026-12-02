@@ -14,7 +14,10 @@
         <dt>Latest letter</dt>
         {% if letter %}
         <dd>Written <time datetime="{{ letter.written_at }}">{{ letter.display_date }}</time><br>
-          Status: {{ letter.status }} · Sends: {{ letter.sends }} · Responses: {{ letter.responses }}</dd>
+          Status: {{ letter.status }}{% if letter.tracked_thread %}<br>
+          Tracked email conversation<br>
+          Sent messages: {{ letter.tracked_thread.sent_messages }} · Replies: {{ letter.tracked_thread.responses }} · Automated delivery notices: {{ letter.tracked_thread.delivery_notices }}<br>
+          Last activity: <time datetime="{{ letter.tracked_thread.last_message_at }}">{{ letter.tracked_thread.last_message_display }}</time>{% else %} · Sends: {{ letter.sends }} · Responses: {{ letter.responses }}{% endif %}</dd>
         {% else %}
         <dd>No letter recorded.</dd>
         {% endif %}

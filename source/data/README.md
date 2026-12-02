@@ -147,9 +147,24 @@ placeholder URL. The public record must be an actual HTTP(S) URL.
 For each subsequent send, append another item beginning with two spaces
 and `- at:` under `sends:`. Keep the existing records in chronological
 order (oldest first). Record distinct recipients or retransmissions as
-distinct sends. Keep status `sent`. Use `written` only with an empty send
-list. The generator rejects inconsistent status or sends dated before the
-letter or out of chronological order.
+distinct sends. Use `sent` when the public send list or a verified conversation
+records a dispatch. Use `written` while neither source records a dispatch.
+The generator checks status consistency and send chronology.
+
+### Track a private email conversation
+
+An article's `status.md` can carry a `tracked_thread` summary for one verified
+conversation. Count each distinct sent message once, including follow-ups
+and messages addressed to several recipients. Count incoming replies under
+`responses` and automated delivery reports under `delivery_notices`. Exclude
+drafts and quoted copies. Set `last_message_at` to the timestamp of the most
+recent counted message with its UTC offset. A send records an attempt and
+a delivery notice describes a transport event.
+
+Recount the full conversation before replacing the summary. The public fields
+contain only counts and the timestamp. The private tracker holds the Gmail
+identifier. Published per-recipient sends and response records can overlap
+with the conversation, so keep their totals separate.
 
 ## 3. Record a response
 

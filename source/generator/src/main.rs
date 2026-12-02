@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, FixedOffset};
 use minijinja::{Environment, UndefinedBehavior, Value as TemplateValue};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, env, fs, path::{Path, PathBuf}, process::Command};
 use url::Url;
@@ -59,6 +59,26 @@ struct StatusMeta {
     status: Status,
     #[serde(default)]
     sends: Vec<Send>,
+    tracked_thread: Option<TrackedThread>,
+}
+
+// The Markdown parser represents all YAML scalars as strings.
+fn count<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<u64, D::Error> {
+    String::deserialize(deserializer)?.parse().map_err(serde::de::Error::custom)
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TrackedThread {
+    #[serde(deserialize_with = "count")]
+    sent_messages: u64,
+    #[serde(deserialize_with = "count")]
+    responses: u64,
+    #[serde(deserialize_with = "count")]
+    delivery_notices: u64,
+    last_message_at: String,
+    #[serde(skip_deserializing)]
+    last_message_display: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -101,6 +121,7 @@ struct Article {
     canonical: String,
     status: &'static str,
     status_code: &'static str,
+    tracked_thread: Option<TrackedThread>,
     sends: Vec<Send>,
     responses: Vec<Response>,
     html: String,
@@ -224,8 +245,14 @@ fn load_article(parser: &Path, dir: &Path) -> Result<Article> {
     let status_doc = parse(parser, &status_path)?;
     ensure!(status_doc.plain_text.trim().is_empty(), "status.md is metadata only");
     let mut state: StatusMeta = typed(status_doc.metadata, &status_path)?;
-    ensure!((state.status == Status::Written) == state.sends.is_empty(),
-        "written requires no sends; sent requires at least one send");
+    if let Some(thread) = &mut state.tracked_thread {
+        let last = timestamp(&thread.last_message_at)?;
+        ensure!(last >= created, "last tracked message precedes writing");
+        thread.last_message_display = display_date(&last);
+    }
+    let sent = !state.sends.is_empty() || state.tracked_thread.as_ref().is_some_and(|thread| thread.sent_messages > 0);
+    ensure!((state.status == Status::Sent) == sent,
+        "sent status requires a recipient dispatch or sent message in the tracked thread");
     let mut prior = created;
     for send in &state.sends {
         let at = timestamp(&send.at)?;
@@ -243,7 +270,7 @@ fn load_article(parser: &Path, dir: &Path) -> Result<Article> {
         display_date: written_display(&created, meta.written_zone.as_deref())?,
         status: match state.status { Status::Written => "Written", Status::Sent => "Sent" },
         status_code: match state.status { Status::Written => "written", Status::Sent => "sent" },
-        sends: std::mem::take(&mut state.sends),
+        tracked_thread: state.tracked_thread, sends: state.sends,
         responses, meta, created, permalink, canonical,
         html: doc.html, headings: doc.headings, links: doc.links,
         word_count: doc.plain_text.split_whitespace().count(),
@@ -347,7 +374,8 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let home_page = page_schema(&home_url, SITE_TITLE, HOME_WORDS, "en", None);
     let letter = articles.first().map(|article| json!({
         "written_at": article.meta.written_at, "display_date": article.display_date,
-        "status": article.status, "sends": article.sends.len(), "responses": article.responses.len()
+        "status": article.status, "sends": article.sends.len(), "responses": article.responses.len(),
+        "tracked_thread": article.tracked_thread
     }));
     let homepage = json!({
         "letter": letter,

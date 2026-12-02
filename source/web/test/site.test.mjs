@@ -196,6 +196,42 @@ test('unsent outgoing drafts are ignored and do not alter empty correspondence f
   assert.match(page, /No sends recorded/);
   assert.match(page, /No responses recorded/);
 });
+const threadSnapshot = `tracked_thread:
+  sent_messages: 3
+  responses: 2
+  delivery_notices: 8
+  last_message_at: "2026-11-26T12:00:00-08:00"
+`;
+
+test('tracked conversation counts stay distinct from public records and drafts', t => {
+  const dir = temporary(t), data = join(dir, 'data'), out = join(dir, 'site');
+  fixture(data, 'private', '2026-11-23T12:00:00Z', {
+    status: '---\nstatus: sent\nsends: []\n' + threadSnapshot + '---\n'
+  });
+  const mixed = fixture(data, 'mixed', '2026-11-24T12:00:00Z', {
+    status: '---\nstatus: sent\nsends:\n  - at: "2026-11-25T09:00:00Z"\n    recipient: Published agency\n    method: Email\n' + threadSnapshot + '---\n',
+    response: true
+  });
+  writeFileSync(join(mixed, 'out/draft.md'), 'Unsent fixture draft.');
+  const result = run(data, out);
+  assert.equal(result.status, 0, result.stderr);
+  const home = parse(readFileSync(join(out, 'index.html'), 'utf8'));
+  const tip = select(home, el => attr(el, 'role') === 'tooltip')[0];
+  assert.match(text(tip), /Status: Sent/);
+  assert.match(text(tip), /Sent messages: 3 · Replies: 2 · Automated delivery notices: 8/);
+  assert.equal(attr(elements(tip, 'time').at(-1), 'datetime'), '2026-11-26T12:00:00-08:00');
+  assert.doesNotMatch(text(tip), /Published agency|Unsent fixture draft/);
+  const page = parse(readFileSync(join(out, 'articles/mixed/index.html'), 'utf8'));
+  assert.equal(select(page, el => attr(el, 'data-record-type') === 'send').length, 1);
+  assert.equal(select(page, el => attr(el, 'data-record-type') === 'response').length, 1);
+  assert.ok(text(page).includes('Published agency'));
+  const privatePage = parse(readFileSync(join(out, 'articles/private/index.html'), 'utf8'));
+  assert.match(text(privatePage), /Send activity is tracked in the email conversation/);
+  assert.match(text(privatePage), /Replies and automated delivery notices are tracked separately/);
+  assert.doesNotMatch(text(privatePage), /Sent messages: 3|Replies: 2|Automated delivery notices: 8/);
+  assert.doesNotMatch(text(privatePage), /No (sends|responses) recorded/);
+});
+
 test('reject raw HTML, dangerous links, invalid dates and inconsistent status before output', t => {
   const dir = temporary(t);
   for (const [i, options] of [
@@ -203,7 +239,16 @@ test('reject raw HTML, dangerous links, invalid dates and inconsistent status be
     { body: '[bad](javascript:alert%281%29)' },
     { writtenAt: 'not-a-date' },
     { status: '---\nstatus: sent\nsends: []\n---\n' },
-    { status: '---\nstatus: written\nstatus: sent\nsends: []\n---\n' }
+    { status: '---\nstatus: written\nstatus: sent\nsends: []\n---\n' },
+    { status: '---\nstatus: written\n' + threadSnapshot + '---\n' },
+    ...[
+      threadSnapshot.replace('sent_messages: 3', 'sent_messages: 0'),
+      threadSnapshot.replace('delivery_notices: 8', 'delivery_notices: -1'),
+      threadSnapshot.replace('responses: 2', 'responses: 1.5'),
+      threadSnapshot.replace('  responses: 2\n', ''),
+      threadSnapshot.replace('2026-11-26T12:00:00-08:00', '2026-11-20T12:00:00-08:00'),
+      threadSnapshot.replace('2026-11-26T12:00:00-08:00', 'unknown')
+    ].map(snapshot => ({ status: '---\nstatus: sent\n' + snapshot + '---\n' }))
   ].entries()) {
     const data = join(dir, 'data' + i), out = join(dir, 'site' + i);
     fixture(data, 'bad', options.writtenAt ?? '2026-11-24T00:00:00Z', options);
