@@ -16,8 +16,9 @@ Do not insert correspondence directly into HTML templates.
 
 ## Where to change a visible element
 
-- Edit `HOME_WORDS` in the [generator](../src/main.rs) to change the dark-mode homepage statement. The light-mode wording and
-  both subtitle variants are in [homepage.html](homepage.html).
+- Edit `LIGHT_SYLLABLES` and `DARK_SYLLABLES` in the [generator](../src/main.rs) to change
+  the statements. Mark syllables within a word with a middle dot, as in `doc·tor`. The generator
+  removes these marks from the displayed statement. Both subtitle variants are in [homepage.html](homepage.html).
 - Edit [full-article.html](full-article.html) for an article's timestamp, status, sends, responses and body.
 - The return link lives in [article.html](article.html).
 - The shared footer in [layout.html](layout.html) contains the copyright and grwtsk/math link.
@@ -36,6 +37,20 @@ The examples assume a rhotic American English reading. [CMU Pronouncing Dictiona
 | --- | ---: | --- | --- | ---: |
 | Light | 14 | /tr/ in *tried*, /fr/ in *from* | /k/ to /t/ in *doctor*, /t/ to /m/ in *out my*, /t/ to /p/ in *it poured*, /d/ to /f/ in *poured from* | 20 |
 | Dark | 10 | /tr/ in *tried*, /bl/ in *bled* | /k/ to /t/ in *doctor*, /l/ to /m/ in *kill me* | 14 |
+
+## Typing-effort estimate
+
+The generator scores the same text it displays, including capitalization, spaces and periods.
+The four fingers start on D, F, J and K. On each letter row, the left middle finger
+handles the first three columns, the left index the next two, the right index the
+next two, and the right middle finger the rest. The right index strikes Space below J.
+For capitals the opposite middle finger presses Shift.
+
+Each finger stays at the last key it pressed. The score adds the total straight-line
+travel in key-widths to one repositioning pause per syllable, including the first,
+then rounds to the nearest whole point. The tooltip lists travel and pauses
+separately. These are model units. The duration of a pause depends on the typist.
+[Scoring implementation](../src/typing.rs) · [ANSI keyboard geometry](https://github.com/qmk/qmk_firmware/blob/master/layouts/default/60_ansi/info.json)
 
 ## Semantic and security rules
 

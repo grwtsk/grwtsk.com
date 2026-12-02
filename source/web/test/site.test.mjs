@@ -84,24 +84,28 @@ function checkHomepage(doc) {
   const subtitle = elements(main, 'p').find(el => attr(el, 'class') === 'home-subtitle');
   assert.ok(subtitle);
   const readingOrder = select(main, el => el.tagName === 'h1' ||
-    ['home-subtitle', 'speech-rating'].includes(attr(el, 'class')));
+    ['home-subtitle', 'speech-rating', 'typing-rating'].includes(attr(el, 'class')));
   assert.deepEqual(readingOrder.map(el => attr(el, 'class') ?? el.tagName),
-    ['h1', 'home-subtitle', 'speech-rating'], 'read the statement, then the mode, then the effort');
-  const rating = readingOrder[2];
-  const comparison = select(rating, el => attr(el, 'class') === 'effort-comparison');
-  assert.equal(comparison.length, 1);
-  assert.equal(comparison[0].tagName, 'button');
-  assert.equal(attr(comparison[0], 'type'), 'button');
-  assert.match(text(comparison[0]), /This screen has a speaking effort of/);
-  assert.match(text(comparison[0]), /compared with the light mode of 20\./);
-  assert.doesNotMatch(text(comparison[0]), /Difficulty ratio/i);
-  const explanation = select(rating, el => attr(el, 'role') === 'tooltip');
-  assert.equal(explanation.length, 1);
-  assert.equal(attr(comparison[0], 'aria-controls'), attr(explanation[0], 'id'));
-  assert.equal(attr(comparison[0], 'aria-describedby'), undefined);
-  assert.notEqual(attr(explanation[0], 'hidden'), undefined);
-  assert.match(text(explanation[0]), /Difficulty ratio/i);
-  assert.deepEqual(elements(explanation[0], 'button'), [], 'the effort tooltip contains only information');
+    ['h1', 'home-subtitle', 'speech-rating', 'typing-rating'], 'speech and typing effort follow the mode');
+  for (const [rating, type, baseline] of [[readingOrder[2], 'speaking', 20], [readingOrder[3], 'typing', 107]]) {
+    const buttons = elements(rating, 'button');
+    assert.equal(buttons.length, 1);
+    const button = buttons[0];
+    assert.equal(attr(button, 'type'), 'button');
+    assert.ok(text(button).includes('This screen has a ' + type + ' effort of'));
+    assert.ok(text(button).includes('compared with the light mode of ' + baseline + '.'));
+    assert.doesNotMatch(text(button), /difficulty ratio|finger travel|repositioning pauses/i);
+    const explanations = select(rating, el => attr(el, 'role') === 'tooltip');
+    assert.equal(explanations.length, 1);
+    const panel = explanations[0];
+    assert.equal(attr(button, 'aria-controls'), attr(panel, 'id'));
+    assert.equal(attr(button, 'aria-describedby'), undefined);
+    assert.notEqual(attr(panel, 'hidden'), undefined);
+    assert.deepEqual(elements(panel, 'button'), [], 'the effort tooltip contains only information');
+  }
+  assert.match(text(readingOrder[2]), /Difficulty ratio/i);
+  assert.match(text(readingOrder[3]), /key-widths of finger travel/i);
+  assert.match(text(readingOrder[3]), /repositioning pauses/i);
   const wordButtons = elements(subtitle, 'button');
   assert.equal(wordButtons.length, 1);
   assert.equal(attr(wordButtons[0], 'type'), 'button');

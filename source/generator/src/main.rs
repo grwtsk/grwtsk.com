@@ -6,10 +6,13 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, env, fs, path::{Path, PathBuf}, process::Command};
 use url::Url;
 
+mod typing;
+
 const ORIGIN: &str = "https://grwtsk.com";
 const REPO: &str = "https://github.com/grwtsk/grwtsk.com/blob/main/source/data/articles";
 const SITE_TITLE: &str = "GRWTSK";
-const HOME_WORDS: &str = "A doctor tried to kill me. I bled so.";
+const DARK_SYLLABLES: &str = "A doc·tor tried to kill me. I bled so.";
+const LIGHT_SYLLABLES: &str = "A doc·tor tried to put out my light. How it poured from me.";
 const HOME_DESCRIPTION: &str = "A personal statement from GRWTSK.";
 
 #[derive(Deserialize)]
@@ -370,8 +373,12 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let mut pages = Vec::new();
     let home_url = format!("{ORIGIN}/");
     let home_page = page_schema(&home_url, SITE_TITLE, HOME_DESCRIPTION, "en", None);
+    let dark = typing::measure(DARK_SYLLABLES)?;
+    let light = typing::measure(LIGHT_SYLLABLES)?;
     let homepage = json!({
-        "home_words": HOME_WORDS, "canonical": home_url, "page_type": "website",
+        "home_words": dark.words, "light_home_words": light.words,
+        "dark_typing": dark.typing, "light_typing": light.typing,
+        "canonical": home_url, "page_type": "website",
         "page_title": SITE_TITLE, "description": HOME_DESCRIPTION, "language": "en",
         "structured": script_json(&json!({"@context":"https://schema.org","@graph":[website_schema(), home_page]}))?
     });
@@ -453,7 +460,8 @@ mod tests {
         let pages = render_site(&[]).unwrap();
         let (_, main) = pages[0].1.split_once("<main").unwrap();
         let (main, _) = main.split_once("</main>").unwrap();
-        assert!(main.contains(HOME_WORDS));
+        assert!(main.contains("A doctor tried to kill me. I bled so."));
+        assert!(main.contains("A doctor tried to put out my light. How it poured from me."));
         assert!(!main.contains("<article"));
     }
 }

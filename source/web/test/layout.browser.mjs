@@ -49,6 +49,7 @@ async function inspect(page) {
       defaultSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
       scrollWidth: document.documentElement.scrollWidth,
       title: capture('h1'), subtitle: capture('main .home-subtitle'), rating: capture('main .speech-rating'),
+      typing: capture('main .typing-rating'),
       footer: capture('footer'), logo: capture('.footer-logo'),
       copyright: capture('footer > span'), footerLink: capture('footer > a'),
       titleCount: document.querySelectorAll('h1').length,
@@ -70,10 +71,12 @@ async function verifyHomepageReading(page, dark) {
   assert.equal((await subtitle.innerText()).replace(/\s+/g, ' ').trim(), notice);
   assert.match(accessible, /This site contains/);
   assert.match(accessible, /imagery throughout\./);
-  const comparison = 'This screen has a speaking effort of ' + (dark ? 14 : 20) + ' compared with the light mode of 20.';
-  const trigger = main.locator('.effort-comparison');
-  assert.equal((await trigger.innerText()).replace(/\s+/g, ' ').trim(), comparison);
-  assert.ok(accessible.includes(comparison), 'the spoken comparison matches the visible one');
+  for (const [type, score, baseline] of [['speaking', dark ? 14 : 20, 20], ['typing', dark ? 63 : 107, 107]]) {
+    const comparison = 'This screen has a ' + type + ' effort of ' + score + ' compared with the light mode of ' + baseline + '.';
+    const trigger = main.getByRole('button', { name: comparison, exact: true });
+    assert.equal((await trigger.innerText()).replace(/\s+/g, ' ').trim(), comparison);
+    assert.ok(accessible.includes(comparison), 'the spoken comparison matches the visible one');
+  }
   if (dark) {
     assert.equal(visibleHeading, original);
     assert.equal(await main.getByRole('heading', { name: original, exact: true }).count(), 1);
@@ -132,11 +135,14 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   const tip = page.locator('#analytics-tip');
   const verify = (dark, state) => verifyAppearance(page, spriteUrl, dark, config.name + ' ' + state);
   const activate = control => config.width <= 560 ? control.tap() : control.click();
-  const comparison = page.locator('button.effort-comparison');
+  const comparison = page.locator('.speech-rating .effort-comparison');
   const panel = page.locator('#effort-tip');
+  const typingButton = page.locator('.typing-rating .effort-comparison');
+  const typingPanel = page.locator('#typing-tip');
   assert.equal(await word.count(), 1, 'the theme word is a button in the disclaimer');
   await verify(config.dark, 'initial system setting');
   assert.ok(await panel.isHidden(), 'scoring details are hidden on arrival');
+  assert.ok(await typingPanel.isHidden(), 'typing details are hidden on arrival');
   assert.equal(await comparison.getAttribute('aria-describedby'), null);
   await page.emulateMedia({ colorScheme: 'dark' });
   await verify(true, 'system dark');
@@ -154,6 +160,14 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   await page.keyboard.press('Escape');
   assert.ok(await panel.isHidden(), 'Escape dismisses the scoring details');
   assert.equal(await comparison.getAttribute('aria-describedby'), null);
+  await typingButton.focus();
+  assert.match(await typingPanel.innerText(), /53\.0 key-widths of finger travel/);
+  assert.match(await typingPanel.innerText(), /10 repositioning pauses/);
+  assert.equal(await typingButton.getAttribute('aria-describedby'), await typingPanel.getAttribute('id'));
+  assert.ok(await panel.isHidden(), 'the typing control opens its own explanation');
+  await typingButton.press('Escape');
+  assert.ok(await typingPanel.isHidden());
+  assert.equal(await typingButton.getAttribute('aria-describedby'), null);
   await activate(word);
   await verify(false, 'explicit light on dark system');
   await activate(comparison);
@@ -184,6 +198,18 @@ async function verifyThemeCycle(page, spriteUrl, config) {
     await page.mouse.move(0, 0);
   }
   assert.ok(await panel.isHidden(), 'leaving or tapping outside dismisses the explanation');
+  if (config.width <= 560) await typingButton.tap();
+  else await typingButton.hover();
+  assert.ok(await typingPanel.isVisible());
+  const lightTyping = await typingPanel.innerText();
+  assert.match(lightTyping, /93\.3 key-widths of finger travel/);
+  assert.match(lightTyping, /14 repositioning pauses/);
+  assert.match(lightTyping, /QWERTY/i);
+  assert.match(lightTyping, /index/i);
+  assert.match(lightTyping, /middle/i);
+  assert.doesNotMatch(lightTyping, /10 repositioning pauses|53\.0 key-widths/);
+  await page.keyboard.press('Escape');
+  assert.ok(await typingPanel.isHidden());
   await page.reload();
   await verify(false, 'saved light on dark system');
   assert.ok(await panel.isHidden(), 'refresh closes the scoring details');
@@ -198,6 +224,8 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   await verify(false, 'printed light edition under explicit dark');
   assert.ok(await panel.isVisible(), 'print includes the scoring explanation');
   assert.match(await panel.innerText(), /1\.43 points per syllable/);
+  assert.ok(await typingPanel.isVisible(), 'print includes the typing explanation');
+  assert.match(await typingPanel.innerText(), /14 repositioning pauses/);
   await page.emulateMedia({ media: 'screen', colorScheme: 'light' });
   await verify(true, 'saved dark after print');
 
@@ -230,6 +258,7 @@ async function validateHomepage(page, home, config) {
   near(home.subtitle.size, home.defaultSize, 'subtitle uses the browser default font size');
   assert.ok(home.subtitle.y >= home.title.bottom - .15, 'the mode follows the statement');
   assert.ok(home.rating.y >= home.subtitle.bottom - .15, 'the reading effort follows the mode');
+  assert.ok(home.typing.y >= home.rating.bottom - .15, 'typing effort follows speaking effort');
   assert.equal(home.canonical, 'https://grwtsk.com/');
   assert.ok(home.scrollWidth <= home.viewport + 1, 'homepage must fit horizontally');
   near(home.logo.width, 48, 'half-inch logo width');
@@ -308,13 +337,13 @@ async function validateHomepage(page, home, config) {
   await page.evaluate(() => {
     const heading = document.querySelector('main h1');
     for (let i = 0; i < 10; i++) heading.append(document.createElement('br'), 'More text');
-    document.querySelector('.speech-rating').scrollIntoView({ block: 'end' });
+    document.querySelector('.typing-rating').scrollIntoView({ block: 'end' });
   });
   const scrolled = await inspect(page);
   near(scrolled.logo.y, home.logo.y, 'logo remains anchored while scrolling');
   near(scrolled.footer.y, home.footer.y, 'footer remains anchored while scrolling');
-  assert.ok(scrolled.rating.y >= -1 && scrolled.rating.bottom <= scrolled.footer.y + 1,
-    'the rating can scroll fully into view above the footer');
+  assert.ok(scrolled.typing.y >= -1 && scrolled.typing.bottom <= scrolled.footer.y + 1,
+    'the final rating can scroll fully into view above the footer');
   await page.locator('.home-subtitle').scrollIntoViewIfNeeded();
   const disclaimer = await page.locator('.home-subtitle').boundingBox();
   assert.ok(disclaimer.y >= -1 && disclaimer.y + disclaimer.height <= home.footer.y + 1,

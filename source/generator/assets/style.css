@@ -26,13 +26,13 @@
   letter-spacing: -.035em;
   overflow-wrap: anywhere;
 }
-.home-subtitle, .speech-rating {
+.home-subtitle, .speech-rating, .typing-rating {
   font-size: 1rem;
   line-height: 1.5;
   color: var(--muted);
 }
 .home-subtitle { margin: 1rem 0 0; }
-.speech-rating { position: relative; width: fit-content; max-width: 100%; margin: .5rem 0 0; }
+.speech-rating, .typing-rating { position: relative; width: fit-content; max-width: 100%; margin: .5rem 0 0; }
 .theme-word, .effort-comparison {
   padding: 0;
   border: 0;
@@ -139,7 +139,7 @@
   .homepage main { display: block; overflow: visible; padding: 0; }
   .homepage footer { margin-top: 2rem; padding-inline: 0; box-shadow: none; }
   .theme-word, .effort-comparison { text-decoration: none; }
-  .speech-rating { width: auto; }
+  .speech-rating, .typing-rating { width: auto; }
   .effort-tooltip { display: block; position: static; width: auto; max-height: none; overflow: visible; margin-top: .5rem; padding: 0; border: 0; }
   .footer-logo { print-color-adjust: exact; }
   .logo-tooltip { display: none; }
