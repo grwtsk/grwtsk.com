@@ -13,6 +13,9 @@ const REPO: &str = "https://github.com/grwtsk/grwtsk.com/blob/main/source/data/a
 const SITE_TITLE: &str = "GRWTSK";
 const DARK_SYLLABLES: &str = "A doc·tor tried to kill me. I bled so.";
 const LIGHT_SYLLABLES: &str = "A doc·tor tried to put out my light. How it poured from me.";
+// The editorial speaking analysis counts syllables, onset clusters and placement changes.
+const DARK_SPEAKING: u32 = 10 + 2 + 2;
+const LIGHT_SPEAKING: u32 = 14 + 2 + 4;
 const HOME_DESCRIPTION: &str = "A personal statement from GRWTSK.";
 
 #[derive(Deserialize)]
@@ -368,6 +371,16 @@ fn page_schema(canonical: &str, title: &str, description: &str, language: &str,
     page
 }
 
+fn easier_theme(light: (u32, u32), dark: (u32, u32)) -> Option<&'static str> {
+    // Both means have denominator two. Comparing numerators preserves half-point differences.
+    let twice_mean = |(speaking, typing): (u32, u32)| u64::from(speaking) + u64::from(typing);
+    match twice_mean(light).cmp(&twice_mean(dark)) {
+        std::cmp::Ordering::Less => Some("light"),
+        std::cmp::Ordering::Greater => Some("dark"),
+        std::cmp::Ordering::Equal => None,
+    }
+}
+
 fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let env = templates()?;
     let mut pages = Vec::new();
@@ -375,8 +388,10 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let home_page = page_schema(&home_url, SITE_TITLE, HOME_DESCRIPTION, "en", None);
     let dark = typing::measure(DARK_SYLLABLES)?;
     let light = typing::measure(LIGHT_SYLLABLES)?;
+    let default_theme = easier_theme((LIGHT_SPEAKING, light.typing.score), (DARK_SPEAKING, dark.typing.score));
     let homepage = json!({
         "home_words": dark.words, "light_home_words": light.words,
+        "dark_speaking": DARK_SPEAKING, "light_speaking": LIGHT_SPEAKING, "default_theme": default_theme,
         "dark_typing": dark.typing, "light_typing": light.typing,
         "canonical": home_url, "page_type": "website",
         "page_title": SITE_TITLE, "description": HOME_DESCRIPTION, "language": "en",
@@ -454,6 +469,13 @@ mod tests {
         let encoded = script_json(&original).unwrap();
         assert!(!encoded.contains('<'));
         assert_eq!(serde_json::from_str::<Value>(&encoded).unwrap(), original);
+    }
+    #[test]
+    fn theme_selection_weights_treat_a_speaking_point_and_a_typing_point_equally() {
+        assert_eq!(easier_theme((2, 8), (7, 3)), None);
+        // A single point in either analysis breaks the tie, even for means 5 and 5.5.
+        assert_eq!(easier_theme((2, 8), (8, 3)), Some("light"));
+        assert_eq!(easier_theme((2, 9), (7, 3)), Some("dark"));
     }
     #[test]
     fn homepage_displays_its_words_without_articles() {

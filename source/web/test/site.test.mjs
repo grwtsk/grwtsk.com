@@ -74,6 +74,8 @@ function temporary(t) {
 }
 
 function checkHomepage(doc) {
+  assert.equal(attr(elements(doc, 'html')[0], 'data-default-theme'), 'dark',
+    'the generated homepage initially selects the lower combined effort');
   const main = elements(doc, 'main')[0];
   const heading = elements(main, 'h1');
   assert.equal(heading.length, 1);

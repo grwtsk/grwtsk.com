@@ -50,7 +50,9 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
   compares the current speaking effort with the light edition. A second
   sentence compares typing effort using the index and middle fingers of both
   hands. Each comparison has its scoring explanation directly beneath it.
-- The homepage follows the system appearance on the first visit. Click the
+- On the first visit, system default selects the edition with the lower
+  average of its speaking and typing scores. Each score has a weight of ½.
+  A tie follows the device’s appearance preference. Click the
   subtitle’s “light” or “dark” word or the half-inch footer logo to cycle
   through light, dark and system. The site remembers the choice. The word
   always names the visible appearance. Hover, focus or tap the logo for the site

@@ -27,7 +27,9 @@ Do not insert correspondence directly into HTML templates.
 
 ## Speaking-effort estimate
 
-When either statement changes, recount its score in the homepage template.
+When either statement changes, update its speaking counts in `LIGHT_SPEAKING` or
+`DARK_SPEAKING` in the [generator](../src/main.rs) and revise its breakdown in
+the [homepage template](homepage.html). System default uses the same scores shown on the page.
 This editorial estimate adds one point per syllable, per onset of two or more consonants,
 and per change of consonant place across a syllable boundary. A period breaks the sequence.
 The difficulty ratio is the score divided by the number of syllables, rounded to two decimal places.

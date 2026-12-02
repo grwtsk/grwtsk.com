@@ -58,8 +58,10 @@
 .light-copy { display: var(--light-copy-display, inline); }
 .dark-copy { display: var(--dark-copy-display, none); }
 @media screen {
-  :root[data-theme="light"] { color-scheme: light; }
-  :root[data-theme="dark"] {
+  :root[data-theme="light"],
+  :root[data-default-theme="light"]:not([data-theme]) { color-scheme: light; }
+  :root[data-theme="dark"],
+  :root[data-default-theme="dark"]:not([data-theme]) {
     color-scheme: dark;
     --light-copy-display: none;
     --dark-copy-display: inline;
@@ -67,7 +69,7 @@
   }
 }
 @media screen and (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
+  :root:not([data-theme]):not([data-default-theme]) {
     --light-copy-display: none;
     --dark-copy-display: inline;
     --logo-frame: left;

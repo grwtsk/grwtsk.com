@@ -41,7 +41,7 @@ async function inspect(page) {
       return {
         x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom, right: r.right,
         font: css.fontFamily, size: parseFloat(css.fontSize),
-        borderWidth: css.borderWidth, shadow: css.boxShadow
+        borderWidth: css.borderWidth
       };
     };
     return {
@@ -189,9 +189,21 @@ async function verifyEffortLayout(page, minSize) {
 }
 async function verifyAppearance(page, spriteUrl, dark, label) {
   const paper = await page.locator('body').evaluate(body => getComputedStyle(body).backgroundColor);
-  const footerPaper = await page.locator('footer').evaluate(footer => getComputedStyle(footer).backgroundColor);
-  assert.equal(footerPaper, paper, label + ' footer follows the page palette');
+  const footer = await page.locator('footer').evaluate(el => ({
+    paper: getComputedStyle(el).backgroundColor, shadow: getComputedStyle(el).boxShadow, print: matchMedia('print').matches
+  }));
+  assert.equal(footer.paper, paper, label + ' footer follows the page palette');
   assert.equal(paper, dark ? 'rgb(21, 21, 21)' : 'rgb(255, 255, 255)', label + ' page background');
+  if (footer.print) {
+    assert.equal(footer.shadow, 'none');
+  } else {
+    assert.match(footer.shadow, / 48px 48px$/, 'half-inch shadow blur and spread');
+    const shadowColor = footer.shadow.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+) \/ ([\d.]+)\)/);
+    assert.ok(shadowColor, 'shadow retains its low-alpha sRGB color');
+    near(Number(shadowColor[4]), .0087, 'shadow opacity', .000001);
+    assert.ok(shadowColor.slice(1, 4).every(channel => dark ? Number(channel) > .7 : Number(channel) < .3),
+      'shadow contrasts with the active color scheme');
+  }
   await verifyHomepageReading(page, dark);
   await verifyEffortLayout(page, 16);
   await verifyLogoHalo(page, spriteUrl, dark, label);
@@ -203,13 +215,13 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   const verify = (dark, state) => verifyAppearance(page, spriteUrl, dark, config.name + ' ' + state);
   const activate = control => config.width <= 560 ? control.tap() : control.click();
   assert.equal(await word.count(), 1, 'the theme word is a button in the disclaimer');
-  await verify(config.dark, 'initial system setting');
+  await verify(true, 'lower-effort default on first visit');
+  assert.match(await word.getAttribute('aria-label'), /dark appearance.*system default/i);
+  if (config.dark) await page.screenshot({ path: join(output, config.name + '-home.png') });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await verify(true, 'system dark');
-  assert.equal((await word.innerText()).trim(), 'dark');
-
   await activate(word);
   await verify(false, 'explicit light on dark system');
+  if (!config.dark) await page.screenshot({ path: join(output, config.name + '-home.png') });
   await page.reload();
   await verify(false, 'saved light on dark system');
 
@@ -225,10 +237,10 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   await verify(true, 'saved dark after print');
 
   await word.press('Space');
-  await verify(false, 'back to system light');
-  assert.equal((await word.innerText()).trim(), 'light');
+  await verify(true, 'back to lower effort on light system');
+  assert.match(await word.getAttribute('aria-label'), /dark appearance.*system default/i);
   await page.emulateMedia({ colorScheme: 'dark' });
-  await verify(true, 'system responds to a preference change');
+  await verify(true, 'lower effort after OS appearance changes');
   // Reverse which control advances each step so both controls exercise all three choices.
   await logo.press('Enter');
   await verifyHomepageReading(page, false);
@@ -237,11 +249,12 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   await page.emulateMedia({ colorScheme: 'light' });
   await verifyHomepageReading(page, true);
   await logo.press('Space');
-  await verifyHomepageReading(page, false);
+  await verifyHomepageReading(page, true);
+  assert.match(await logo.getAttribute('aria-label'), /dark appearance.*system default/i);
   await page.mouse.move(0, 0);
   await page.reload();
   await page.emulateMedia({ colorScheme: config.dark ? 'dark' : 'light' });
-  await verify(config.dark, 'system after reload');
+  await verify(true, 'lower-effort default after reload');
 }
 async function validateHomepage(page, home, config) {
   assert.equal(home.titleCount, 1);
@@ -269,12 +282,6 @@ async function validateHomepage(page, home, config) {
   const gutter = config.width <= 560 ? 20 : 24;
   near(home.logo.x, gutter + 8, '48px logo centered in its 64px slot');
   near(home.copyright.x - home.logo.right, 24, 'space from the logo to the copyright');
-  assert.match(home.footer.shadow, / 48px 48px$/, 'half-inch shadow blur and spread');
-  const shadowColor = home.footer.shadow.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+) \/ ([\d.]+)\)/);
-  assert.ok(shadowColor, 'shadow retains its low-alpha sRGB color');
-  near(Number(shadowColor[4]), .0087, 'shadow opacity', .000001);
-  assert.ok(shadowColor.slice(1, 4).every(channel => config.dark ? Number(channel) > .7 : Number(channel) < .3),
-    'shadow contrasts with the active color scheme');
   near(home.footer.bottom, page.viewportSize().height, 'footer at bottom of viewport');
 
   const button = page.locator('.footer-logo');
@@ -294,7 +301,7 @@ async function validateHomepage(page, home, config) {
   assert.match(new URL(sprite.url).pathname, /\.webp$/i);
   assert.equal(sprite.width, 423);
   assert.equal(sprite.height, 212);
-  assert.equal(sprite.position, config.dark ? '0%' : '100%', 'logo contrasts with the page theme');
+  assert.equal(sprite.position, '0%', 'light logo contrasts with the default dark edition');
   assert.equal(sprite.verticalPosition, '50%');
   assert.equal(sprite.size, '200%');
   await verifyThemeCycle(page, sprite.url, config);
@@ -347,6 +354,16 @@ async function validateHomepage(page, home, config) {
 
 try {
   browser = await chromium.launch({ headless: true });
+  const scriptless = await browser.newPage({ javaScriptEnabled: false });
+  await scriptless.route('https://**/*', route => route.abort());
+  for (const colorScheme of ['light', 'dark']) {
+    await scriptless.emulateMedia({ colorScheme });
+    await scriptless.goto(origin + '/');
+    await verifyHomepageReading(scriptless, true);
+    assert.equal(await scriptless.locator('body').evaluate(el => getComputedStyle(el).backgroundColor),
+      'rgb(21, 21, 21)', 'the lower-effort palette renders without JavaScript');
+  }
+  await scriptless.close();
   for (const config of [
     { name: 'desktop-light', width: 1440, height: 1050, dark: false, density: 1 },
     { name: 'mobile-light', width: 390, height: 844, dark: false, density: 2 },
@@ -382,7 +399,6 @@ try {
     await page.evaluate(() => document.fonts.ready);
     await verifyAnalytics(page);
     const home = await inspect(page);
-    await page.screenshot({ path: join(output, config.name + '-home.png') });
     await validateHomepage(page, home, config);
     if (config.width === 320) {
       const session = await page.context().newCDPSession(page);

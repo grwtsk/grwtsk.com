@@ -21,7 +21,7 @@
 
         function updateLabels() {
           const mode = root.dataset.theme || 'system';
-          const appearance = root.dataset.theme || (system.matches ? 'dark' : 'light');
+          const appearance = root.dataset.theme || root.dataset.defaultTheme || (system.matches ? 'dark' : 'light');
           const current = mode === 'system' ? 'system default' : mode;
           const next = nextMode[mode] === 'system' ? 'system default' : nextMode[mode];
           const action = 'Switch to ' + next;
@@ -102,7 +102,7 @@
       This site contains <button class="theme-word" type="button"><strong><span class="light-copy">light</span><span class="dark-copy">dark</span></strong></button> imagery throughout.
     </p>
     <section class="speech-rating">
-      <h2 class="effort-summary">This screen has a speaking effort of <span class="light-copy">20</span><span class="dark-copy">14</span> compared with the light mode of 20.</h2>
+      <h2 class="effort-summary">This screen has a speaking effort of <span class="light-copy">{{ light_speaking }}</span><span class="dark-copy">{{ dark_speaking }}</span> compared with the light mode of {{ light_speaking }}.</h2>
       <div class="effort-explanation">
         <p>Difficulty ratio · <span class="light-copy">1.43</span><span class="dark-copy">1.40</span> points per syllable.</p>
         <p>
