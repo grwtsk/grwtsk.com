@@ -6,8 +6,11 @@ by Vite into the production CSS asset.
 
 ## Approved visual contract
 
-The homepage uses one-inch Georgia type. The half-inch logo to the left of its
-footer text is 48 CSS pixels square. Each PNG contains two side-by-side frames
+The homepage uses one-inch Georgia type with a default-size serif subtitle.
+Its borderless footer spans the viewport and casts a contrasting shadow at
+0.13% opacity with a half-inch spread. The logo is 48 CSS pixels square.
+Its position in the footer compensates for the crescent’s leftward weight.
+Each PNG contains two side-by-side frames
 with matching transparency. The left frame supplies the light appearance, and
 the right frame exchanges white and charcoal for dark mode. The main text
 scrolls above the footer on short screens.

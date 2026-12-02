@@ -73,9 +73,13 @@ function checkHomepage(doc) {
   const main = elements(doc, 'main')[0];
   const heading = elements(main, 'h1');
   const words = 'A doctor tried to kill me. I bled so.';
+  const disclaimer = 'This site contains dark imagery throughout.';
   assert.equal(heading.length, 1);
   assert.equal(text(heading[0]).trim(), words);
-  assert.equal(text(main).trim(), words);
+  const subtitle = elements(main, 'p').find(el => attr(el, 'class') === 'home-subtitle');
+  assert.ok(subtitle);
+  assert.equal(text(subtitle).trim(), disclaimer);
+  assert.equal(text(main).replace(/\s+/g, ' ').trim(), words + ' ' + disclaimer);
   assert.equal(elements(main, 'article').length, 0);
   assert.equal(elements(main, 'nav').length, 0);
   const footer = elements(doc, 'footer')[0];
@@ -106,7 +110,7 @@ function checkHomepage(doc) {
   assert.equal(attr(elements(doc, 'link').find(node => attr(node, 'rel') === 'canonical'), 'href'), 'https://grwtsk.com/');
 }
 
-test('word-only homepage, complete article permalinks and response metadata', t => {
+test('homepage statement and subtitle, complete article permalinks and response metadata', t => {
   const dir = temporary(t), data = join(dir, 'data', 'articles'), out = join(dir, 'site');
   mkdirSync(join(dir, 'data', 'organizations'), { recursive: true });
   writeFileSync(join(dir, 'data', 'organizations', 'example.json'), '{"organization":"Synthetic test resource"}\n');

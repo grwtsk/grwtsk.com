@@ -49,6 +49,8 @@ th, td { border: 1px solid var(--rule); padding: .5em; text-align: start; }
 /* The homepage scrolls within its main landmark, keeping the footer in view
    even when the statement wraps across several lines. */
 .homepage {
+  --footer-gutter: 24px;
+  --footer-shadow: color(srgb 0 0 0 / .13%);
   height: 100vh;
   height: 100dvh;
   display: grid;
@@ -61,22 +63,37 @@ th, td { border: 1px solid var(--rule); padding: .5em; text-align: start; }
   display: flex;
   flex-direction: column;
 }
-.homepage h1 {
+.homepage hgroup {
   margin-block: auto;
+}
+.homepage h1 {
+  margin: 0;
   font: 400 1in/1.08 Georgia, 'Times New Roman', serif;
   letter-spacing: -.035em;
   overflow-wrap: anywhere;
 }
+.home-subtitle {
+  margin: 1rem 0 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
 .homepage footer {
+  width: 100%;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: calc(.5in + 16px) minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 16px;
   margin-top: 0;
   padding-block: 16px max(16px, env(safe-area-inset-bottom));
+  padding-inline: max(var(--footer-gutter), env(safe-area-inset-left))
+                  max(var(--footer-gutter), env(safe-area-inset-right));
+  border: 0;
+  box-shadow: 0 0 .5in .5in var(--footer-shadow);
   background: var(--paper);
 }
-.logo-control { position: relative; }
+/* The crescent's visual center sits 8px left of the sprite's midpoint. */
+.logo-control { position: relative; justify-self: end; }
 .footer-logo {
   display: block;
   width: .5in;
@@ -111,20 +128,22 @@ th, td { border: 1px solid var(--rule); padding: .5em; text-align: start; }
 .logo-tooltip dt { font-weight: 600; }
 .logo-tooltip dd + dt { margin-top: .5em; }
 @media (prefers-color-scheme: dark) {
+  .homepage { --footer-shadow: color(srgb 1 1 1 / .13%); }
   .footer-logo { background-position: right center; }
 }
 @media (max-width: 560px) {
+  .homepage { --footer-gutter: 20px; }
   .homepage main { padding-inline: 20px; }
 }
 @media (max-width: 400px) {
-  .homepage footer { grid-template-columns: auto 1fr; }
+  .homepage footer { grid-template-columns: calc(.5in + 16px) minmax(0, 1fr); }
   .logo-control { grid-row: span 2; }
   .homepage footer a { justify-self: start; }
 }
 @media print {
   .homepage { display: block; height: auto; }
   .homepage main { display: block; overflow: visible; padding: 0; }
-  .homepage footer { margin-top: 2rem; }
+  .homepage footer { margin-top: 2rem; padding-inline: 0; box-shadow: none; }
   .footer-logo { background-position: left center; print-color-adjust: exact; }
   .logo-tooltip { display: none; }
 }

@@ -48,17 +48,19 @@ async function inspect(page) {
         top: parseFloat(css.paddingTop), marginTop: parseFloat(css.marginTop),
         marginBottom: parseFloat(css.marginBottom), bottomPadding: parseFloat(css.paddingBottom),
         borderBottom: parseFloat(css.borderBottomWidth), borderTop: parseFloat(css.borderTopWidth),
+        borderWidth: css.borderWidth, shadow: css.boxShadow,
         background: css.backgroundColor, color: css.color, display: css.display
       };
     };
     const metadata = [...document.querySelectorAll('.entry-meta dl > div')];
     return {
       viewport: document.documentElement.clientWidth,
+      defaultSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
       scrollWidth: document.documentElement.scrollWidth,
       body: capture('body'), main: capture('main'), meta: capture('.entry-meta'),
-      title: capture('h1'), intro: capture('.letter-body h1 + p'),
+      title: capture('h1'), subtitle: capture('main h1 + .home-subtitle'), intro: capture('.letter-body h1 + p'),
       section: capture('.letter-body h2'), footer: capture('footer'),
-      logo: capture('.footer-logo'), copyright: capture('footer > span'), back: capture('.return'),
+      logo: capture('.footer-logo'), copyright: capture('footer > span'), footerLink: capture('footer > a'), back: capture('.return'),
       rows: metadata.map(row => {
         const rect = row.getBoundingClientRect();
         const dt = row.querySelector('dt'), dd = row.querySelector('dd');
@@ -121,6 +123,10 @@ async function validateHomepage(page, home, config) {
   assert.equal(home.titleCount, 1);
   near(home.title.size, 96, 'one-inch homepage type');
   assert.match(home.title.font, /(?:^|,\s*)serif(?:\s*,|$)/i);
+  assert.ok(home.subtitle, 'the disclaimer must immediately follow the heading');
+  assert.match(home.subtitle.font, /(?:^|,\s*)serif(?:\s*,|$)/i);
+  near(home.subtitle.size, home.defaultSize, 'subtitle uses the browser default font size');
+  assert.ok(home.subtitle.y >= home.title.bottom - .15, 'subtitle appears below the statement');
   assert.equal(home.article, null);
   assert.equal(home.canonical, 'https://grwtsk.com/');
   assert.ok(home.scrollWidth <= home.viewport + 1, 'homepage must fit horizontally');
@@ -128,6 +134,21 @@ async function validateHomepage(page, home, config) {
   near(home.logo.height, 48, 'half-inch logo height');
   assert.ok(home.logo.right <= home.copyright.x, 'logo must be left of the copyright');
   assert.ok(home.logo.y >= home.footer.y && home.logo.bottom <= home.footer.bottom);
+  const textTop = Math.min(home.copyright.y, home.footerLink.y);
+  const textBottom = Math.max(home.copyright.bottom, home.footerLink.bottom);
+  near(home.logo.y + home.logo.height / 2, (textTop + textBottom) / 2, 'logo centered with footer text', 1);
+  near(home.footer.x, 0, 'left edge of footer');
+  near(home.footer.right, home.viewport, 'right edge of footer');
+  assert.equal(home.footer.borderWidth, '0px', 'footer has no border');
+  const gutter = config.width <= 560 ? 20 : 24;
+  near(home.logo.x, gutter + 16, '48px logo at the right of its 64px slot');
+  near(home.copyright.x - home.logo.right, 16, 'space from the logo to the copyright');
+  assert.match(home.footer.shadow, / 48px 48px$/, 'half-inch shadow blur and spread');
+  const shadowColor = home.footer.shadow.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+) \/ ([\d.]+)\)/);
+  assert.ok(shadowColor, 'shadow retains its low-alpha sRGB color');
+  near(Number(shadowColor[4]), .0013, 'shadow opacity', .000001);
+  assert.ok(shadowColor.slice(1, 4).every(channel => config.dark ? Number(channel) > .7 : Number(channel) < .3),
+    'shadow contrasts with the active color scheme');
   near(home.footer.bottom, page.viewportSize().height, 'footer at bottom of viewport');
 
   const button = page.getByRole('button', { name: 'Site and letter information' });
@@ -184,13 +205,12 @@ async function validateHomepage(page, home, config) {
   await page.evaluate(() => {
     const heading = document.querySelector('main h1');
     for (let i = 0; i < 10; i++) heading.append(document.createElement('br'), 'More text');
-    heading.scrollIntoView({ block: 'end' });
-    window.scrollTo(0, document.documentElement.scrollHeight);
+    document.querySelector('.home-subtitle').scrollIntoView({ block: 'end' });
   });
   const scrolled = await inspect(page);
   near(scrolled.logo.y, home.logo.y, 'logo remains anchored while scrolling');
   near(scrolled.footer.y, home.footer.y, 'footer remains anchored while scrolling');
-  assert.ok(scrolled.title.bottom <= scrolled.footer.y + 1, 'final line can scroll clear of the footer');
+  assert.ok(scrolled.subtitle.bottom <= scrolled.footer.y + 1, 'disclaimer can scroll clear of the footer');
 }
 
 try {
