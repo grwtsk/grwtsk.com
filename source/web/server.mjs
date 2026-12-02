@@ -15,7 +15,7 @@ export function createStaticServer(directory = join(here, 'dist')) {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     // The hashes authorize the dataLayer bootstrap and homepage appearance controls.
     // The integration tests verify both against the emitted script text.
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'sha256-ncN3GiMXXUNS5+4lYiHaTmEmdKZkqNRyoFhUZpR8Bco=' 'sha256-8nstGhYuLsTLudKS9U5DtW0rX1R+I+3wkmlg/xgjIUY=' https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; style-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'sha256-ncN3GiMXXUNS5+4lYiHaTmEmdKZkqNRyoFhUZpR8Bco=' 'sha256-rFf7ODLPIeI4vsMK2J17Rlu2e1BibsFgl9v2sE1jAEM=' https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; style-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Method not allowed\n');

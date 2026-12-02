@@ -59,26 +59,21 @@ async function inspect(page) {
 async function verifyHomepageReading(page, dark) {
   const main = page.getByRole('main');
   const heading = main.getByRole('heading', { level: 1 });
-  const mode = dark ? 'Dark mode' : 'Light mode';
-  const notice = mode + ' · This site contains ' + (dark ? 'dark' : 'light') + ' imagery throughout.';
+  const notice = 'This site contains ' + (dark ? 'dark' : 'light') + ' imagery throughout.';
   const original = 'A doctor tried to kill me. I bled so.';
   const violentWords = /\b(kill|bled)\b/i;
   const visibleHeading = (await heading.innerText()).replace(/\s+/g, ' ').trim();
   const accessible = await main.ariaSnapshot();
   const subtitle = main.locator('.home-subtitle');
-  const label = subtitle.locator('label');
-  assert.equal((await label.innerText()).trim(), mode);
-  assert.ok(await label.evaluate(el => Number(getComputedStyle(el).fontWeight) >= 700), 'the mode phrase is bold');
+  assert.ok(await subtitle.locator('.theme-word span:visible').evaluate(el => Number(getComputedStyle(el).fontWeight) >= 700),
+    'the clickable light or dark word is bold');
   assert.equal((await subtitle.innerText()).replace(/\s+/g, ' ').trim(), notice);
   assert.match(accessible, /This site contains/);
   assert.match(accessible, /imagery throughout\./);
-  const summary = main.locator('details.speech-rating > summary');
-  const points = dark ? 14 : 20;
-  const syllables = dark ? 10 : 14;
-  const ratio = (points / syllables).toFixed(2) + ' points per syllable';
-  const summaryText = 'Estimated speaking effort · ' + points + ' points · Difficulty ratio ' + ratio;
-  assert.equal((await summary.innerText()).replace(/\s+/g, ' ').trim(), summaryText);
-  assert.ok((await summary.ariaSnapshot()).includes(summaryText), 'the active score and difficulty ratio are announced');
+  const comparison = 'This screen has a speaking effort of ' + (dark ? 14 : 20) + ' compared with the light mode of 20.';
+  const trigger = main.locator('.effort-comparison');
+  assert.equal((await trigger.innerText()).replace(/\s+/g, ' ').trim(), comparison);
+  assert.ok(accessible.includes(comparison), 'the spoken comparison matches the visible one');
   if (dark) {
     assert.equal(visibleHeading, original);
     assert.equal(await main.getByRole('heading', { name: original, exact: true }).count(), 1);
@@ -134,41 +129,64 @@ async function verifyAppearance(page, spriteUrl, dark, label) {
 async function verifyThemeCycle(page, spriteUrl, config) {
   const word = page.locator('.home-subtitle').getByRole('button');
   const logo = page.locator('.footer-logo');
-  const tip = page.getByRole('tooltip');
+  const tip = page.locator('#analytics-tip');
   const verify = (dark, state) => verifyAppearance(page, spriteUrl, dark, config.name + ' ' + state);
   const activate = control => config.width <= 560 ? control.tap() : control.click();
-  const rating = page.locator('details.speech-rating');
-  const summary = rating.locator('summary');
-  const visibleParagraphs = () => rating.locator('p').evaluateAll(paragraphs =>
-    paragraphs.map(paragraph => paragraph.checkVisibility({ visibilityProperty: true })));
+  const comparison = page.locator('button.effort-comparison');
+  const panel = page.locator('#effort-tip');
   assert.equal(await word.count(), 1, 'the theme word is a button in the disclaimer');
   await verify(config.dark, 'initial system setting');
-  assert.deepEqual(await visibleParagraphs(), [true, true], 'both paragraphs are visible on arrival');
+  assert.ok(await panel.isHidden(), 'scoring details are hidden on arrival');
+  assert.equal(await comparison.getAttribute('aria-describedby'), null);
   await page.emulateMedia({ colorScheme: 'dark' });
   await verify(true, 'system dark');
   assert.equal((await word.innerText()).trim(), 'dark');
 
-  await summary.press('Enter');
-  assert.deepEqual(await visibleParagraphs(), [false, false], 'the keyboard can collapse the method');
-  await summary.press('Enter');
-  assert.deepEqual(await visibleParagraphs(), [true, true], 'the keyboard can reopen the method');
-  const darkMethod = await rating.innerText();
+  await comparison.focus();
+  assert.ok(await panel.isVisible(), 'keyboard focus reveals the scoring details');
+  assert.equal(await comparison.getAttribute('aria-describedby'), await panel.getAttribute('id'));
+  const darkMethod = await panel.innerText();
+  assert.match(darkMethod, /1\.40 points per syllable/);
   assert.match(darkMethod, /10 syllables/);
   assert.match(darkMethod, /2 (?:consonant )?clusters/);
   assert.match(darkMethod, /2 changes in consonant placement/);
 
+  await page.keyboard.press('Escape');
+  assert.ok(await panel.isHidden(), 'Escape dismisses the scoring details');
+  assert.equal(await comparison.getAttribute('aria-describedby'), null);
   await activate(word);
   await verify(false, 'explicit light on dark system');
-  const lightMethod = await rating.innerText();
+  await activate(comparison);
+  assert.ok(await panel.isVisible(), 'activating the comparison shows its explanation');
+  const tooltipBounds = await panel.boundingBox();
+  const mainBounds = await page.getByRole('main').boundingBox();
+  assert.ok(tooltipBounds.x >= mainBounds.x && tooltipBounds.y >= mainBounds.y &&
+    tooltipBounds.x + tooltipBounds.width <= mainBounds.x + mainBounds.width + 1 &&
+    tooltipBounds.y + tooltipBounds.height <= mainBounds.y + mainBounds.height + 1,
+    'the scoring explanation fits in the visible reading area');
+  const lightMethod = await panel.innerText();
+  assert.match(lightMethod, /1\.43 points per syllable/);
   assert.match(lightMethod, /14 syllables/);
   assert.match(lightMethod, /2 (?:consonant )?clusters/);
   assert.match(lightMethod, /4 changes in consonant placement/);
   assert.doesNotMatch(lightMethod, /10 syllables/, 'the other edition’s breakdown stays hidden');
-  await summary.press('Enter');
-  assert.equal(await rating.evaluate(details => details.open), false);
+  assert.doesNotMatch(await panel.ariaSnapshot(), /\b(kill|bled)\b|10 syllables/);
+  if (config.width <= 560) {
+    await page.locator('main').tap({ position: { x: 2, y: 2 } });
+  } else {
+    await comparison.press('Escape');
+    await word.focus();
+    await page.mouse.move(0, 0);
+    await comparison.hover();
+    assert.ok(await panel.isVisible(), 'hover reveals the scoring explanation');
+    await panel.hover();
+    assert.ok(await panel.isVisible(), 'the mouse can move onto the scoring explanation');
+    await page.mouse.move(0, 0);
+  }
+  assert.ok(await panel.isHidden(), 'leaving or tapping outside dismisses the explanation');
   await page.reload();
   await verify(false, 'saved light on dark system');
-  assert.deepEqual(await visibleParagraphs(), [true, true], 'refresh expands the previously closed light rating');
+  assert.ok(await panel.isHidden(), 'refresh closes the scoring details');
 
   await page.emulateMedia({ colorScheme: 'light' });
   await activate(logo);
@@ -176,12 +194,10 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   await verifyHomepageReading(page, true);
   await page.reload();
   await verify(true, 'saved dark on light system');
-  assert.deepEqual(await visibleParagraphs(), [true, true], 'the dark rating also loads fully expanded');
-  await summary.press('Enter');
-  assert.deepEqual(await visibleParagraphs(), [false, false]);
   await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
   await verify(false, 'printed light edition under explicit dark');
-  assert.deepEqual(await visibleParagraphs(), [true, true], 'print includes both paragraphs even after collapse');
+  assert.ok(await panel.isVisible(), 'print includes the scoring explanation');
+  assert.match(await panel.innerText(), /1\.43 points per syllable/);
   await page.emulateMedia({ media: 'screen', colorScheme: 'light' });
   await verify(true, 'saved dark after print');
 
@@ -194,7 +210,7 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   await logo.press('Enter');
   await verifyHomepageReading(page, false);
   await page.keyboard.press('Escape');
-  await activate(page.locator('.home-subtitle label'));
+  await activate(word);
   await page.emulateMedia({ colorScheme: 'light' });
   await verifyHomepageReading(page, true);
   await logo.press('Space');

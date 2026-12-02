@@ -46,7 +46,9 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 
 - The homepage displays a one-inch serif statement with a default-size
   subtitle. Light mode and print use a literary image of light. Dark mode
-  displays the original wording.
+  displays the original wording. The sentence below the imagery notice
+  compares the current speaking effort with the light edition. Hover, focus
+  or tap that sentence for the difficulty ratio and scoring explanation.
 - The homepage follows the system appearance on the first visit. Click the
   subtitle’s “light” or “dark” word or the half-inch footer logo to cycle
   through light, dark and system. The site remembers the choice. The word

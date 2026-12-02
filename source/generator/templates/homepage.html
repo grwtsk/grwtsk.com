@@ -17,10 +17,7 @@
       document.addEventListener('DOMContentLoaded', () => {
         const system = window.matchMedia('(prefers-color-scheme: dark)');
         const word = document.querySelector('.theme-word');
-        const control = document.querySelector('.logo-control');
-        const logo = control.querySelector('button');
-        const tip = document.getElementById('analytics-tip');
-        let pinned = false;
+        const logo = document.querySelector('.footer-logo');
 
         function updateLabels() {
           const mode = root.dataset.theme || 'system';
@@ -44,10 +41,40 @@
           } catch {}
         }
 
-        function show(visible) {
-          tip.hidden = !visible;
-          logo.setAttribute('aria-expanded', String(visible));
-          if (!visible) pinned = false;
+        function attachTooltip(button) {
+          const control = button.parentElement;
+          const tip = document.getElementById(button.getAttribute('aria-controls'));
+          let pinned = false;
+
+          function show(visible) {
+            tip.hidden = !visible;
+            button.setAttribute('aria-expanded', String(visible));
+            if (visible) {
+              button.setAttribute('aria-describedby', tip.id);
+            } else {
+              button.removeAttribute('aria-describedby');
+              pinned = false;
+            }
+          }
+
+          button.addEventListener('click', () => {
+            pinned = !pinned;
+            show(pinned);
+          });
+          control.addEventListener('pointerenter', event => {
+            if (event.pointerType === 'mouse') show(true);
+          });
+          control.addEventListener('pointerleave', () => {
+            if (!pinned && !button.matches(':focus-visible')) show(false);
+          });
+          button.addEventListener('focus', () => show(true));
+          button.addEventListener('blur', () => show(false));
+          document.addEventListener('pointerdown', event => {
+            if (!control.contains(event.target)) show(false);
+          });
+          document.addEventListener('keydown', event => {
+            if (event.key === 'Escape') show(false);
+          });
         }
 
         updateLabels();
@@ -59,25 +86,9 @@
           }
         });
         word.addEventListener('click', cycleMode);
-        logo.addEventListener('click', () => {
-          cycleMode();
-          pinned = !pinned;
-          show(pinned);
-        });
-        control.addEventListener('pointerenter', event => {
-          if (event.pointerType === 'mouse') show(true);
-        });
-        control.addEventListener('pointerleave', () => {
-          if (!pinned && !logo.matches(':focus-visible')) show(false);
-        });
-        logo.addEventListener('focus', () => show(true));
-        logo.addEventListener('blur', () => show(false));
-        document.addEventListener('pointerdown', event => {
-          if (!control.contains(event.target)) show(false);
-        });
-        document.addEventListener('keydown', event => {
-          if (event.key === 'Escape') show(false);
-        });
+        logo.addEventListener('click', cycleMode);
+        attachTooltip(logo);
+        attachTooltip(document.querySelector('.effort-comparison'));
       });
     })();
   </script>
@@ -89,22 +100,24 @@
       <span class="dark-copy">{{ home_words }}</span>
     </h1>
     <p class="home-subtitle">
-      <strong><label for="theme-word"><span class="light-copy">Light mode</span><span class="dark-copy">Dark mode</span></label></strong> ·
-      This site contains <button id="theme-word" class="theme-word" type="button"><span class="light-copy">light</span><span class="dark-copy">dark</span></button> imagery throughout.
+      This site contains <button class="theme-word" type="button"><strong><span class="light-copy">light</span><span class="dark-copy">dark</span></strong></button> imagery throughout.
     </p>
-    <details class="speech-rating" open>
-      <summary>Estimated speaking effort · <span class="light-copy">20 points</span><span class="dark-copy">14 points</span> · Difficulty ratio <span class="light-copy">1.43</span><span class="dark-copy">1.40</span> points per syllable</summary>
-      <p>
-        <span class="light-copy">14 syllables, 2 consonant clusters at the start of a syllable, and 4 changes in consonant placement between syllables. In “it poured,” the tongue tip releases the <i>t</i> and both lips close for the <i>p</i>.</span>
-        <span class="dark-copy">10 syllables, 2 consonant clusters at the start of a syllable, and 2 changes in consonant placement between syllables. In “kill me,” the tongue tip releases the <i>l</i> and both lips close for the <i>m</i>.</span>
-      </p>
-      <p>This reading guide for dysarthria gives one point for each syllable, cluster, and placement change. A change counts when one syllable ends in a consonant and the next begins with a consonant made in a different place. The count assumes an American English reading with a pause at each period. Actual effort varies by speaker.</p>
-    </details>
+    <div class="speech-rating">
+      <button class="effort-comparison" type="button" aria-controls="effort-tip" aria-expanded="false">This screen has a speaking effort of <span class="light-copy">20</span><span class="dark-copy">14</span> compared with the light mode of 20.</button>
+      <div class="effort-tooltip" id="effort-tip" role="tooltip" hidden>
+        <p>Difficulty ratio · <span class="light-copy">1.43</span><span class="dark-copy">1.40</span> points per syllable.</p>
+        <p>
+          <span class="light-copy">14 syllables, 2 consonant clusters at the start of a syllable, and 4 changes in consonant placement between syllables. In “it poured,” the tongue tip releases the <i>t</i> and both lips close for the <i>p</i>.</span>
+          <span class="dark-copy">10 syllables, 2 consonant clusters at the start of a syllable, and 2 changes in consonant placement between syllables. In “kill me,” the tongue tip releases the <i>l</i> and both lips close for the <i>m</i>.</span>
+        </p>
+        <p>This reading guide for dysarthria gives one point for each syllable, cluster, and placement change. A change counts when one syllable ends in a consonant and the next begins with a consonant made in a different place. The count assumes an American English reading with a pause at each period. Actual effort varies by speaker.</p>
+      </div>
+    </div>
   </div>
 {% endblock %}
 {% block footer_mark %}
   <div class="logo-control">
-    <button class="footer-logo" type="button" aria-label="Change appearance and show site analytics" aria-describedby="analytics-tip" aria-expanded="false"></button>
+    <button class="footer-logo" type="button" aria-label="Change appearance and show site analytics" aria-controls="analytics-tip" aria-describedby="analytics-tip" aria-expanded="false"></button>
     <div class="logo-tooltip" role="tooltip" id="analytics-tip" hidden>
       <dl>
         <dt>Tracking</dt>

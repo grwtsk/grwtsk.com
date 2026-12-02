@@ -88,26 +88,26 @@ function checkHomepage(doc) {
   assert.deepEqual(readingOrder.map(el => attr(el, 'class') ?? el.tagName),
     ['h1', 'home-subtitle', 'speech-rating'], 'read the statement, then the mode, then the effort');
   const rating = readingOrder[2];
-  assert.equal(rating.tagName, 'details');
-  assert.notEqual(attr(rating, 'open'), undefined, 'the generated HTML opens the entire rating by default');
-  const summary = elements(rating, 'summary');
-  assert.equal(summary.length, 1);
-  assert.match(text(summary[0]), /Difficulty ratio/i);
-  for (const [theme, score, ratio] of [['light-copy', '20 points', '1.43'], ['dark-copy', '14 points', '1.40']]) {
-    const themeText = elements(summary[0], 'span').filter(el => attr(el, 'class') === theme).map(text).join(' ');
-    assert.ok(themeText.includes(score));
-    assert.ok(themeText.includes(ratio));
-  }
+  const comparison = select(rating, el => attr(el, 'class') === 'effort-comparison');
+  assert.equal(comparison.length, 1);
+  assert.equal(comparison[0].tagName, 'button');
+  assert.equal(attr(comparison[0], 'type'), 'button');
+  assert.match(text(comparison[0]), /This screen has a speaking effort of/);
+  assert.match(text(comparison[0]), /compared with the light mode of 20\./);
+  assert.doesNotMatch(text(comparison[0]), /Difficulty ratio/i);
+  const explanation = select(rating, el => attr(el, 'role') === 'tooltip');
+  assert.equal(explanation.length, 1);
+  assert.equal(attr(comparison[0], 'aria-controls'), attr(explanation[0], 'id'));
+  assert.equal(attr(comparison[0], 'aria-describedby'), undefined);
+  assert.notEqual(attr(explanation[0], 'hidden'), undefined);
+  assert.match(text(explanation[0]), /Difficulty ratio/i);
+  assert.deepEqual(elements(explanation[0], 'button'), [], 'the effort tooltip contains only information');
   const wordButtons = elements(subtitle, 'button');
   assert.equal(wordButtons.length, 1);
-  const modeLabel = elements(subtitle, 'label')[0];
-  assert.ok(modeLabel, 'the mode phrase labels the existing theme control');
-  assert.ok(attr(modeLabel, 'for'));
-  assert.equal(attr(modeLabel, 'for'), attr(wordButtons[0], 'id'));
   assert.equal(attr(wordButtons[0], 'type'), 'button');
   assert.match(text(wordButtons[0]), /light/);
   assert.match(text(wordButtons[0]), /dark/);
-  assert.doesNotMatch(text(subtitle), /system/i);
+  assert.doesNotMatch(text(subtitle), /system|dark mode/i);
   assert.equal(elements(main, 'article').length, 0);
   assert.equal(elements(main, 'nav').length, 0);
   const footer = elements(doc, 'footer')[0];
