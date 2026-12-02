@@ -83,6 +83,16 @@ function checkHomepage(doc) {
   assert.equal(text(light).trim(), 'A doctor tried to put out my light. How it poured from me.');
   const subtitle = elements(main, 'p').find(el => attr(el, 'class') === 'home-subtitle');
   assert.ok(subtitle);
+  const readingOrder = select(main, el => el.tagName === 'h1' ||
+    ['home-subtitle', 'speech-rating'].includes(attr(el, 'class')));
+  assert.deepEqual(readingOrder.map(el => attr(el, 'class') ?? el.tagName),
+    ['home-subtitle', 'h1', 'speech-rating'], 'the DOM reading order matches the page');
+  const rating = readingOrder[2];
+  assert.equal(rating.tagName, 'details');
+  const summary = elements(rating, 'summary');
+  assert.equal(summary.length, 1);
+  const scores = elements(summary[0], 'span').map(el => [attr(el, 'class'), text(el).trim()]);
+  assert.deepEqual(Object.fromEntries(scores), { 'light-copy': '20 points', 'dark-copy': '14 points' });
   const wordButtons = elements(subtitle, 'button');
   assert.equal(wordButtons.length, 1);
   assert.equal(attr(wordButtons[0], 'type'), 'button');

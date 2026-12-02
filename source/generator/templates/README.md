@@ -24,6 +24,18 @@ Do not insert correspondence directly into HTML templates.
   The homepage inserts the logo button and its plain-text tooltip through the `footer_mark` block.
 - The [stylesheet](../assets/style.css) sets the homepage type size, footer position and sprite position for each color scheme.
 
+## Speaking-effort estimate
+
+When either statement changes, recount its score in the homepage template.
+This editorial estimate adds one point per syllable, per onset of two or more consonants,
+and per change of consonant place across a syllable boundary. A period breaks the sequence.
+The examples assume a rhotic American English reading. [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict/blob/74790861f652b15e4ac49015a90074ad62a27690/cmudict.dict) · [IPA consonant chart](https://www.internationalphoneticassociation.org/IPAcharts/IPA_charts_EI/IPA_charts_EI.html)
+
+| Edition | Syllables | Onset clusters | Adjacent consonants with a change of place | Points |
+| --- | ---: | --- | --- | ---: |
+| Light | 14 | /tr/ in *tried*, /fr/ in *from* | /k/ to /t/ in *doctor*, /t/ to /m/ in *out my*, /t/ to /p/ in *it poured*, /d/ to /f/ in *poured from* | 20 |
+| Dark | 10 | /tr/ in *tried*, /bl/ in *bled* | /k/ to /t/ in *doctor*, /l/ to /m/ in *kill me* | 14 |
+
 ## Semantic and security rules
 
 Each page has one h1. Markdown section headings within an article begin at h2.

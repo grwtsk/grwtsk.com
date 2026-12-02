@@ -83,13 +83,21 @@
   </script>
 {% endblock %}
 {% block content %}
-  <hgroup>
+  <div class="home-reading">
+    <p class="home-subtitle">This site contains <button class="theme-word" type="button"><span class="light-copy">light</span><span class="dark-copy">dark</span></button> imagery throughout.</p>
     <h1>
       <span class="light-copy">A doctor tried to put out my light. How it poured from me.</span>
       <span class="dark-copy">{{ home_words }}</span>
     </h1>
-    <p class="home-subtitle">This site contains <button class="theme-word" type="button"><span class="light-copy">light</span><span class="dark-copy">dark</span></button> imagery throughout.</p>
-  </hgroup>
+    <details class="speech-rating">
+      <summary>Estimated speaking effort · <span class="light-copy">20 points</span><span class="dark-copy">14 points</span></summary>
+      <p>
+        <span class="light-copy">14 syllables, 2 consonant clusters at the start of a syllable, and 4 changes in consonant placement between syllables. In “it poured,” the tongue tip releases the <i>t</i> and both lips close for the <i>p</i>.</span>
+        <span class="dark-copy">10 syllables, 2 consonant clusters at the start of a syllable, and 2 changes in consonant placement between syllables. In “kill me,” the tongue tip releases the <i>l</i> and both lips close for the <i>m</i>.</span>
+      </p>
+      <p>This reading guide for dysarthria gives one point for each syllable, cluster, and placement change. A change counts when one syllable ends in a consonant and the next begins with a consonant made in a different place. The count assumes an American English reading with a pause at each period. Actual effort varies by speaker.</p>
+    </details>
+  </div>
 {% endblock %}
 {% block footer_mark %}
   <div class="logo-control">

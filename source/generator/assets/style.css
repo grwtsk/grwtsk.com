@@ -17,7 +17,7 @@
   display: flex;
   flex-direction: column;
 }
-.homepage hgroup {
+.home-reading {
   margin-block: auto;
 }
 .homepage h1 {
@@ -26,12 +26,15 @@
   letter-spacing: -.035em;
   overflow-wrap: anywhere;
 }
-.home-subtitle {
-  margin: 1rem 0 0;
+.home-subtitle, .speech-rating {
   font-size: 1rem;
   line-height: 1.5;
   color: var(--muted);
 }
+.home-subtitle { margin: 0 0 1rem; }
+.speech-rating { margin: 1rem 0 0; }
+.speech-rating summary { width: fit-content; cursor: pointer; }
+.speech-rating p { max-width: 62ch; margin: .5rem 0 0; }
 .theme-word {
   padding: 0;
   border: 0;
@@ -42,7 +45,7 @@
   text-underline-offset: .15em;
   cursor: pointer;
 }
-.theme-word:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.theme-word:focus-visible, .speech-rating summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .light-copy { display: var(--light-copy-display, inline); }
 .dark-copy { display: var(--dark-copy-display, none); }
 @media screen {

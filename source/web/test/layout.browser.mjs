@@ -48,7 +48,7 @@ async function inspect(page) {
       viewport: document.documentElement.clientWidth,
       defaultSize: parseFloat(getComputedStyle(document.documentElement).fontSize),
       scrollWidth: document.documentElement.scrollWidth,
-      title: capture('h1'), subtitle: capture('main h1 + .home-subtitle'),
+      title: capture('h1'), subtitle: capture('main .home-subtitle'), rating: capture('main .speech-rating'),
       footer: capture('footer'), logo: capture('.footer-logo'),
       copyright: capture('footer > span'), footerLink: capture('footer > a'),
       titleCount: document.querySelectorAll('h1').length,
@@ -68,6 +68,10 @@ async function verifyHomepageReading(page, dark) {
   assert.equal((await subtitle.innerText()).replace(/\s+/g, ' ').trim(), notice);
   assert.match(accessible, /This site contains/);
   assert.match(accessible, /imagery throughout\./);
+  const summary = main.locator('details.speech-rating > summary');
+  const score = dark ? '14 points' : '20 points';
+  assert.equal((await summary.innerText()).replace(/\s+/g, ' ').trim(), 'Estimated speaking effort · ' + score);
+  assert.ok((await summary.ariaSnapshot()).includes(score), 'the active score is announced');
   if (dark) {
     assert.equal(visibleHeading, original);
     assert.equal(await main.getByRole('heading', { name: original, exact: true }).count(), 1);
@@ -132,8 +136,24 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   await verify(true, 'system dark');
   assert.equal((await word.innerText()).trim(), 'dark');
 
+  const rating = page.locator('details.speech-rating');
+  const summary = rating.locator('summary');
+  await summary.press('Enter');
+  assert.equal(await rating.evaluate(details => details.open), true, 'the method opens from the keyboard');
+  const darkMethod = await rating.innerText();
+  assert.match(darkMethod, /10 syllables/);
+  assert.match(darkMethod, /2 (?:consonant )?clusters/);
+  assert.match(darkMethod, /2 changes in consonant placement/);
+
   await activate(word);
   await verify(false, 'explicit light on dark system');
+  const lightMethod = await rating.innerText();
+  assert.match(lightMethod, /14 syllables/);
+  assert.match(lightMethod, /2 (?:consonant )?clusters/);
+  assert.match(lightMethod, /4 changes in consonant placement/);
+  assert.doesNotMatch(lightMethod, /10 syllables/, 'the other edition’s breakdown stays hidden');
+  await summary.press('Enter');
+  assert.equal(await rating.evaluate(details => details.open), false);
   await page.reload();
   await verify(false, 'saved light on dark system');
 
@@ -170,10 +190,12 @@ async function validateHomepage(page, home, config) {
   assert.equal(home.titleCount, 1);
   near(home.title.size, 96, 'one-inch homepage type');
   assert.match(home.title.font, /(?:^|,\s*)serif(?:\s*,|$)/i);
-  assert.ok(home.subtitle, 'the disclaimer must immediately follow the heading');
+  assert.ok(home.subtitle, 'the disclaimer appears in the main content');
+  assert.ok(home.rating, 'the reading effort rating appears in the main content');
   assert.match(home.subtitle.font, /(?:^|,\s*)serif(?:\s*,|$)/i);
   near(home.subtitle.size, home.defaultSize, 'subtitle uses the browser default font size');
-  assert.ok(home.subtitle.y >= home.title.bottom - .15, 'subtitle appears below the statement');
+  assert.ok(home.subtitle.bottom <= home.title.y + .15, 'the disclaimer appears above the statement');
+  assert.ok(home.rating.y >= home.title.bottom - .15, 'the reading effort appears below the statement');
   assert.equal(home.canonical, 'https://grwtsk.com/');
   assert.ok(home.scrollWidth <= home.viewport + 1, 'homepage must fit horizontally');
   near(home.logo.width, 48, 'half-inch logo width');
@@ -252,12 +274,17 @@ async function validateHomepage(page, home, config) {
   await page.evaluate(() => {
     const heading = document.querySelector('main h1');
     for (let i = 0; i < 10; i++) heading.append(document.createElement('br'), 'More text');
-    document.querySelector('.home-subtitle').scrollIntoView({ block: 'end' });
+    document.querySelector('.speech-rating').scrollIntoView({ block: 'end' });
   });
   const scrolled = await inspect(page);
   near(scrolled.logo.y, home.logo.y, 'logo remains anchored while scrolling');
   near(scrolled.footer.y, home.footer.y, 'footer remains anchored while scrolling');
-  assert.ok(scrolled.subtitle.bottom <= scrolled.footer.y + 1, 'disclaimer can scroll clear of the footer');
+  assert.ok(scrolled.rating.y >= -1 && scrolled.rating.bottom <= scrolled.footer.y + 1,
+    'the rating can scroll fully into view above the footer');
+  await page.locator('.home-subtitle').scrollIntoViewIfNeeded();
+  const disclaimer = await page.locator('.home-subtitle').boundingBox();
+  assert.ok(disclaimer.y >= -1 && disclaimer.y + disclaimer.height <= home.footer.y + 1,
+    'the disclaimer remains reachable at the start of the statement');
 }
 
 try {
