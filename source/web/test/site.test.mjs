@@ -86,10 +86,10 @@ function checkHomepage(doc) {
   const subtitle = elements(main, 'h2').find(el => attr(el, 'class') === 'home-subtitle');
   assert.ok(subtitle);
   const readingOrder = select(main, el => el.tagName === 'h1' ||
-    ['home-subtitle', 'speech-rating', 'typing-rating', 'expressivity-rating'].includes(attr(el, 'class')));
+    ['home-subtitle', 'speech-rating', 'typing-rating', 'expressivity-rating', 'remembrance', 'reading-details'].includes(attr(el, 'class')));
   assert.deepEqual(readingOrder.map(el => attr(el, 'class') ?? el.tagName),
-    ['h1', 'home-subtitle', 'speech-rating', 'typing-rating', 'expressivity-rating']);
-  for (const rating of readingOrder.slice(2)) {
+    ['h1', 'home-subtitle', 'speech-rating', 'typing-rating', 'expressivity-rating', 'remembrance', 'reading-details']);
+  for (const rating of readingOrder.slice(2, 5)) {
     const content = rating.childNodes.filter(node => node.tagName);
     assert.deepEqual(content.map(node => attr(node, 'class')), ['effort-summary', 'effort-explanation']);
     const [summary, explanation] = content;
@@ -102,6 +102,12 @@ function checkHomepage(doc) {
   assert.match(text(readingOrder[2]), /Difficulty ratio/i);
   assert.match(text(readingOrder[3]), /key-widths of finger travel/i);
   assert.match(text(readingOrder[3]), /repositioning pauses/i);
+  const [remembrance, details] = readingOrder.slice(-2);
+  assert.equal(remembrance.tagName, 'section');
+  assert.equal(elements(remembrance, 'h2').length, 1);
+  assert.match(text(remembrance), /memento mori/i);
+  assert.match(text(remembrance), /Orthodox/i);
+  assert.ok(hrefs(remembrance).some(href => href.startsWith('https://')), 'the reflection cites its source');
   const loveTable = elements(readingOrder[4], 'table')[0];
   assert.ok(loveTable, 'the polygon has a text equivalent for each radius');
   const [columnHeaders, ...rows] = elements(loveTable, 'tr');
@@ -138,16 +144,19 @@ function checkHomepage(doc) {
   assert.equal(attr(button, 'aria-describedby'), attr(tip, 'id'));
   assert.equal(attr(button, 'aria-expanded'), 'false');
   assert.notEqual(attr(tip, 'hidden'), undefined);
-  const tracking = select(footer, el => attr(el, 'class') === 'footer-tracking');
-  assert.equal(tracking.length, 1);
-  assert.equal(text(tracking[0]).trim(), 'Tracking · Google Tag Manager (GTM-TMB9CVJW)');
-  assert.equal(text(elements(doc, 'body')[0]).match(/GTM-TMB9CVJW/g)?.length, 1);
+  assert.deepEqual(elements(details, 'p').map(p => text(p).trim()), [
+    'Tracking · Google Tag Manager (GTM-TMB9CVJW)', '© 2026 R.A. Jacob Martone'
+  ]);
+  assert.deepEqual(hrefs(details), []);
+  const bodyText = text(elements(doc, 'body')[0]);
+  assert.equal(bodyText.match(/GTM-TMB9CVJW/g)?.length, 1);
+  assert.equal(bodyText.match(/© 2026 R\.A\. Jacob Martone/g)?.length, 1);
   assert.deepEqual(elements(tip, 'dt').map(text), ['Traffic']);
   assert.deepEqual(hrefs(tip), []);
   assert.doesNotMatch(text(tip), /Tracking|Google Tag Manager|GTM-TMB9CVJW/);
   assert.match(text(tip), /37 successful homepage requests on November 30, 2026/);
   assert.match(text(tip), /Railway counted GET \/ responses with HTTP 200/);
-  assert.match(text(footer), /© \d{4} \S/);
+  assert.doesNotMatch(text(footer), /©|Tracking|Google Tag Manager|GTM-TMB9CVJW/);
   assert.equal(text(elements(footer, 'a')[0]), 'grwtsk/math');
   assert.deepEqual(hrefs(footer), ['https://github.com/grwtsk/math']);
   const graph = JSON.parse(text(analyticsScripts(doc).structured))['@graph'];
@@ -189,6 +198,7 @@ test('homepage statement and subtitle, complete article permalinks and response 
   const page = readFileSync(join(out, 'articles/newer/index.html'), 'utf8');
   const homeDoc = parse(home), articleDoc = parse(page);
   checkHomepage(homeDoc);
+  assert.match(text(elements(articleDoc, 'footer')[0]), /© 2026 R\.A\. Jacob Martone/);
   assert.doesNotMatch(home, /Newest|Full article text|2026-11-24|correspondence|\bletter\b|\/articles\/|\bstatus:|\bsends:|\bresponses:/i);
   const full = elements(articleDoc, 'article')[0];
   assert.equal(elements(articleDoc, 'h1').length, 1);

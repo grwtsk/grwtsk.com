@@ -50,17 +50,20 @@ async function inspect(page) {
       scrollWidth: document.documentElement.scrollWidth,
       title: capture('h1'), subtitle: capture('main .home-subtitle'), rating: capture('main .speech-rating'),
       typing: capture('main .typing-rating'), expressivity: capture('main .expressivity-rating'),
-      footer: capture('footer'), logo: capture('.footer-logo'),
-      copyright: capture('footer > span'), footerLink: capture('footer > a'),
+      remembrance: capture('main .remembrance'), details: capture('main .reading-details'),
+      footer: capture('footer'), logo: capture('.footer-logo'), footerLink: capture('footer > a'),
       titleCount: document.querySelectorAll('h1').length,
       canonical: document.querySelector('link[rel=canonical]')?.href
     };
   });
 }
 async function verifyHomepageReading(page, dark) {
-  const disclosure = page.getByRole('contentinfo').getByText('Tracking · Google Tag Manager (GTM-TMB9CVJW)', { exact: true });
-  assert.ok(await disclosure.isVisible(), 'tracking information is visible in the footer');
   const main = page.getByRole('main');
+  const details = main.locator('.reading-details');
+  for (const line of ['Tracking · Google Tag Manager (GTM-TMB9CVJW)', '© 2026 R.A. Jacob Martone']) {
+    assert.ok(await details.getByText(line, { exact: true }).isVisible());
+    assert.equal(await page.getByRole('contentinfo').getByText(line, { exact: true }).count(), 0);
+  }
   const heading = main.getByRole('heading', { level: 1 });
   const mode = dark ? 'dark' : 'light';
   const otherMode = dark ? 'light' : 'dark';
@@ -68,7 +71,7 @@ async function verifyHomepageReading(page, dark) {
   const violentWords = /\b(kill|bled)\b/i;
   const visibleHeading = (await heading.innerText()).replace(/\s+/g, ' ').trim();
   const accessible = await main.ariaSnapshot();
-  const subtitle = main.getByRole('heading', { level: 2 });
+  const subtitle = main.locator('h2.home-subtitle');
   assert.ok(await subtitle.locator('.theme-word span:visible').evaluate(el => Number(getComputedStyle(el).fontWeight) >= 700),
     'the clickable light or dark word is bold');
   const reason = await page.evaluate(() => {
@@ -82,6 +85,11 @@ async function verifyHomepageReading(page, dark) {
   assert.ok(await subtitle.getByRole('button', { name: mode, exact: true }).isVisible());
   assert.match(accessible, /this site contains/);
   assert.match(accessible, /imagery throughout\./);
+  const remembrance = main.locator('section.remembrance');
+  assert.ok(await remembrance.getByRole('heading', { level: 2 }).isVisible());
+  assert.match(await remembrance.innerText(), /memento mori/i);
+  assert.ok(await remembrance.locator('.' + mode + '-copy').isVisible());
+  assert.ok(await remembrance.locator('.' + otherMode + '-copy').isHidden());
 
   const combined = main.locator('.combined-score');
   const combinedText = await combined.innerText();
@@ -223,7 +231,10 @@ async function verifyEffortLayout(page, minSize) {
       });
       return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
     }
-    const elements = main.querySelectorAll('.home-subtitle, .combined-score, .effort-summary, .effort-explanation p, .expressivity-rating th, .expressivity-rating td');
+    const elements = main.querySelectorAll(
+      '.home-subtitle, .combined-score, .effort-summary, .effort-explanation p, .expressivity-rating th,' +
+      ' .expressivity-rating td, .remembrance h2, .remembrance p, .reading-details p'
+    );
     return Array.from(elements, element => {
       const box = element.getBoundingClientRect();
       const css = getComputedStyle(element);
@@ -335,21 +346,22 @@ async function validateHomepage(page, home, config) {
   assert.ok(home.rating.y >= home.subtitle.bottom - .15, 'the reading effort follows the mode');
   assert.ok(home.typing.y >= home.rating.bottom - .15, 'typing effort follows speaking effort');
   assert.ok(home.expressivity.y >= home.typing.bottom - .15, 'expressivity follows typing effort');
+  assert.ok(home.remembrance.y >= home.expressivity.bottom - .15, 'the reflection follows the analysis');
+  assert.ok(home.details.y >= home.remembrance.bottom - .15, 'tracking and copyright follow the reflection');
   assert.equal(home.canonical, 'https://grwtsk.com/');
   assert.ok(home.scrollWidth <= home.viewport + 1, 'homepage must fit horizontally');
   near(home.logo.width, 48, 'half-inch logo width');
   near(home.logo.height, 48, 'half-inch logo height');
-  assert.ok(home.logo.right <= home.copyright.x, 'logo must be left of the copyright');
+  assert.ok(home.logo.right <= home.footerLink.x, 'the logo sits to the left of the repository link');
   assert.ok(home.logo.y >= home.footer.y && home.logo.bottom <= home.footer.bottom);
-  const textTop = Math.min(home.copyright.y, home.footerLink.y);
-  const textBottom = Math.max(home.copyright.bottom, home.footerLink.bottom);
-  near(home.logo.y + home.logo.height / 2, (textTop + textBottom) / 2, 'logo centered with footer text', 1);
+  near(home.logo.y + home.logo.height / 2, home.footerLink.y + home.footerLink.height / 2,
+    'logo centered with the repository link', 1);
   near(home.footer.x, 0, 'left edge of footer');
   near(home.footer.right, home.viewport, 'right edge of footer');
   assert.equal(home.footer.borderWidth, '0px', 'footer has no border');
   const gutter = config.width <= 560 ? 20 : 24;
   near(home.logo.x, gutter + 8, '48px logo centered in its 64px slot');
-  near(home.copyright.x - home.logo.right, 24, 'space from the logo to the copyright');
+  near(home.viewport - home.footerLink.right, gutter, 'right gutter of the repository link');
   near(home.footer.bottom, page.viewportSize().height, 'footer at bottom of viewport');
 
   const button = page.locator('.footer-logo');
@@ -406,17 +418,13 @@ async function validateHomepage(page, home, config) {
     assert.ok(await tip.isHidden());
   }
 
-  // Force the heading to extend beyond the viewport to exercise scrolling at every size.
-  await page.evaluate(() => {
-    const heading = document.querySelector('main h1');
-    for (let i = 0; i < 10; i++) heading.append(document.createElement('br'), 'More text');
-    document.querySelector('.expressivity-rating').scrollIntoView({ block: 'end' });
-  });
+  await page.getByRole('main').evaluate(main => { main.scrollTop = main.scrollHeight; });
   const scrolled = await inspect(page);
   near(scrolled.logo.y, home.logo.y, 'logo remains anchored while scrolling');
   near(scrolled.footer.y, home.footer.y, 'footer remains anchored while scrolling');
-  assert.ok(scrolled.expressivity.bottom > 0 && scrolled.expressivity.bottom <= scrolled.footer.y + 1,
-    'the last line of the final explanation is reachable above the footer');
+  assert.ok(scrolled.details.y < home.details.y, 'tracking and copyright scroll with the page');
+  assert.ok(scrolled.details.y >= 0 && scrolled.details.bottom <= scrolled.footer.y + 1,
+    'tracking and copyright are both readable above the footer at the end of the page');
   await page.locator('.home-subtitle').scrollIntoViewIfNeeded();
   const disclaimer = await page.locator('.home-subtitle').boundingBox();
   assert.ok(disclaimer.y >= -1 && disclaimer.y + disclaimer.height <= home.footer.y + 1,
@@ -477,10 +485,10 @@ try {
       await page.reload();
       near((await inspect(page)).defaultSize, home.defaultSize * 2, '200% browser default text size');
       await verifyEffortLayout(page, 32);
-      await page.locator('.expressivity-rating').evaluate(section => section.scrollIntoView({ block: 'end' }));
+      await page.getByRole('main').evaluate(main => { main.scrollTop = main.scrollHeight; });
       const enlarged = await inspect(page);
-      assert.ok(enlarged.expressivity.bottom > 0 && enlarged.expressivity.bottom <= enlarged.footer.y + 1,
-        'at double text size the last line can still scroll above the footer');
+      assert.ok(enlarged.details.y >= 0 && enlarged.details.bottom <= enlarged.footer.y + 1,
+        'at double text size the disclosure and copyright are reachable above the footer');
       await session.detach();
     }
     assert.deepEqual(errors, []);

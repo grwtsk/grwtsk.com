@@ -26,7 +26,7 @@
   letter-spacing: -.035em;
   overflow-wrap: anywhere;
 }
-.home-subtitle, .combined-score, .home-reading > section {
+.home-subtitle, .combined-score, .home-reading > section, .reading-details {
   font-size: 1rem;
   line-height: 1.5;
   color: var(--muted);
@@ -44,7 +44,14 @@
   font: inherit;
   font-weight: bold;
 }
-.effort-explanation p { margin: .5em 0 0; }
+.effort-explanation p, .remembrance p { margin: .5em 0 0; }
+.remembrance h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.25rem;
+}
+.reading-details { margin-top: 2rem; overflow-wrap: anywhere; }
+.reading-details p { margin: 0; }
 .love-distances {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
@@ -108,7 +115,7 @@
 .homepage footer {
   width: 100%;
   display: grid;
-  grid-template-columns: calc(.5in + 16px) minmax(0, 1fr) auto;
+  grid-template-columns: calc(.5in + 16px) minmax(0, 1fr);
   align-items: center;
   gap: 0 16px;
   margin-top: 0;
@@ -123,12 +130,7 @@
   position: relative;
   justify-self: center;
 }
-.footer-tracking {
-  display: block;
-  font-size: 1rem;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
+.homepage footer > a { justify-self: end; }
 .logo-control::before {
   content: "";
   position: absolute;
@@ -171,11 +173,6 @@
   .homepage { --footer-gutter: 20px; }
   .homepage main { padding-inline: 20px; }
 }
-@media (max-width: 400px) {
-  .homepage footer { grid-template-columns: calc(.5in + 16px) minmax(0, 1fr); }
-  .logo-control { grid-row: span 2; }
-  .homepage footer a { justify-self: start; }
-}
 @media print {
   .automatic-result { display: none; }
   .print-result { display: inline; }
@@ -183,7 +180,7 @@
   .homepage main { display: block; overflow: visible; padding: 0; }
   .homepage footer { margin-top: 2rem; padding-inline: 0; box-shadow: none; }
   .theme-word { text-decoration: none; }
-  .effort-summary { break-after: avoid; }
+  .effort-summary, .remembrance h2 { break-after: avoid; }
   .footer-logo { print-color-adjust: exact; }
   .logo-tooltip { display: none; }
 }
