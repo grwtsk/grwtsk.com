@@ -1,176 +1,41 @@
 {% extends "layout.html" %}
-{% macro primary_heading() -%}
-  <a href="#primary-header">primary heading</a>
-{%- endmacro %}
-{% macro comparison(label, metric, direction) -%}
-  <h3 class="effort-summary" id="{{ metric }}-analysis" tabindex="-1">The {{ primary_heading() }} has {{ label }} of {% for mode, other in [("light", "dark"), ("dark", "light")] -%}
-    <span class="{{ mode }}-copy">{{ scores[mode][metric] }} compared with {{ scores[other][metric] }} in {{ other }} mode.</span>
-  {%- endfor %} {{ direction }}</h3>
-{%- endmacro %}
-{% block appearance %}
-  <script>
-    (() => {
-      const root = document.documentElement;
-      const storageKey = 'grwtsk-theme';
-      const nextMode = { system: 'light', light: 'dark', dark: 'system' };
-
-      function applyMode(value) {
-        if (value === 'light' || value === 'dark') root.dataset.theme = value;
-        else delete root.dataset.theme;
-      }
-
-      // Restore the preference before the stylesheet paints the homepage.
-      try { applyMode(localStorage.getItem(storageKey)); } catch {}
-
-      document.addEventListener('DOMContentLoaded', () => {
-        const system = window.matchMedia('(prefers-color-scheme: dark)');
-        const word = document.querySelector('.theme-word');
-        const logo = document.querySelector('.footer-logo');
-
-        function updateLabels() {
-          const mode = root.dataset.theme || 'system';
-          const appearance = root.dataset.theme || root.dataset.defaultTheme || (system.matches ? 'dark' : 'light');
-          const current = mode === 'system' ? 'system default' : mode;
-          const next = nextMode[mode] === 'system' ? 'system default' : nextMode[mode];
-          const action = 'Switch to ' + next;
-          const label = appearance + ' appearance. Current preference is ' + current + '. ' + action;
-          word.setAttribute('aria-description', label);
-          word.title = action;
-          logo.setAttribute('aria-label', label);
-        }
-
-        function cycleMode() {
-          const next = nextMode[root.dataset.theme || 'system'];
-          applyMode(next);
-          updateLabels();
-          try {
-            if (next === 'system') localStorage.removeItem(storageKey);
-            else localStorage.setItem(storageKey, next);
-          } catch {}
-        }
-
-        updateLabels();
-        system.addEventListener('change', updateLabels);
-        window.addEventListener('storage', event => {
-          if (event.key === storageKey || event.key === null) {
-            applyMode(event.newValue);
-            updateLabels();
-          }
-        });
-        word.addEventListener('click', cycleMode);
-        logo.addEventListener('click', cycleMode);
-
-        const summary = document.querySelector('[data-traffic-summary]');
-        const refreshInterval = 15 * 60_000;
-        let lastCheck = Date.now();
-        async function refreshTraffic() {
-          if (document.hidden || Date.now() - lastCheck < refreshInterval) return;
-          lastCheck = Date.now();
-          try {
-            const response = await fetch('/traffic.json', { cache: 'no-store' });
-            if (!response.ok) return;
-            const { date, count } = await response.json();
-            const shownDate = summary.querySelector('time')?.dateTime;
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isSafeInteger(count) || count < 0 || date < shownDate) return;
-            const time = document.createElement('time');
-            time.dateTime = date;
-            time.textContent = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' })
-              .format(new Date(date + 'T00:00:00Z'));
-            const noun = count === 1 ? 'request' : 'requests';
-            summary.replaceChildren(count + ' successful homepage ' + noun + ' on ', time, ' (Pacific time).');
-          } catch { /* Keep the displayed report and its date until the next check. */ }
-        }
-        setInterval(refreshTraffic, refreshInterval);
-        document.addEventListener('visibilitychange', refreshTraffic);
-        window.addEventListener('pageshow', refreshTraffic);
-      });
-    })();
-  </script>
-{% endblock %}
+{% block appearance %}{% include "appearance.html" %}{% endblock %}
 {% block content %}
   <div class="home-reading">
     <h1 id="primary-header" tabindex="-1">
       <span class="light-copy">{{ light_home_words }}</span>
       <span class="dark-copy">{{ home_words }}</span>
     </h1>
-    <h2 class="home-subtitle">
-      As <span class="automatic-result">{% if default_theme %}this reading has the higher combined score{% else %}the combined scores are tied and your device sets the appearance{% endif %},</span><span class="manual-result">you selected this reading,</span><span class="print-result">the print edition uses the light reading,</span> the {{ primary_heading() }} contains <button class="theme-word" type="button"><strong><span class="light-copy">light</span><span class="dark-copy">dark</span></strong></button> imagery throughout.
-    </h2>
-    <p class="combined-score">Speaking, typing, and expressivity each contribute one-third. The combined score is {{ dark_percent }}% for dark mode and {{ light_percent }}% for light mode.</p>
-    <section class="speech-rating">
-      {{ comparison("a speaking effort", "speaking", "Lower is better.") }}
-      <div class="effort-explanation">
-        <p>Difficulty ratio · <span class="light-copy">1.43</span><span class="dark-copy">1.40</span> points per syllable.</p>
-        <p>
-          <span class="light-copy">14 syllables, 2 consonant clusters at the start of a syllable, and 4 changes in consonant placement between syllables. In “it poured,” the tongue tip releases the <i>t</i> and both lips close for the <i>p</i>.</span>
-          <span class="dark-copy">10 syllables, 2 consonant clusters at the start of a syllable, and 2 changes in consonant placement between syllables. In “kill me,” the tongue tip releases the <i>l</i> and both lips close for the <i>m</i>.</span>
-        </p>
-        <p>This reading guide for dysarthria gives one point for each syllable, cluster, and placement change. A change counts when one syllable ends in a consonant and the next begins with a consonant made in a different place. The count assumes an American English reading with a pause at each period. Actual effort varies by speaker.</p>
-      </div>
-    </section>
-    <section class="typing-rating">
-      {{ comparison("a typing effort", "typing", "Lower is better.") }}
-      <div class="effort-explanation">
-        <p><span class="light-copy">{{ light_typing.travel }} key-widths of finger travel and {{ light_typing.pauses }} repositioning pauses.</span><span class="dark-copy">{{ dark_typing.travel }} key-widths of finger travel and {{ dark_typing.pauses }} repositioning pauses.</span></p>
-        <p>On a US QWERTY keyboard, the index fingers start on F and J and the middle fingers on D and K. The right index presses Space. The opposite middle finger holds Shift for capitals. The estimate includes periods.</p>
-        <p>Each finger travels from the last key it pressed. One point is the distance between the centers of two adjacent letters in the same row. Add one point for a pause to reposition the hands at the start of every syllable, then round the total to the nearest whole point.</p>
-      </div>
-    </section>
-    <section class="expressivity-rating">
-      {{ comparison("an expressivity score", "expressivity", "A greater distance from zero earns a larger share.") }}
-      <div class="effort-explanation">
-        <p>
-          <span class="light-copy">“My light” and “from me” both bring attention back to the speaker. The author reads this as philautia, a selfish form of self-love. Its virtue here is instructional. Recognizing the inward turn is the first step toward asking what someone else needs.</span>
-          <span class="dark-copy">In “I bled so,” the author also hears the name of the doctor now responsible for the patient’s care. The author reads that echo as reverence within the doctor–patient relationship. Its form is agape, love that turns attention toward another person’s good.</span>
-        </p>
-        <p>Each spoke names a form of love. In the author’s reading, the center (0) means the form is absent. The inner ring (0.5) marks a lesson about love. The outer ring (1) marks love experienced in the relationship itself.</p>
-        <p>A positive score marks attention given to another person. A negative score marks attention turned toward the self. The combined score uses the absolute value of the signed score.</p>
-        <div class="love-distances">
-          <figure>
-            <svg class="love-polygon" viewBox="-150 -135 300 253" role="img" aria-labelledby="love-title love-description">
-              <title id="love-title">Forms of love around a zero center</title>
-              <desc id="love-description">Five spokes share a center. The inner pentagon marks a distance of 0.5 and the outer pentagon marks 1. The table gives the distances for both readings.</desc>
-              <g class="love-grid">
-                <polygon points="{{ love_outline }}"/>
-                <polygon points="{{ love_outline }}" transform="scale(0.5)" stroke-dasharray="3 3"/>
-                {% for form in love_forms %}
-                <line class="love-spoke" data-form="{{ form.name }}" x1="0" y1="0" x2="{{ form.x }}" y2="{{ form.y }}"/>
-                {% endfor %}
-              </g>
-              {% for mode in ["light", "dark"] %}
-              <g class="{{ mode }}-copy">
-                <line class="love-radius" x1="0" y1="0" x2="{{ love_markers[mode].x }}" y2="{{ love_markers[mode].y }}"/>
-                <circle class="love-marker" cx="{{ love_markers[mode].x }}" cy="{{ love_markers[mode].y }}" r="5"/>
-              </g>
-              {% endfor %}
-              <circle class="love-center" cx="0" cy="0" r="2.5"/>
-              <text x="12" y="6">0</text>
-              {% for form in love_forms %}
-              <text x="{{ form.x }}" y="{{ form.y }}" dy="{{ -10 if loop.first else (-32 if form.y < 0 else 21) }}" text-anchor="middle">{{ form.name }}</text>
-              {% endfor %}
-            </svg>
-            <figcaption>The large dot marks this reading. The rings are 0.5 and 1 unit from zero.</figcaption>
-          </figure>
-          <table class="love-weights">
-            <caption>Distance from zero</caption>
-            <thead><tr><th scope="col">Form of love</th><th scope="col">Light</th><th scope="col">Dark</th></tr></thead>
-            <tbody>
-              {% for form in love_forms %}
-              <tr><th scope="row"><strong>{{ form.name }}</strong><span>{{ form.meaning }}</span></th><td>{{ form.light_radius }}</td><td>{{ form.dark_radius }}</td></tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-        <p>The weights express the author’s interpretation of these passages. For the traditional vocabulary, see {{ external_link("https://stnicholasla.com/files/O101Fall2021/Orthodox-Christian-Faith-and-Practice---Lesson-8.pdf#page=5", "Orthodox teaching on four forms of love (PDF)") }} and {{ external_link("https://www.oca.org/orthodoxy/the-orthodox-faith/spirituality/the-greatest-virtue-is-love/love-of-neighbor", "Love of Neighbor") }}.</p>
-      </div>
-    </section>
-    <section class="remembrance">
-      <h2>Remembrance of death</h2>
-      <p><i lang="la">Memento mori</i> means “remember that you will die.” An Orthodox Christian prayer attributed to St. John of Damascus gives the person going to bed a question to ask God. Will I see another morning? Fr. Steven Kostoff connects that question to hope in Christ’s resurrection in {{ external_link("https://www.oca.org/reflections/fr.-steven-kostoff/the-remembrance-of-death", "The Remembrance of Death") }}.</p>
-      <p>
-        <span class="light-copy">A light can go out. Yet what the speaker remembers is how it poured. Read beside the evening prayer, the words “my light” raise a question. If the speaker wakes to another day, who might share in that light?</span>
-        <span class="dark-copy">“I bled so” is in the past tense. Between the moment of danger and the breath it takes to tell it, the speaker has been given time. The author hears the doctor’s name in those three words, too. Even this memory of facing death holds another person.</span>
-      </p>
+    <h2 class="home-subtitle">The <a href="#primary-header">primary heading</a> uses <strong class="light-copy">light imagery</strong><strong class="dark-copy">direct testimony about violence</strong>.</h2>
+    {% include "preferences.html" %}
+    <p>Two readings tell of a patient’s experience. One turns to the image of light pouring out. In the other, the speaker hears a name. What changes when the words change? How can someone make those words understood, and what does a listener owe them?</p>
+    <nav class="contents" aria-label="Contents">
+      <ol>
+        <li><a href="#meaning">The heading and its intended meaning</a></li>
+        <li><a href="#reflection">Orthodox reflection</a></li>
+        <li><a href="#movement">The movement disorder and communication</a></li>
+        <li><a href="#body">The body involved in communication</a></li>
+        <li><a href="#understanding">Understanding and being understood</a></li>
+        <li><a href="#comparison">Comparing the two readings</a></li>
+        <li><a href="#sources">Sources and evidence status</a></li>
+      </ol>
+    </nav>
+    {% include "meaning.html" %}
+    {% include "communication.html" %}
+    {% include "comparison.html" %}
+    <section class="reading-section" aria-labelledby="sources">
+      <h2 id="sources" tabindex="-1">Sources and evidence status</h2>
+      <dl>
+        <dt>Testimony and authorial intent</dt>
+        <dd>The heading gives the patient’s account. The author identifies the physician’s name as an intentional echo. Other possible meanings are offered as readings of the words. The heading alone cannot settle a question about someone else’s intent.</dd>
+        <dt>Orthodox teaching and literary interpretation</dt>
+        <dd>The Ethiopian and Eritrean Tewahedo churches and the Coptic Orthodox Church belong to the Oriental Orthodox family. The Orthodox Church in America contributes an Eastern Orthodox perspective. The parallels with Hannah’s prayer and remembrance of death are literary applications to the heading. {{ external_link("https://www.oikoumene.org/church-families/orthodox-churches-oriental", "World Council of Churches on the Oriental Orthodox family") }}</dd>
+        <dt>Anatomy and published clinical research</dt>
+        <dd>The sources in the movement, body and comprehension sections describe anatomy, clinical distinctions and findings in particular groups. An individual’s speech, hearing, vision or understanding requires its own evidence.</dd>
+        <dt>Models and direct observation</dt>
+        <dd>The comparison tables describe the wording and a specified keyboard. No timed communication sample, listener response or personal effort report accompanies these estimates.</dd>
+      </dl>
+      <p>Specialist review of this essay is pending. A Tewahedo reader can assess how the reflection represents that tradition. A speech-language pathologist familiar with cerebellar disorders can assess the proposed mechanisms, with occupational, hearing or vision expertise where relevant. The author is the source for whether each reading says what they mean.</p>
     </section>
     <div class="reading-details">
       <dl class="traffic">
@@ -186,4 +51,5 @@
   <div class="logo-control">
     <button class="footer-logo" type="button" aria-label="Change appearance"></button>
   </div>
+  <button class="footer-settings" type="button" popovertarget="reading-settings">Reading settings</button>
 {% endblock %}

@@ -44,26 +44,24 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 
 ## How the site behaves
 
-- The homepage displays a one-inch serif statement with a default-size
-  subtitle. Light mode and print use a literary image of light. Dark mode
-  displays the original wording. The imagery subtitle and the three analysis
-  headings link to the statement at `#primary-header`. Keyboard skip links
-  lead to the main reading and the first analysis. Each analysis compares
-  the two editions and explains its score. The typing analysis uses the index and middle fingers
-  of both hands. Expressivity places the author’s reading on one of five spokes.
-  Its sign records whether attention turns toward another person or toward the self.
-  The pentagon and table show each form’s distance from zero.
-- System default selects the edition with the higher combined score. Speaking,
-  typing, and expressivity each contribute one-third. Lower effort earns a larger
-  share for speaking and typing. Greater absolute expressivity earns a larger share for meaning.
-  A tie follows the device’s appearance preference. Click the
-  subtitle’s “light” or “dark” word or the half-inch footer logo to cycle
-  through light, dark and system. The site remembers the choice. The word
-  always names the visible appearance. The main reading closes with a reflection
-  on the Orthodox remembrance of death, the latest published traffic count
-  with its Pacific calendar date and counting method, the Google Tag Manager
-  container ID and the copyright notice. The footer holds the logo and the
-  [grwtsk/math](https://github.com/grwtsk/math) link.
+- The **Heading wording** menu selects **Light imagery** or **Direct testimony**.
+  Light imagery is the initial reading. Print preserves the selected wording.
+  The primary heading uses one-inch serif type at the standard text size.
+- **Reading settings**, available beside the heading and in the footer, changes
+  appearance, text size, spacing and line length. Appearance initially follows
+  the device. The half-inch footer logo cycles through light, dark and device
+  appearance. With JavaScript enabled, the site remembers each preference.
+- A contents list links to seven sections, including Orthodox reflection,
+  the movement disorder, anatomy, comprehension, the comparison and its sources.
+  Readers can open optional detail. The comparison tables give an illustrative
+  speech-feature count and a four-finger keyboard model for both wordings.
+  The proposed communication profile describes what a speaker and listener
+  could report about a particular exchange.
+- Skip links lead to the main reading and the comparison. The imagery subtitle
+  and analysis headings link back to the statement at `#primary-header`.
+  The daily traffic count, Pacific date, counting method, Google Tag Manager
+  container ID and copyright appear in the body. The footer also links to
+  [grwtsk/math](https://github.com/grwtsk/math).
 
 ## Local commands
 

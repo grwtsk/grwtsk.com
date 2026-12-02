@@ -74,8 +74,7 @@ function temporary(t) {
 }
 
 function checkHomepage(doc, expectedTraffic = 'The daily count is available on the live site.') {
-  assert.equal(attr(elements(doc, 'html')[0], 'data-default-theme'), 'dark',
-    'the generated homepage selects the higher combined score');
+  assert.equal(attr(elements(doc, 'html')[0], 'data-default-theme'), undefined);
   const main = elements(doc, 'main')[0];
   assert.equal(attr(main, 'id'), 'main');
   assert.equal(attr(main, 'tabindex'), '-1');
@@ -91,7 +90,7 @@ function checkHomepage(doc, expectedTraffic = 'The daily count is available on t
   assert.ok(subtitle);
   assert.deepEqual(hrefs(subtitle), ['#primary-header']);
   const links = elements(doc, 'a');
-  assert.deepEqual(links.slice(0, 2).map(el => attr(el, 'href')), ['#main', '#speaking-analysis']);
+  assert.deepEqual(links.slice(0, 2).map(el => attr(el, 'href')), ['#main', '#comparison']);
   for (const link of links) {
     const href = attr(link, 'href');
     if (href.startsWith('#')) {
@@ -105,59 +104,42 @@ function checkHomepage(doc, expectedTraffic = 'The daily count is available on t
       assert.match(text(link), /\(external link, opens in a new window\)/i);
     }
   }
-  const readingOrder = select(main, el => el.tagName === 'h1' ||
-    ['home-subtitle', 'speech-rating', 'typing-rating', 'expressivity-rating', 'remembrance', 'reading-details'].includes(attr(el, 'class')));
-  assert.deepEqual(readingOrder.map(el => attr(el, 'class') ?? el.tagName),
-    ['h1', 'home-subtitle', 'speech-rating', 'typing-rating', 'expressivity-rating', 'remembrance', 'reading-details']);
-  for (const rating of readingOrder.slice(2, 5)) {
-    const content = rating.childNodes.filter(node => node.tagName);
-    assert.deepEqual(content.map(node => attr(node, 'class')), ['effort-summary', 'effort-explanation']);
-    const [summary, explanation] = content;
-    assert.equal(summary.tagName, 'h3');
-    assert.deepEqual(hrefs(summary), ['#primary-header']);
-    assert.equal(attr(summary, 'tabindex'), '-1');
-    assert.ok(elements(explanation, 'p').length > 0);
-    assert.equal(select(explanation, el => el.tagName === 'button' || attr(el, 'role') === 'tooltip'
-      || attr(el, 'hidden') !== undefined || attr(el, 'tabindex') !== undefined).length, 0,
-      'each scoring explanation is ordinary document content');
+  const sections = elements(main, 'section').filter(el => attr(el, 'class') === 'reading-section');
+  const ids = sections.map(section => attr(elements(section, 'h2')[0], 'id'));
+  assert.deepEqual(ids, ['meaning', 'reflection', 'movement', 'body', 'understanding', 'comparison', 'sources']);
+  const contents = elements(main, 'nav').find(el => attr(el, 'aria-label') === 'Contents');
+  assert.deepEqual(hrefs(contents), ids.map(id => '#' + id));
+  for (const section of sections) assert.equal(attr(elements(section, 'h2')[0], 'tabindex'), '-1');
+  for (const id of ['speaking-analysis', 'typing-analysis', 'expressivity-analysis']) {
+    const headline = elements(main, 'h3').find(el => attr(el, 'id') === id);
+    assert.equal(attr(headline, 'tabindex'), '-1');
+    assert.deepEqual(hrefs(headline), ['#primary-header']);
   }
-  assert.match(text(readingOrder[2]), /Difficulty ratio/i);
-  assert.match(text(readingOrder[3]), /key-widths of finger travel/i);
-  assert.match(text(readingOrder[3]), /repositioning pauses/i);
-  const [remembrance, details] = readingOrder.slice(-2);
-  assert.equal(remembrance.tagName, 'section');
-  assert.equal(elements(remembrance, 'h2').length, 1);
-  assert.match(text(remembrance), /memento mori/i);
-  assert.match(text(remembrance), /Orthodox/i);
-  assert.ok(hrefs(remembrance).some(href => href.startsWith('https://')), 'the reflection cites its source');
-  const loveTable = elements(readingOrder[4], 'table')[0];
-  assert.ok(loveTable, 'the polygon has a text equivalent for each radius');
-  const [columnHeaders, ...rows] = elements(loveTable, 'tr');
-  assert.deepEqual(elements(columnHeaders, 'th').map(th => text(th).trim()), ['Form of love', 'Light', 'Dark']);
-  const radii = rows.map(row => {
-    const header = elements(row, 'th')[0];
-    assert.equal(attr(header, 'scope'), 'row');
-    const name = text(elements(header, 'strong')[0]).trim();
-    assert.ok(text(header).trim().length > name.length, 'each form has a definition beside its name');
-    const distances = elements(row, 'td').map(cell => {
-      const value = text(cell).trim();
-      assert.match(value, /^\d+(?:\.\d+)?$/);
-      return Number(value);
-    });
-    return [name, ...distances];
-  });
-  assert.deepEqual(radii, [
-    ['Agape', 0, 1], ['Philia', 0, 0], ['Storge', 0, 0],
-    ['Eros', 0, 0], ['Philautia', 0.5, 0]
+  const tables = elements(sections[5], 'table');
+  assert.deepEqual(tables.map(table => text(elements(table, 'caption')[0])), [
+    'Illustrative speech-feature count', 'Four-finger US QWERTY keyboard model'
   ]);
-  const wordButtons = elements(subtitle, 'button');
-  assert.equal(wordButtons.length, 1);
-  assert.equal(attr(wordButtons[0], 'type'), 'button');
-  assert.match(text(wordButtons[0]), /light/);
-  assert.match(text(wordButtons[0]), /dark/);
-  assert.doesNotMatch(text(wordButtons[0]), /system/i);
+  for (const table of tables) {
+    const [head, ...rows] = elements(table, 'tr');
+    assert.deepEqual(elements(head, 'th').map(th => attr(th, 'scope')), ['col', 'col', 'col']);
+    assert.ok(rows.every(row => attr(elements(row, 'th')[0], 'scope') === 'row'));
+  }
+  const values = table => elements(table, 'tr').slice(1).map(row => elements(row, 'td').map(text));
+  assert.deepEqual(values(tables[0]), [['14', '10'], ['2', '2'], ['4', '2'], ['20', '14'], ['1.43', '1.40']]);
+  assert.deepEqual(values(tables[1]), [['93.3', '53.0'], ['14', '10'], ['107', '63']]);
+  assert.match(text(sections[0]), /Bledsoe/);
+  assert.match(text(sections[1]), /Memento mori/i);
+  assert.match(text(sections[2]), /SCA14/);
+  assert.match(text(sections[6]), /direct observation/i);
+  const settings = select(main, el => attr(el, 'id') === 'reading-settings')[0];
+  assert.ok(settings && attr(settings, 'popover') !== undefined);
+  for (const id of ['reading-choice', 'appearance-choice', 'text-size-choice', 'spacing-choice', 'measure-choice']) {
+    const control = elements(main, 'select').find(el => attr(el, 'id') === id);
+    assert.ok(control);
+    assert.ok(elements(main, 'label').some(label => attr(label, 'for') === id));
+  }
   assert.equal(elements(main, 'article').length, 0);
-  assert.equal(elements(main, 'nav').length, 0);
+  const details = select(main, el => attr(el, 'class') === 'reading-details')[0];
   const footer = elements(doc, 'footer')[0];
   const button = elements(footer, 'button')[0];
   assert.equal(attr(button, 'class'), 'footer-logo');
@@ -224,7 +206,7 @@ test('homepage statement and subtitle, complete article permalinks and response 
   const homeDoc = parse(home), articleDoc = parse(page);
   checkHomepage(homeDoc);
   assert.match(text(elements(articleDoc, 'footer')[0]), /© 2026 R\.A\. Jacob Martone/);
-  assert.doesNotMatch(home, /Newest|Full article text|2026-11-24|correspondence|\bletter\b|\/articles\/|\bstatus:|\bsends:|\bresponses:/i);
+  assert.doesNotMatch(home, /Newest|Full article text|2026-11-24|\bletter archive\b|\/articles\/|\bstatus:|\bsends:|\bresponses:/i);
   const full = elements(articleDoc, 'article')[0];
   assert.equal(elements(articleDoc, 'h1').length, 1);
   assert.equal(text(elements(full, 'h1')[0]), 'Newest </script><script>alert(1)</script>');
@@ -377,7 +359,7 @@ test('production serves only the homepage and its assets', async t => {
   const policy = response.headers.get('content-security-policy');
   assert.match(policy, /default-src 'none'/);
   const html = await response.text();
-  assert.doesNotMatch(html, /correspondence|\bletter\b|\/articles\//i);
+  assert.doesNotMatch(html, /correspondence|\bletter archive\b|\/articles\//i);
   const home = parse(html);
   checkHomepage(home, '21 successful homepage requests on December 1, 2026 (Pacific time).');
   const { bootstrap, appearance } = analyticsScripts(home);

@@ -1,0 +1,38 @@
+<div class="reading-preferences">
+  <label for="reading-choice">Heading wording</label>
+  <select id="reading-choice">
+    <option value="light">Light imagery</option>
+    <option value="dark">Direct testimony</option>
+  </select>
+  <button class="theme-word" type="button">Light appearance</button>
+  <button type="button" popovertarget="reading-settings">Reading settings</button>
+</div>
+<div id="reading-settings" popover="auto" role="dialog" aria-labelledby="settings-title">
+  <h2 id="settings-title">Reading settings</h2>
+  <div class="setting-fields">
+    <label for="appearance-choice">Appearance</label>
+    <select id="appearance-choice">
+      <option value="system">Use device appearance</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+    <label for="text-size-choice">Text size</label>
+    <select id="text-size-choice">
+      <option value="standard">Standard</option>
+      <option value="large">Large</option>
+      <option value="extra-large">Extra large</option>
+    </select>
+    <label for="spacing-choice">Text spacing</label>
+    <select id="spacing-choice">
+      <option value="standard">Standard</option>
+      <option value="relaxed">Relaxed</option>
+    </select>
+    <label for="measure-choice">Line length</label>
+    <select id="measure-choice">
+      <option value="standard">Standard</option>
+      <option value="narrow">Narrow</option>
+      <option value="wide">Wide</option>
+    </select>
+  </div>
+  <button type="button" popovertarget="reading-settings" popovertargetaction="hide">Done</button>
+</div>

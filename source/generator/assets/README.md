@@ -7,17 +7,21 @@ separate stylesheet for the offline article renderer.
 
 ## Approved visual contract
 
-The homepage uses one-inch Georgia type with a default-size serif subtitle.
-Light mode and print carry the image of light through both sentences.
-Dark mode shows the original wording.
-Its borderless footer spans the viewport and casts a contrasting shadow at
+At standard size, the primary heading uses one-inch Georgia with a
+default-size serif subtitle. The heading wording is independent of the
+appearance. The reader can choose light imagery or direct testimony in
+either color scheme. Print retains the wording selected on screen.
+Reading settings adjust text size, spacing and line length. The stylesheet
+supports the native controls when JavaScript is disabled.
+The borderless screen footer spans the viewport and casts a contrasting shadow at
 0.87% opacity with a half-inch spread. The logo is 48 CSS pixels square.
 The logo is centered in its footer slot. A circular CSS gradient at 13%
 opacity shows through the sprite’s translucent rim.
 The site serves the supplied [WebP sprite](GRWTSK%20Logo%20Sprite.webp)
 byte-for-byte at every display density. Light mode and print use the sprite’s
 dark (right) frame. Dark mode uses its light (left) frame. The main text
-scrolls above the footer on short screens.
+scrolls above the footer. In print the footer follows the reading and the
+settings controls are hidden.
 
 The offline article stylesheet owns the reading column, correspondence
 metadata, send and response histories, and return link. Keep these

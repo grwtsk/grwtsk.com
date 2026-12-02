@@ -5,7 +5,12 @@ offline generator also supports article fixtures.
 
 | File | Intent |
 | --- | --- |
-| [homepage.html](homepage.html) | Homepage reading, traffic disclosure and appearance controls |
+| [homepage.html](homepage.html) | Primary heading, contents, evidence status, traffic, tracking and copyright |
+| [meaning.html](meaning.html) | Meaning of the heading, name association and Orthodox reflection |
+| [communication.html](communication.html) | Clinical distinctions, functional anatomy, reading, comprehension and listener responsibilities |
+| [comparison.html](comparison.html) | Tables for both wordings, assumptions, meaning and proposed communication profile |
+| [preferences.html](preferences.html) | Heading wording selector and reading settings dialog |
+| [appearance.html](appearance.html) | Preference initialization and persistence, position adjustment, accessible logo label and traffic refresh |
 | [article.html](article.html) | Offline article fixture and return link |
 | [full-article.html](full-article.html) | Timestamp, correspondence definition list, article title, rendered Markdown and response links in an offline fixture |
 | [layout.html](layout.html) | Shared HTML document shell, language, title, canonical link, metadata, stylesheet, main landmark and copyright/footer |
@@ -18,25 +23,26 @@ Do not insert correspondence directly into HTML templates.
 
 - Edit `LIGHT_SYLLABLES` and `DARK_SYLLABLES` in the [generator](../src/main.rs) to change
   the statements. Mark syllables within a word with a middle dot, as in `doc·tor`. The generator
-  removes these marks from the displayed statement. The imagery heading and the shared
-  analysis-heading template are in [homepage.html](homepage.html).
+  removes these marks from the displayed statement. The imagery subtitle lives in
+  [homepage.html](homepage.html). The analysis headings live in [comparison.html](comparison.html).
 - Edit [full-article.html](full-article.html) for an article's timestamp, status, sends, responses and body.
 - The return link lives in [article.html](article.html).
-- The homepage reading ends with a reflection, the traffic count and its counting method,
+- The homepage reading ends with sources and evidence status, the traffic count and its counting method,
   the tracking disclosure and the copyright. The web server fills the
   `data-traffic-summary` span with the count and its Pacific date.
   The disclosure uses the same container ID as the tag loader in [layout.html](layout.html).
-  The footer holds the grwtsk/math link and the homepage adds its appearance toggle through `footer_mark`.
+  The footer holds the grwtsk/math link. The homepage adds the logo appearance toggle and a Reading settings button through `footer_mark`.
 - The [stylesheet](../assets/style.css) sets the homepage type size, footer position and sprite position for each color scheme.
 
-## Speaking-effort estimate
+## Illustrative speech-feature count
 
-When either statement changes, update its speaking counts in `LIGHT_SPEAKING` or
-`DARK_SPEAKING` in the [generator](../src/main.rs) and revise its breakdown in
-the [homepage template](homepage.html). System default uses the same scores shown on the page.
-This editorial estimate adds one point per syllable, per onset of two or more consonants,
-and per change of consonant place across a syllable boundary. A period breaks the sequence.
-The difficulty ratio is the score divided by the number of syllables, rounded to two decimal places.
+When either wording changes, update the consonant-cluster and place-change
+annotations passed to `SpeechFeatures::new` in the [generator](../src/main.rs)
+and the sound examples in [comparison.html](comparison.html). The syllable
+count comes from the annotated text. The count sums syllables, onsets of
+two or more consonants and changes of consonant place across a syllable
+boundary. A period breaks the sequence. Features per syllable is the total
+divided by the syllable count, rounded to two decimal places.
 The examples assume a rhotic American English reading. [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict/blob/74790861f652b15e4ac49015a90074ad62a27690/cmudict.dict) · [IPA consonant chart](https://www.internationalphoneticassociation.org/IPAcharts/IPA_charts_EI/IPA_charts_EI.html)
 
 | Edition | Syllables | Onset clusters | Adjacent consonants with a change of place | Points |
@@ -44,7 +50,7 @@ The examples assume a rhotic American English reading. [CMU Pronouncing Dictiona
 | Light | 14 | /tr/ in *tried*, /fr/ in *from* | /k/ to /t/ in *doctor*, /t/ to /m/ in *out my*, /t/ to /p/ in *it poured*, /d/ to /f/ in *poured from* | 20 |
 | Dark | 10 | /tr/ in *tried*, /bl/ in *bled* | /k/ to /t/ in *doctor*, /l/ to /m/ in *kill me* | 14 |
 
-## Typing-effort estimate
+## Four-finger keyboard model
 
 The generator scores the same text it displays, including capitalization, spaces and periods.
 The four fingers start on D, F, J and K. On each letter row, the left middle finger
@@ -54,26 +60,24 @@ For capitals the opposite middle finger presses Shift.
 
 Each finger stays at the last key it pressed. The score adds the total straight-line
 travel in key-widths to one repositioning pause per syllable, including the first,
-then rounds to the nearest whole point. The text below the typing score lists travel and pauses
+then rounds to the nearest whole point. The comparison table lists travel, assumed pauses and rounded points
 separately. These are model units. The duration of a pause depends on the typist.
 [Scoring implementation](../src/typing.rs) · [ANSI keyboard geometry](https://github.com/qmk/qmk_firmware/blob/master/layouts/default/60_ansi/info.json)
 
 ## Semantic and security rules
 
-The homepage statement is the h1, the imagery heading is the h2, and each analysis has an h3.
-The comparison template reads both values from the same score table used by system default.
-For each effort measure, an edition earns the other edition’s score divided by the sum of the two.
-For expressivity it earns its absolute score divided by the sum of the two absolute scores.
-A pair of zeros earns half for each.
-The combined score averages these three shares. An exact tie follows the device appearance.
+The primary heading carries `id="primary-header"`. The imagery subtitle and
+seven main sections use h2 headings. The comparison uses h3 headings with
+links back to the primary heading. The contents list links to the seven
+sections. Skip links point to the main landmark and the comparison.
 
-The [expressivity model](../src/expressivity.rs) assigns each reading one form and a signed
-distance in half-unit steps. The dark reading places reverence for the doctor on the agape
-spoke at +1. The light reading places instructional self-love on philautia at −0.5. All
-other spokes stay at zero for that reading. The plotted distance and the contribution to
-the overall score use the same magnitude. The numerical weights are editorial choices.
-[Four traditional forms of love](https://stnicholasla.com/files/O101Fall2021/Orthodox-Christian-Faith-and-Practice---Lesson-8.pdf#page=5) ·
-[Orthodox teaching on self-love](https://www.oca.org/orthodoxy/the-orthodox-faith/spirituality/the-greatest-virtue-is-love/love-of-neighbor)
+Both speech and keyboard tables have a caption, column headings for the two
+wordings and a row heading for each measure. Meaning and the proposed
+communication profile follow as prose and a definition list. An evidence
+section identifies the role of testimony, published research, models and
+observations. Use `external_link(url, label)` for external links in the
+homepage essay. The macro announces the new window and sets
+`rel="external noopener noreferrer"`.
 
 Each page has one h1. Markdown section headings within an article begin at h2.
 Keep the main and footer landmarks. Preserve the article and

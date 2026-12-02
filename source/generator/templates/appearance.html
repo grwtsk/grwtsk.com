@@ -1,0 +1,124 @@
+<script>
+  (() => {
+    const root = document.documentElement;
+    const preferences = [
+      { id: 'appearance-choice', attribute: 'theme', key: 'grwtsk-theme', values: ['system', 'light', 'dark'] },
+      { id: 'reading-choice', attribute: 'reading', key: 'grwtsk-reading', values: ['light', 'dark'] },
+      { id: 'text-size-choice', attribute: 'textSize', key: 'grwtsk-text-size', values: ['standard', 'large', 'extra-large'] },
+      { id: 'spacing-choice', attribute: 'spacing', key: 'grwtsk-spacing', values: ['standard', 'relaxed'] },
+      { id: 'measure-choice', attribute: 'measure', key: 'grwtsk-measure', values: ['standard', 'narrow', 'wide'] }
+    ];
+    const appearance = preferences[0];
+
+    function apply(preference, value) {
+      const selected = preference.values.includes(value) ? value : preference.values[0];
+      if (preference === appearance && selected === 'system') delete root.dataset.theme;
+      else root.dataset[preference.attribute] = selected;
+      return selected;
+    }
+
+    function stored(preference) {
+      try { return localStorage.getItem(preference.key); } catch { return null; }
+    }
+
+    for (const preference of preferences) apply(preference, stored(preference));
+    root.classList.add('has-reader-script');
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const main = document.querySelector('main');
+      const logo = document.querySelector('button.footer-logo');
+      const themeWord = document.querySelector('button.theme-word');
+      const device = matchMedia('(prefers-color-scheme: dark)');
+      const nextAppearance = { system: 'light', light: 'dark', dark: 'system' };
+
+      function updateAppearanceButtons() {
+        const current = root.dataset.theme || 'system';
+        const dark = current === 'dark' || (current === 'system' && device.matches);
+        const visible = dark ? 'Dark appearance' : 'Light appearance';
+        const next = nextAppearance[current];
+        const label = visible + (current === 'system' ? ' (following device).' : '.') +
+          ' Switch to ' + (next === 'system' ? 'device appearance' : next + ' appearance');
+        themeWord.textContent = visible;
+        themeWord.setAttribute('aria-label', label);
+        logo.setAttribute('aria-label', label);
+      }
+
+      function readingAnchor() {
+        if (main.scrollTop === 0) return null;
+        const top = main.getBoundingClientRect().top;
+        // Follow the first visible passage when the controls reflow the reading.
+        for (const passage of main.querySelectorAll('h1, h2, h3, p, dt, dd, li, summary, tr')) {
+          if (passage.closest('[popover]')) continue;
+          const closed = passage.closest('details:not([open])');
+          if (closed && passage !== closed.querySelector('summary')) continue;
+          const rect = passage.getBoundingClientRect();
+          if (rect.height && rect.bottom > top) {
+            return { passage, top: rect.top };
+          }
+        }
+        return null;
+      }
+
+      function change(preference, value, save) {
+        const anchor = preference === appearance ? null : readingAnchor();
+        const selected = apply(preference, value);
+        document.getElementById(preference.id).value = selected;
+        if (anchor && anchor.passage.getClientRects().length) {
+          main.scrollTop += anchor.passage.getBoundingClientRect().top - anchor.top;
+        }
+        if (preference === appearance) updateAppearanceButtons();
+        if (save) {
+          try {
+            if (selected === preference.values[0]) localStorage.removeItem(preference.key);
+            else localStorage.setItem(preference.key, selected);
+          } catch {}
+        }
+      }
+
+      for (const preference of preferences) {
+        const control = document.getElementById(preference.id);
+        control.value = root.dataset[preference.attribute] || preference.values[0];
+        control.addEventListener('change', () => change(preference, control.value, true));
+      }
+      function cycleAppearance() {
+        change(appearance, nextAppearance[root.dataset.theme || 'system'], true);
+      }
+      logo.addEventListener('click', cycleAppearance);
+      themeWord.addEventListener('click', cycleAppearance);
+      device.addEventListener('change', updateAppearanceButtons);
+      updateAppearanceButtons();
+
+      window.addEventListener('storage', event => {
+        for (const preference of preferences) {
+          if (event.key === null || event.key === preference.key) {
+            change(preference, stored(preference), false);
+          }
+        }
+      });
+
+      const summary = document.querySelector('[data-traffic-summary]');
+      const refreshInterval = 15 * 60_000;
+      let lastCheck = Date.now();
+      async function refreshTraffic() {
+        if (document.hidden || Date.now() - lastCheck < refreshInterval) return;
+        lastCheck = Date.now();
+        try {
+          const response = await fetch('/traffic.json', { cache: 'no-store' });
+          if (!response.ok) return;
+          const { date, count } = await response.json();
+          const shownDate = summary.querySelector('time')?.dateTime;
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isSafeInteger(count) || count < 0 || date < shownDate) return;
+          const time = document.createElement('time');
+          time.dateTime = date;
+          time.textContent = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' })
+            .format(new Date(date + 'T00:00:00Z'));
+          const noun = count === 1 ? 'request' : 'requests';
+          summary.replaceChildren(count + ' successful homepage ' + noun + ' on ', time, ' (Pacific time).');
+        } catch { /* Keep the displayed report and its date until the next check. */ }
+      }
+      setInterval(refreshTraffic, refreshInterval);
+      document.addEventListener('visibilitychange', refreshTraffic);
+      window.addEventListener('pageshow', refreshTraffic);
+    });
+  })();
+</script>

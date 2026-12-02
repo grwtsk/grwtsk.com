@@ -30,7 +30,8 @@ source/
 │   ├── Cargo.lock
 │   ├── src/
 │   │   ├── README.md
-│   │   └── main.rs
+│   │   ├── main.rs
+│   │   └── typing.rs
 │   ├── assets/
 │   │   ├── README.md
 │   │   ├── GRWTSK Logo Sprite.webp
@@ -40,6 +41,11 @@ source/
 │   └── templates/
 │       ├── README.md
 │       ├── homepage.html
+│       ├── meaning.html
+│       ├── communication.html
+│       ├── comparison.html
+│       ├── preferences.html
+│       ├── appearance.html
 │       ├── article.html
 │       ├── full-article.html
 │       └── layout.html

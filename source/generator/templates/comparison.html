@@ -1,0 +1,52 @@
+<section class="reading-section" aria-labelledby="comparison">
+  <h2 id="comparison" tabindex="-1">Comparing the two readings</h2>
+  <p>In the word “my,” the lips meet for the first sound and open for the vowel. The whole word counts as one syllable, yet even that one syllable calls for several movements. The tables below describe features of the two wordings. Only the speaker or typist can report how making them feels.</p>
+  <h3 id="speaking-analysis" tabindex="-1">Speaking the <a href="#primary-header">primary heading</a></h3>
+  <table>
+    <caption>Illustrative speech-feature count</caption>
+    <thead><tr><th scope="col">Feature</th><th scope="col">Light imagery</th><th scope="col">Direct testimony</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Syllables</th><td>{{ light_speech.syllables }}</td><td>{{ dark_speech.syllables }}</td></tr>
+      <tr><th scope="row">Consonant clusters at a syllable’s start</th><td>{{ light_speech.onset_clusters }}</td><td>{{ dark_speech.onset_clusters }}</td></tr>
+      <tr><th scope="row">Changes in consonant place across syllables</th><td>{{ light_speech.place_changes }}</td><td>{{ dark_speech.place_changes }}</td></tr>
+      <tr><th scope="row">Total features counted</th><td>{{ light_speech.total }}</td><td>{{ dark_speech.total }}</td></tr>
+      <tr><th scope="row">Features per syllable</th><td>{{ light_speech.per_syllable }}</td><td>{{ dark_speech.per_syllable }}</td></tr>
+    </tbody>
+  </table>
+  <p>The direct testimony has four fewer syllables. That accounts for most of the difference between the totals. Per syllable, the counts are close. Neither value measures a person’s breath, coordination or fatigue.</p>
+  <details>
+    <summary>How the sounds were counted</summary>
+    <p>Each syllable, onset cluster and change of place contributes one point. A place change counts when one syllable ends and the next begins with consonants formed in different parts of the mouth. This example assumes an American English pronunciation with a pronounced <i>r</i> and a pause at each period.</p>
+    <p class="light-copy">In “it poured,” the tongue releases /t/ near the ridge behind the upper teeth and the lips meet for /p/. The two starting clusters are in “tried” and “from.”</p>
+    <p class="dark-copy">In “kill me,” the tongue changes position after /l/, the lips close for /m/, and the soft palate lowers so air can pass through the nose. Voicing can continue through both sounds. The two starting clusters are in “tried” and “bled.”</p>
+    <p>The direct reading also joins /d/ to /s/. Both sounds can use the ridge behind the upper teeth, so the count assigns no change of place. Yet a voiced stop gives way to a usually voiceless hiss through a narrow channel. These gestures take coordination even when the count stays the same.</p>
+    <p>The vowel in “tried” glides between positions. Speakers vary in how they pronounce <i>r</i>, where they stress a word or take a breath, and how much adjacent movements overlap. In running speech a sound can shorten or soften. No universal difficulty weight has been assigned to any of these choices. {{ external_link("https://www.internationalphoneticassociation.org/IPAcharts/IPA_charts_EI/IPA_charts_EI.html", "International Phonetic Association sound chart") }}</p>
+  </details>
+  <h3 id="typing-analysis" tabindex="-1">Typing the <a href="#primary-header">primary heading</a></h3>
+  <table>
+    <caption>Four-finger US QWERTY keyboard model</caption>
+    <thead><tr><th scope="col">Model quantity</th><th scope="col">Light imagery</th><th scope="col">Direct testimony</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Finger travel in key widths</th><td>{{ light_typing.travel }}</td><td>{{ dark_typing.travel }}</td></tr>
+      <tr><th scope="row">Assumed repositioning pauses</th><td>{{ light_typing.pauses }}</td><td>{{ dark_typing.pauses }}</td></tr>
+      <tr><th scope="row">Rounded model points</th><td>{{ light_typing.score }}</td><td>{{ dark_typing.score }}</td></tr>
+    </tbody>
+  </table>
+  <p>The shorter reading takes less modeled finger travel. A pause at the start of every syllable is an assumption in the calculation. We have no observation of how often the author paused or how long a pause lasted.</p>
+  <details>
+    <summary>How the keyboard model works</summary>
+    <p>The index fingers start on F and J, the middle fingers on D and K. On each letter row, the left middle finger covers the first three columns, the left index the next two, the right index the next two and the right middle finger the rest. The right index presses Space and the middle finger of the opposite hand holds Shift for capitals. Periods count.</p>
+    <p>The model sums each finger’s straight-line travel from its previous key. The distance between neighboring letter centers in a row is one key width. A pause adds one point without moving the simulated fingers. The total is rounded once. Holding Shift while striking another key, releasing keys, steadying an arm, visually finding a key and correcting an accidental repeat can all change a person’s experience. Handwriting, switches and gaze selection need their own descriptions.</p>
+  </details>
+  <h3 id="expressivity-analysis" tabindex="-1">What the <a href="#primary-header">primary heading</a> preserves</h3>
+  <p>The image of light can carry the sense of something both threatened and given. The direct wording names the danger and lets the speaker address another person through a sound. A shorter phrase can lose the very image or association someone wants to convey. The author can tell us what must survive a change of wording. A listener can tell us what reached them.</p>
+  <h3>A proposed communication profile</h3>
+  <p>A question to ask after an ordinary exchange is “Did what I understood match what you wanted to say?” An answer in the communicator’s preferred form can be more informative than a count of sounds or keys.</p>
+  <dl>
+    <dt>Conditions</dt><dd>Record the wording, communication method, setting and physical supports the person chose.</dd>
+    <dt>Time and repair</dt><dd>Record completion time and any repetitions, corrections or rest breaks. Note who requested clarification and what helped.</dd>
+    <dt>Meaning received</dt><dd>Record what the listener understood and what the communicator confirmed, including a metaphor or a name if it mattered.</dd>
+    <dt>Experience and recovery</dt><dd>Use the person’s own description of effort, pain or fatigue during and after the exchange, and how long recovery took.</dd>
+  </dl>
+  <p>These are examples of observations someone could record. All are unreported here. A comfortable existing sample or the person’s own account can supply them. Repeating a painful task is unnecessary.</p>
+</section>

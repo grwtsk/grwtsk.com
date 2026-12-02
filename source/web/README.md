@@ -170,12 +170,13 @@ date. If a snapshot is unavailable, the page labels the count unavailable.
 1. Confirm the merged commit and successful CI build.
 2. Confirm the host deployed **that commit or artifact**, not an older
    build. Inspect its deployment ID, build result and routing.
-3. Open the [homepage](https://grwtsk.com/) and switch between light and dark
-   mode. Check the one-inch serif heading, matching imagery subtitle and
-   half-inch footer logo. Light mode and print use the literary reading. Scroll
-   to the end of the reading and check the traffic count, date and counting
-   method above the tracking and copyright lines. Activate the logo to cycle
-   through light, dark and system preferences.
+3. Open the [homepage](https://grwtsk.com/). Use **Heading wording** to select each
+   reading. Change appearance with **Reading settings** and the logo. Check that both
+   wordings work with each appearance and that print preview retains the selected
+   heading. Check the standard one-inch heading and half-inch logo, then try the
+   text size, spacing and line length controls. Follow the contents link to the
+   comparison and check the speech and keyboard tables. At the end of the reading,
+   verify the traffic count, date, counting method, tracking and copyright.
 4. Compare the public HTML with the tested build. The contents of
    `data-traffic-summary` should be the only difference. Check that its
    count and Pacific date agree with `/traffic.json`. Verify that the build

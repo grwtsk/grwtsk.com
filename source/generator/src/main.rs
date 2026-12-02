@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, env, fs, path::{Path, PathBuf}, process::Command};
 use url::Url;
 
-mod expressivity;
 mod typing;
 
 const ORIGIN: &str = "https://grwtsk.com";
@@ -14,9 +13,6 @@ const REPO: &str = "https://github.com/grwtsk/grwtsk.com/blob/main/source/data/a
 const SITE_TITLE: &str = "GRWTSK";
 const DARK_SYLLABLES: &str = "A doc·tor tried to kill me. I bled so.";
 const LIGHT_SYLLABLES: &str = "A doc·tor tried to put out my light. How it poured from me.";
-// The editorial speaking analysis counts syllables, onset clusters and placement changes.
-const DARK_SPEAKING: u32 = 10 + 2 + 2;
-const LIGHT_SPEAKING: u32 = 14 + 2 + 4;
 const HOME_DESCRIPTION: &str = "A personal statement from GRWTSK.";
 
 #[derive(Deserialize)]
@@ -352,6 +348,11 @@ fn templates() -> Result<Environment<'static>> {
     env.add_template("layout.html", include_str!("../templates/layout.html"))?;
     env.add_template("full-article.html", include_str!("../templates/full-article.html"))?;
     env.add_template("homepage.html", include_str!("../templates/homepage.html"))?;
+    env.add_template("appearance.html", include_str!("../templates/appearance.html"))?;
+    env.add_template("preferences.html", include_str!("../templates/preferences.html"))?;
+    env.add_template("meaning.html", include_str!("../templates/meaning.html"))?;
+    env.add_template("communication.html", include_str!("../templates/communication.html"))?;
+    env.add_template("comparison.html", include_str!("../templates/comparison.html"))?;
     env.add_template("article.html", include_str!("../templates/article.html"))?;
     Ok(env)
 }
@@ -373,51 +374,20 @@ fn page_schema(canonical: &str, title: &str, description: &str, language: &str,
 }
 
 #[derive(Serialize)]
-struct ReadingScores {
-    speaking: u32,
-    typing: u32,
-    #[serde(serialize_with = "expressivity::serialize_signed")]
-    expressivity: i8, // signed half-units from the center of the love diagram
+struct SpeechFeatures {
+    syllables: usize,
+    onset_clusters: usize,
+    place_changes: usize,
+    total: usize,
+    per_syllable: String,
 }
 
-struct ThemeComparison {
-    default_theme: Option<&'static str>,
-    light_percent: String,
-    dark_percent: String,
-}
-
-fn compare_readings(light: &ReadingScores, dark: &ReadingScores) -> ThemeComparison {
-    // Split each measure's vote between the two readings. For effort the lower
-    // score earns the larger share, so its numerator is the other reading's effort.
-    let votes = [
-        (dark.speaking, light.speaking),
-        (dark.typing, light.typing),
-        (u32::from(light.expressivity.unsigned_abs()), u32::from(dark.expressivity.unsigned_abs())),
-    ];
-    let mut light_points = 0;
-    let mut denominator = 1;
-    for (light_vote, dark_vote) in votes {
-        let (share, total) = match (light_vote, dark_vote) {
-            (0, 0) => (1, 2),
-            _ => (u128::from(light_vote), u128::from(light_vote) + u128::from(dark_vote)),
-        };
-        // Add share/total exactly so even a very close result has the correct winner.
-        light_points = light_points * total + denominator * share;
-        denominator *= total;
-    }
-    let total_points = votes.len() as u128 * denominator;
-    let dark_points = total_points - light_points;
-    let default_theme = match light_points.cmp(&dark_points) {
-        std::cmp::Ordering::Greater => Some("light"),
-        std::cmp::Ordering::Less => Some("dark"),
-        std::cmp::Ordering::Equal => None,
-    };
-    let light_tenths = (1000 * light_points + total_points / 2) / total_points;
-    let percent = |tenths: u128| format!("{}.{}", tenths / 10, tenths % 10);
-    ThemeComparison {
-        default_theme,
-        light_percent: percent(light_tenths),
-        dark_percent: percent(1000 - light_tenths),
+impl SpeechFeatures {
+    // The cluster and boundary annotations describe the author's two English readings.
+    fn new(syllables: usize, onset_clusters: usize, place_changes: usize) -> Self {
+        let total = syllables + onset_clusters + place_changes;
+        let per_syllable = format!("{:.2}", total as f64 / syllables as f64);
+        Self { syllables, onset_clusters, place_changes, total, per_syllable }
     }
 }
 
@@ -428,15 +398,10 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let home_page = page_schema(&home_url, SITE_TITLE, HOME_DESCRIPTION, "en", None);
     let dark = typing::measure(DARK_SYLLABLES)?;
     let light = typing::measure(LIGHT_SYLLABLES)?;
-    let light_scores = ReadingScores { speaking: LIGHT_SPEAKING, typing: light.typing.score, expressivity: expressivity::LIGHT.half_units };
-    let dark_scores = ReadingScores { speaking: DARK_SPEAKING, typing: dark.typing.score, expressivity: expressivity::DARK.half_units };
-    let comparison = compare_readings(&light_scores, &dark_scores);
-    let love = expressivity::diagram();
     let homepage = json!({
         "home_words": dark.words, "light_home_words": light.words,
-        "scores": { "light": light_scores, "dark": dark_scores }, "default_theme": comparison.default_theme,
-        "love_forms": love.forms, "love_outline": love.outline, "love_markers": love.markers,
-        "light_percent": comparison.light_percent, "dark_percent": comparison.dark_percent,
+        "light_speech": SpeechFeatures::new(light.typing.pauses, 2, 4),
+        "dark_speech": SpeechFeatures::new(dark.typing.pauses, 2, 2),
         "dark_typing": dark.typing, "light_typing": light.typing,
         "canonical": home_url, "page_type": "website",
         "page_title": SITE_TITLE, "description": HOME_DESCRIPTION, "language": "en",
@@ -514,46 +479,6 @@ mod tests {
         let encoded = script_json(&original).unwrap();
         assert!(!encoded.contains('<'));
         assert_eq!(serde_json::from_str::<Value>(&encoded).unwrap(), original);
-    }
-    #[test]
-    fn each_measure_gets_one_third_and_favors_its_intended_direction() {
-        let scores = |speaking, typing, expressivity| ReadingScores { speaking, typing, expressivity };
-        let reference = scores(0, 0, 0);
-        for (candidate, winner, percent) in [
-            (scores(1, 0, 0), "dark", "33.3"),
-            (scores(0, 1000, 0), "dark", "33.3"),
-            (scores(0, 0, 1), "light", "66.7"),
-        ] {
-            let result = compare_readings(&candidate, &reference);
-            assert_eq!(result.default_theme, Some(winner));
-            assert_eq!(result.light_percent, percent);
-        }
-        let tie = compare_readings(&scores(1, 8, 1), &scores(0, 8, 0));
-        assert_eq!(tie.default_theme, None);
-        assert_eq!(tie.light_percent, "50.0");
-        assert_eq!(compare_readings(&reference, &reference).default_theme, None);
-        for factor in [1, 1000] {
-            let winner = compare_readings(&scores(3, 3 * factor, 1), &scores(2, 2 * factor, 0));
-            assert_eq!(winner.default_theme, Some("light"));
-            assert_eq!(winner.light_percent, "60.0");
-        }
-        let close = compare_readings(&scores(u32::MAX, u32::MAX, 1), &scores(u32::MAX - 1, u32::MAX, 1));
-        assert_eq!(close.light_percent, close.dark_percent);
-        assert_eq!(close.default_theme, Some("dark"));
-    }
-    #[test]
-    fn expressivity_contributes_its_absolute_distance() {
-        let reading = |expressivity| ReadingScores { speaking: 14, typing: 63, expressivity };
-        assert_eq!(compare_readings(&reading(-2), &reading(2)).default_theme, None);
-        assert_eq!(compare_readings(&reading(-1), &reading(0)).default_theme, Some("light"));
-
-        let light = ReadingScores { speaking: 20, typing: 107, expressivity: expressivity::LIGHT.half_units };
-        let dark = reading(expressivity::DARK.half_units);
-        let combined = compare_readings(&light, &dark);
-        assert_eq!(json!(light)["expressivity"], "−0.5");
-        assert_eq!(json!(dark)["expressivity"], "+1");
-        assert_eq!(combined.light_percent, "37.2");
-        assert_eq!(combined.dark_percent, "62.8");
     }
     #[test]
     fn homepage_displays_its_words_without_articles() {

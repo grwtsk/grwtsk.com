@@ -4,7 +4,7 @@
 {%- macro external_link(url, label) -%}
   <a href="{{ url }}" target="_blank" rel="external noopener noreferrer">{{ label }} (external link, opens in a new window)</a>
 {%- endmacro %}
-<html lang="{{ language }}"{% if page_type == "website" and default_theme %} data-default-theme="{{ default_theme }}"{% endif %}>
+<html lang="{{ language }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -37,7 +37,7 @@
 <body{% if page_type == "website" %} class="homepage"{% endif %}>
 <nav class="skip-links" aria-label="Skip links">
   <a href="#main">Skip to main content</a>
-  {% if page_type == "website" %}<a href="#speaking-analysis">Skip to analysis</a>{% endif %}
+  {% if page_type == "website" %}<a href="#comparison">Skip to comparison</a>{% endif %}
 </nav>
 <main id="main" tabindex="-1">
 {% block content %}{% endblock %}
