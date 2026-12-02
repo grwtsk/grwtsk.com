@@ -46,14 +46,14 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 
 - The homepage displays a one-inch serif statement with a default-size
   subtitle. Light mode and print use a literary image of light. Dark mode
-  displays the original wording. The sentence below the imagery notice
-  compares the current speaking effort with the light edition. A second
-  sentence compares typing effort using the index and middle fingers of both
-  hands. Each comparison has its scoring explanation directly beneath it.
-  An expressivity score follows. The author assigns one point when the words
-  carry a second meaning grounded in personal experience.
-- On the first visit, system default selects the edition with the lower
-  average of its speaking and typing scores. Each score has a weight of ½.
+  displays the original wording. The imagery heading explains the appearance.
+  Below it, each analysis compares the displayed edition with the other edition
+  and explains its score. The typing analysis uses the index and middle fingers
+  of both hands. Expressivity earns one point for a second meaning grounded in
+  the author’s experience.
+- System default selects the edition with the higher combined score. Speaking,
+  typing, and expressivity each contribute one-third. Lower effort earns a larger
+  share for speaking and typing. Higher expressivity earns a larger share for meaning.
   A tie follows the device’s appearance preference. Click the
   subtitle’s “light” or “dark” word or the half-inch footer logo to cycle
   through light, dark and system. The site remembers the choice. The word

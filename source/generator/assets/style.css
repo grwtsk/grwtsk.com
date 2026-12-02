@@ -26,12 +26,14 @@
   letter-spacing: -.035em;
   overflow-wrap: anywhere;
 }
-.home-subtitle, .home-reading > section {
+.home-subtitle, .combined-score, .home-reading > section {
   font-size: 1rem;
   line-height: 1.5;
   color: var(--muted);
 }
-.home-subtitle { margin: 1rem 0 0; }
+.home-subtitle { margin: 1rem 0 0; font-weight: normal; }
+.combined-score { margin: .5em 0 0; max-width: 68ch; }
+.manual-result, .print-result { display: none; }
 .home-reading > section {
   max-width: 68ch;
   margin-block-start: 1.5rem;
@@ -58,6 +60,8 @@
 .light-copy { display: var(--light-copy-display, inline); }
 .dark-copy { display: var(--dark-copy-display, none); }
 @media screen {
+  :root[data-theme] .automatic-result { display: none; }
+  :root[data-theme] .manual-result { display: inline; }
   :root[data-theme="light"],
   :root[data-default-theme="light"]:not([data-theme]) { color-scheme: light; }
   :root[data-theme="dark"],
@@ -142,6 +146,8 @@
   .homepage footer a { justify-self: start; }
 }
 @media print {
+  .automatic-result { display: none; }
+  .print-result { display: inline; }
   .homepage { display: block; height: auto; }
   .homepage main { display: block; overflow: visible; padding: 0; }
   .homepage footer { margin-top: 2rem; padding-inline: 0; box-shadow: none; }

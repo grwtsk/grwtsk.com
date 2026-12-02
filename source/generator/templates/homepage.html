@@ -1,4 +1,9 @@
 {% extends "layout.html" %}
+{% macro comparison(label, metric, direction) -%}
+  <h3 class="effort-summary">This screen has {{ label }} of {% for mode, other in [("light", "dark"), ("dark", "light")] -%}
+    <span class="{{ mode }}-copy">{{ scores[mode][metric] }} compared with {{ scores[other][metric] }} in {{ other }} mode.</span>
+  {%- endfor %} {{ direction }} is better.</h3>
+{%- endmacro %}
 {% block appearance %}
   <script>
     (() => {
@@ -26,7 +31,7 @@
           const next = nextMode[mode] === 'system' ? 'system default' : nextMode[mode];
           const action = 'Switch to ' + next;
           const label = appearance + ' appearance. Current preference is ' + current + '. ' + action;
-          word.setAttribute('aria-label', label);
+          word.setAttribute('aria-description', label);
           word.title = action;
           logo.setAttribute('aria-label', label + '. Site analytics');
         }
@@ -98,11 +103,12 @@
       <span class="light-copy">{{ light_home_words }}</span>
       <span class="dark-copy">{{ home_words }}</span>
     </h1>
-    <p class="home-subtitle">
-      This site contains <button class="theme-word" type="button"><strong><span class="light-copy">light</span><span class="dark-copy">dark</span></strong></button> imagery throughout.
-    </p>
+    <h2 class="home-subtitle">
+      As <span class="automatic-result">{% if default_theme %}this reading has the higher combined score{% else %}the combined scores are tied and your device sets the appearance{% endif %},</span><span class="manual-result">you selected this reading,</span><span class="print-result">the print edition uses the light reading,</span> this site contains <button class="theme-word" type="button"><strong><span class="light-copy">light</span><span class="dark-copy">dark</span></strong></button> imagery throughout.
+    </h2>
+    <p class="combined-score">Speaking, typing, and expressivity each contribute one-third. The combined score is {{ dark_percent }}% for dark mode and {{ light_percent }}% for light mode.</p>
     <section class="speech-rating">
-      <h2 class="effort-summary">This screen has a speaking effort of <span class="light-copy">{{ light_speaking }}</span><span class="dark-copy">{{ dark_speaking }}</span> compared with the light mode of {{ light_speaking }}.</h2>
+      {{ comparison("a speaking effort", "speaking", "Lower") }}
       <div class="effort-explanation">
         <p>Difficulty ratio · <span class="light-copy">1.43</span><span class="dark-copy">1.40</span> points per syllable.</p>
         <p>
@@ -113,7 +119,7 @@
       </div>
     </section>
     <section class="typing-rating">
-      <h2 class="effort-summary">This screen has a typing effort of <span class="light-copy">{{ light_typing.score }}</span><span class="dark-copy">{{ dark_typing.score }}</span> compared with the light mode of {{ light_typing.score }}.</h2>
+      {{ comparison("a typing effort", "typing", "Lower") }}
       <div class="effort-explanation">
         <p><span class="light-copy">{{ light_typing.travel }} key-widths of finger travel and {{ light_typing.pauses }} repositioning pauses.</span><span class="dark-copy">{{ dark_typing.travel }} key-widths of finger travel and {{ dark_typing.pauses }} repositioning pauses.</span></p>
         <p>On a US QWERTY keyboard, the index fingers start on F and J and the middle fingers on D and K. The right index presses Space. The opposite middle finger holds Shift for capitals. The estimate includes periods.</p>
@@ -121,7 +127,7 @@
       </div>
     </section>
     <section class="expressivity-rating">
-      <h2 class="effort-summary">Expressivity score of <span class="light-copy">0</span><span class="dark-copy">1</span> out of 1</h2>
+      {{ comparison("an expressivity score", "expressivity", "Higher") }}
       <div class="effort-explanation">
         <p>One point marks a second meaning rooted in the author’s experience.</p>
         <p>

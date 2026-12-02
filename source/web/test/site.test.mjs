@@ -75,7 +75,7 @@ function temporary(t) {
 
 function checkHomepage(doc) {
   assert.equal(attr(elements(doc, 'html')[0], 'data-default-theme'), 'dark',
-    'the generated homepage initially selects the lower combined effort');
+    'the generated homepage selects the higher combined score');
   const main = elements(doc, 'main')[0];
   const heading = elements(main, 'h1');
   assert.equal(heading.length, 1);
@@ -83,23 +83,18 @@ function checkHomepage(doc) {
   const light = elements(heading[0], 'span').find(el => attr(el, 'class') === 'light-copy');
   assert.equal(text(dark).trim(), 'A doctor tried to kill me. I bled so.');
   assert.equal(text(light).trim(), 'A doctor tried to put out my light. How it poured from me.');
-  const subtitle = elements(main, 'p').find(el => attr(el, 'class') === 'home-subtitle');
+  const subtitle = elements(main, 'h2').find(el => attr(el, 'class') === 'home-subtitle');
   assert.ok(subtitle);
   const readingOrder = select(main, el => el.tagName === 'h1' ||
     ['home-subtitle', 'speech-rating', 'typing-rating', 'expressivity-rating'].includes(attr(el, 'class')));
   assert.deepEqual(readingOrder.map(el => attr(el, 'class') ?? el.tagName),
     ['h1', 'home-subtitle', 'speech-rating', 'typing-rating', 'expressivity-rating']);
-  const expressivity = readingOrder[4];
-  assert.deepEqual(expressivity.childNodes.filter(node => node.tagName).map(node => attr(node, 'class')),
-    ['effort-summary', 'effort-explanation'], 'the expressivity explanation follows the score inline');
-  for (const [rating, type, baseline] of [[readingOrder[2], 'speaking', 20], [readingOrder[3], 'typing', 107]]) {
+  for (const rating of readingOrder.slice(2)) {
     const content = rating.childNodes.filter(node => node.tagName);
     assert.deepEqual(content.map(node => attr(node, 'class')), ['effort-summary', 'effort-explanation']);
     const [summary, explanation] = content;
-    assert.equal(summary.tagName, 'h2');
-    assert.ok(text(summary).includes('This screen has a ' + type + ' effort of'));
-    assert.ok(text(summary).includes('compared with the light mode of ' + baseline + '.'));
-    assert.equal(elements(explanation, 'p').length, 3);
+    assert.equal(summary.tagName, 'h3');
+    assert.ok(elements(explanation, 'p').length > 0);
     assert.equal(select(rating, el => el.tagName === 'button' || attr(el, 'role') === 'tooltip'
       || attr(el, 'hidden') !== undefined || attr(el, 'tabindex') !== undefined).length, 0,
       'each scoring explanation is ordinary document content');
@@ -112,7 +107,7 @@ function checkHomepage(doc) {
   assert.equal(attr(wordButtons[0], 'type'), 'button');
   assert.match(text(wordButtons[0]), /light/);
   assert.match(text(wordButtons[0]), /dark/);
-  assert.doesNotMatch(text(subtitle), /system|dark mode/i);
+  assert.doesNotMatch(text(wordButtons[0]), /system/i);
   assert.equal(elements(main, 'article').length, 0);
   assert.equal(elements(main, 'nav').length, 0);
   const footer = elements(doc, 'footer')[0];

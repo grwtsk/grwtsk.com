@@ -18,7 +18,8 @@ Do not insert correspondence directly into HTML templates.
 
 - Edit `LIGHT_SYLLABLES` and `DARK_SYLLABLES` in the [generator](../src/main.rs) to change
   the statements. Mark syllables within a word with a middle dot, as in `doc·tor`. The generator
-  removes these marks from the displayed statement. Both subtitle variants are in [homepage.html](homepage.html).
+  removes these marks from the displayed statement. The imagery heading and the shared
+  analysis-heading template are in [homepage.html](homepage.html).
 - Edit [full-article.html](full-article.html) for an article's timestamp, status, sends, responses and body.
 - The return link lives in [article.html](article.html).
 - The shared footer in [layout.html](layout.html) contains the copyright and grwtsk/math link.
@@ -55,6 +56,12 @@ separately. These are model units. The duration of a pause depends on the typist
 [Scoring implementation](../src/typing.rs) · [ANSI keyboard geometry](https://github.com/qmk/qmk_firmware/blob/master/layouts/default/60_ansi/info.json)
 
 ## Semantic and security rules
+
+The homepage statement is the h1, the imagery heading is the h2, and each analysis has an h3.
+The comparison template reads both values from the same score table used by system default.
+For each effort measure, an edition earns the other edition’s score divided by the sum of the two.
+For expressivity it earns its own score divided by that sum. A pair of zeros earns half for each.
+The combined score averages these three shares. An exact tie follows the device appearance.
 
 Each page has one h1. Markdown section headings within an article begin at h2.
 Keep the main and footer landmarks. Preserve the article and

@@ -60,22 +60,48 @@ async function inspect(page) {
 async function verifyHomepageReading(page, dark) {
   const main = page.getByRole('main');
   const heading = main.getByRole('heading', { level: 1 });
-  const notice = 'This site contains ' + (dark ? 'dark' : 'light') + ' imagery throughout.';
+  const mode = dark ? 'dark' : 'light';
+  const otherMode = dark ? 'light' : 'dark';
   const original = 'A doctor tried to kill me. I bled so.';
   const violentWords = /\b(kill|bled)\b/i;
   const visibleHeading = (await heading.innerText()).replace(/\s+/g, ' ').trim();
   const accessible = await main.ariaSnapshot();
-  const subtitle = main.locator('.home-subtitle');
+  const subtitle = main.getByRole('heading', { level: 2 });
   assert.ok(await subtitle.locator('.theme-word span:visible').evaluate(el => Number(getComputedStyle(el).fontWeight) >= 700),
     'the clickable light or dark word is bold');
-  assert.equal((await subtitle.innerText()).replace(/\s+/g, ' ').trim(), notice);
-  assert.match(accessible, /This site contains/);
+  const reason = await page.evaluate(() => {
+    if (matchMedia('print').matches) return 'the print edition uses the light reading';
+    if (document.documentElement.hasAttribute('data-theme')) return 'you selected this reading';
+    return 'this reading has the higher combined score';
+  });
+  const notice = (await subtitle.innerText()).replace(/\s+/g, ' ').trim();
+  assert.equal(notice, 'As ' + reason + ', this site contains ' + mode + ' imagery throughout.');
+  assert.ok(await main.getByRole('heading', { level: 2, name: notice, exact: true }).isVisible());
+  assert.ok(await subtitle.getByRole('button', { name: mode, exact: true }).isVisible());
+  assert.match(accessible, /this site contains/);
   assert.match(accessible, /imagery throughout\./);
-  for (const [type, score, baseline] of [['speaking', dark ? 14 : 20, 20], ['typing', dark ? 63 : 107, 107]]) {
-    const comparison = 'This screen has a ' + type + ' effort of ' + score + ' compared with the light mode of ' + baseline + '.';
-    const summary = main.getByRole('heading', { name: comparison, level: 2, exact: true });
-    assert.equal((await summary.innerText()).replace(/\s+/g, ' ').trim(), comparison);
-    assert.ok(accessible.includes(comparison), 'the accessible comparison matches the visible one');
+
+  const combined = main.locator('.combined-score');
+  const combinedText = await combined.innerText();
+  for (const part of ['each contribute one-third', '73.9% for dark mode', '26.1% for light mode']) {
+    assert.ok(combinedText.includes(part) && accessible.includes(part), 'combined explanation includes ' + part);
+  }
+
+  const summaries = [
+    ['a speaking effort', 20, 14, 'Lower'],
+    ['a typing effort', 107, 63, 'Lower'],
+    ['an expressivity score', 0, 1, 'Higher']
+  ];
+  const comparisons = summaries.map(([metric, lightValue, darkValue, direction]) => {
+    const current = dark ? darkValue : lightValue;
+    const opposite = dark ? lightValue : darkValue;
+    return 'This screen has ' + metric + ' of ' + current + ' compared with ' + opposite +
+      ' in ' + otherMode + ' mode. ' + direction + ' is better.';
+  });
+  const headings = main.getByRole('heading', { level: 3 });
+  assert.deepEqual((await headings.allInnerTexts()).map(s => s.replace(/\s+/g, ' ').trim()), comparisons);
+  for (const name of comparisons) {
+    assert.ok(await main.getByRole('heading', { level: 3, name, exact: true }).isVisible());
   }
   const speaking = main.locator('.speech-rating .effort-explanation');
   const typing = main.locator('.typing-rating .effort-explanation');
@@ -83,8 +109,6 @@ async function verifyHomepageReading(page, dark) {
   const speechMethod = await speaking.innerText();
   const typingMethod = await typing.innerText();
   const expressivity = main.locator('.expressivity-rating');
-  const expressivityScore = 'Expressivity score of ' + (dark ? 1 : 0) + ' out of 1';
-  assert.ok(await expressivity.getByRole('heading', { level: 2, name: expressivityScore, exact: true }).isVisible());
   const interpretation = expressivity.locator('.effort-explanation');
   const visibleReading = await interpretation.innerText();
   const accessibleReading = await interpretation.ariaSnapshot();
@@ -177,7 +201,7 @@ async function verifyEffortLayout(page, minSize) {
       });
       return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
     }
-    const elements = main.querySelectorAll('.effort-summary, .effort-explanation p');
+    const elements = main.querySelectorAll('.home-subtitle, .combined-score, .effort-summary, .effort-explanation p');
     return Array.from(elements, element => {
       const box = element.getBoundingClientRect();
       const css = getComputedStyle(element);
@@ -233,8 +257,8 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   const verify = (dark, state) => verifyAppearance(page, spriteUrl, dark, config.name + ' ' + state);
   const activate = control => config.width <= 560 ? control.tap() : control.click();
   assert.equal(await word.count(), 1, 'the theme word is a button in the disclaimer');
-  await verify(true, 'lower-effort default on first visit');
-  assert.match(await word.getAttribute('aria-label'), /dark appearance.*system default/i);
+  await verify(true, 'higher-scoring default on first visit');
+  assert.match(await word.getAttribute('aria-description'), /dark appearance.*system default/i);
   if (config.dark) await page.screenshot({ path: join(output, config.name + '-home.png') });
   await page.emulateMedia({ colorScheme: 'dark' });
   await activate(word);
@@ -255,10 +279,10 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   await verify(true, 'saved dark after print');
 
   await word.press('Space');
-  await verify(true, 'back to lower effort on light system');
-  assert.match(await word.getAttribute('aria-label'), /dark appearance.*system default/i);
+  await verify(true, 'back to the higher combined score on light system');
+  assert.match(await word.getAttribute('aria-description'), /dark appearance.*system default/i);
   await page.emulateMedia({ colorScheme: 'dark' });
-  await verify(true, 'lower effort after OS appearance changes');
+  await verify(true, 'higher combined score after OS appearance changes');
   // Reverse which control advances each step so both controls exercise all three choices.
   await logo.press('Enter');
   await verifyHomepageReading(page, false);
@@ -272,7 +296,7 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   await page.mouse.move(0, 0);
   await page.reload();
   await page.emulateMedia({ colorScheme: config.dark ? 'dark' : 'light' });
-  await verify(true, 'lower-effort default after reload');
+  await verify(true, 'higher-scoring default after reload');
 }
 async function validateHomepage(page, home, config) {
   assert.equal(home.titleCount, 1);
@@ -380,7 +404,7 @@ try {
     await scriptless.goto(origin + '/');
     await verifyHomepageReading(scriptless, true);
     assert.equal(await scriptless.locator('body').evaluate(el => getComputedStyle(el).backgroundColor),
-      'rgb(21, 21, 21)', 'the lower-effort palette renders without JavaScript');
+      'rgb(21, 21, 21)', 'the higher-scoring palette renders without JavaScript');
   }
   await scriptless.close();
   for (const config of [
