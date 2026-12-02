@@ -130,16 +130,21 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   const tip = page.getByRole('tooltip');
   const verify = (dark, state) => verifyAppearance(page, spriteUrl, dark, config.name + ' ' + state);
   const activate = control => config.width <= 560 ? control.tap() : control.click();
+  const rating = page.locator('details.speech-rating');
+  const summary = rating.locator('summary');
+  const visibleParagraphs = () => rating.locator('p').evaluateAll(paragraphs =>
+    paragraphs.map(paragraph => paragraph.checkVisibility({ visibilityProperty: true })));
   assert.equal(await word.count(), 1, 'the theme word is a button in the disclaimer');
   await verify(config.dark, 'initial system setting');
+  assert.deepEqual(await visibleParagraphs(), [true, true], 'both paragraphs are visible on arrival');
   await page.emulateMedia({ colorScheme: 'dark' });
   await verify(true, 'system dark');
   assert.equal((await word.innerText()).trim(), 'dark');
 
-  const rating = page.locator('details.speech-rating');
-  const summary = rating.locator('summary');
   await summary.press('Enter');
-  assert.equal(await rating.evaluate(details => details.open), true, 'the method opens from the keyboard');
+  assert.deepEqual(await visibleParagraphs(), [false, false], 'the keyboard can collapse the method');
+  await summary.press('Enter');
+  assert.deepEqual(await visibleParagraphs(), [true, true], 'the keyboard can reopen the method');
   const darkMethod = await rating.innerText();
   assert.match(darkMethod, /10 syllables/);
   assert.match(darkMethod, /2 (?:consonant )?clusters/);
@@ -156,6 +161,7 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   assert.equal(await rating.evaluate(details => details.open), false);
   await page.reload();
   await verify(false, 'saved light on dark system');
+  assert.deepEqual(await visibleParagraphs(), [true, true], 'refresh expands the previously closed light rating');
 
   await page.emulateMedia({ colorScheme: 'light' });
   await activate(logo);
@@ -163,8 +169,12 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   await verifyHomepageReading(page, true);
   await page.reload();
   await verify(true, 'saved dark on light system');
+  assert.deepEqual(await visibleParagraphs(), [true, true], 'the dark rating also loads fully expanded');
+  await summary.press('Enter');
+  assert.deepEqual(await visibleParagraphs(), [false, false]);
   await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
   await verify(false, 'printed light edition under explicit dark');
+  assert.deepEqual(await visibleParagraphs(), [true, true], 'print includes both paragraphs even after collapse');
   await page.emulateMedia({ media: 'screen', colorScheme: 'light' });
   await verify(true, 'saved dark after print');
 

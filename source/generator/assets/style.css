@@ -134,6 +134,8 @@
   .homepage main { display: block; overflow: visible; padding: 0; }
   .homepage footer { margin-top: 2rem; padding-inline: 0; box-shadow: none; }
   .theme-word { text-decoration: none; }
+  .speech-rating::details-content { content-visibility: visible; }
+  .speech-rating summary { display: block; }
   .footer-logo { print-color-adjust: exact; }
   .logo-tooltip { display: none; }
 }

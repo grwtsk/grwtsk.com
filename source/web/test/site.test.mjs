@@ -89,6 +89,7 @@ function checkHomepage(doc) {
     ['home-subtitle', 'h1', 'speech-rating'], 'the DOM reading order matches the page');
   const rating = readingOrder[2];
   assert.equal(rating.tagName, 'details');
+  assert.notEqual(attr(rating, 'open'), undefined, 'the generated HTML opens the entire rating by default');
   const summary = elements(rating, 'summary');
   assert.equal(summary.length, 1);
   const scores = elements(summary[0], 'span').map(el => [attr(el, 'class'), text(el).trim()]);
