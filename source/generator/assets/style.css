@@ -32,8 +32,18 @@
   color: var(--muted);
 }
 .home-subtitle { margin: 1rem 0 0; }
-.speech-rating, .typing-rating { position: relative; width: fit-content; max-width: 100%; margin: .5rem 0 0; }
-.theme-word, .effort-comparison {
+.speech-rating, .typing-rating {
+  max-width: 68ch;
+  margin-block-start: 1.5rem;
+}
+.effort-summary {
+  margin: 0;
+  color: var(--ink);
+  font: inherit;
+  font-weight: bold;
+}
+.effort-explanation p { margin: .5em 0 0; }
+.theme-word {
   padding: 0;
   border: 0;
   background: transparent;
@@ -44,7 +54,7 @@
   text-underline-offset: .15em;
   cursor: pointer;
 }
-.theme-word:focus-visible, .effort-comparison:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.theme-word:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .light-copy { display: var(--light-copy-display, inline); }
 .dark-copy { display: var(--dark-copy-display, none); }
 @media screen {
@@ -102,7 +112,7 @@
   cursor: pointer;
 }
 .footer-logo:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
-.logo-tooltip, .effort-tooltip {
+.logo-tooltip {
   position: absolute;
   bottom: 100%;
   left: 0;
@@ -113,15 +123,10 @@
   border-radius: 4px;
   background: var(--paper);
   color: var(--ink);
-}
-.logo-tooltip {
   width: max-content;
   max-width: min(22rem, calc(100vw - 48px));
   max-height: calc(100dvh - 6rem);
 }
-.effort-tooltip { width: min(34rem, calc(100vw - 48px)); max-height: 50dvh; }
-.effort-tooltip p { margin: 0; }
-.effort-tooltip p + p { margin-top: .5rem; }
 .logo-tooltip dl, .logo-tooltip dd { margin: 0; }
 .logo-tooltip dt { font-weight: 600; }
 .logo-tooltip dd + dt { margin-top: .5em; }
@@ -138,9 +143,8 @@
   .homepage { display: block; height: auto; }
   .homepage main { display: block; overflow: visible; padding: 0; }
   .homepage footer { margin-top: 2rem; padding-inline: 0; box-shadow: none; }
-  .theme-word, .effort-comparison { text-decoration: none; }
-  .speech-rating, .typing-rating { width: auto; }
-  .effort-tooltip { display: block; position: static; width: auto; max-height: none; overflow: visible; margin-top: .5rem; padding: 0; border: 0; }
+  .theme-word { text-decoration: none; }
+  .effort-summary { break-after: avoid; }
   .footer-logo { print-color-adjust: exact; }
   .logo-tooltip { display: none; }
 }

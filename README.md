@@ -49,7 +49,7 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
   displays the original wording. The sentence below the imagery notice
   compares the current speaking effort with the light edition. A second
   sentence compares typing effort using the index and middle fingers of both
-  hands. Hover, focus or tap either sentence for its scoring explanation.
+  hands. Each comparison has its scoring explanation directly beneath it.
 - The homepage follows the system appearance on the first visit. Click the
   subtitle’s “light” or “dark” word or the half-inch footer logo to cycle
   through light, dark and system. The site remembers the choice. The word

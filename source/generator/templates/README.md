@@ -48,7 +48,7 @@ For capitals the opposite middle finger presses Shift.
 
 Each finger stays at the last key it pressed. The score adds the total straight-line
 travel in key-widths to one repositioning pause per syllable, including the first,
-then rounds to the nearest whole point. The tooltip lists travel and pauses
+then rounds to the nearest whole point. The text below the typing score lists travel and pauses
 separately. These are model units. The duration of a pause depends on the typist.
 [Scoring implementation](../src/typing.rs) · [ANSI keyboard geometry](https://github.com/qmk/qmk_firmware/blob/master/layouts/default/60_ansi/info.json)
 

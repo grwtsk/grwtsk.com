@@ -73,10 +73,32 @@ async function verifyHomepageReading(page, dark) {
   assert.match(accessible, /imagery throughout\./);
   for (const [type, score, baseline] of [['speaking', dark ? 14 : 20, 20], ['typing', dark ? 63 : 107, 107]]) {
     const comparison = 'This screen has a ' + type + ' effort of ' + score + ' compared with the light mode of ' + baseline + '.';
-    const trigger = main.getByRole('button', { name: comparison, exact: true });
-    assert.equal((await trigger.innerText()).replace(/\s+/g, ' ').trim(), comparison);
-    assert.ok(accessible.includes(comparison), 'the spoken comparison matches the visible one');
+    const summary = main.getByRole('heading', { name: comparison, level: 2, exact: true });
+    assert.equal((await summary.innerText()).replace(/\s+/g, ' ').trim(), comparison);
+    assert.ok(accessible.includes(comparison), 'the accessible comparison matches the visible one');
   }
+  const speaking = main.locator('.speech-rating .effort-explanation');
+  const typing = main.locator('.typing-rating .effort-explanation');
+  assert.ok(await speaking.isVisible() && await typing.isVisible(), 'both explanations are always present');
+  const speechMethod = await speaking.innerText();
+  const typingMethod = await typing.innerText();
+  const speechRatio = (dark ? '1.40' : '1.43') + ' points per syllable';
+  const syllables = dark ? 10 : 14;
+  const placementChanges = dark ? 2 : 4;
+  const travel = (dark ? '53.0' : '93.3') + ' key-widths of finger travel';
+  const pauses = syllables + ' repositioning pauses';
+  assert.ok(speechMethod.includes(speechRatio) && speechMethod.includes(syllables + ' syllables'));
+  assert.match(speechMethod, /2 (?:consonant )?clusters/);
+  assert.ok(speechMethod.includes(placementChanges + ' changes in consonant placement'));
+  assert.ok(typingMethod.includes(travel) && typingMethod.includes(pauses));
+  assert.match(typingMethod, /QWERTY/i);
+  assert.match(typingMethod, /index/i);
+  assert.match(typingMethod, /middle/i);
+  for (const phrase of [speechRatio, travel, pauses]) {
+    assert.ok(accessible.includes(phrase), 'screen readers have immediate access to ' + phrase);
+  }
+  const inactivePauses = (dark ? 14 : 10) + ' repositioning pauses';
+  assert.ok(!typingMethod.includes(inactivePauses) && !accessible.includes(inactivePauses));
   if (dark) {
     assert.equal(visibleHeading, original);
     assert.equal(await main.getByRole('heading', { name: original, exact: true }).count(), 1);
@@ -121,12 +143,57 @@ async function verifyLogoHalo(page, spriteUrl, darkPage, label) {
     near(samples.actual[i], samples.expected[i], label + ' ' + part + ' with a 13% halo', 2);
   }
 }
+async function verifyEffortLayout(page, minSize) {
+  const amounts = await page.getByRole('main').evaluate(main => {
+    const canvas = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+    function luminance(colors) {
+      canvas.fillStyle = '#fff';
+      canvas.fillRect(0, 0, 1, 1);
+      for (const color of colors) {
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+      }
+      const channels = Array.from(canvas.getImageData(0, 0, 1, 1).data).map(byte => {
+        const value = byte / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
+    }
+    const elements = main.querySelectorAll('.effort-summary, .effort-explanation p');
+    return Array.from(elements, element => {
+      const box = element.getBoundingClientRect();
+      const css = getComputedStyle(element);
+      const backgrounds = [];
+      for (let node = element; node; node = node.parentElement) {
+        backgrounds.unshift(getComputedStyle(node).backgroundColor);
+      }
+      const paper = luminance(backgrounds);
+      const ink = luminance([...backgrounds, css.color]);
+      return {
+        top: box.top, bottom: box.bottom, left: box.left, right: box.right,
+        size: parseFloat(css.fontSize), contrast: (Math.max(paper, ink) + .05) / (Math.min(paper, ink) + .05)
+      };
+    });
+  });
+  const viewport = page.viewportSize().width;
+  let previousBottom = -Infinity;
+  for (const amount of amounts) {
+    assert.ok(amount.size >= minSize, 'score and explanation text must be at least ' + minSize + 'px');
+    assert.ok(amount.contrast >= 4.5, 'score and explanation text contrast was ' + amount.contrast);
+    assert.ok(amount.left >= -1 && amount.right <= viewport + 1, 'the analysis fits horizontally');
+    assert.ok(amount.top >= previousBottom - 1 && amount.bottom > amount.top, 'analysis text follows reading order without overlap');
+    previousBottom = amount.bottom;
+  }
+  assert.ok(await page.getByRole('main').evaluate(main => main.scrollWidth <= main.clientWidth + 1),
+    'main content reflows without horizontal scrolling');
+}
 async function verifyAppearance(page, spriteUrl, dark, label) {
   const paper = await page.locator('body').evaluate(body => getComputedStyle(body).backgroundColor);
   const footerPaper = await page.locator('footer').evaluate(footer => getComputedStyle(footer).backgroundColor);
   assert.equal(footerPaper, paper, label + ' footer follows the page palette');
   assert.equal(paper, dark ? 'rgb(21, 21, 21)' : 'rgb(255, 255, 255)', label + ' page background');
   await verifyHomepageReading(page, dark);
+  await verifyEffortLayout(page, 16);
   await verifyLogoHalo(page, spriteUrl, dark, label);
 }
 async function verifyThemeCycle(page, spriteUrl, config) {
@@ -135,84 +202,16 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   const tip = page.locator('#analytics-tip');
   const verify = (dark, state) => verifyAppearance(page, spriteUrl, dark, config.name + ' ' + state);
   const activate = control => config.width <= 560 ? control.tap() : control.click();
-  const comparison = page.locator('.speech-rating .effort-comparison');
-  const panel = page.locator('#effort-tip');
-  const typingButton = page.locator('.typing-rating .effort-comparison');
-  const typingPanel = page.locator('#typing-tip');
   assert.equal(await word.count(), 1, 'the theme word is a button in the disclaimer');
   await verify(config.dark, 'initial system setting');
-  assert.ok(await panel.isHidden(), 'scoring details are hidden on arrival');
-  assert.ok(await typingPanel.isHidden(), 'typing details are hidden on arrival');
-  assert.equal(await comparison.getAttribute('aria-describedby'), null);
   await page.emulateMedia({ colorScheme: 'dark' });
   await verify(true, 'system dark');
   assert.equal((await word.innerText()).trim(), 'dark');
 
-  await comparison.focus();
-  assert.ok(await panel.isVisible(), 'keyboard focus reveals the scoring details');
-  assert.equal(await comparison.getAttribute('aria-describedby'), await panel.getAttribute('id'));
-  const darkMethod = await panel.innerText();
-  assert.match(darkMethod, /1\.40 points per syllable/);
-  assert.match(darkMethod, /10 syllables/);
-  assert.match(darkMethod, /2 (?:consonant )?clusters/);
-  assert.match(darkMethod, /2 changes in consonant placement/);
-
-  await page.keyboard.press('Escape');
-  assert.ok(await panel.isHidden(), 'Escape dismisses the scoring details');
-  assert.equal(await comparison.getAttribute('aria-describedby'), null);
-  await typingButton.focus();
-  assert.match(await typingPanel.innerText(), /53\.0 key-widths of finger travel/);
-  assert.match(await typingPanel.innerText(), /10 repositioning pauses/);
-  assert.equal(await typingButton.getAttribute('aria-describedby'), await typingPanel.getAttribute('id'));
-  assert.ok(await panel.isHidden(), 'the typing control opens its own explanation');
-  await typingButton.press('Escape');
-  assert.ok(await typingPanel.isHidden());
-  assert.equal(await typingButton.getAttribute('aria-describedby'), null);
   await activate(word);
   await verify(false, 'explicit light on dark system');
-  await activate(comparison);
-  assert.ok(await panel.isVisible(), 'activating the comparison shows its explanation');
-  const tooltipBounds = await panel.boundingBox();
-  const mainBounds = await page.getByRole('main').boundingBox();
-  assert.ok(tooltipBounds.x >= mainBounds.x && tooltipBounds.y >= mainBounds.y &&
-    tooltipBounds.x + tooltipBounds.width <= mainBounds.x + mainBounds.width + 1 &&
-    tooltipBounds.y + tooltipBounds.height <= mainBounds.y + mainBounds.height + 1,
-    'the scoring explanation fits in the visible reading area');
-  const lightMethod = await panel.innerText();
-  assert.match(lightMethod, /1\.43 points per syllable/);
-  assert.match(lightMethod, /14 syllables/);
-  assert.match(lightMethod, /2 (?:consonant )?clusters/);
-  assert.match(lightMethod, /4 changes in consonant placement/);
-  assert.doesNotMatch(lightMethod, /10 syllables/, 'the other edition’s breakdown stays hidden');
-  assert.doesNotMatch(await panel.ariaSnapshot(), /\b(kill|bled)\b|10 syllables/);
-  if (config.width <= 560) {
-    await page.locator('main').tap({ position: { x: 2, y: 2 } });
-  } else {
-    await comparison.press('Escape');
-    await word.focus();
-    await page.mouse.move(0, 0);
-    await comparison.hover();
-    assert.ok(await panel.isVisible(), 'hover reveals the scoring explanation');
-    await panel.hover();
-    assert.ok(await panel.isVisible(), 'the mouse can move onto the scoring explanation');
-    await page.mouse.move(0, 0);
-  }
-  assert.ok(await panel.isHidden(), 'leaving or tapping outside dismisses the explanation');
-  if (config.width <= 560) await typingButton.tap();
-  else await typingButton.hover();
-  assert.ok(await typingPanel.isVisible());
-  const lightTyping = await typingPanel.innerText();
-  assert.match(lightTyping, /93\.3 key-widths of finger travel/);
-  assert.match(lightTyping, /14 repositioning pauses/);
-  assert.match(lightTyping, /QWERTY/i);
-  assert.match(lightTyping, /index/i);
-  assert.match(lightTyping, /middle/i);
-  assert.doesNotMatch(lightTyping, /10 repositioning pauses|53\.0 key-widths/);
-  await page.keyboard.press('Escape');
-  assert.ok(await typingPanel.isHidden());
   await page.reload();
   await verify(false, 'saved light on dark system');
-  assert.ok(await panel.isHidden(), 'refresh closes the scoring details');
 
   await page.emulateMedia({ colorScheme: 'light' });
   await activate(logo);
@@ -222,10 +221,6 @@ async function verifyThemeCycle(page, spriteUrl, config) {
   await verify(true, 'saved dark on light system');
   await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
   await verify(false, 'printed light edition under explicit dark');
-  assert.ok(await panel.isVisible(), 'print includes the scoring explanation');
-  assert.match(await panel.innerText(), /1\.43 points per syllable/);
-  assert.ok(await typingPanel.isVisible(), 'print includes the typing explanation');
-  assert.match(await typingPanel.innerText(), /14 repositioning pauses/);
   await page.emulateMedia({ media: 'screen', colorScheme: 'light' });
   await verify(true, 'saved dark after print');
 
@@ -337,13 +332,13 @@ async function validateHomepage(page, home, config) {
   await page.evaluate(() => {
     const heading = document.querySelector('main h1');
     for (let i = 0; i < 10; i++) heading.append(document.createElement('br'), 'More text');
-    document.querySelector('.typing-rating').scrollIntoView({ block: 'end' });
+    document.querySelector('.typing-rating .effort-explanation p:last-child').scrollIntoView({ block: 'end' });
   });
   const scrolled = await inspect(page);
   near(scrolled.logo.y, home.logo.y, 'logo remains anchored while scrolling');
   near(scrolled.footer.y, home.footer.y, 'footer remains anchored while scrolling');
-  assert.ok(scrolled.typing.y >= -1 && scrolled.typing.bottom <= scrolled.footer.y + 1,
-    'the final rating can scroll fully into view above the footer');
+  assert.ok(scrolled.typing.bottom > 0 && scrolled.typing.bottom <= scrolled.footer.y + 1,
+    'the last line of the final explanation is reachable above the footer');
   await page.locator('.home-subtitle').scrollIntoViewIfNeeded();
   const disclaimer = await page.locator('.home-subtitle').boundingBox();
   assert.ok(disclaimer.y >= -1 && disclaimer.y + disclaimer.height <= home.footer.y + 1,
@@ -389,6 +384,18 @@ try {
     const home = await inspect(page);
     await page.screenshot({ path: join(output, config.name + '-home.png') });
     await validateHomepage(page, home, config);
+    if (config.width === 320) {
+      const session = await page.context().newCDPSession(page);
+      await session.send('Page.setFontSizes', { fontSizes: { standard: home.defaultSize * 2 } });
+      await page.reload();
+      near((await inspect(page)).defaultSize, home.defaultSize * 2, '200% browser default text size');
+      await verifyEffortLayout(page, 32);
+      await page.locator('.typing-rating .effort-explanation p:last-child').evaluate(p => p.scrollIntoView({ block: 'end' }));
+      const enlarged = await inspect(page);
+      assert.ok(enlarged.typing.bottom > 0 && enlarged.typing.bottom <= enlarged.footer.y + 1,
+        'at double text size the last line can still scroll above the footer');
+      await session.detach();
+    }
     assert.deepEqual(errors, []);
     await page.close();
     console.log('Verified homepage layout: ' + config.name);

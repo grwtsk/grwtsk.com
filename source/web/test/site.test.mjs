@@ -88,20 +88,16 @@ function checkHomepage(doc) {
   assert.deepEqual(readingOrder.map(el => attr(el, 'class') ?? el.tagName),
     ['h1', 'home-subtitle', 'speech-rating', 'typing-rating'], 'speech and typing effort follow the mode');
   for (const [rating, type, baseline] of [[readingOrder[2], 'speaking', 20], [readingOrder[3], 'typing', 107]]) {
-    const buttons = elements(rating, 'button');
-    assert.equal(buttons.length, 1);
-    const button = buttons[0];
-    assert.equal(attr(button, 'type'), 'button');
-    assert.ok(text(button).includes('This screen has a ' + type + ' effort of'));
-    assert.ok(text(button).includes('compared with the light mode of ' + baseline + '.'));
-    assert.doesNotMatch(text(button), /difficulty ratio|finger travel|repositioning pauses/i);
-    const explanations = select(rating, el => attr(el, 'role') === 'tooltip');
-    assert.equal(explanations.length, 1);
-    const panel = explanations[0];
-    assert.equal(attr(button, 'aria-controls'), attr(panel, 'id'));
-    assert.equal(attr(button, 'aria-describedby'), undefined);
-    assert.notEqual(attr(panel, 'hidden'), undefined);
-    assert.deepEqual(elements(panel, 'button'), [], 'the effort tooltip contains only information');
+    const content = rating.childNodes.filter(node => node.tagName);
+    assert.deepEqual(content.map(node => attr(node, 'class')), ['effort-summary', 'effort-explanation']);
+    const [summary, explanation] = content;
+    assert.equal(summary.tagName, 'h2');
+    assert.ok(text(summary).includes('This screen has a ' + type + ' effort of'));
+    assert.ok(text(summary).includes('compared with the light mode of ' + baseline + '.'));
+    assert.equal(elements(explanation, 'p').length, 3);
+    assert.equal(select(rating, el => el.tagName === 'button' || attr(el, 'role') === 'tooltip'
+      || attr(el, 'hidden') !== undefined || attr(el, 'tabindex') !== undefined).length, 0,
+      'each scoring explanation is ordinary document content');
   }
   assert.match(text(readingOrder[2]), /Difficulty ratio/i);
   assert.match(text(readingOrder[3]), /key-widths of finger travel/i);
