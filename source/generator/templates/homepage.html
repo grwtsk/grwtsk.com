@@ -1,16 +1,99 @@
 {% extends "layout.html" %}
+{% block appearance %}
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const storageKey = 'grwtsk-theme';
+      const nextMode = { system: 'light', light: 'dark', dark: 'system' };
+
+      function applyMode(value) {
+        if (value === 'light' || value === 'dark') root.dataset.theme = value;
+        else delete root.dataset.theme;
+      }
+
+      // Restore the preference before the stylesheet paints the homepage.
+      try { applyMode(localStorage.getItem(storageKey)); } catch {}
+
+      document.addEventListener('DOMContentLoaded', () => {
+        const system = window.matchMedia('(prefers-color-scheme: dark)');
+        const word = document.querySelector('.theme-word');
+        const control = document.querySelector('.logo-control');
+        const logo = control.querySelector('button');
+        const tip = document.getElementById('analytics-tip');
+        let pinned = false;
+
+        function updateLabels() {
+          const mode = root.dataset.theme || 'system';
+          const appearance = root.dataset.theme || (system.matches ? 'dark' : 'light');
+          const current = mode === 'system' ? 'system default' : mode;
+          const next = nextMode[mode] === 'system' ? 'system default' : nextMode[mode];
+          const action = 'Switch to ' + next;
+          const label = appearance + ' appearance. Current preference is ' + current + '. ' + action;
+          word.setAttribute('aria-label', label);
+          word.title = action;
+          logo.setAttribute('aria-label', label + '. Site analytics');
+        }
+
+        function cycleMode() {
+          const next = nextMode[root.dataset.theme || 'system'];
+          applyMode(next);
+          updateLabels();
+          try {
+            if (next === 'system') localStorage.removeItem(storageKey);
+            else localStorage.setItem(storageKey, next);
+          } catch {}
+        }
+
+        function show(visible) {
+          tip.hidden = !visible;
+          logo.setAttribute('aria-expanded', String(visible));
+          if (!visible) pinned = false;
+        }
+
+        updateLabels();
+        system.addEventListener('change', updateLabels);
+        window.addEventListener('storage', event => {
+          if (event.key === storageKey || event.key === null) {
+            applyMode(event.newValue);
+            updateLabels();
+          }
+        });
+        word.addEventListener('click', cycleMode);
+        logo.addEventListener('click', () => {
+          cycleMode();
+          pinned = !pinned;
+          show(pinned);
+        });
+        control.addEventListener('pointerenter', event => {
+          if (event.pointerType === 'mouse') show(true);
+        });
+        control.addEventListener('pointerleave', () => {
+          if (!pinned && !logo.matches(':focus-visible')) show(false);
+        });
+        logo.addEventListener('focus', () => show(true));
+        logo.addEventListener('blur', () => show(false));
+        document.addEventListener('pointerdown', event => {
+          if (!control.contains(event.target)) show(false);
+        });
+        document.addEventListener('keydown', event => {
+          if (event.key === 'Escape') show(false);
+        });
+      });
+    })();
+  </script>
+{% endblock %}
 {% block content %}
   <hgroup>
     <h1>
       <span class="light-copy">A doctor tried to put out my light. How it poured from me.</span>
       <span class="dark-copy">{{ home_words }}</span>
     </h1>
-    <p class="home-subtitle">This site contains <span class="light-copy">light</span><span class="dark-copy">dark</span> imagery throughout.</p>
+    <p class="home-subtitle">This site contains <button class="theme-word" type="button"><span class="light-copy">light</span><span class="dark-copy">dark</span></button> imagery throughout.</p>
   </hgroup>
 {% endblock %}
 {% block footer_mark %}
   <div class="logo-control">
-    <button class="footer-logo" type="button" aria-label="Site analytics" aria-describedby="analytics-tip" aria-expanded="false"></button>
+    <button class="footer-logo" type="button" aria-label="Change appearance and show site analytics" aria-describedby="analytics-tip" aria-expanded="false"></button>
     <div class="logo-tooltip" role="tooltip" id="analytics-tip" hidden>
       <dl>
         <dt>Tracking</dt>
@@ -20,37 +103,4 @@
       </dl>
     </div>
   </div>
-  <script>
-    (() => {
-      const control = document.querySelector('.logo-control');
-      const button = control.querySelector('button');
-      const tip = document.getElementById('analytics-tip');
-      let pinned = false;
-
-      function show(visible) {
-        tip.hidden = !visible;
-        button.setAttribute('aria-expanded', String(visible));
-        if (!visible) pinned = false;
-      }
-
-      control.addEventListener('pointerenter', event => {
-        if (event.pointerType === 'mouse') show(true);
-      });
-      control.addEventListener('pointerleave', () => {
-        if (!pinned && !button.matches(':focus-visible')) show(false);
-      });
-      button.addEventListener('focus', () => show(true));
-      button.addEventListener('blur', () => show(false));
-      button.addEventListener('click', () => {
-        pinned = !pinned;
-        show(pinned);
-      });
-      document.addEventListener('pointerdown', event => {
-        if (!control.contains(event.target)) show(false);
-      });
-      document.addEventListener('keydown', event => {
-        if (event.key === 'Escape') show(false);
-      });
-    })();
-  </script>
 {% endblock %}

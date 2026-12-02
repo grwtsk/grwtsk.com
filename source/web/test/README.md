@@ -75,7 +75,7 @@ evidence that the public host has deployed the build.
 
 The HTML5/HTTP suite requires exactly one analytics bootstrap, the approved
 asynchronous GTM container loader and the inert JSON-LD block in each
-generated page. The homepage adds one tooltip script. The test hashes both inline scripts
+generated page. The homepage adds one script for appearance and the analytics tooltip. The test hashes both inline scripts
 and verifies that the server CSP authorizes their exact text.
 Chromium tests intercept the Google loader with a deterministic local stub,
 check that dataLayer was initialized first and check CSP violations. No

@@ -4,7 +4,7 @@
    even when the statement wraps across several lines. */
 .homepage {
   --footer-gutter: 24px;
-  --footer-shadow: color(srgb 0 0 0 / .87%);
+  --footer-shadow: light-dark(color(srgb 0 0 0 / .87%), color(srgb 1 1 1 / .87%));
   height: 100vh;
   height: 100dvh;
   display: grid;
@@ -32,10 +32,34 @@
   line-height: 1.5;
   color: var(--muted);
 }
-.dark-copy { display: none; }
+.theme-word {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: .15em;
+  cursor: pointer;
+}
+.theme-word:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.light-copy { display: var(--light-copy-display, inline); }
+.dark-copy { display: var(--dark-copy-display, none); }
+@media screen {
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --light-copy-display: none;
+    --dark-copy-display: inline;
+    --logo-frame: left;
+  }
+}
 @media screen and (prefers-color-scheme: dark) {
-  .light-copy { display: none; }
-  .dark-copy { display: inline; }
+  :root:not([data-theme]) {
+    --light-copy-display: none;
+    --dark-copy-display: inline;
+    --logo-frame: left;
+  }
 }
 .homepage footer {
   width: 100%;
@@ -72,7 +96,7 @@
   height: .5in;
   padding: 0;
   border: 0;
-  background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") right center / 200% auto no-repeat;
+  background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") var(--logo-frame, right) center / 200% auto no-repeat;
   cursor: pointer;
 }
 .footer-logo:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
@@ -93,10 +117,6 @@
 .logo-tooltip dl, .logo-tooltip dd { margin: 0; }
 .logo-tooltip dt { font-weight: 600; }
 .logo-tooltip dd + dt { margin-top: .5em; }
-@media screen and (prefers-color-scheme: dark) {
-  .homepage { --footer-shadow: color(srgb 1 1 1 / .87%); }
-  .footer-logo { background-position: left center; }
-}
 @media (max-width: 560px) {
   .homepage { --footer-gutter: 20px; }
   .homepage main { padding-inline: 20px; }
@@ -110,6 +130,7 @@
   .homepage { display: block; height: auto; }
   .homepage main { display: block; overflow: visible; padding: 0; }
   .homepage footer { margin-top: 2rem; padding-inline: 0; box-shadow: none; }
+  .theme-word { text-decoration: none; }
   .footer-logo { print-color-adjust: exact; }
   .logo-tooltip { display: none; }
 }

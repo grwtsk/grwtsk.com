@@ -68,4 +68,4 @@ container determines which tags and destinations actually run.
 
 See the [web analytics guide](../../web/README.md#analytics) before changing
 the container or bootstrap. The server authorizes each inline script by its exact CSP hash. Update the
-corresponding hash when editing the analytics bootstrap or tooltip script.
+corresponding hash when editing the analytics bootstrap or the homepage appearance and tooltip script.

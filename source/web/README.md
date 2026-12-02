@@ -202,7 +202,7 @@ that container; the container ID alone does not establish that Google
 Analytics is receiving events.
 
 The static server's Content Security Policy authorizes only the exact
-hashed dataLayer bootstrap and footer tooltip script, Google Tag Manager's script origin and
+hashed dataLayer bootstrap and homepage appearance and tooltip script, Google Tag Manager's script origin and
 the Google Analytics connection endpoints. It does not permit arbitrary
 inline scripts, eval or additional advertising script/connection origins.
 The original no-referrer policy remains in place. If you edit either inline script,

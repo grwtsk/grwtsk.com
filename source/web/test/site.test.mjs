@@ -27,8 +27,12 @@ function analyticsScripts(node) {
   const scripts = elements(node, 'script');
   const homepage = attr(elements(node, 'body')[0], 'class') === 'homepage';
   assert.equal(scripts.length, homepage ? 4 : 3);
-  const [bootstrap, loader, structured, tooltip] = scripts;
-  if (homepage) assert.equal(attr(tooltip, 'src'), undefined);
+  const appearance = homepage ? scripts.shift() : undefined;
+  if (homepage) {
+    assert.equal(attr(appearance, 'src'), undefined);
+    assert.equal(elements(elements(node, 'head')[0], 'script')[0], appearance);
+  }
+  const [bootstrap, loader, structured] = scripts;
   assert.equal(attr(bootstrap, 'src'), undefined);
   assert.equal(text(bootstrap).trim(), "window.dataLayer = window.dataLayer || [];\n    function gtag(){dataLayer.push(arguments);}\n    gtag('js', new Date());");
   assert.equal(attr(loader, 'src'), 'https://www.googletagmanager.com/gtm.js?id=GTM-TMB9CVJW');
@@ -37,7 +41,7 @@ function analyticsScripts(node) {
   assert.equal(text(loader).trim(), '');
   assert.equal(attr(structured, 'type'), 'application/ld+json');
   assert.equal(attr(structured, 'src'), undefined);
-  return { bootstrap, structured, tooltip };
+  return { bootstrap, structured, appearance };
 }
 function articleSchema(node) {
   const { structured } = analyticsScripts(node);
@@ -79,15 +83,19 @@ function checkHomepage(doc) {
   assert.equal(text(light).trim(), 'A doctor tried to put out my light. How it poured from me.');
   const subtitle = elements(main, 'p').find(el => attr(el, 'class') === 'home-subtitle');
   assert.ok(subtitle);
-  assert.match(text(subtitle), /light/);
-  assert.match(text(subtitle), /dark/);
+  const wordButtons = elements(subtitle, 'button');
+  assert.equal(wordButtons.length, 1);
+  assert.equal(attr(wordButtons[0], 'type'), 'button');
+  assert.match(text(wordButtons[0]), /light/);
+  assert.match(text(wordButtons[0]), /dark/);
+  assert.doesNotMatch(text(subtitle), /system/i);
   assert.equal(elements(main, 'article').length, 0);
   assert.equal(elements(main, 'nav').length, 0);
   const footer = elements(doc, 'footer')[0];
   const button = elements(footer, 'button')[0];
   const tip = select(footer, el => attr(el, 'role') === 'tooltip')[0];
   assert.equal(attr(button, 'class'), 'footer-logo');
-  assert.equal(attr(button, 'aria-label'), 'Site analytics');
+  assert.equal(attr(button, 'aria-label'), 'Change appearance and show site analytics');
   assert.equal(attr(button, 'aria-describedby'), attr(tip, 'id'));
   assert.equal(attr(button, 'aria-expanded'), 'false');
   assert.notEqual(attr(tip, 'hidden'), undefined);
@@ -294,8 +302,8 @@ test('production serves only the homepage and its assets', async t => {
   assert.doesNotMatch(html, /correspondence|\bletter\b|\/articles\//i);
   const home = parse(html);
   checkHomepage(home);
-  const { bootstrap, tooltip } = analyticsScripts(home);
-  for (const script of [bootstrap, tooltip]) {
+  const { bootstrap, appearance } = analyticsScripts(home);
+  for (const script of [bootstrap, appearance]) {
     const digest = createHash('sha256').update(text(script)).digest('base64');
     assert.ok(policy.includes("'sha256-" + digest + "'"), 'CSP must authorize the exact emitted script');
   }

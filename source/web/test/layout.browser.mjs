@@ -64,8 +64,10 @@ async function verifyHomepageReading(page, dark) {
   const violentWords = /\b(kill|bled)\b/i;
   const visibleHeading = (await heading.innerText()).replace(/\s+/g, ' ').trim();
   const accessible = await main.ariaSnapshot();
-  assert.equal((await main.locator('.home-subtitle').innerText()).replace(/\s+/g, ' ').trim(), notice);
-  assert.ok(accessible.includes(notice), 'the spoken disclaimer matches the active theme');
+  const subtitle = main.locator('.home-subtitle');
+  assert.equal((await subtitle.innerText()).replace(/\s+/g, ' ').trim(), notice);
+  assert.match(accessible, /This site contains/);
+  assert.match(accessible, /imagery throughout\./);
   if (dark) {
     assert.equal(visibleHeading, original);
     assert.equal(await main.getByRole('heading', { name: original, exact: true }).count(), 1);
@@ -92,10 +94,10 @@ async function verifyLogoHalo(page, spriteUrl, darkPage, label) {
     const actual = sample();
     painted.close();
 
-    const palette = getComputedStyle(document.documentElement);
-    context.fillStyle = palette.getPropertyValue('--paper');
+    const palette = getComputedStyle(document.body);
+    context.fillStyle = palette.backgroundColor;
     context.fillRect(0, 0, width, height);
-    context.fillStyle = palette.getPropertyValue('--ink');
+    context.fillStyle = palette.color;
     context.globalAlpha = 0.13;
     context.fillRect(width / 2, 0, width / 2, height);
     context.globalAlpha = 1;
@@ -109,6 +111,60 @@ async function verifyLogoHalo(page, spriteUrl, darkPage, label) {
   for (const [i, part] of ['left rim', 'opaque crescent', 'center', 'right rim'].entries()) {
     near(samples.actual[i], samples.expected[i], label + ' ' + part + ' with a 13% halo', 2);
   }
+}
+async function verifyAppearance(page, spriteUrl, dark, label) {
+  const paper = await page.locator('body').evaluate(body => getComputedStyle(body).backgroundColor);
+  const footerPaper = await page.locator('footer').evaluate(footer => getComputedStyle(footer).backgroundColor);
+  assert.equal(footerPaper, paper, label + ' footer follows the page palette');
+  assert.equal(paper, dark ? 'rgb(21, 21, 21)' : 'rgb(255, 255, 255)', label + ' page background');
+  await verifyHomepageReading(page, dark);
+  await verifyLogoHalo(page, spriteUrl, dark, label);
+}
+async function verifyThemeCycle(page, spriteUrl, config) {
+  const word = page.locator('.home-subtitle').getByRole('button');
+  const logo = page.locator('.footer-logo');
+  const tip = page.getByRole('tooltip');
+  const verify = (dark, state) => verifyAppearance(page, spriteUrl, dark, config.name + ' ' + state);
+  const activate = control => config.width <= 560 ? control.tap() : control.click();
+  assert.equal(await word.count(), 1, 'the theme word is a button in the disclaimer');
+  await verify(config.dark, 'initial system setting');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await verify(true, 'system dark');
+  assert.equal((await word.innerText()).trim(), 'dark');
+
+  await activate(word);
+  await verify(false, 'explicit light on dark system');
+  await page.reload();
+  await verify(false, 'saved light on dark system');
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await activate(logo);
+  assert.ok(await tip.isVisible(), 'activating the logo also reveals analytics');
+  await verifyHomepageReading(page, true);
+  await page.reload();
+  await verify(true, 'saved dark on light system');
+  await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
+  await verify(false, 'printed light edition under explicit dark');
+  await page.emulateMedia({ media: 'screen', colorScheme: 'light' });
+  await verify(true, 'saved dark after print');
+
+  await word.press('Space');
+  await verify(false, 'back to system light');
+  assert.equal((await word.innerText()).trim(), 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await verify(true, 'system responds to a preference change');
+  // Reverse which control advances each step so both controls exercise all three choices.
+  await logo.press('Enter');
+  await verifyHomepageReading(page, false);
+  await word.press('Enter');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await verifyHomepageReading(page, true);
+  await logo.press('Space');
+  await verifyHomepageReading(page, false);
+  await page.mouse.move(0, 0);
+  await page.reload();
+  await page.emulateMedia({ colorScheme: config.dark ? 'dark' : 'light' });
+  await verify(config.dark, 'system after reload');
 }
 async function validateHomepage(page, home, config) {
   assert.equal(home.titleCount, 1);
@@ -141,7 +197,7 @@ async function validateHomepage(page, home, config) {
     'shadow contrasts with the active color scheme');
   near(home.footer.bottom, page.viewportSize().height, 'footer at bottom of viewport');
 
-  const button = page.getByRole('button', { name: 'Site analytics', exact: true });
+  const button = page.locator('.footer-logo');
   const tip = page.locator('#analytics-tip');
   const sprite = await button.evaluate(async element => {
     const css = getComputedStyle(element);
@@ -161,15 +217,7 @@ async function validateHomepage(page, home, config) {
   assert.equal(sprite.position, config.dark ? '0%' : '100%', 'logo contrasts with the page theme');
   assert.equal(sprite.verticalPosition, '50%');
   assert.equal(sprite.size, '200%');
-  await verifyLogoHalo(page, sprite.url, config.dark, config.name);
-  await verifyHomepageReading(page, config.dark);
-  await page.emulateMedia({ colorScheme: config.dark ? 'light' : 'dark' });
-  await verifyLogoHalo(page, sprite.url, !config.dark, config.name + ' after theme change');
-  await verifyHomepageReading(page, !config.dark);
-  await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
-  await verifyLogoHalo(page, sprite.url, false, config.name + ' in print');
-  await verifyHomepageReading(page, false);
-  await page.emulateMedia({ media: 'screen', colorScheme: config.dark ? 'dark' : 'light' });
+  await verifyThemeCycle(page, sprite.url, config);
   assert.ok(await tip.isHidden());
   await button.focus();
   assert.ok(await tip.isVisible(), 'keyboard focus reveals the tooltip');
