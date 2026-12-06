@@ -44,7 +44,7 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 
 ## How the site behaves
 
-- Select **Settings** after the imagery subtitle or use the half-inch footer logo to open **Reading settings**. This dialog
+- Select **Settings** above the primary heading or use the half-inch footer logo to open **Reading settings**. This dialog
   holds the reading mode, text size, spacing and line length controls. Light
   pairs light imagery with a light background. Dark pairs direct testimony
   with a dark background. The bold phrase beneath the heading switches to the

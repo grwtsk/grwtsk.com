@@ -2,13 +2,13 @@
 {% block appearance %}{% include "appearance.html" %}{% endblock %}
 {% block content %}
   <div class="home-reading">
+    <button type="button" class="settings-link" aria-haspopup="dialog" aria-controls="reading-settings" commandfor="reading-settings" command="show-modal">Settings</button>
     <h1 id="primary-header" tabindex="-1">
       <span class="light-copy">{{ light_home_words }}</span>
       <span class="dark-copy">{{ home_words }}</span>
     </h1>
     <h2 class="home-subtitle">
       The <a href="#primary-header">primary heading</a> uses <a class="reading-toggle light-copy" href="/?reading=dark#primary-header" aria-label="light imagery, switch to dark mode"><strong>light imagery</strong></a><a class="reading-toggle dark-copy" href="/?reading=light#primary-header" aria-label="direct testimony about violence, switch to light mode"><strong>direct testimony about violence</strong></a>.
-      <button type="button" class="settings-link" aria-haspopup="dialog" aria-controls="reading-settings" commandfor="reading-settings" command="show-modal">Settings</button>
     </h2>
     <p>Two readings tell of a patient’s experience. In one, the speaker’s light pours onto a physician. In the other, the whole second sentence sounds like his name. What changes when the words change? How can someone make those words understood, and what does a listener owe them?</p>
     <nav class="contents" aria-label="Contents">

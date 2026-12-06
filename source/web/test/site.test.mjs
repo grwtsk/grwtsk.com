@@ -142,10 +142,12 @@ function checkHomepage(doc, expectedTraffic = 'The daily count is available on t
   assert.match(text(sections[6]), /direct observation/i);
   assert.equal(elements(main, 'select').length, 0, 'reader preferences belong in the footer dialog');
   const mainButtons = elements(main, 'button');
-  const inlineSettings = elements(subtitle, 'button')[0];
   assert.equal(mainButtons.length, 1);
-  assert.equal(mainButtons[0], inlineSettings);
-  assert.equal(text(inlineSettings).trim(), 'Settings');
+  const [headingSettings] = mainButtons;
+  assert.equal(text(headingSettings).trim(), 'Settings');
+  const siblings = heading[0].parentNode.childNodes.filter(el => el.tagName);
+  assert.equal(siblings[siblings.indexOf(heading[0]) - 1], headingSettings,
+    'Settings immediately precedes the primary heading');
   assert.equal(elements(main, 'article').length, 0);
   const details = select(main, el => attr(el, 'class') === 'reading-details')[0];
   const footer = elements(doc, 'footer')[0];
@@ -174,7 +176,7 @@ function checkHomepage(doc, expectedTraffic = 'The daily count is available on t
   const logo = elements(footer, 'button').find(el => attr(el, 'class') === 'footer-logo');
   assert.equal(attr(logo, 'aria-label'), 'Reading settings');
   assert.equal(attr(logo, 'title'), undefined);
-  for (const trigger of [inlineSettings, logo]) {
+  for (const trigger of [headingSettings, logo]) {
     assert.equal(attr(trigger, 'aria-haspopup'), 'dialog');
     assert.equal(attr(trigger, 'commandfor'), attr(settings, 'id'));
     assert.equal(attr(trigger, 'command'), 'show-modal');

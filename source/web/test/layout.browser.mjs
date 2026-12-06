@@ -268,6 +268,11 @@ async function verifyAppearance(page, spriteUrl, dark, label) {
   if (footer.print) {
     assert.equal(footer.shadow, 'none');
   } else {
+    const settings = await page.getByRole('button', { name: 'Settings', exact: true }).boundingBox();
+    const heading = await page.getByRole('heading', { level: 1 }).boundingBox();
+    assert.ok(settings && heading, label + ' displays Settings and the primary heading');
+    near(settings.x, heading.x, label + ' aligns Settings with the heading’s left edge');
+    assert.ok(settings.y + settings.height <= heading.y, label + ' places Settings above the heading');
     assert.match(footer.shadow, / 48px 48px$/, 'half-inch shadow blur and spread');
     const shadowColor = footer.shadow.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+) \/ ([\d.]+)\)/);
     assert.ok(shadowColor, 'shadow retains its low-alpha sRGB color');
@@ -367,9 +372,10 @@ async function verifyReadingSettings(page, spriteUrl, config) {
   await page.emulateMedia({ media: 'screen', colorScheme: config.dark ? 'dark' : 'light' });
 }
 
-async function verifySubtitleLinks(page, withScript) {
+async function verifyHeadingControls(page, withScript) {
   const subtitle = page.locator('.home-subtitle');
-  const settings = subtitle.getByRole('button', { name: 'Settings', exact: true });
+  const settings = page.getByRole('main').getByRole('button', { name: 'Settings', exact: true });
+  const headingLink = subtitle.getByRole('link', { name: 'primary heading', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Reading settings', exact: true });
   const heading = page.locator('#primary-header');
   // A fresh session starts in Automatic, which currently displays direct testimony.
@@ -379,18 +385,23 @@ async function verifySubtitleLinks(page, withScript) {
     assert.equal(await toggle.locator('strong').innerText(), phrase);
     assert.equal(await toggle.getAttribute('href'), '/?reading=' + next + '#primary-header');
     assert.equal((await subtitle.innerText()).replace(/\s+/g, ' ').trim(),
-      'The primary heading uses ' + phrase + '. Settings');
-    await toggle.focus();
-    await page.keyboard.press('Tab');
-    assert.ok(await settings.evaluate(el => el === document.activeElement));
+      'The primary heading uses ' + phrase + '.');
     await settings.press('Enter');
     assert.ok(await dialog.evaluate(el => el.matches(':modal')));
     await dialog.getByRole('button', { name: 'Done', exact: true }).press('Enter');
     assert.ok(await dialog.isHidden());
     assert.ok(await settings.evaluate(el => el === document.activeElement), 'Done returns focus to Settings');
+    await page.keyboard.press('Tab');
+    assert.ok(await headingLink.evaluate(el => el === document.activeElement), 'Tab from Settings reaches the heading link');
+    await page.keyboard.press('Tab');
+    assert.ok(await toggle.evaluate(el => el === document.activeElement), 'Tab from the heading link reaches the imagery toggle');
     await toggle.press('Enter');
     await heading.locator('.' + next + '-copy').waitFor({ state: 'visible' });
     await page.locator('#primary-header:focus').waitFor();
+    const settingsBox = await settings.boundingBox();
+    const mainBox = await page.getByRole('main').boundingBox();
+    assert.ok(settingsBox.y >= mainBox.y && settingsBox.y + settingsBox.height <= mainBox.y + mainBox.height,
+      'the primary heading anchor keeps Settings in view');
     assert.equal(await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor),
       next === 'light' ? 'rgb(255, 255, 255)' : 'rgb(21, 21, 21)');
     const url = new URL(page.url());
@@ -510,7 +521,7 @@ try {
     assert.equal(await scriptless.locator('body').evaluate(el => getComputedStyle(el).backgroundColor),
       'rgb(21, 21, 21)', 'the recommended reading and palette work without JavaScript');
   }
-  await verifySubtitleLinks(scriptless, false);
+  await verifyHeadingControls(scriptless, false);
   await scriptless.getByRole('button', { name: 'Reading settings', exact: true }).press('Enter');
   const dialog = scriptless.getByRole('dialog', { name: 'Reading settings', exact: true });
   assert.ok(await dialog.evaluate(el => el.matches(':modal')));
@@ -526,7 +537,7 @@ try {
   const openPage = await browser.newPage();
   await openPage.route('https://**/*', route => route.abort());
   await openPage.goto(origin);
-  await verifySubtitleLinks(openPage, true);
+  await verifyHeadingControls(openPage, true);
   await openPage.goto(origin + '/?reading=light#primary-header');
   assert.ok(await openPage.locator('#primary-header .light-copy').isVisible(),
     'opening a reading link directly takes precedence over the saved dark reading');
