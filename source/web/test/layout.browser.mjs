@@ -95,12 +95,26 @@ async function verifyHomepageReading(page, dark) {
   }
 
   const meaning = main.getByRole('region', { name: 'What the heading means' });
-  const interpretation = meaning.locator('details').first();
-  if (await interpretation.getAttribute('open') === null) {
-    await interpretation.locator('summary').click();
+  const prose = (await meaning.locator(':scope > p:visible').allInnerTexts()).join(' ');
+  assert.match(prose, /I\. Bledsoe/);
+  assert.match(prose, /gives up their own identity to him/);
+  if (dark) {
+    assert.match(prose, /“I bled so”/);
+    assert.match(prose, /“I,” is both the speaker’s pronoun and the physician’s first initial/);
+    assert.match(prose, /“bled so,” sound like his surname/);
+  } else {
+    assert.match(prose, /the light pours onto I\. Bledsoe/);
   }
-  assert.match(await interpretation.innerText(), /Bledsoe/);
-  assert.match(await interpretation.ariaSnapshot(), /Bledsoe/);
+  assert.match(await meaning.ariaSnapshot(), /I\. Bledsoe/);
+  const interpretation = meaning.locator('details').filter({
+    has: page.getByText('The name in the second sentence', { exact: true })
+  });
+  const summary = interpretation.locator('summary');
+  assert.equal(await summary.innerText(), 'The name in the second sentence');
+  if (await interpretation.getAttribute('open') === null) {
+    await summary.click();
+  }
+  assert.ok(await interpretation.getByText(/The author intends this as an expression of reverence/).isVisible());
   const speech = main.getByRole('table', { name: 'Illustrative speech-feature count' });
   const typing = main.getByRole('table', { name: 'Four-finger US QWERTY keyboard model' });
   for (const [table, rows] of [
