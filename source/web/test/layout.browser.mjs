@@ -29,8 +29,7 @@ try {
     await page.goto(origin);
     const main = page.locator('main');
     const footer = page.locator('footer');
-    const logo = footer.getByRole('button', { name: 'Reading settings' });
-    const dialog = footer.getByRole('dialog');
+    const logo = footer.getByRole('img', { name: 'GRWTSK logo' });
     const verify = async () => {
       const geometry = await page.evaluate(() => {
         const main = document.querySelector('main'), footer = document.querySelector('footer');
@@ -57,18 +56,14 @@ try {
       assert.ok(geometry.scrollWidth <= geometry.width + 1);
       assert.ok(geometry.scrollHeight <= geometry.height + 1);
       assert.ok(await logo.isVisible());
-      assert.ok(await footer.getByRole('link', { name: /grwtsk\/math/i }).isVisible());
+      assert.equal(await footer.locator('a, button, dialog, select, [tabindex]').count(), 0);
+      assert.equal(await page.locator('dialog').count(), 0);
     };
     await verify();
     await page.screenshot({ path: join(output, config.name + '-home.png') });
     await logo.click();
-    await dialog.waitFor({ state: 'visible' });
-    await dialog.locator('#reading-choice').selectOption('light');
-    await dialog.getByRole('button', { name: 'Done' }).click();
     await verify();
-    await logo.click();
-    await dialog.locator('#reading-choice').selectOption('dark');
-    await dialog.getByRole('button', { name: 'Done' }).click();
+    await page.emulateMedia({ colorScheme: 'dark' });
     await verify();
     await page.reload();
     await verify();
@@ -81,7 +76,7 @@ try {
   assert.equal(await scriptless.locator('main > *').count(), 0);
   assert.ok(await scriptless.locator('footer .footer-logo').isVisible());
   await scriptless.close();
-  console.log('Verified blank yellow main and preserved footer on desktop and mobile.');
+  console.log('Verified yellow main and noninteractive logo-only footer on desktop and mobile.');
 } finally {
   if (browser) await browser.close();
   await close();

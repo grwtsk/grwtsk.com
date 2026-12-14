@@ -513,6 +513,8 @@ mod tests {
         let (main, _) = main.split_once("</main>").unwrap();
         assert!(main.split_once('>').unwrap().1.trim().is_empty());
         assert!(pages[0].1.contains("class=\"footer-logo\""));
-        assert!(pages[0].1.contains("id=\"reading-settings\""));
+        assert!(!pages[0].1.contains("<dialog"));
+        assert!(!pages[0].1.contains("https://github.com/grwtsk/math"));
+        assert!(!pages[0].1.contains("<button"));
     }
 }

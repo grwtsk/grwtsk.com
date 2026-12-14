@@ -25,13 +25,7 @@ const elements = (node, tag) => select(node, x => x.tagName === tag);
 const hrefs = node => elements(node, 'a').map(a => attr(a, 'href'));
 function analyticsScripts(node) {
   const scripts = elements(node, 'script');
-  const homepage = attr(elements(node, 'body')[0], 'class') === 'homepage';
-  assert.equal(scripts.length, homepage ? 4 : 3);
-  const appearance = homepage ? scripts.shift() : undefined;
-  if (homepage) {
-    assert.equal(attr(appearance, 'src'), undefined);
-    assert.equal(elements(elements(node, 'head')[0], 'script')[0], appearance);
-  }
+  assert.equal(scripts.length, 3);
   const [bootstrap, loader, structured] = scripts;
   assert.equal(attr(bootstrap, 'src'), undefined);
   assert.equal(text(bootstrap).trim(), "window.dataLayer = window.dataLayer || [];\n    function gtag(){dataLayer.push(arguments);}\n    gtag('js', new Date());");
@@ -41,7 +35,7 @@ function analyticsScripts(node) {
   assert.equal(text(loader).trim(), '');
   assert.equal(attr(structured, 'type'), 'application/ld+json');
   assert.equal(attr(structured, 'src'), undefined);
-  return { bootstrap, structured, appearance };
+  return { bootstrap, structured };
 }
 function articleSchema(node) {
   const { structured } = analyticsScripts(node);
@@ -81,17 +75,15 @@ function checkHomepage(doc) {
   assert.ok((main.childNodes ?? []).every(node => node.nodeName === '#text' && !node.value.trim()), 'main contains no elements or visible text');
   assert.deepEqual(elements(doc, 'nav').map(hrefs), [['#main']]);
   const [footer] = elements(doc, 'footer');
-  assert.deepEqual(hrefs(footer), ['https://github.com/grwtsk/math']);
-  const [logo] = elements(footer, 'button').filter(el => attr(el, 'class') === 'footer-logo');
-  assert.equal(attr(logo, 'aria-label'), 'Reading settings');
-  const [settings] = elements(footer, 'dialog');
-  assert.equal(attr(settings, 'id'), 'reading-settings');
-  assert.equal(attr(settings, 'open'), undefined);
-  assert.equal(attr(logo, 'commandfor'), attr(settings, 'id'));
-  assert.equal(attr(logo, 'command'), 'show-modal');
-  assert.deepEqual(elements(settings, 'select').map(el => attr(el, 'id')),
-    ['reading-choice', 'text-size-choice', 'spacing-choice', 'measure-choice']);
-  assert.equal(elements(doc, 'dialog').length, 1);
+  assert.deepEqual(hrefs(footer), []);
+  const [logo] = select(footer, el => attr(el, 'class') === 'footer-logo');
+  assert.equal(logo.tagName, 'span');
+  assert.equal(attr(logo, 'role'), 'img');
+  assert.equal(attr(logo, 'aria-label'), 'GRWTSK logo');
+  assert.equal(attr(logo, 'tabindex'), undefined);
+  assert.equal(elements(footer, 'button').length, 0);
+  assert.equal(elements(doc, 'dialog').length, 0);
+  assert.equal(elements(doc, 'select').length, 0);
   assert.equal(select(doc, el => attr(el, 'data-traffic-summary') !== undefined).length, 0);
   const graph = JSON.parse(text(analyticsScripts(doc).structured))['@graph'];
   assert.ok(graph.some(entry => entry['@type'] === 'WebSite'));
@@ -282,8 +274,8 @@ test('production serves only the homepage and its assets', async t => {
   assert.doesNotMatch(html, /correspondence|\bletter archive\b|\/articles\//i);
   const home = parse(html);
   checkHomepage(home);
-  const { bootstrap, appearance } = analyticsScripts(home);
-  for (const script of [bootstrap, appearance]) {
+  const { bootstrap } = analyticsScripts(home);
+  for (const script of [bootstrap]) {
     const digest = createHash('sha256').update(text(script)).digest('base64');
     assert.ok(policy.includes("'sha256-" + digest + "'"), 'CSP must authorize the exact emitted script');
   }

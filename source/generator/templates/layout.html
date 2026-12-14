@@ -44,7 +44,7 @@
 <footer>
   {% block footer_mark %}{% endblock %}
   {% if page_type == "article" %}<span>{{ copyright_notice }}</span>{% endif %}
-  {{ external_link("https://github.com/grwtsk/math", "grwtsk/math") }}
+  {% if page_type == "article" %}{{ external_link("https://github.com/grwtsk/math", "grwtsk/math") }}{% endif %}
 </footer>
 </body>
 </html>
