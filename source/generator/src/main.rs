@@ -509,13 +509,15 @@ mod tests {
         }
     }
     #[test]
-    fn homepage_displays_prompt_story_and_disabled_help_with_footer() {
+    fn homepage_displays_prompt_story_and_google_help_with_footer() {
         let pages = render_site(&[]).unwrap();
         let (_, main) = pages[0].1.split_once("<main").unwrap();
         let (main, _) = main.split_once("</main>").unwrap();
         assert!(main.contains("<p>Read the story, find the problem and solve:</p>"));
         assert!(main.contains(r#"<h1>"Meth is cheaper than booze and booze is cheaper than a copay," said Fresno to me.</h1>"#));
-        assert!(main.contains(r#"<a role="link" aria-disabled="true">Help.</a>"#));
+        assert!(main.contains(r#"<a href="https://www.google.com/search?q="#));
+        assert!(main.contains(r#"target="_blank" rel="noopener noreferrer""#));
+        assert!(main.contains(">Help.</a>"));
         assert_eq!(main.matches("<h1>").count(), 1);
         assert!(pages[0].1.contains("class=\"footer-logo\""));
         assert!(!pages[0].1.contains("<dialog"));

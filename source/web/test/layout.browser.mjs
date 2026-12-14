@@ -57,8 +57,9 @@ try {
       assert.equal(await main.locator('p').first().innerText(), 'Read the story, find the problem and solve:');
       const help = main.getByRole('link', { name: 'Help.', exact: true });
       assert.ok(await help.isVisible());
-      assert.ok(await help.isDisabled());
-      assert.equal(await help.getAttribute('href'), null);
+      assert.ok(await help.isEnabled());
+      assert.equal(await help.getAttribute('target'), '_blank');
+      assert.equal(new URL(await help.getAttribute('href')).origin, 'https://www.google.com');
       assert.match(geometry.headingFont, /Google Sans Flex/);
       if (geometry.mainScrollHeight <= geometry.mainClientHeight + 1) {
         assert.ok(Math.abs(geometry.readingCenter - (geometry.main.y + geometry.main.height / 2)) < 1, 'reading is vertically centered in the main area');
@@ -101,7 +102,7 @@ try {
   assert.equal(await scriptless.locator('main h1').count(), 1);
   assert.ok(await scriptless.locator('footer .footer-logo').isVisible());
   await scriptless.close();
-  console.log('Verified centered story, disabled Help link and logo-only yellow footer.');
+  console.log('Verified centered story, Google Help link and logo-only yellow footer.');
 } finally {
   if (browser) await browser.close();
   await close();

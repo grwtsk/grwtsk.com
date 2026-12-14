@@ -82,9 +82,13 @@ function checkHomepage(doc) {
   ]);
   const [help] = elements(main, 'a');
   assert.equal(text(help), 'Help.');
-  assert.equal(attr(help, 'role'), 'link');
-  assert.equal(attr(help, 'aria-disabled'), 'true');
-  assert.equal(attr(help, 'href'), undefined);
+  const search = new URL(attr(help, 'href'));
+  assert.equal(search.origin + search.pathname, 'https://www.google.com/search');
+  const prompt = text(elements(reading, 'p')[0]);
+  assert.equal(search.searchParams.get('q'), [prompt, text(heading[0])].join('\r\n\r\n'));
+  assert.equal(attr(help, 'target'), '_blank');
+  assert.equal(attr(help, 'rel'), 'noopener noreferrer');
+  assert.equal(attr(help, 'aria-disabled'), undefined);
   assert.equal(attr(help, 'tabindex'), undefined);
   assert.equal(heading[0].parentNode.tagName, 'div');
   assert.equal(attr(heading[0].parentNode, 'class'), 'home-reading');
