@@ -66,7 +66,7 @@ try {
       }
       assert.ok(geometry.heading.x >= 0 && geometry.heading.x + geometry.heading.width <= geometry.width + 1);
       assert.ok(await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].some(font => font.family.replace(/"/g, '') === 'Google Sans Flex' && font.status === 'loaded'); }), 'local Google Sans Flex loaded');
-      assert.equal(geometry.mainColor, 'rgb(255, 255, 0)');
+      assert.equal(geometry.mainColor, 'rgb(255, 228, 92)');
       assert.equal(geometry.footerColor, geometry.mainColor);
       assert.equal(geometry.footerInk, 'rgb(32, 32, 32)');
       assert.equal(geometry.main.x, 0);
