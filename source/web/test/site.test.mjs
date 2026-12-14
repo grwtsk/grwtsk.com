@@ -85,7 +85,7 @@ function checkHomepage(doc) {
   const search = new URL(attr(help, 'href'));
   assert.equal(search.origin + search.pathname, 'https://www.google.com/search');
   const prompt = text(elements(reading, 'p')[0]);
-  const query = [prompt, text(heading[0])].join('\r\n\r\n');
+  const query = [prompt, text(heading[0]).replaceAll('"', '')].join('\r\n\r\n');
   assert.equal(search.searchParams.get('q'), query);
   assert.equal(search.searchParams.get('oq'), query);
   assert.equal(attr(help, 'target'), '_blank');
