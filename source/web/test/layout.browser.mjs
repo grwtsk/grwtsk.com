@@ -54,7 +54,7 @@ try {
       assert.equal(geometry.children, 1);
       assert.equal(geometry.headingCount, 1);
       assert.equal(geometry.text, "\"Meth is cheaper than booze and booze is cheaper than a copay,\" said Fresno to me.");
-      assert.equal(await main.locator('p').first().innerText(), 'Read the story, find the problem and solve:');
+      assert.equal(await main.locator('p').first().innerText(), 'Read the story, find the problem, solve:');
       const help = main.getByRole('link', { name: 'Help.', exact: true });
       assert.ok(await help.isVisible());
       assert.ok(await help.isEnabled());
