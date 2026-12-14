@@ -73,10 +73,10 @@ function checkHomepage(doc) {
   assert.equal(attr(main, 'tabindex'), '-1');
   const heading = elements(main, 'h1');
   assert.equal(heading.length, 1);
-  assert.equal(text(heading[0]), "\"Meth is cheaper than booze and booze is cheaper than a copay,\" said Fresno to me.");
+  assert.equal(text(heading[0]), 'Meth is cheaper than booze and booze is cheaper than a copay, said Fresno to me.');
   const reading = heading[0].parentNode;
   assert.deepEqual(reading.childNodes.filter(node => node.tagName).map(text), [
-    'Read the story, find the problem, solve:',
+    'Meet this person where they are with zero-barrier options:',
     text(heading[0]),
     'Help.'
   ]);
@@ -85,7 +85,7 @@ function checkHomepage(doc) {
   const search = new URL(attr(help, 'href'));
   assert.equal(search.origin + search.pathname, 'https://www.google.com/search');
   const prompt = text(elements(reading, 'p')[0]);
-  const query = [prompt, text(heading[0]).replaceAll('"', '')].join('\r\n\r\n');
+  const query = [prompt, text(heading[0])].join(' ');
   assert.equal(search.searchParams.get('q'), query);
   assert.equal(search.searchParams.get('oq'), query);
   assert.equal(attr(help, 'target'), '_blank');
