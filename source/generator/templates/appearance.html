@@ -113,6 +113,7 @@
       });
 
       const summary = document.querySelector('[data-traffic-summary]');
+      if (!summary) return;
       const refreshInterval = 15 * 60_000;
       let lastCheck = Date.now();
       async function refreshTraffic() {

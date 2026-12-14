@@ -28,7 +28,7 @@ function homepageForReading(html, target) {
 
 export function createStaticServer(directory = join(here, 'dist'), getTraffic = createDailyTraffic()) {
   const homepage = readFileSync(join(directory, 'index.html'), 'utf8');
-  if (!summarySlot.test(homepage)) throw new Error('Rebuild the homepage with its traffic summary before serving');
+  const hasTrafficSummary = summarySlot.test(homepage);
   const assets = sirv(directory, { etag: true, maxAge: 0, single: false, dotfiles: false });
   return createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -37,7 +37,7 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     // The hashes authorize the dataLayer bootstrap and homepage appearance and traffic updates.
     // The integration tests verify both against the emitted script text.
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'sha256-ncN3GiMXXUNS5+4lYiHaTmEmdKZkqNRyoFhUZpR8Bco=' 'sha256-pmD4nYHTycqZeReQ4OQ9rHLWc1Skx/CfLeTbv5+GyNU=' https://www.googletagmanager.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; style-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'sha256-ncN3GiMXXUNS5+4lYiHaTmEmdKZkqNRyoFhUZpR8Bco=' 'sha256-1vrxxCgANADSjmxLvQeNR6jJyvKIz7j4hEM35X+faJ4=' https://www.googletagmanager.com; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; style-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Method not allowed\n');
@@ -52,6 +52,11 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
     if (json || /^\/(?:index(?:\.html)?\/?)?$/.test(pathname)) {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', (json ? 'application/json' : 'text/html') + '; charset=utf-8');
+      if (!json && !hasTrafficSummary) {
+        const body = homepageForReading(homepage, req.url);
+        res.setHeader('Content-Length', Buffer.byteLength(body));
+        return res.end(req.method === 'HEAD' ? undefined : body);
+      }
       let report;
       try {
         report = await getTraffic();

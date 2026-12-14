@@ -37,7 +37,6 @@
 <body{% if page_type == "website" %} class="homepage"{% endif %}>
 <nav class="skip-links" aria-label="Skip links">
   <a href="#main">Skip to main content</a>
-  {% if page_type == "website" %}<a href="#comparison">Skip to comparison</a>{% endif %}
 </nav>
 <main id="main" tabindex="-1">
 {% block content %}{% endblock %}

@@ -73,150 +73,37 @@ function temporary(t) {
   return dir;
 }
 
-function checkHomepage(doc, expectedTraffic = 'The daily count is available on the live site.') {
-  const main = elements(doc, 'main')[0];
+function checkHomepage(doc) {
+  const [main] = elements(doc, 'main');
   assert.equal(attr(main, 'id'), 'main');
   assert.equal(attr(main, 'tabindex'), '-1');
-  const heading = elements(main, 'h1');
-  assert.equal(heading.length, 1);
-  assert.equal(attr(heading[0], 'id'), 'primary-header');
-  assert.equal(attr(heading[0], 'tabindex'), '-1');
-  const dark = elements(heading[0], 'span').find(el => attr(el, 'class') === 'dark-copy');
-  const light = elements(heading[0], 'span').find(el => attr(el, 'class') === 'light-copy');
-  assert.equal(text(dark).trim(), 'A doctor tried to kill me. I bled so.');
-  assert.equal(text(light).trim(), 'A doctor tried to put out my light. How it poured from me.');
-  const subtitle = elements(main, 'h2').find(el => attr(el, 'class') === 'home-subtitle');
-  assert.ok(subtitle);
-  const [headingLink, ...readingLinks] = elements(subtitle, 'a');
-  assert.equal(attr(headingLink, 'href'), '#primary-header');
-  assert.equal(text(headingLink), 'primary heading');
-  assert.deepEqual(readingLinks.map(link => [
-    text(elements(link, 'strong')[0]), attr(link, 'href')
-  ]), [
-    ['light imagery', '/?reading=dark#primary-header'],
-    ['direct testimony about violence', '/?reading=light#primary-header']
-  ]);
-  const links = elements(doc, 'a');
-  assert.deepEqual(links.slice(0, 2).map(el => attr(el, 'href')), ['#main', '#comparison']);
-  for (const link of links) {
-    const href = attr(link, 'href');
-    const destination = new URL(href, 'https://grwtsk.com/');
-    if (destination.origin === 'https://grwtsk.com') {
-      assert.equal(destination.pathname, '/');
-      assert.equal(select(doc, el => attr(el, 'id') === destination.hash.slice(1)).length, 1, href + ' has one destination');
-      assert.equal(attr(link, 'target') ?? '_self', '_self');
-    } else {
-      assert.match(href, /^https:\/\//);
-      assert.equal(attr(link, 'target'), '_blank');
-      const rel = new Set(attr(link, 'rel')?.split(/\s+/));
-      for (const token of ['external', 'noopener', 'noreferrer']) assert.ok(rel.has(token), href + ' declares ' + token);
-      assert.match(text(link), /\(external link, opens in a new window\)/i);
-    }
-  }
-  const sections = elements(main, 'section').filter(el => attr(el, 'class') === 'reading-section');
-  const ids = sections.map(section => attr(elements(section, 'h2')[0], 'id'));
-  assert.deepEqual(ids, ['meaning', 'reflection', 'movement', 'body', 'understanding', 'comparison', 'sources']);
-  const contents = elements(main, 'nav').find(el => attr(el, 'aria-label') === 'Contents');
-  assert.deepEqual(hrefs(contents), ids.map(id => '#' + id));
-  for (const section of sections) assert.equal(attr(elements(section, 'h2')[0], 'tabindex'), '-1');
-  for (const id of ['speaking-analysis', 'typing-analysis', 'expressivity-analysis']) {
-    const headline = elements(main, 'h3').find(el => attr(el, 'id') === id);
-    assert.equal(attr(headline, 'tabindex'), '-1');
-    assert.deepEqual(hrefs(headline), ['#primary-header']);
-  }
-  const tables = elements(sections[5], 'table');
-  assert.deepEqual(tables.map(table => text(elements(table, 'caption')[0])), [
-    'Illustrative speech-feature count', 'Four-finger US QWERTY keyboard model'
-  ]);
-  for (const table of tables) {
-    const [head, ...rows] = elements(table, 'tr');
-    assert.deepEqual(elements(head, 'th').map(th => attr(th, 'scope')), ['col', 'col', 'col']);
-    assert.ok(rows.every(row => attr(elements(row, 'th')[0], 'scope') === 'row'));
-  }
-  const values = table => elements(table, 'tr').slice(1).map(row => elements(row, 'td').map(text));
-  assert.deepEqual(values(tables[0]), [['14', '10'], ['2', '2'], ['4', '2'], ['20', '14'], ['1.43', '1.40']]);
-  assert.deepEqual(values(tables[1]), [['93.3', '53.0'], ['14', '10'], ['107', '63']]);
-  assert.match(text(sections[0]), /Bledsoe/);
-  assert.match(text(sections[1]), /Memento mori/i);
-  assert.match(text(sections[2]), /SCA14/);
-  assert.match(text(sections[6]), /direct observation/i);
-  assert.equal(elements(main, 'select').length, 0, 'reader preferences belong in the footer dialog');
-  const mainButtons = elements(main, 'button');
-  assert.equal(mainButtons.length, 1);
-  const [headingSettings] = mainButtons;
-  assert.equal(text(headingSettings).trim(), 'Settings');
-  const siblings = heading[0].parentNode.childNodes.filter(el => el.tagName);
-  assert.equal(siblings[siblings.indexOf(heading[0]) - 1], headingSettings,
-    'Settings immediately precedes the primary heading');
-  assert.equal(elements(main, 'article').length, 0);
-  const details = select(main, el => attr(el, 'class') === 'reading-details')[0];
-  const footer = elements(doc, 'footer')[0];
-  const [settings] = elements(footer, 'dialog');
-  assert.equal(elements(doc, 'dialog').length, 1);
-  assert.equal(attr(settings, 'id'), 'reading-settings');
-  assert.equal(attr(settings, 'open'), undefined, 'the settings start closed');
-  const title = select(settings, el => attr(el, 'id') === attr(settings, 'aria-labelledby'))[0];
-  assert.match(text(title), /reading settings/i);
-  const controls = elements(settings, 'select');
-  assert.deepEqual(controls.map(el => attr(el, 'id')),
-    ['reading-choice', 'text-size-choice', 'spacing-choice', 'measure-choice']);
-  assert.equal(elements(doc, 'select').length, controls.length);
-  for (const control of controls) {
-    assert.ok(elements(settings, 'label').some(label => attr(label, 'for') === attr(control, 'id')));
-  }
-  const options = elements(controls[0], 'option');
-  assert.deepEqual(options.map(option => attr(option, 'value')), ['system', 'light', 'dark']);
-  assert.deepEqual(options.map(text), ['Automatic', 'Light', 'Dark']);
-  const explanationId = attr(controls[0], 'aria-describedby');
-  const explanation = select(settings, el => attr(el, 'id') === explanationId)[0];
-  assert.match(text(explanation), /light imagery/i);
-  assert.match(text(explanation), /direct testimony/i);
-  const dialogButtons = elements(settings, 'button');
-  assert.equal(elements(doc, 'button').filter(el => !dialogButtons.includes(el)).length, 2);
-  const logo = elements(footer, 'button').find(el => attr(el, 'class') === 'footer-logo');
-  assert.equal(attr(logo, 'aria-label'), 'Reading settings');
-  assert.equal(attr(logo, 'title'), undefined);
-  for (const trigger of [headingSettings, logo]) {
-    assert.equal(attr(trigger, 'aria-haspopup'), 'dialog');
-    assert.equal(attr(trigger, 'commandfor'), attr(settings, 'id'));
-    assert.equal(attr(trigger, 'command'), 'show-modal');
-  }
-  assert.equal(select(footer, el => attr(el, 'role') === 'tooltip').length, 0);
-  const traffic = details.childNodes.find(node => node.tagName);
-  assert.equal(traffic.tagName, 'dl');
-  assert.deepEqual(elements(traffic, 'dt').map(text), ['Traffic']);
-  assert.deepEqual(elements(traffic, 'dd').map(node => text(node).trim()), [
-    expectedTraffic + ' Railway counts GET / responses with HTTP 200, including repeat and automated requests.'
-  ]);
-  assert.deepEqual(elements(details, 'p').map(p => text(p).trim()), [
-    'Tracking · Google Tag Manager (GTM-TMB9CVJW)', '© 2026 R.A. Jacob Martone'
-  ]);
-  assert.deepEqual(hrefs(details), []);
-  const bodyText = text(elements(doc, 'body')[0]);
-  assert.equal(bodyText.match(/GTM-TMB9CVJW/g)?.length, 1);
-  assert.equal(bodyText.match(/© 2026 R\.A\. Jacob Martone/g)?.length, 1);
-  assert.equal(select(traffic, el => attr(el, 'data-traffic-summary') !== undefined).length, 1);
-  assert.doesNotMatch(text(footer), /©|Traffic|homepage requests|Tracking|Google Tag Manager|GTM-TMB9CVJW/);
-  assert.match(text(elements(footer, 'a')[0]).trim(), /^grwtsk\/math\b/);
+  assert.equal(text(main).trim(), '');
+  assert.ok((main.childNodes ?? []).every(node => node.nodeName === '#text' && !node.value.trim()), 'main contains no elements or visible text');
+  assert.deepEqual(elements(doc, 'nav').map(hrefs), [['#main']]);
+  const [footer] = elements(doc, 'footer');
   assert.deepEqual(hrefs(footer), ['https://github.com/grwtsk/math']);
+  const [logo] = elements(footer, 'button').filter(el => attr(el, 'class') === 'footer-logo');
+  assert.equal(attr(logo, 'aria-label'), 'Reading settings');
+  const [settings] = elements(footer, 'dialog');
+  assert.equal(attr(settings, 'id'), 'reading-settings');
+  assert.equal(attr(settings, 'open'), undefined);
+  assert.equal(attr(logo, 'commandfor'), attr(settings, 'id'));
+  assert.equal(attr(logo, 'command'), 'show-modal');
+  assert.deepEqual(elements(settings, 'select').map(el => attr(el, 'id')),
+    ['reading-choice', 'text-size-choice', 'spacing-choice', 'measure-choice']);
+  assert.equal(elements(doc, 'dialog').length, 1);
+  assert.equal(select(doc, el => attr(el, 'data-traffic-summary') !== undefined).length, 0);
   const graph = JSON.parse(text(analyticsScripts(doc).structured))['@graph'];
   assert.ok(graph.some(entry => entry['@type'] === 'WebSite'));
   const page = graph.find(entry => entry['@id'] === 'https://grwtsk.com/');
   assert.equal(page['@type'], 'WebPage');
+  assert.equal(page.description, 'GRWTSK single-page application.');
   assert.equal(text(elements(doc, 'title')[0]), 'GRWTSK');
-  const description = 'A personal statement from GRWTSK.';
-  assert.equal(page.description, description);
-  const meta = elements(doc, 'meta');
-  assert.equal(attr(meta.find(node => attr(node, 'name') === 'description'), 'content'), description);
-  assert.equal(attr(meta.find(node => attr(node, 'property') === 'og:description'), 'content'), description);
-  assert.equal(page.mainEntity, undefined);
-  assert.equal(page.hasPart, undefined);
   assert.ok(!graph.some(entry => entry['@type'] === 'Article'));
-  assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'property') === 'og:type'), 'content'), 'website');
   assert.equal(attr(elements(doc, 'link').find(node => attr(node, 'rel') === 'canonical'), 'href'), 'https://grwtsk.com/');
 }
 
-test('homepage statement and subtitle, complete article permalinks and response metadata', t => {
+test('empty homepage shell, complete article permalinks and response metadata', t => {
   const dir = temporary(t), data = join(dir, 'data', 'articles'), out = join(dir, 'site');
   mkdirSync(join(dir, 'data', 'organizations'), { recursive: true });
   writeFileSync(join(dir, 'data', 'organizations', 'example.json'), '{"organization":"Synthetic test resource"}\n');
@@ -394,7 +281,7 @@ test('production serves only the homepage and its assets', async t => {
   const html = await response.text();
   assert.doesNotMatch(html, /correspondence|\bletter archive\b|\/articles\//i);
   const home = parse(html);
-  checkHomepage(home, '21 successful homepage requests on December 1, 2026 (Pacific time).');
+  checkHomepage(home);
   const { bootstrap, appearance } = analyticsScripts(home);
   for (const script of [bootstrap, appearance]) {
     const digest = createHash('sha256').update(text(script)).digest('base64');

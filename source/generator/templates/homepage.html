@@ -1,54 +1,6 @@
 {% extends "layout.html" %}
 {% block appearance %}{% include "appearance.html" %}{% endblock %}
-{% block content %}
-  <div class="home-reading">
-    <button type="button" class="settings-link" aria-haspopup="dialog" aria-controls="reading-settings" commandfor="reading-settings" command="show-modal">Settings</button>
-    <h1 id="primary-header" tabindex="-1">
-      <span class="light-copy">{{ light_home_words }}</span>
-      <span class="dark-copy">{{ home_words }}</span>
-    </h1>
-    <h2 class="home-subtitle">
-      The <a href="#primary-header">primary heading</a> uses <a class="reading-toggle light-copy" href="/?reading=dark#primary-header" aria-label="light imagery, switch to dark mode"><strong>light imagery</strong></a><a class="reading-toggle dark-copy" href="/?reading=light#primary-header" aria-label="direct testimony about violence, switch to light mode"><strong>direct testimony about violence</strong></a>.
-    </h2>
-    <p>Two readings tell of a patient’s experience. In one, the speaker’s light pours onto a physician. In the other, the whole second sentence sounds like his name. What changes when the words change? How can someone make those words understood, and what does a listener owe them?</p>
-    <nav class="contents" aria-label="Contents">
-      <ol>
-        <li><a href="#meaning">The heading and its intended meaning</a></li>
-        <li><a href="#reflection">Orthodox reflection</a></li>
-        <li><a href="#movement">The movement disorder and communication</a></li>
-        <li><a href="#body">The body involved in communication</a></li>
-        <li><a href="#understanding">Understanding and being understood</a></li>
-        <li><a href="#comparison">Comparing the two readings</a></li>
-        <li><a href="#sources">Sources and evidence status</a></li>
-      </ol>
-    </nav>
-    {% include "meaning.html" %}
-    {% include "communication.html" %}
-    {% include "comparison.html" %}
-    <section class="reading-section" aria-labelledby="sources">
-      <h2 id="sources" tabindex="-1">Sources and evidence status</h2>
-      <dl>
-        <dt>Testimony and authorial intent</dt>
-        <dd>The heading gives the patient’s account. The author identifies I. Bledsoe as the person who receives the light and whose initial and surname sound through the direct reading. Other possible meanings are offered as readings of the words. The heading alone cannot settle a question about someone else’s intent.</dd>
-        <dt>Orthodox teaching and literary interpretation</dt>
-        <dd>The Ethiopian and Eritrean Tewahedo churches and the Coptic Orthodox Church belong to the Oriental Orthodox family. The Orthodox Church in America contributes an Eastern Orthodox perspective. The parallels with Hannah’s prayer and remembrance of death are literary applications to the heading. {{ external_link("https://www.oikoumene.org/church-families/orthodox-churches-oriental", "World Council of Churches on the Oriental Orthodox family") }}</dd>
-        <dt>Anatomy and published clinical research</dt>
-        <dd>The sources in the movement, body and comprehension sections describe anatomy, clinical distinctions and findings in particular groups. An individual’s speech, hearing, vision or understanding requires its own evidence.</dd>
-        <dt>Models and direct observation</dt>
-        <dd>The comparison tables describe the wording and a specified keyboard. No timed communication sample, listener response or personal effort report accompanies these estimates.</dd>
-      </dl>
-      <p>Specialist review of this essay is pending. A Tewahedo reader can assess how the reflection represents that tradition. A speech-language pathologist familiar with cerebellar disorders can assess the proposed mechanisms, with occupational, hearing or vision expertise where relevant. The author is the source for whether each reading says what they mean.</p>
-    </section>
-    <div class="reading-details">
-      <dl class="traffic">
-        <dt>Traffic</dt>
-        <dd><span data-traffic-summary>The daily count is available on the live site.</span> Railway counts GET / responses with HTTP 200, including repeat and automated requests.</dd>
-      </dl>
-      <p>Tracking · Google Tag Manager ({{ gtm_container }})</p>
-      <p>{{ copyright_notice }}</p>
-    </div>
-  </div>
-{% endblock %}
+{% block content %}{% endblock %}
 {% block footer_mark %}
   <div class="logo-control">
     <button class="footer-logo" type="button" aria-label="Reading settings" aria-haspopup="dialog" aria-controls="reading-settings" commandfor="reading-settings" command="show-modal"></button>

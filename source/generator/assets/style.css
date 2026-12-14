@@ -10,8 +10,10 @@
 }
 .homepage main {
   min-width: 0;
-  overflow: auto;
-  padding: 2rem 24px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  background: #ffff00;
 }
 .home-reading {
   max-width: var(--reading-measure, 72ch);
@@ -224,7 +226,6 @@
 .footer-logo { cursor: pointer; }
 @media (max-width: 560px) {
   .homepage { --footer-gutter: 20px; }
-  .homepage main { padding-inline: 20px; }
   .homepage footer {
     padding-block: .5em max(.5em, env(safe-area-inset-bottom));
   }

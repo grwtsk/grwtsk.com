@@ -13,7 +13,7 @@ const REPO: &str = "https://github.com/grwtsk/grwtsk.com/blob/main/source/data/a
 const SITE_TITLE: &str = "GRWTSK";
 const DARK_SYLLABLES: &str = "A doc·tor tried to kill me. I bled so.";
 const LIGHT_SYLLABLES: &str = "A doc·tor tried to put out my light. How it poured from me.";
-const HOME_DESCRIPTION: &str = "A personal statement from GRWTSK.";
+const HOME_DESCRIPTION: &str = "GRWTSK single-page application.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -507,12 +507,12 @@ mod tests {
         }
     }
     #[test]
-    fn homepage_displays_its_words_without_articles() {
+    fn homepage_is_an_empty_application_shell_with_footer() {
         let pages = render_site(&[]).unwrap();
         let (_, main) = pages[0].1.split_once("<main").unwrap();
         let (main, _) = main.split_once("</main>").unwrap();
-        assert!(main.contains("A doctor tried to kill me. I bled so."));
-        assert!(main.contains("A doctor tried to put out my light. How it poured from me."));
-        assert!(!main.contains("<article"));
+        assert!(main.split_once('>').unwrap().1.trim().is_empty());
+        assert!(pages[0].1.contains("class=\"footer-logo\""));
+        assert!(pages[0].1.contains("id=\"reading-settings\""));
     }
 }
