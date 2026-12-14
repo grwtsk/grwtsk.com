@@ -2,6 +2,7 @@
 
 .homepage {
   --footer-gutter: 24px;
+  --application-yellow: #ffff00;
   --footer-shadow: light-dark(color(srgb 0 0 0 / .87%), color(srgb 1 1 1 / .87%));
   height: 100vh;
   height: 100dvh;
@@ -13,7 +14,7 @@
   min-height: 0;
   overflow: hidden;
   padding: 0;
-  background: #ffff00;
+  background: var(--application-yellow);
 }
 .home-reading {
   max-width: var(--reading-measure, 72ch);
@@ -200,8 +201,11 @@
                   max(var(--footer-gutter), env(safe-area-inset-right));
   border: 0;
   box-shadow: 0 0 .5in .5in var(--footer-shadow);
-  background: var(--paper);
+  background: var(--application-yellow);
+  color: #202020;
 }
+.homepage footer > a:focus-visible,
+.homepage footer .footer-logo:focus-visible { outline-color: #202020; }
 .logo-control { position: relative; justify-self: center; }
 .homepage footer > a { justify-self: end; padding-block: .25em; }
 .logo-control::before {
@@ -209,7 +213,7 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: linear-gradient(90deg, var(--paper) 10%, var(--ink) 90%);
+  background: linear-gradient(90deg, var(--application-yellow) 10%, #202020 90%);
   opacity: .13;
   pointer-events: none;
   print-color-adjust: exact;
@@ -221,7 +225,7 @@
   height: .5in;
   padding: 0;
   border: 0;
-  background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") var(--logo-frame, right) center / 200% auto no-repeat;
+  background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") right center / 200% auto no-repeat;
 }
 .footer-logo { cursor: pointer; }
 @media (max-width: 560px) {

@@ -38,15 +38,15 @@ try {
         return { main: { x: m.x, y: m.y, width: m.width, bottom: m.bottom, height: m.height },
           footer: { x: f.x, y: f.y, width: f.width, bottom: f.bottom, height: f.height },
           mainColor: getComputedStyle(main).backgroundColor, footerColor: getComputedStyle(footer).backgroundColor,
-          bodyColor: getComputedStyle(document.body).backgroundColor, width: innerWidth, height: innerHeight,
+          footerInk: getComputedStyle(footer).color, width: innerWidth, height: innerHeight,
           children: main.children.length, text: main.textContent.trim(),
           scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight };
       });
       assert.equal(geometry.children, 0);
       assert.equal(geometry.text, '');
       assert.equal(geometry.mainColor, 'rgb(255, 255, 0)');
-      assert.equal(geometry.footerColor, geometry.bodyColor);
-      assert.notEqual(geometry.footerColor, geometry.mainColor);
+      assert.equal(geometry.footerColor, geometry.mainColor);
+      assert.equal(geometry.footerInk, 'rgb(32, 32, 32)');
       assert.equal(geometry.main.x, 0);
       assert.equal(geometry.main.y, 0);
       assert.equal(geometry.main.width, geometry.width);
