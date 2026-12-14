@@ -509,16 +509,12 @@ mod tests {
         }
     }
     #[test]
-    fn homepage_displays_prompt_story_and_google_help_with_footer() {
+    fn homepage_keeps_main_empty_and_displays_footer_logo() {
         let pages = render_site(&[]).unwrap();
         let (_, main) = pages[0].1.split_once("<main").unwrap();
-        let (main, _) = main.split_once("</main>").unwrap();
-        assert!(main.contains("<p>Meet this person where they are with zero-barrier options:</p>"));
-        assert!(main.contains(r#"<h1>"Meth is cheaper than booze. Booze is cheaper than a copay," said Fresno to me.</h1>"#));
-        assert!(main.contains(r#"<a href="https://www.google.com/search?q="#));
-        assert!(main.contains(r#"target="_blank" rel="noopener noreferrer""#));
-        assert!(main.contains(">Help.</a>"));
-        assert_eq!(main.matches("<h1>").count(), 1);
+        let (_, content) = main.split_once('>').unwrap();
+        let (content, _) = content.split_once("</main>").unwrap();
+        assert!(content.trim().is_empty());
         assert!(pages[0].1.contains("class=\"footer-logo\""));
         assert!(!pages[0].1.contains("<dialog"));
         assert!(!pages[0].1.contains("https://github.com/grwtsk/math"));
