@@ -73,7 +73,7 @@ function checkHomepage(doc) {
   assert.equal(attr(main, 'tabindex'), '-1');
   const heading = elements(main, 'h1');
   assert.equal(heading.length, 1);
-  assert.equal(text(heading[0]), "\"Meth is cheaper than a booze and booze is cheeper than a copay,\" said the streets of Fresno to me.");
+  assert.equal(text(heading[0]), "\"Meth is cheaper than a booze and booze is cheeper than a copay,\" said Fresno to me.");
   assert.equal(text(main).trim(), text(heading[0]));
   assert.equal(heading[0].parentNode.tagName, 'div');
   assert.equal(attr(heading[0].parentNode, 'class'), 'home-reading');

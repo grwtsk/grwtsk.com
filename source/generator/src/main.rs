@@ -513,7 +513,7 @@ mod tests {
         let pages = render_site(&[]).unwrap();
         let (_, main) = pages[0].1.split_once("<main").unwrap();
         let (main, _) = main.split_once("</main>").unwrap();
-        assert!(main.contains(r#"<h1>"Meth is cheaper than a booze and booze is cheeper than a copay," said the streets of Fresno to me.</h1>"#));
+        assert!(main.contains(r#"<h1>"Meth is cheaper than a booze and booze is cheeper than a copay," said Fresno to me.</h1>"#));
         assert_eq!(main.matches("<h1>").count(), 1);
         assert!(pages[0].1.contains("class=\"footer-logo\""));
         assert!(!pages[0].1.contains("<dialog"));

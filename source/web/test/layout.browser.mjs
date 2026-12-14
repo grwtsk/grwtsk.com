@@ -51,7 +51,7 @@ try {
       });
       assert.equal(geometry.children, 1);
       assert.equal(geometry.headingCount, 1);
-      assert.equal(geometry.text, "\"Meth is cheaper than a booze and booze is cheeper than a copay,\" said the streets of Fresno to me.");
+      assert.equal(geometry.text, "\"Meth is cheaper than a booze and booze is cheeper than a copay,\" said Fresno to me.");
       assert.match(geometry.headingFont, /Google Sans Flex/);
       if (geometry.mainScrollHeight <= geometry.mainClientHeight + 1) {
         assert.ok(Math.abs(geometry.heading.y + geometry.heading.height / 2 - (geometry.main.y + geometry.main.height / 2)) < 1, 'heading is vertically centered in the main area');
