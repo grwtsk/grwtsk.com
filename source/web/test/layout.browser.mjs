@@ -53,7 +53,7 @@ try {
       });
       assert.equal(geometry.children, 1);
       assert.equal(geometry.headingCount, 1);
-      assert.equal(geometry.text, '"Meth is cheaper than booze. Booze is cheaper than a copay", said Fresno to me.');
+      assert.equal(geometry.text, '"Meth is cheaper than booze. Booze is cheaper than a copay," said Fresno to me.');
       assert.equal(await main.locator('p').first().innerText(), 'Meet this person where they are with zero-barrier options:');
       const help = main.getByRole('link', { name: 'Help.', exact: true });
       assert.ok(await help.isVisible());

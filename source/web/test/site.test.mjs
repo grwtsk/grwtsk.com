@@ -73,7 +73,7 @@ function checkHomepage(doc) {
   assert.equal(attr(main, 'tabindex'), '-1');
   const heading = elements(main, 'h1');
   assert.equal(heading.length, 1);
-  assert.equal(text(heading[0]), '"Meth is cheaper than booze. Booze is cheaper than a copay", said Fresno to me.');
+  assert.equal(text(heading[0]), '"Meth is cheaper than booze. Booze is cheaper than a copay," said Fresno to me.');
   const reading = heading[0].parentNode;
   assert.deepEqual(reading.childNodes.filter(node => node.tagName).map(text), [
     'Meet this person where they are with zero-barrier options:',
