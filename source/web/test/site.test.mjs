@@ -73,8 +73,19 @@ function checkHomepage(doc) {
   assert.equal(attr(main, 'tabindex'), '-1');
   const heading = elements(main, 'h1');
   assert.equal(heading.length, 1);
-  assert.equal(text(heading[0]), "\"Meth is cheaper than a booze and booze is cheeper than a copay,\" said Fresno to me.");
-  assert.equal(text(main).trim(), text(heading[0]));
+  assert.equal(text(heading[0]), "\"Meth is cheaper than booze and booze is cheaper than a copay,\" said Fresno to me.");
+  const reading = heading[0].parentNode;
+  assert.deepEqual(reading.childNodes.filter(node => node.tagName).map(text), [
+    'Read the story, find the problem and solve:',
+    text(heading[0]),
+    'Help.'
+  ]);
+  const [help] = elements(main, 'a');
+  assert.equal(text(help), 'Help.');
+  assert.equal(attr(help, 'role'), 'link');
+  assert.equal(attr(help, 'aria-disabled'), 'true');
+  assert.equal(attr(help, 'href'), undefined);
+  assert.equal(attr(help, 'tabindex'), undefined);
   assert.equal(heading[0].parentNode.tagName, 'div');
   assert.equal(attr(heading[0].parentNode, 'class'), 'home-reading');
   assert.deepEqual(elements(doc, 'nav').map(hrefs), [['#main']]);

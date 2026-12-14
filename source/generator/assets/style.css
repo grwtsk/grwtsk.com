@@ -57,6 +57,10 @@
   text-align: start;
   overflow-wrap: anywhere;
 }
+.home-reading a[aria-disabled="true"] {
+  color: #606060;
+  cursor: not-allowed;
+}
 .home-subtitle {
   margin: 1em 0;
   color: var(--muted);
