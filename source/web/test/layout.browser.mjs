@@ -22,7 +22,8 @@ try {
   browser = await chromium.launch({ headless: true });
   for (const config of [
     { name: 'desktop', viewport: { width: 1440, height: 900 } },
-    { name: 'mobile', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+    { name: 'mobile', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+    { name: 'landscape', viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true }
   ]) {
     const page = await browser.newPage(config);
     await page.route('https://**/*', route => route.abort());
@@ -34,8 +35,10 @@ try {
       const geometry = await page.evaluate(() => {
         const main = document.querySelector('main'), footer = document.querySelector('footer');
         const m = main.getBoundingClientRect(), f = footer.getBoundingClientRect();
+        const l = footer.querySelector('.footer-logo').getBoundingClientRect();
         return { main: { x: m.x, y: m.y, width: m.width, bottom: m.bottom, height: m.height },
           footer: { x: f.x, y: f.y, width: f.width, bottom: f.bottom, height: f.height },
+          logo: { x: l.x, y: l.y, width: l.width, height: l.height },
           mainColor: getComputedStyle(main).backgroundColor, footerColor: getComputedStyle(footer).backgroundColor,
           footerInk: getComputedStyle(footer).color, width: innerWidth, height: innerHeight,
           children: main.children.length, text: main.textContent.trim(),
@@ -53,6 +56,9 @@ try {
       assert.ok(Math.abs(geometry.main.bottom - geometry.footer.y) < 1);
       assert.ok(Math.abs(geometry.footer.bottom - geometry.height) < 1);
       assert.equal(geometry.footer.width, geometry.width);
+      assert.ok(Math.abs(geometry.logo.x + geometry.logo.width / 2 - (geometry.footer.x + geometry.footer.width / 2)) < 1, 'logo is horizontally centered');
+      assert.equal(geometry.logo.width, 48);
+      assert.equal(geometry.logo.height, 48);
       assert.ok(geometry.scrollWidth <= geometry.width + 1);
       assert.ok(geometry.scrollHeight <= geometry.height + 1);
       assert.ok(await logo.isVisible());
