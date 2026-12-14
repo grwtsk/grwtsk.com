@@ -1,5 +1,13 @@
 @import "./common.css";
 
+@font-face {
+  font-family: "Google Sans Flex";
+  src: url("./google-sans-flex-latin-400-normal.woff2?no-inline") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 .homepage {
   --footer-gutter: 24px;
   --application-yellow: #ffff00;
@@ -12,14 +20,19 @@
 .homepage main {
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
-  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 24px max(24px, env(safe-area-inset-left), env(safe-area-inset-right));
   background: var(--application-yellow);
 }
 .home-reading {
-  max-width: var(--reading-measure, 72ch);
-  margin-inline: auto;
-  color: var(--ink);
+  width: 100%;
+  max-width: 72ch;
+  flex-shrink: 0;
+  margin: auto;
+  color: #202020;
+  font-family: "Google Sans Flex", Arial, sans-serif;
   font-size: var(--reading-size, 1rem);
   line-height: var(--reading-leading, 1.6);
   letter-spacing: var(--reading-tracking, normal);
@@ -36,11 +49,12 @@
 }
 .homepage h1 {
   margin: 0;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: var(--heading-size, 1in);
+  font-family: "Google Sans Flex", Arial, sans-serif;
+  font-size: clamp(2rem, 5vw, 4rem);
   font-weight: 400;
-  line-height: 1.08;
-  letter-spacing: var(--reading-tracking, -.035em);
+  line-height: 1.12;
+  letter-spacing: -.025em;
+  text-align: start;
   overflow-wrap: anywhere;
 }
 .home-subtitle {
@@ -224,6 +238,7 @@
 }
 @media (max-width: 560px) {
   .homepage { --footer-gutter: 20px; }
+  .homepage main { padding: 20px max(20px, env(safe-area-inset-left), env(safe-area-inset-right)); }
   .homepage footer {
     padding-block: .5em max(.5em, env(safe-area-inset-bottom));
   }

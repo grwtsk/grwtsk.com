@@ -456,6 +456,8 @@ fn generate(articles: &[Article], out: &Path) -> Result<()> {
         fs::write(target, content)?;
     }
     fs::write(out.join("GRWTSK Logo Sprite.webp"), include_bytes!("../assets/GRWTSK Logo Sprite.webp"))?;
+    fs::write(out.join("google-sans-flex-latin-400-normal.woff2"), include_bytes!("../assets/google-sans-flex-latin-400-normal.woff2"))?;
+    fs::write(out.join("Google-Sans-Flex-OFL.txt"), include_str!("../assets/Google-Sans-Flex-OFL.txt"))?;
     println!("Generated {} article(s) and homepage", articles.len());
     Ok(())
 }
@@ -507,11 +509,12 @@ mod tests {
         }
     }
     #[test]
-    fn homepage_is_an_empty_application_shell_with_footer() {
+    fn homepage_displays_the_single_heading_with_footer() {
         let pages = render_site(&[]).unwrap();
         let (_, main) = pages[0].1.split_once("<main").unwrap();
         let (main, _) = main.split_once("</main>").unwrap();
-        assert!(main.split_once('>').unwrap().1.trim().is_empty());
+        assert!(main.contains(r#"<h1>"Meth is cheaper than a booze and booze is cheeper than a copay," said the streets of Fresno to me.</h1>"#));
+        assert_eq!(main.matches("<h1>").count(), 1);
         assert!(pages[0].1.contains("class=\"footer-logo\""));
         assert!(!pages[0].1.contains("<dialog"));
         assert!(!pages[0].1.contains("https://github.com/grwtsk/math"));

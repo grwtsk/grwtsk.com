@@ -71,8 +71,12 @@ function checkHomepage(doc) {
   const [main] = elements(doc, 'main');
   assert.equal(attr(main, 'id'), 'main');
   assert.equal(attr(main, 'tabindex'), '-1');
-  assert.equal(text(main).trim(), '');
-  assert.ok((main.childNodes ?? []).every(node => node.nodeName === '#text' && !node.value.trim()), 'main contains no elements or visible text');
+  const heading = elements(main, 'h1');
+  assert.equal(heading.length, 1);
+  assert.equal(text(heading[0]), "\"Meth is cheaper than a booze and booze is cheeper than a copay,\" said the streets of Fresno to me.");
+  assert.equal(text(main).trim(), text(heading[0]));
+  assert.equal(heading[0].parentNode.tagName, 'div');
+  assert.equal(attr(heading[0].parentNode, 'class'), 'home-reading');
   assert.deepEqual(elements(doc, 'nav').map(hrefs), [['#main']]);
   const [footer] = elements(doc, 'footer');
   assert.deepEqual(hrefs(footer), []);
@@ -95,7 +99,7 @@ function checkHomepage(doc) {
   assert.equal(attr(elements(doc, 'link').find(node => attr(node, 'rel') === 'canonical'), 'href'), 'https://grwtsk.com/');
 }
 
-test('empty homepage shell, complete article permalinks and response metadata', t => {
+test('single homepage heading, complete article permalinks and response metadata', t => {
   const dir = temporary(t), data = join(dir, 'data', 'articles'), out = join(dir, 'site');
   mkdirSync(join(dir, 'data', 'organizations'), { recursive: true });
   writeFileSync(join(dir, 'data', 'organizations', 'example.json'), '{"organization":"Synthetic test resource"}\n');
@@ -290,6 +294,13 @@ test('production serves only the homepage and its assets', async t => {
     assert.match(stylesheet.headers.get('content-type'), /text\/css/);
     assert.doesNotMatch(await stylesheet.text(), /\.(?:letter-body|entry-meta|send-history|responses|archive|return)\b/);
   }
+  const fonts = files.filter(file => file.endsWith('.woff2'));
+  assert.equal(fonts.length, 1);
+  const fontResponse = await fetch(new URL(fonts[0], origin));
+  assert.equal(fontResponse.status, 200);
+  assert.deepEqual(Buffer.from(await fontResponse.arrayBuffer()), readFileSync(join(source, 'generator', 'assets', 'google-sans-flex-latin-400-normal.woff2')));
+  assert.match(policy, /font-src 'self'/);
+  assert.match(await (await fetch(origin + '/Google-Sans-Flex-OFL.txt')).text(), /SIL OPEN FONT LICENSE/);
   assert.equal((await fetch(origin + '/healthz')).status, 200);
   for (const path of [
     '/not-a-route/', '/articles/', '/articles/retired/', '/articles/retired/index.html',
