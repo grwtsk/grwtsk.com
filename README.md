@@ -1,7 +1,12 @@
 # grwtsk.com
 
-The public website has one page. The embedded template and generator
-constants supply the reading. The server adds the daily traffic count.
+**Zero Locus** is a single-page musical instrument. Each prime marks a
+closed point of $\operatorname{Spec}(\mathbb Z)$. The gap to the next point
+sets the rhythm. A Three.js chamber turns the resulting sound into moving
+lines and lattices, with red for the past and blue for the future.
+
+The [component guide](source/web/src/README.md) covers the geometry, Web Audio,
+spectral data and dependency space derived from [grwtsk/math](https://github.com/grwtsk/math).
 The offline writing tools and communications service have separate workflows.
 
 ## What do I want to do?
@@ -15,12 +20,13 @@ The offline writing tools and communications service have separate workflows.
 | Add a public-record link to a response | [Attach a public record](source/data/README.md#4-attach-a-public-record) |
 | Preview the site | [Preview and verify](source/web/README.md#preview-locally) |
 | Publish or check what is live | [Deployment and recovery](source/web/README.md#publish-and-verify) |
-| Change the design | [Templates](source/generator/templates/README.md) and [stylesheet](source/generator/assets/README.md) |
+| Change the chamber | [Components and spectral data](source/web/src/README.md) |
+| Change the HTML shell | [Templates](source/generator/templates/README.md) and [base styles](source/generator/assets/README.md) |
 | Understand how it works | [Architecture](source/README.md) |
 
 ## The four rules to remember
 
-1. Edit homepage copy in its template or generator. Record offline correspondence in `source/data/`.
+1. Edit the chamber in `source/web/src/`. Record offline correspondence in `source/data/`.
 2. Writing, publication, sending and receiving a response are distinct events.
    Record only events that actually occurred, with their actual timestamps.
 3. Keep the original letter and its slug stable. Append sends and add response
@@ -42,28 +48,16 @@ A green GitHub build means the source builds and the tests pass. It does **not**
 mean the public host has deployed the new version. For publication, follow
 the [public verification procedure](source/web/README.md#publish-and-verify). The production generator always builds only the homepage.
 
-## How the site behaves
+## Play Zero Locus
 
-- Select **Settings** above the primary heading or use the half-inch footer logo to open **Reading settings**. This dialog
-  holds the reading mode, text size, spacing and line length controls. Light
-  pairs light imagery with a light background. Dark pairs direct testimony
-  with a dark background. The bold phrase beneath the heading switches to the
-  other reading. Print preserves the selected wording.
-- The initial **Automatic** setting currently selects direct testimony. It has
-  fewer counted speech features (14 versus 20) and fewer modeled keyboard
-  points (63 versus 107). Individual effort depends on the reader. The primary
-  heading uses one-inch serif type at standard size.
-- A contents list links to seven sections, including Orthodox reflection,
-  the movement disorder, anatomy, comprehension, the comparison and its sources.
-  Readers can open optional detail. The comparison tables give an illustrative
-  speech-feature count and a four-finger keyboard model for both wordings.
-  The proposed communication profile describes what a speaker and listener
-  could report about a particular exchange.
-- Skip links lead to the main reading and the comparison. The imagery subtitle
-  and analysis headings link back to the statement at `#primary-header`.
-  The daily traffic count, Pacific date, counting method, Google Tag Manager
-  container ID and copyright appear in the body. The footer also links to
-  [grwtsk/math](https://github.com/grwtsk/math).
+Press **Play** or the space bar to start the 24-hour score. Use the
+previous and next controls to step between primes, or drag the timeline
+to seek. Toggle the sound, individual layers, the palette or full screen
+with the icon controls. See the [keyboard guide](source/web/README.md#controls).
+
+The chamber runs in the browser. With JavaScript disabled, the original
+yellow page and footer logo remain. The daily traffic report is available
+separately at [traffic.json](https://grwtsk.com/traffic.json).
 
 ## Local commands
 
@@ -76,8 +70,9 @@ npm --prefix source/web ci
 npm --prefix source/web run dev
 ```
 
-Open the local address printed by Vite. Press Ctrl+C to stop. After editing
-embedded templates, copy or CSS, regenerate the site and restart the dev command.
+Open the local address printed by Vite. Press Ctrl+C to stop. Vite watches
+the chamber source. Restart the dev command after editing Rust code,
+embedded templates or generator styles.
 
 ```sh
 npm --prefix source/web test
@@ -96,7 +91,7 @@ source/
   data/       Articles, addressees and correspondence history
   parser/     C++20: YAML and CommonMark/GFM parsing
   generator/  Rust: validation, chronology, embedded HTML and CSS
-  web/        Vite homepage build, HTTP service and daily traffic count
+  web/        Zero Locus components, spectral data, Vite build and HTTP service
 ```
 
 The two canonical correspondence inputs are the [article directories](source/data/articles/README.md) and the unified [addressee taxonomy](source/data/addressees/README.md). The [offline writing proposal](source/data/OFFLINE-WRITING.md) is not implemented.

@@ -2,11 +2,13 @@
 
 ## Intent
 
-The production generator renders one HTML page from embedded templates. Vite
-bundles its CSS and logo sprite into the static distribution. The repository
-also contains a Markdown parser and an offline correspondence renderer.
+The Rust generator writes a single HTML document. Vite bundles the
+[Zero Locus components](web/src/README.md) and copies the spectral files
+into the distribution. The browser runs the chamber using Three.js and
+Web Audio. The Markdown parser and correspondence renderer support a
+separate offline workflow.
 
-## Exact maintained layout
+## Source layout
 
 ```text
 source/
@@ -35,6 +37,8 @@ source/
 │   ├── assets/
 │   │   ├── README.md
 │   │   ├── GRWTSK Logo Sprite.webp
+│   │   ├── google-sans-flex-latin-400-normal.woff2
+│   │   ├── Google-Sans-Flex-OFL.txt
 │   │   ├── common.css
 │   │   ├── article.css  (offline article renderer)
 │   │   └── style.css  (homepage)
@@ -53,6 +57,8 @@ source/
     ├── README.md
     ├── package.json
     ├── package-lock.json
+    ├── src/  (Zero Locus application and component library)
+    ├── public/spectrum/  (binary spectral data)
     ├── vite.config.mjs
     ├── server.mjs
     ├── daily-traffic.mjs
@@ -66,6 +72,8 @@ source/
     └── test/
         ├── README.md
         ├── layout.browser.mjs
+        ├── dependency-space.test.mjs
+        ├── spectrum.test.mjs
         ├── daily-traffic.test.mjs
         ├── traffic-http.test.mjs
         ├── traffic-publisher.test.mjs
@@ -75,21 +83,22 @@ source/
 ## Public build
 
 ```mermaid
-flowchart LR
-    T["Homepage template and styles"] --> R["Rust homepage generator"]
-    R --> G["Generated homepage and assets"]
-    G --> V["Vite"]
+flowchart TD
+    T["Embedded templates and styles"] --> R["Rust homepage generator"]
+    R --> V["Vite"]
+    A["Zero Locus components"] --> V
+    B["Spectral files"] --> V
     V --> D["dist"]
-    D --> S["Homepage server"]
-    M["Railway HTTP metrics"] --> A["Mac publisher"]
-    A --> J["Daily traffic snapshot"]
-    J --> S
+    D --> S["Node server"]
+    J["Daily traffic snapshot"] --> S
+    S --> H["Homepage and assets"]
+    S --> P["/traffic.json"]
 ```
 
-The production build generates a fresh homepage and bundles its referenced
-assets. The server fills in the daily traffic figure when serving the homepage
-and exposes the same count and Pacific date at `/traffic.json`.
-The site has one HTML entry point and returns HTTP 404 for unpublished paths.
+The only public HTML entry point is `/`. The server exposes daily traffic
+as JSON and health at `/healthz`. Unpublished paths return HTTP 404.
+The [traffic publisher](web/README.md#daily-traffic) updates the snapshot
+independently of the chamber.
 
 | Component | Owns | Does not own |
 | --- | --- | --- |
@@ -97,6 +106,7 @@ The site has one HTML entry point and returns HTTP 404 for unpublished paths.
 | [data](data/README.md) | Authored text, actual dates, status, sends, responses, addressee data | Layout or application logic |
 | [parser](parser/README.md) | YAML conversion, Markdown AST, extraction and safe renderer output | Article ordering, publication state, templates |
 | [generator](generator/README.md) | Typed model, timestamp ordering, path validation, templates, JSON-LD | Reimplementing Markdown or serving HTTP |
+| [Zero Locus](web/src/README.md) | Components, spectrum, chamber simulation and playback | Rendering correspondence or collecting traffic |
 | [web](web/README.md) | Build orchestration, Vite, static delivery, HTTP checks | Editing correspondence or interpreting its meaning |
 
 The parser emits protocol version 1. Rust fails closed if the version or
@@ -119,7 +129,8 @@ an output directory and renders the homepage.
 | Change Markdown handling | [parser/src/README.md](parser/src/README.md) |
 | Change offline article chronology | [generator/src/main.rs](generator/src/main.rs) |
 | Change HTML semantics | [generator/templates/README.md](generator/templates/README.md) |
-| Change type, spacing or contrast | [generator/assets/README.md](generator/assets/README.md) |
+| Change the chamber, controls or audio | [web/src/README.md](web/src/README.md) |
+| Change fallback or article styles | [generator/assets/README.md](generator/assets/README.md) |
 | Change generation or delivery | [web/scripts/README.md](web/scripts/README.md) and [web/README.md](web/README.md) |
 | Verify behavior | [web/test/README.md](web/test/README.md) |
 

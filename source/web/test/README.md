@@ -1,14 +1,14 @@
 # Verification
 
-Run the entire verification suite from the repository root:
+Run the build and automated Rust and Node tests from the repository root.
 
 ```sh
 npm --prefix source/web test
 ```
 
 This builds the native parser and Rust generator, generates the homepage,
-builds the Vite distribution, runs Rust unit tests
-and runs Node integration tests. [site.test.mjs](site.test.mjs) uses
+builds the Vite distribution and runs the Rust and Node tests. The
+[browser checks](#browser-layout-regression) run separately. [site.test.mjs](site.test.mjs) uses
 temporary synthetic Markdown fixtures for behavior that may not occur
 in the current data, and parses HTML with parse5 to check its actual DOM
 rather than raw escape spellings.
@@ -17,14 +17,17 @@ rather than raw escape spellings.
 
 | Area | Expected behavior |
 | --- | --- |
-| Homepage | The server renders the dated traffic count above tracking and copyright. The generator produces the same homepage template with and without offline correspondence |
-| Daily traffic | Check Pacific midnight boundaries across daylight saving changes, successful and failed metric queries, legitimate zero counts, and matching reports in the HTML and JSON |
+| Homepage | Both generator modes produce the same shell with one Zero Locus host, module entry and fallback logo |
+| [Dependency space](dependency-space.test.mjs) | Verify zero loci and principal opens, dependency closure, readiness and cycles |
+| [Chamber](chamber.test.mjs) | Run a 12-second four-return feedback test with moving delay paths, then check decay |
+| [Spectrum](spectrum.test.mjs) | Check spectral data integrity, incremental loading, prime decisions against a verification sieve, and the 24-hour score at its default tempo |
+| Daily traffic | Check Pacific midnight boundaries, report updates and the JSON endpoint. A temporary page exercises the server's optional HTML summary |
 | Offline article fixtures | The generator renders temporary articles with accurate status, send histories, and response links |
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files; response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
 | Real site | The production build has exactly one HTML page. The homepage and its assets are served, and archive routes return 404 |
-| Visual layout | Mobile and desktop typography, accessible wording, footer, and both color schemes are checked in a real browser |
+| Visual layout | Verify the chamber on desktop, mobile and landscape screens plus the scriptless fallback |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
 The actual-data smoke test must remain independent of which letter is
@@ -44,17 +47,11 @@ obligation: inspect actual public HTML after deployment using the
 
 ## Browser layout regression
 
-[layout.browser.mjs](layout.browser.mjs) checks the built static distribution,
-not a copy of the initial HTML. Chromium evaluates computed styles and
-geometry of the served page at desktop, mobile and narrow widths. It checks
-the accessible primary heading and matching appearance for each reading,
-the contents and comparison tables, the settings dialog opened by the footer
-logo, saved preferences and the selected wording in print. It also checks
-the automatic reading with JavaScript disabled. Each density uses the same supplied WebP. The browser
-checks the logo’s theme frames, the footer and visibility of the traffic text.
-It saves viewport screenshots as CI
-artifacts, not as checked-in historical layouts. Assertions are based on
-the approved design contract, not the length or number of current letters.
+[layout.browser.mjs](layout.browser.mjs) runs Chromium against the built
+distribution through the production server. Inspect the screenshots for
+viewport fit, visible controls and geometry. The JavaScript-disabled case
+should retain the original blank yellow page and centered logo. The
+[chamber guide](../src/README.md) describes the application behind the page.
 
 CI installs the explicitly pinned playwright-core test tool in an isolated
 temporary directory and provisions its Chromium version. It is not a
@@ -78,9 +75,7 @@ evidence that the public host has deployed the build.
 
 The HTML5/HTTP suite requires exactly one analytics bootstrap, the approved
 asynchronous GTM container loader and the inert JSON-LD block in each
-generated page. The tests hash the inline scripts and verify that the server
-CSP authorizes their exact text.
-Chromium tests intercept the Google loader with a deterministic local stub,
-check that dataLayer was initialized first and check CSP violations. No
-actual analytics events are sent by CI. Live collection must be checked
-separately with the configured analytics account.
+generated page. Only the homepage loads the chamber module. The tests hash
+the analytics bootstrap and verify the server CSP authorizes its exact text
+and same-origin scripts and workers. The browser checks block external
+requests. Check live collection separately with the configured analytics account.

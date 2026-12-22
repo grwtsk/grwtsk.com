@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,8 +23,11 @@ const attr = (node, name) => node.attrs?.find(a => a.name === name)?.value;
 const text = node => node.nodeName === '#text' ? node.value : (node.childNodes ?? []).map(text).join('');
 const elements = (node, tag) => select(node, x => x.tagName === tag);
 const hrefs = node => elements(node, 'a').map(a => attr(a, 'href'));
-function analyticsScripts(node) {
-  const scripts = elements(node, 'script');
+function analyticsScripts(node, homepage = false) {
+  const all = elements(node, 'script');
+  const modules = all.filter(script => attr(script, 'type') === 'module');
+  assert.equal(modules.length, homepage ? 1 : 0);
+  const scripts = all.filter(script => attr(script, 'type') !== 'module');
   assert.equal(scripts.length, 3);
   const [bootstrap, loader, structured] = scripts;
   assert.equal(attr(bootstrap, 'src'), undefined);
@@ -35,7 +38,7 @@ function analyticsScripts(node) {
   assert.equal(text(loader).trim(), '');
   assert.equal(attr(structured, 'type'), 'application/ld+json');
   assert.equal(attr(structured, 'src'), undefined);
-  return { bootstrap, structured };
+  return { bootstrap, structured, entry: modules[0] };
 }
 function articleSchema(node) {
   const { structured } = analyticsScripts(node);
@@ -72,7 +75,7 @@ function checkHomepage(doc) {
   assert.equal(attr(main, 'id'), 'main');
   assert.equal(attr(main, 'tabindex'), '-1');
   assert.equal(text(main).trim(), '');
-  assert.equal(main.childNodes.filter(node => node.tagName).length, 0);
+  assert.deepEqual(main.childNodes.filter(node => node.tagName).map(node => node.tagName), ['zero-locus-app']);
   assert.deepEqual(elements(doc, 'nav').map(hrefs), [['#main']]);
   const [footer] = elements(doc, 'footer');
   assert.deepEqual(hrefs(footer), []);
@@ -85,17 +88,22 @@ function checkHomepage(doc) {
   assert.equal(elements(doc, 'dialog').length, 0);
   assert.equal(elements(doc, 'select').length, 0);
   assert.equal(select(doc, el => attr(el, 'data-traffic-summary') !== undefined).length, 0);
-  const graph = JSON.parse(text(analyticsScripts(doc).structured))['@graph'];
+  const { bootstrap, structured, entry } = analyticsScripts(doc, true);
+  assert.equal(text(entry).trim(), '');
+  const graph = JSON.parse(text(structured))['@graph'];
   assert.ok(graph.some(entry => entry['@type'] === 'WebSite'));
   const page = graph.find(entry => entry['@id'] === 'https://grwtsk.com/');
   assert.equal(page['@type'], 'WebPage');
-  assert.equal(page.description, 'GRWTSK single-page application.');
-  assert.equal(text(elements(doc, 'title')[0]), 'GRWTSK');
+  assert.equal(page.name, 'Zero Locus · GRWTSK');
+  assert.equal(page.description, 'Explore the closed points of Spec ℤ through a 24-hour audiovisual composition of prime gaps and zeros of the Riemann zeta function.');
+  assert.equal(text(elements(doc, 'title')[0]), page.name);
+  assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'name') === 'description'), 'content'), page.description);
   assert.ok(!graph.some(entry => entry['@type'] === 'Article'));
   assert.equal(attr(elements(doc, 'link').find(node => attr(node, 'rel') === 'canonical'), 'href'), 'https://grwtsk.com/');
+  return { bootstrap, src: attr(entry, 'src') };
 }
 
-test('empty homepage main area, complete article permalinks and response metadata', t => {
+test('Zero Locus homepage, complete article permalinks and response metadata', t => {
   const dir = temporary(t), data = join(dir, 'data', 'articles'), out = join(dir, 'site');
   mkdirSync(join(dir, 'data', 'organizations'), { recursive: true });
   writeFileSync(join(dir, 'data', 'organizations', 'example.json'), '{"organization":"Synthetic test resource"}\n');
@@ -116,7 +124,7 @@ test('empty homepage main area, complete article permalinks and response metadat
   assert.doesNotMatch(home, /Synthetic test (resource|evidence)/);
   const page = readFileSync(join(out, 'articles/newer/index.html'), 'utf8');
   const homeDoc = parse(home), articleDoc = parse(page);
-  checkHomepage(homeDoc);
+  assert.equal(checkHomepage(homeDoc).src, '/src/main.js');
   assert.match(text(elements(articleDoc, 'footer')[0]), /© 2026 R\.A\. Jacob Martone/);
   assert.doesNotMatch(home, /Newest|Full article text|2026-11-24|\bletter archive\b|\/articles\/|\bstatus:|\bsends:|\bresponses:/i);
   const full = elements(articleDoc, 'article')[0];
@@ -273,15 +281,28 @@ test('production serves only the homepage and its assets', async t => {
   const html = await response.text();
   assert.doesNotMatch(html, /correspondence|\bletter archive\b|\/articles\//i);
   const home = parse(html);
-  checkHomepage(home);
-  const { bootstrap } = analyticsScripts(home);
+  const { bootstrap, src } = checkHomepage(home);
+  assert.match(src, /^\/assets\/[\w-]+\.js$/);
+  const moduleResponse = await fetch(new URL(src, origin));
+  assert.equal(moduleResponse.status, 200);
+  assert.match(moduleResponse.headers.get('content-type'), /(?:text|application)\/javascript/);
+  await moduleResponse.body.cancel();
+  for (const name of ['freq-00.bin', 'freq-05.bin', 'scores.bin', 'cuts.bin']) {
+    const data = await fetch(new URL('/spectrum/' + name, origin), { method: 'HEAD' });
+    assert.equal(data.status, 200);
+    assert.match(data.headers.get('content-type'), /application\/octet-stream/);
+    assert.equal(Number(data.headers.get('content-length')), statSync(join(source, 'web/public/spectrum', name)).size);
+  }
   for (const script of [bootstrap]) {
     const digest = createHash('sha256').update(text(script)).digest('base64');
     assert.ok(policy.includes("'sha256-" + digest + "'"), 'CSP must authorize the exact emitted script');
   }
   assert.match(policy, /script-src [^;]*https:\/\/www\.googletagmanager\.com/);
+  assert.match(policy, /script-src [^;]*'self'/);
+  assert.match(policy, /worker-src 'self';/);
+  assert.match(policy, /connect-src [^;]*'self'/);
   assert.match(policy, /connect-src [^;]*google-analytics\.com/);
-  assert.doesNotMatch(policy, /'unsafe-inline'|'unsafe-eval'/);
+  assert.doesNotMatch(policy, /'unsafe-inline'|'unsafe-eval'|blob:/);
   const styles = elements(home, 'link').filter(link => attr(link, 'rel') === 'stylesheet');
   assert.ok(styles.length > 0);
   for (const link of styles) {
@@ -299,7 +320,7 @@ test('production serves only the homepage and its assets', async t => {
   assert.match(await (await fetch(origin + '/Google-Sans-Flex-OFL.txt')).text(), /SIL OPEN FONT LICENSE/);
   assert.equal((await fetch(origin + '/healthz')).status, 200);
   for (const path of [
-    '/not-a-route/', '/articles/', '/articles/retired/', '/articles/retired/index.html',
+    '/not-a-route/', '/src/main.js', '/articles/', '/articles/retired/', '/articles/retired/index.html',
     '/source/data/README.md', '/source/data/articles/retired/article.md',
     '/source/data/organizations/outreach-registry.json', '/source/data/evidence/professional-evidence.json',
     '/articles/organizations/', '/articles/evidence/'

@@ -1,7 +1,43 @@
 # Build, preview, publish and recover
 
-This layer bundles the Rust-generated homepage and its assets. The web server
-adds the daily Pacific traffic count when it serves the page.
+Zero Locus runs as one page at `/`. Vite combines the Rust-generated HTML
+with the [component library](src/README.md) and copies `public/spectrum/`
+into `dist/spectrum/`. The Node server serves this distribution along with
+`/healthz` and the daily traffic report at `/traffic.json`.
+
+## Controls
+
+Press Play to start the score. At the initial tempo the complete score
+lasts 24 hours. The icon controls let you pause, step to
+the previous or next prime, seek on the timeline, change the sound, toggle
+layers, switch palettes and enter full screen.
+
+| Keyboard | Action |
+| --- | --- |
+| Space | Play or pause |
+| Left or Right | Move to the previous or next prime |
+| Shift + Left or Right | Move by one integer |
+| M | Toggle sound |
+| D or L | Switch light and dark |
+| A | Toggle modular orbits |
+| S | Toggle the sieve graph |
+| `[` or `]` | Slow down or speed up |
+| Home or 0 | Reset the view and return to the first prime |
+| End | Jump to the end |
+| R | Toggle radial projection |
+| W | Inspect the standing waves |
+| X | Change the wave cross-section |
+| C | Toggle chamber acoustics |
+| P | Save the current drawing as an SVG |
+| K | Export browser memory as JSON |
+| T | Inspect transfers between the four paths |
+| E | Switch to the auxiliary elliptic-curve spectral view |
+| B | Toggle deformation of the chamber wall |
+
+Arrow keys pause playback to inspect the selected position. See
+[controls.js](src/chamber/controls.js) for the full keyboard and pointer mapping.
+JavaScript is required for playback. With scripts disabled, the yellow page
+and footer logo remain. Use localhost or HTTPS for the audio worklet.
 
 ## First-time setup
 
@@ -68,9 +104,9 @@ This compiles C++ and Rust, generates the HTML and CSS, then starts
 Vite on the local address printed in the terminal (normally
 http://localhost:5173/). Open that address. Press Ctrl+C in the terminal to stop it.
 
-After changing embedded copy, templates or stylesheets, stop and rerun
-this command. Vite watches the generated files. Restart the command to
-recompile and regenerate them from source.
+Vite watches changes under `source/web/src/`. Restart this command after
+changing the Rust generator, embedded templates or generator styles so the
+native build refreshes `.generated/`.
 
 For a production-like local preview:
 
@@ -90,9 +126,9 @@ for Vite's local build preview; do not use that preview server in production.
 | npm --prefix source/web ci | Install exactly the npm lockfile dependencies |
 | npm --prefix source/web run generate | Build native tools and refresh .generated |
 | npm --prefix source/web run dev | Generate and start local Vite |
-| npm --prefix source/web test | Build, run Rust unit tests and integration/HTTP tests |
+| npm --prefix source/web test | Build, run Rust and Node tests, including chamber and HTTP checks |
 | npm --prefix source/web run build | Generate and build dist |
-| npm --prefix source/web start | Serve existing dist; does not regenerate |
+| npm --prefix source/web start | Serve the existing dist directory |
 | npm --prefix source/web run preview | Vite local production-build preview |
 
 The normal development loop is **edit source → test → preview → commit**.
@@ -108,11 +144,11 @@ public deployment.
 
 ### Hosting configuration (one-time setup)
 
-Run the root Dockerfile to serve the built homepage with daily traffic.
-A standalone copy of `source/web/dist/` directs readers to the live site for
-the count. The Docker image builds the generator, generates
-the homepage, runs Vite, and then copies only the built files and Node
-production runtime into the final image. It runs as a non-root user.
+The root [Dockerfile](../../Dockerfile) builds the Rust homepage generator,
+runs `--homepage`, and gives Vite the generated files, browser source and
+`public/` directory. This image build skips the offline C++ parser. The
+final stage runs the Node server as a non-root user with the distribution,
+runtime dependencies and traffic snapshot.
 
 ```sh
 docker build -t correspondence-site .
@@ -158,31 +194,24 @@ midnight to the next. This includes 23- and 25-hour days when the clocks
 change. Railway counts HTTP 200 responses to `GET /` across deployments of
 the service, including repeat and automated requests.
 
-The server starts with the bundled snapshot and checks the public repository
-for updates. The server renders the count and its date in the initial HTML
-and serves the same values at `/traffic.json`. Readers can see the count
-with JavaScript disabled. An open page with JavaScript refreshes the figure.
-If a refresh fails, the page keeps the last verified count with its original
-date. If a snapshot is unavailable, the page labels the count unavailable.
+The server starts with the bundled snapshot. A request to `/traffic.json`
+can refresh it from the public repository. The endpoint returns the last
+verified count with its original Pacific date. If no snapshot is available,
+the response gives the latest completed date and a null count. The chamber
+does not display or request this report.
 
 ### Confirm the public website after every publication
 
 1. Confirm the merged commit and successful CI build.
 2. Confirm the host deployed **that commit or artifact**, not an older
    build. Inspect its deployment ID, build result and routing.
-3. Open the [homepage](https://grwtsk.com/). Activate the half-inch footer logo
-   to open **Reading settings**. Try each reading mode. Light should show light
-   imagery on a light background and Dark should show direct testimony on a dark
-   background. Automatic should select the recommended reading. Confirm that
-   print preview preserves the chosen heading. Check the standard one-inch
-   heading, then try text size, spacing and line length. Dismiss the dialog
-   with the keyboard and check that focus returns to the logo. Follow the contents link to the
-   comparison and check the speech and keyboard tables. At the end of the reading,
-   verify the traffic count, date, counting method, tracking and copyright.
-4. Compare the public HTML with the tested build. The contents of
-   `data-traffic-summary` should be the only difference. Check that its
-   count and Pacific date agree with `/traffic.json`. Verify that the build
-   has a single HTML document and unknown page paths return HTTP 404.
+3. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Start
+   playback, check motion and sound, seek near the end of the timeline,
+   change layers and palette, then pause. Check the network panel for
+   successful module and spectrum requests and the console for CSP errors.
+4. Compare the public HTML with the tested build. Check that the build has
+   a single HTML document, `/healthz` succeeds, `/traffic.json` returns
+   a report and unknown page paths return HTTP 404.
 
 ```sh
 curl -fsS https://grwtsk.com/healthz
@@ -202,6 +231,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://grwtsk.com/unpublished-page/
 | CMake cannot find a library | Native packages and [parser instructions](../parser/README.md) |
 | Cargo or npm dependency mismatch | Installed versions and checked-in lockfiles; do not regenerate locks casually |
 | Local preview shows old content | Stop dev, regenerate with run dev, verify the correct local port |
+| Only the yellow page and logo appear | Check JavaScript, the deployed module URL and browser console |
+| Playback fails | Check sound controls, the HTTPS or localhost origin, and network requests for the audio worklet and `/spectrum/` files |
 | Vite missing HTML entry | Check .generated and the generator error; build before preview |
 | Public page shows old content | Compare host source commit and actual served HTML, then request a fresh build of the intended source |
 | Traffic is unavailable or shows an older date | Check the snapshot on `main`, the Mac agent’s last run and its Railway and GitHub logins, then compare the public `/traffic.json` response |
@@ -219,8 +250,9 @@ build must not be deployed. Review the diagnostic before rebuilding.
 
 - [scripts/generate.mjs](scripts/README.md) owns native compilation and
   generation staging.
-- [vite.config.mjs](vite.config.mjs) bundles the homepage and its assets
-  into dist. Unknown paths return HTTP 404.
+- [vite.config.mjs](vite.config.mjs) uses `.generated/` as the HTML root.
+  The `/src` alias resolves to the browser source. The build writes hashed
+  bundles to `dist/assets/` and copies public files under their original names.
 - [server.mjs](server.mjs) serves the homepage, traffic summary, health endpoint
   and built assets. It supports GET and HEAD, returns 404 for unknown paths
   and 405 for other methods, and sends security headers.
@@ -240,22 +272,21 @@ https://tagmanager.google.com/. Publish the desired analytics tag inside
 that container; the container ID alone does not establish that Google
 Analytics is receiving events.
 
-The server’s Content Security Policy authorizes the exact hashed inline scripts,
-Google Tag Manager’s script origin, same-origin traffic updates and the configured
-analytics connections. It does not permit arbitrary
-inline scripts, eval or additional advertising script/connection origins.
-The original no-referrer policy remains in place. If you edit either inline script,
-compute a new SHA-256 CSP hash over the exact script text (including
-whitespace) and update the server policy and tests together.
+The server’s Content Security Policy allows same-origin scripts, workers,
+audio worklets and spectral requests, the hashed analytics bootstrap and
+the configured Google origins. It excludes arbitrary inline code, eval and
+blob scripts or workers. The no-referrer policy remains in place. If you edit the analytics
+bootstrap, compute its SHA-256 CSP hash over the exact script text, including
+whitespace, and update the server policy and tests together.
 
 Keep personal information and authored text out of analytics tags. Review URL/title collection,
 consent settings, advertising features and retention in the analytics
 account before enabling tags. The script installation does not configure
 those account settings. The site's built-in bootstrap sends no custom
 correspondence data, but tags configured in GTM may collect browser and
-page information. Keep analytics optional to reading the public site.
+page information. Playback must work when analytics is blocked.
 
 Use Google's Tag Assistant or the actual analytics property's realtime
 report to confirm reception after deployment. The automated tests verify
-the generated markup, CSP and initialization order using a local stub;
-they intentionally do not send production analytics events.
+the generated markup and CSP. The browser checks run with external requests
+blocked.

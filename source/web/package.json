@@ -16,7 +16,8 @@
     "test": "npm run build && cargo test --locked --manifest-path ../generator/Cargo.toml && node --test test/*.test.mjs"
   },
   "dependencies": {
-    "sirv": "^3.0.2"
+    "sirv": "^3.0.2",
+    "three": "0.170.0"
   },
   "devDependencies": {
     "vite": "^7.3.0",

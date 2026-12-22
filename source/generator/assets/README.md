@@ -5,28 +5,21 @@ The homepage loads [style.css](style.css), which imports the base styles from
 the CSS and WebP asset for delivery. [article.css](article.css) is the
 separate stylesheet for the offline article renderer.
 
-## Approved visual contract
+## Homepage and fallback
 
-At standard size, the primary heading uses one-inch Georgia with a
-default-size serif subtitle. Light mode displays light imagery on a light
-background. Dark mode displays direct testimony on a dark background.
-The footer logo opens the settings dialog for reading mode, text size,
-spacing and line length. Print retains the wording selected on screen.
-The borderless screen footer spans the viewport and casts a contrasting shadow at
-0.87% opacity with a half-inch spread. The logo is 48 CSS pixels square.
-The logo is centered in its footer slot. A circular CSS gradient at 13%
-opacity shows through the sprite’s translucent rim.
-The site serves the supplied [WebP sprite](GRWTSK%20Logo%20Sprite.webp)
-byte-for-byte at every display density. Light mode and print use the sprite’s
-dark (right) frame. Dark mode uses its light (left) frame. The main text
-scrolls above the footer. In print the footer follows the reading and the
-settings controls are hidden.
+The [Zero Locus components](../../web/src/README.md) supply the active
+chamber's styling. Edit the browser source for the geometry, light and dark
+palettes and icon controls. The generator stylesheet supplies the original
+yellow page and centered footer logo when scripting is disabled. The logo is
+48 CSS pixels square and has no interactive behavior. Its background uses
+the right frame of the [WebP sprite](GRWTSK%20Logo%20Sprite.webp).
+The build preserves the supplied WebP and Google Sans Flex font byte for
+byte and includes the font license.
 
 The offline article stylesheet owns the reading column, correspondence
 metadata, send and response histories, and return link. Keep these
-selectors in the offline entry. The homepage imports only the shared base.
-Check keyboard focus, traffic text wrapping, zoom and printing when changing
-the homepage layout.
+selectors in the offline entry. Check the skip link, keyboard focus, zoom and the
+scriptless fallback when changing the homepage layout.
 
 To review a change from the repository root:
 

@@ -26,64 +26,109 @@ try {
     { name: 'landscape', viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true }
   ]) {
     const page = await browser.newPage(config);
-    await page.route('https://**/*', route => route.abort());
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => {
+      if (message.type() === 'error' || /content security policy/i.test(message.text())) {
+        errors.push(message.text());
+      }
+    });
+    // Keep analytics offline without masking failures on any same-origin asset.
+    await page.route('https://**/*', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+
+    // AudioWorklet requests are not always surfaced as Playwright page responses.
+    const modules = new Map();
+    function observeModule(req, res) {
+      const name = req.url.match(/\/(spectral\.worker|four-returns\.worklet)(?:-[\w-]+)?\.js$/)?.[1];
+      if (name) res.once('finish', () => modules.set(name, res.statusCode));
+    }
+    server.on('request', observeModule);
     await page.goto(origin);
-    const footer = page.locator('footer');
-    const logo = footer.getByRole('img', { name: 'GRWTSK logo' });
-    const verify = async () => {
-      await page.evaluate(() => document.fonts.ready);
-      const geometry = await page.evaluate(() => {
-        const main = document.querySelector('main'), footer = document.querySelector('footer');
-        const m = main.getBoundingClientRect(), f = footer.getBoundingClientRect();
-        const l = footer.querySelector('.footer-logo').getBoundingClientRect();
-        return { main: { x: m.x, y: m.y, width: m.width, bottom: m.bottom, height: m.height },
-          footer: { x: f.x, y: f.y, width: f.width, bottom: f.bottom, height: f.height },
-          logo: { x: l.x, y: l.y, width: l.width, height: l.height },
-          mainColor: getComputedStyle(main).backgroundColor, footerColor: getComputedStyle(footer).backgroundColor,
-          footerInk: getComputedStyle(footer).color, width: innerWidth, height: innerHeight,
-          children: main.children.length, text: main.textContent.trim(),
-          scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight };
+    const app = page.locator('main > zero-locus-app[data-ready]');
+    const canvas = app.locator('locus-stage canvas');
+    const position = app.locator('score-transport input[type=range]');
+    const button = name => app.getByRole('button', { name, exact: true });
+    await canvas.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => {
+      const surface = document.querySelector('locus-stage canvas');
+      const { width, height } = surface;
+      const { data } = surface.getContext('2d').getImageData(0, 0, width, height);
+      // Sample across the frame to catch a blank canvas even if the host is ready.
+      for (let i = 0; i < data.length; i += 4 * 101) {
+        if (Math.abs(data[i] - data[0]) > 64) return true;
+      }
+      return false;
+    });
+    const verifyLayout = async dark => {
+      const layout = await page.evaluate(() => {
+        const { scrollWidth, scrollHeight } = document.documentElement;
+        const canvas = document.querySelector('locus-stage canvas');
+        const stage = canvas.getBoundingClientRect();
+        const reset = document.querySelector('[data-action="reset"]').getBoundingClientRect();
+        const invert = document.querySelector('[data-action="invert"]').getBoundingClientRect();
+        return {
+          text: document.querySelector('main').innerText.trim(),
+          background: Array.from(canvas.getContext('2d').getImageData(0, 0, 1, 1).data),
+          width: innerWidth, height: innerHeight, scrollWidth, scrollHeight,
+          resetEdge: reset.right, invertEdge: invert.left,
+          stage: { width: stage.width, height: stage.height }
+        };
       });
-      assert.equal(geometry.children, 0);
-      assert.equal(geometry.text, '');
-      assert.equal(geometry.mainColor, 'rgb(255, 255, 0)');
-      assert.equal(geometry.footerColor, geometry.mainColor);
-      assert.equal(geometry.footerInk, 'rgb(32, 32, 32)');
-      assert.equal(geometry.main.x, 0);
-      assert.equal(geometry.main.y, 0);
-      assert.equal(geometry.main.width, geometry.width);
-      assert.ok(geometry.main.height > 0 && geometry.footer.height > 0);
-      assert.ok(Math.abs(geometry.main.bottom - geometry.footer.y) < 1);
-      assert.ok(Math.abs(geometry.footer.bottom - geometry.height) < 1);
-      assert.equal(geometry.footer.width, geometry.width);
-      assert.ok(Math.abs(geometry.logo.x + geometry.logo.width / 2 - (geometry.footer.x + geometry.footer.width / 2)) < 1, 'logo is horizontally centered');
-      assert.equal(geometry.logo.width, 48);
-      assert.equal(geometry.logo.height, 48);
-      assert.ok(geometry.scrollWidth <= geometry.width + 1);
-      assert.ok(geometry.scrollHeight <= geometry.height + 1);
-      assert.ok(await logo.isVisible());
-      assert.equal(await footer.locator('a, button, dialog, select, [tabindex]').count(), 0);
-      assert.equal(await page.locator('dialog').count(), 0);
+      assert.equal(layout.text, '');
+      assert.ok(layout.resetEdge < layout.width * .22 && layout.invertEdge > layout.width * .68,
+        'Top controls must leave the center of the chamber clear');
+      assert.deepEqual(layout.background, dark ? [30, 30, 30, 255] : [255, 255, 255, 255]);
+      assert.ok(layout.stage.width > layout.width / 2 && layout.stage.height > layout.height / 2);
+      assert.ok(layout.scrollWidth <= layout.width + 1);
+      assert.ok(layout.scrollHeight <= layout.height + 1);
+      for (const name of ['Play', 'Next closed point', 'Previous closed point', 'Invert ink and paper', 'Mute', 'Layers']) {
+        assert.ok(await button(name).isVisible(), config.name + ' missing ' + name);
+      }
     };
-    await verify();
+    await verifyLayout(false);
+    assert.equal(await position.getAttribute('min'), '0');
+    assert.equal(await position.getAttribute('max'), '66021');
+    assert.equal(await position.inputValue(), '0');
     await page.screenshot({ path: join(output, config.name + '-home.png') });
-    await logo.click();
-    await verify();
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await verify();
-    await page.reload();
-    await verify();
+    await button('Invert ink and paper').click();
+    await page.locator('zero-locus-app[data-dark]').waitFor();
+    await verifyLayout(true);
+    await page.screenshot({ path: join(output, config.name + '-dark.png') });
+    await button('Invert ink and paper').click();
+    await page.locator('zero-locus-app[data-dark]').waitFor({ state: 'detached' });
+
+    const waitForPosition = index => page.waitForFunction(
+      expected => document.querySelector('score-transport input[type=range]').valueAsNumber === expected, index
+    );
+    await button('Next closed point').click();
+    await waitForPosition(1);
+    await button('Previous closed point').click();
+    await waitForPosition(0);
+    await position.press('End');
+    await waitForPosition(66021);
+    await position.press('Home');
+    await waitForPosition(0);
+    await button('Play').click();
+    await button('Pause').waitFor();
+    await page.waitForFunction(() => document.querySelector('score-transport input[type=range]').valueAsNumber > 0);
+    await button('Pause').click();
+    await button('Play').waitFor();
+    assert.deepEqual(errors, [], config.name + ' browser errors: ' + errors.join('\n'));
+    assert.equal(modules.get('spectral.worker'), 200, 'spectral worker loaded');
+    assert.equal(modules.get('four-returns.worklet'), 200, 'audio worklet loaded');
+    server.off('request', observeModule);
     await page.close();
   }
   const scriptless = await browser.newPage({ javaScriptEnabled: false });
   await scriptless.route('https://**/*', route => route.abort());
   await scriptless.goto(origin);
   assert.equal(await scriptless.locator('main').count(), 1);
-  assert.equal(await scriptless.locator('main > *').count(), 0);
+  assert.equal(await scriptless.locator('main > *').count(), 1);
+  assert.equal(await scriptless.locator('main > zero-locus-app:empty').count(), 1);
   assert.equal((await scriptless.locator('main').textContent()).trim(), '');
   assert.ok(await scriptless.locator('footer .footer-logo').isVisible());
   await scriptless.close();
-  console.log('Verified empty yellow homepage and centered footer logo.');
+  console.log('Verified responsive chamber, navigation, playback, audio modules and scriptless fallback.');
 } finally {
   if (browser) await browser.close();
   await close();

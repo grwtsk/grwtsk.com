@@ -1,8 +1,11 @@
 # Rust static generator
 
-The production command renders the homepage from the embedded template,
-copy and styles. A separate offline command validates and renders synthetic
-article fixtures using protocol-1 JSON from the C++ parser.
+The production command renders the Zero Locus HTML shell from embedded
+templates and styles. The homepage contains the skip link, the
+`<zero-locus-app>` host and a fallback footer. The title and description
+come from `HOME_TITLE` and `HOME_DESCRIPTION` in [main.rs](src/main.rs).
+A separate offline command validates and renders synthetic article fixtures
+using protocol-1 JSON from the C++ parser.
 
 ## Build and run
 
@@ -14,7 +17,10 @@ npm --prefix source/web run generate
 ```
 
 The npm command invokes `site-generator --homepage <new-output-dir>` and
-promotes the generated homepage and assets. This mode takes no article input.
+promotes the generated homepage and assets to `source/web/.generated/`.
+This mode takes no article input. Run `npm --prefix source/web run build`
+to bundle the [browser application](../web/src/README.md) and spectral files
+with the generated shell. Serve `source/web/dist/` for a working instrument.
 
 To exercise the offline article renderer, build the C++ parser and pass its
 executable, an explicit fixture directory, and a fresh output directory.
@@ -59,7 +65,7 @@ The current no-index directive is a site policy, not access control.
 
 - [src](src/README.md): typed model, validation, chronology and rendering.
 - [templates](templates/README.md): HTML markup and reusable components.
-- [assets](assets/README.md): site stylesheet.
+- [assets](assets/README.md) contains base styles, the fallback logo and offline article styles.
 - Cargo.toml and Cargo.lock: Rust dependency manifest and locked resolution.
   Do not hand-edit the lockfile. Use Cargo deliberately when updating
   dependencies and verify the result.

@@ -9,6 +9,8 @@ WORKDIR /app/source/web
 COPY source/web/package.json source/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY source/web/vite.config.mjs ./
+COPY source/web/src ./src
+COPY source/web/public ./public
 COPY --from=generator /app/source/web/.generated .generated
 RUN npm run build:static && npm prune --omit=dev
 

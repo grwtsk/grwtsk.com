@@ -5,12 +5,7 @@ offline generator also supports article fixtures.
 
 | File | Intent |
 | --- | --- |
-| [homepage.html](homepage.html) | Primary heading, contents, evidence status, traffic, tracking and copyright |
-| [meaning.html](meaning.html) | Meaning of the heading, name association and Orthodox reflection |
-| [communication.html](communication.html) | Clinical distinctions, functional anatomy, reading, comprehension and listener responsibilities |
-| [comparison.html](comparison.html) | Tables for both wordings, assumptions, meaning and proposed communication profile |
-| [preferences.html](preferences.html) | Settings dialog for reading mode, text size, spacing and line length |
-| [appearance.html](appearance.html) | Reading preferences, dialog behavior, reading position and traffic refresh |
+| [homepage.html](homepage.html) | Module entry, Zero Locus custom element and fallback logo |
 | [article.html](article.html) | Offline article fixture and return link |
 | [full-article.html](full-article.html) | Timestamp, correspondence definition list, article title, rendered Markdown and response links in an offline fixture |
 | [layout.html](layout.html) | Shared HTML document shell, language, title, canonical link, metadata, stylesheet, main landmark and copyright/footer |
@@ -19,22 +14,32 @@ MiniJinja embeds these files into the Rust binary using include_str!.
 Rebuild after editing them. Do not create individual templates per article.
 Do not insert correspondence directly into HTML templates.
 
-## Where to change a visible element
+## Where to make changes
 
-- Edit `LIGHT_SYLLABLES` and `DARK_SYLLABLES` in the [generator](../src/main.rs) to change
-  the statements. Mark syllables within a word with a middle dot, as in `doc·tor`. The generator
-  removes these marks from the displayed statement. The imagery subtitle lives in
-  [homepage.html](homepage.html). The analysis headings live in [comparison.html](comparison.html).
+- [homepage.html](homepage.html) loads `/src/main.js` and places
+  `<zero-locus-app>` inside the main landmark. The [component library](../../web/src/README.md)
+  owns the controls, geometry and sound. Vite resolves the module during development
+  and emits a hashed URL at build time.
+- [layout.html](layout.html) supplies the skip link, metadata and analytics.
+  The homepage footer holds the [fallback logo](../assets/README.md).
+  The daily traffic report is available separately at `/traffic.json`.
 - Edit [full-article.html](full-article.html) for an article's timestamp, status, sends, responses and body.
-- The return link lives in [article.html](article.html).
-- The homepage reading ends with sources and evidence status, the traffic count and its counting method,
-  the tracking disclosure and the copyright. The web server fills the
-  `data-traffic-summary` span with the count and its Pacific date.
-  The disclosure uses the same container ID as the tag loader in [layout.html](layout.html).
-  The footer holds the grwtsk/math link and the logo button that opens the settings dialog.
-- The [stylesheet](../assets/style.css) sets the homepage type size, footer position and sprite position for each color scheme.
+  The return link lives in [article.html](article.html).
 
-## Illustrative speech-feature count
+## Retained reading templates
+
+The generator still registers [meaning.html](meaning.html),
+[communication.html](communication.html), [comparison.html](comparison.html),
+[preferences.html](preferences.html) and [appearance.html](appearance.html).
+The current homepage includes none of these templates. The following notes
+document the retained reading model. Its recommendation is emitted as
+`data-recommended-mode` in the shared shell.
+
+The statements come from `LIGHT_SYLLABLES` and `DARK_SYLLABLES` in the
+[generator](../src/main.rs). A middle dot marks syllables within a word,
+as in `doc·tor`. The generator removes these marks for display.
+
+### Illustrative speech-feature count
 
 When either wording changes, update the consonant-cluster and place-change
 annotations passed to `SpeechFeatures::new` in the [generator](../src/main.rs)
@@ -50,9 +55,9 @@ The examples assume a rhotic American English reading. [CMU Pronouncing Dictiona
 | Light | 14 | /tr/ in *tried*, /fr/ in *from* | /k/ to /t/ in *doctor*, /t/ to /m/ in *out my*, /t/ to /p/ in *it poured*, /d/ to /f/ in *poured from* | 20 |
 | Dark | 10 | /tr/ in *tried*, /bl/ in *bled* | /k/ to /t/ in *doctor*, /l/ to /m/ in *kill me* | 14 |
 
-## Four-finger keyboard model
+### Four-finger keyboard model
 
-The generator scores the same text it displays, including capitalization, spaces and periods.
+The generator scores the statements including capitalization, spaces and periods.
 The four fingers start on D, F, J and K. On each letter row, the left middle finger
 handles the first three columns, the left index the next two, the right index the
 next two, and the right middle finger the rest. The right index strikes Space below J.
@@ -64,7 +69,7 @@ then rounds to the nearest whole point. The comparison table lists travel, assum
 separately. These are model units. The duration of a pause depends on the typist.
 [Scoring implementation](../src/typing.rs) · [ANSI keyboard geometry](https://github.com/qmk/qmk_firmware/blob/master/layouts/default/60_ansi/info.json)
 
-## Automatic reading
+### Automatic reading
 
 The generator compares each reading’s total speech features and rounded keyboard
 points. Automatic uses the reading favored by these two measures and falls back
@@ -75,21 +80,9 @@ dark. The counts describe the text and the modeled keyboard movements.
 
 ## Semantic and security rules
 
-The primary heading carries `id="primary-header"`. The imagery subtitle and
-seven main sections use h2 headings. The comparison uses h3 headings with
-links back to the primary heading. The contents list links to the seven
-sections. Skip links point to the main landmark and the comparison.
-
-Both speech and keyboard tables have a caption, column headings for the two
-wordings and a row heading for each measure. Meaning and the proposed
-communication profile follow as prose and a definition list. An evidence
-section identifies the role of testimony, published research, models and
-observations. Use `external_link(url, label)` for external links in the
-homepage essay. The macro announces the new window and sets
-`rel="external noopener noreferrer"`.
-
-Each page has one h1. Markdown section headings within an article begin at h2.
-Keep the main and footer landmarks. Preserve the article and
+The skip link leads to `#main`. The chamber uses icon controls with accessible
+names. Each offline article has one h1 and Markdown section headings begin
+at h2. Keep the main and footer landmarks. Preserve the article and
 header elements, meaningful link text, the correspondence definition list,
 data elements, machine-readable timestamps and canonical URLs on article pages.
 
@@ -107,8 +100,8 @@ After template changes, run the full test suite and preview the homepage in each
 
 ## Identity and data signals
 
-The homepage uses the browser title “GRWTSK” and a self-canonical URL.
-The description and shared previews use theme-neutral copy. Its JSON-LD
+The homepage uses the browser title “Zero Locus · GRWTSK” and a self-canonical URL.
+The description and shared previews describe the chamber. Its JSON-LD
 graph identifies the WebSite and WebPage.
 
 Each offline article fixture has its own self-canonical permalink and a stable `#article`
@@ -123,11 +116,11 @@ and modification times when recorded.
 
 The shared document head installs the owner-supplied Google Tag Manager
 container GTM-TMB9CVJW once per page. The dataLayer bootstrap is initialized
-before the asynchronous loader. The homepage statement also works with JavaScript disabled.
+before the asynchronous loader. With JavaScript disabled the homepage retains its static footer logo.
 No article body, correspondence metadata, visitor identifier or custom
 tracking event is supplied by this implementation. The published GTM
 container determines which tags and destinations actually run.
 
 See the [web analytics guide](../../web/README.md#analytics) before changing
-the container or bootstrap. The server authorizes each inline script by its exact CSP hash. Update the
-corresponding hash when editing an inline script.
+the container or bootstrap. The server authorizes the inline bootstrap by its exact CSP hash.
+Update the hash when editing that script.

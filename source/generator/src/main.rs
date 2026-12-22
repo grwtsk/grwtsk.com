@@ -11,9 +11,10 @@ mod typing;
 const ORIGIN: &str = "https://grwtsk.com";
 const REPO: &str = "https://github.com/grwtsk/grwtsk.com/blob/main/source/data/articles";
 const SITE_TITLE: &str = "GRWTSK";
+const HOME_TITLE: &str = "Zero Locus · GRWTSK";
 const DARK_SYLLABLES: &str = "A doc·tor tried to kill me. I bled so.";
 const LIGHT_SYLLABLES: &str = "A doc·tor tried to put out my light. How it poured from me.";
-const HOME_DESCRIPTION: &str = "GRWTSK single-page application.";
+const HOME_DESCRIPTION: &str = "Explore the closed points of Spec ℤ through a 24-hour audiovisual composition of prime gaps and zeros of the Riemann zeta function.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -405,7 +406,7 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let env = templates()?;
     let mut pages = Vec::new();
     let home_url = format!("{ORIGIN}/");
-    let home_page = page_schema(&home_url, SITE_TITLE, HOME_DESCRIPTION, "en", None);
+    let home_page = page_schema(&home_url, HOME_TITLE, HOME_DESCRIPTION, "en", None);
     let dark = typing::measure(DARK_SYLLABLES)?;
     let light = typing::measure(LIGHT_SYLLABLES)?;
     let light_speech = SpeechFeatures::new(light.typing.pauses, 2, 4);
@@ -420,7 +421,7 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
         "dark_typing": dark.typing, "light_typing": light.typing,
         "recommended_mode": recommendation,
         "canonical": home_url, "page_type": "website",
-        "page_title": SITE_TITLE, "description": HOME_DESCRIPTION, "language": "en",
+        "page_title": HOME_TITLE, "description": HOME_DESCRIPTION, "language": "en",
         "structured": script_json(&json!({"@context":"https://schema.org","@graph":[website_schema(), home_page]}))?
     });
     pages.push((PathBuf::from("index.html"),
@@ -509,12 +510,14 @@ mod tests {
         }
     }
     #[test]
-    fn homepage_keeps_main_empty_and_displays_footer_logo() {
+    fn homepage_mounts_zero_locus_and_keeps_footer_logo() {
         let pages = render_site(&[]).unwrap();
         let (_, main) = pages[0].1.split_once("<main").unwrap();
         let (_, content) = main.split_once('>').unwrap();
         let (content, _) = content.split_once("</main>").unwrap();
-        assert!(content.trim().is_empty());
+        assert_eq!(content.trim(), "<zero-locus-app></zero-locus-app>");
+        assert!(pages[0].1.contains("<script type=\"module\" src=\"/src/main.js\"></script>"));
+        assert!(pages[0].1.contains(HOME_TITLE));
         assert!(pages[0].1.contains("class=\"footer-logo\""));
         assert!(!pages[0].1.contains("<dialog"));
         assert!(!pages[0].1.contains("https://github.com/grwtsk/math"));
