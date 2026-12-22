@@ -16,8 +16,9 @@ On Play, the browser may ask for microphone access. Allow it to let nearby
 sounds reshape the wave and the music. Try a low hum, hold it, then
 whistle a higher note. Different zeros come forward as the frequency
 changes. The initial accent settles as the chamber learns the room.
-Headphones help keep the speakers out of the input. Decline to hear
-the original score without live input.
+The microphone can hear the speakers, including the chamber's own sound.
+Start at low volume. Headphones help isolate the room from the player.
+Decline microphone permission to hear the score without live input.
 
 The chamber analyzes sound in the browser. It does not record, upload or
 play back the microphone signal. Pause, mute with M, hide the tab or leave
@@ -114,6 +115,37 @@ npm --prefix source/web ci
 The checked-in Cargo.lock files and package-lock.json fix the Rust and npm
 dependency resolutions. OS packages, toolchains and container base images
 remain separate build inputs.
+
+## Private HTTPS preview on macOS
+
+After first-time setup, stop the old development server with Ctrl+C and
+close its tab. Run this from the repository root as your normal Mac user.
+
+```sh
+npm --prefix source/web run secure -- --trust
+```
+
+The first launch creates a 90-day, self-signed server certificate for
+`127.0.0.1`. The `--trust` flag requests your approval to trust that new
+certificate for SSL in your login Keychain. It cannot sign certificates
+as a CA. The private key stays in an owner-only directory under
+`~/Library/Application Support/Zero Locus/https/`. Keep it private.
+
+The [launcher](scripts/secure.mjs) checks Keychain trust before opening
+[the player](https://127.0.0.1:5443/). If the browser reports a certificate
+warning, stop and check Keychain. Keep browser certificate checks enabled.
+The new address has its own microphone permission and browser memory.
+
+Use `npm --prefix source/web run secure` for later launches. Stop with
+Ctrl+C. To retire the certificate, use `npm --prefix source/web run secure:forget`
+to remove the trust setting and local key pair. After expiry, retire it
+and repeat the first launch with `--trust`.
+
+The server accepts local HTTPS connections on port 5443 only. It serves
+the built player and its assets, excludes analytics and the traffic
+endpoint, disallows framing and restricts scripts and connections to its
+own origin. This mode leaves the deployed site and ordinary Vite commands
+unchanged.
 
 ## Preview locally
 

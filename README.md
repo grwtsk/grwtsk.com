@@ -72,7 +72,12 @@ npm --prefix source/web ci
 npm --prefix source/web run dev
 ```
 
-Open the local address printed by Vite. Press Ctrl+C to stop. Vite watches
+For a private [HTTPS preview on macOS](source/web/README.md#private-https-preview-on-macos),
+use `npm --prefix source/web run secure -- --trust` in place of the dev
+command. Approve the local certificate in Keychain on first use. The
+launcher opens the player without third-party scripts.
+
+For development, open the local address printed by Vite. Press Ctrl+C to stop. Vite watches
 the chamber source. Restart the dev command after editing Rust code,
 embedded templates or generator styles.
 

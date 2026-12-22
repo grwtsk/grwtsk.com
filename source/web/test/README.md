@@ -23,6 +23,7 @@ rather than raw escape spellings.
 | [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and live controls during a resize |
 | [Recovery](recovery.test.mjs) | Check pending echoes, archive migration and shared timing over twelve gaps |
 | [Microphone](microphone.test.mjs) | Check band selection, attack and release, silence, live phrase changes, stable queued forecasts and late permission grants |
+| [Private preview](secure.test.mjs) | Verify TLS identity, untrusted-client failure, loopback binding, origin checks, local-only CSP, read-only routes and absence of analytics |
 | [Zero equalizer](zero-equalizer.test.mjs) | Check the signed diagonal, inverse, same-pitch separation, sparse knots, rank memory and unchanged detector inputs |
 | [Ambient music](ambient-music.test.mjs) | Check the pitch projection, weighted mix, articulation, silent fallback and unchanged tick duration |
 | [Chamber](chamber.test.mjs) | Run a 12-second four-return feedback test with moving delay paths, then check decay |
@@ -80,6 +81,22 @@ Open the screenshot directory printed by your terminal variable
 `$browser_tools/previews` for visual inspection. In GitHub Actions,
 download the layout-previews artifact. A passing layout test is not
 evidence that the public host has deployed the build.
+
+## Private HTTPS and microphone check
+
+The Node suite uses OpenSSL to generate a temporary non-CA server certificate.
+On Linux with `libnss3-tools` installed, run the following additional check
+using the Playwright setup above.
+
+```sh
+PLAYWRIGHT_MODULE="$browser_tools/node_modules/playwright-core/index.mjs" node source/web/test/secure.browser.mjs
+```
+
+This gives only the temporary Chromium profile trust in the test certificate.
+It exercises the browser capture API with a simulated device, verifies the
+negotiated settings, watches for off-origin requests and checks that Pause
+ends the track. The macOS Keychain prompt and physical room acoustics
+require a separate check on the Mac.
 
 ## Analytics regression checks
 

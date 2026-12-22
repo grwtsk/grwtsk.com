@@ -114,6 +114,7 @@ export function createBandPredictor(sampleRate, fftSize) {
 export function createMicrophone(chamber) {
   let current;
   const release = (stream) => stream.getTracks().forEach((track) => track.stop());
+  const warnFiltered = () => console.warn('Microphone disabled. Cannot confirm echo cancellation is off.');
 
   function stop() {
     const session = current;
@@ -128,6 +129,10 @@ export function createMicrophone(chamber) {
   chamber.lifetime.addEventListener('abort', stop, { once: true });
 
   async function start() {
+    // Listening requires a visible top-level page and a recent user gesture.
+    if (typeof window !== 'undefined' &&
+        (!window.isSecureContext || window.top !== window || document.hidden ||
+          navigator.userActivation?.isActive === false)) return;
     const audio = chamber.synth.audio;
     if (!audio || current || chamber.lifetime.aborted || !chamber.time.running || chamber.time.muted) return;
     const devices = globalThis.navigator?.mediaDevices;
@@ -137,13 +142,27 @@ export function createMicrophone(chamber) {
     try {
       const stream = await devices.getUserMedia({
         video: false,
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: false },
+        audio: {
+          channelCount: 1,
+          echoCancellation: { exact: false },
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
       });
       // A permission prompt may outlive pause, disposal or a subsequent Play.
       if (current !== session) return release(stream);
       session.stream = stream;
-      const [track] = stream.getAudioTracks();
-      if (!track || track.readyState === 'ended') return stop();
+      const tracks = stream.getTracks();
+      const [track] = tracks;
+      if (!chamber.time.running || chamber.time.muted || tracks.length !== 1 ||
+          track.kind !== 'audio' || track.readyState !== 'live') return stop();
+      // Unsupported constraints may be ignored. Never attach an unverified
+      // input or retry with a weaker request.
+      if (track.getSettings?.()?.echoCancellation !== false) {
+        stop();
+        warnFiltered();
+        return;
+      }
       session.track = track;
       session.onEnded = () => {
         if (current === session) stop();
@@ -158,9 +177,12 @@ export function createMicrophone(chamber) {
       session.predictor = createBandPredictor(audio.sampleRate, analyser.fftSize);
       // The analyser is a terminal node. Never monitor the mic through speakers.
       session.source.connect(analyser);
-    } catch {
+    } catch (error) {
       // Playback continues if permission, hardware or node setup fails.
-      if (current === session) stop();
+      if (current === session) {
+        stop();
+        if (error?.name === 'OverconstrainedError') warnFiltered();
+      }
     }
   }
 

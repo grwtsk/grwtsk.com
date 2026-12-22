@@ -156,26 +156,99 @@ test('the mic affects only the four predicted powers at scheduling and cannot re
   assert.ok(later.forecast.expected[10] > expected[10]);
 });
 
-test('a superseded grant cannot attach to or close a newer stream and disposal releases the device', async t => {
-  const lifetime = new AbortController();
-  const requests = [];
-  const options = [];
-  const devices = { getUserMedia: constraints => {
-    options.push(constraints);
-    return new Promise(resolve => requests.push(resolve));
-  } };
+function mockMicrophone(t, getUserMedia) {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: devices } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia } } });
   t.after(() => {
     if (original) Object.defineProperty(globalThis, 'navigator', original);
     else delete globalThis.navigator;
   });
-  const track = () => Object.assign(new EventTarget(), {
-    enabled: true,
-    readyState: 'live',
-    stop() { this.readyState = 'ended'; },
+}
+
+const track = () => Object.assign(new EventTarget(), {
+  kind: 'audio',
+  enabled: true,
+  readyState: 'live',
+  getSettings() { return { echoCancellation: false }; },
+  stop() { this.readyState = 'ended'; },
+});
+const stream = (...tracks) => ({ getTracks: () => tracks });
+
+test('capture requires a secure visible top-level page and a user gesture', async t => {
+  const lifetime = new AbortController();
+  let calls = 0;
+  mockMicrophone(t, async () => {
+    calls++;
+    throw new DOMException('No device', 'NotFoundError');
   });
-  const stream = t => ({ getTracks: () => [t], getAudioTracks: () => [t] });
+  const page = { isSecureContext: true };
+  page.top = page;
+  const activation = navigator.userActivation = { isActive: true };
+  globalThis.window = page;
+  globalThis.document = { hidden: false };
+  t.after(() => {
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+  const mic = createMicrophone({ time: { running: true }, synth: { audio: {} }, lifetime: lifetime.signal });
+  for (const [obj, key, blocked] of [
+    [page, 'isSecureContext', false], [page, 'top', {}], [document, 'hidden', true],
+    [activation, 'isActive', false],
+  ]) {
+    const previous = obj[key];
+    obj[key] = blocked;
+    await mic.start();
+    assert.equal(calls, 0);
+    obj[key] = previous;
+  }
+  await mic.start();
+  assert.equal(calls, 1);
+});
+
+test('only a verified echo-free audio track can reach the analyser, with no relaxed retries', async t => {
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const lifetime = new AbortController();
+  const time = { running: true, muted: false };
+  let requests = 0, attachments = 0, result;
+  mockMicrophone(t, async () => {
+    requests++;
+    if (!result) throw new DOMException('Cannot disable echo cancellation', 'OverconstrainedError');
+    return result;
+  });
+  const audio = { createMediaStreamSource() { attachments++; } };
+  const mic = createMicrophone({ time, synth: { audio }, lifetime: lifetime.signal });
+  await mic.start();
+  assert.equal(requests, 1);
+  const cases = [
+    [Object.assign(track(), { getSettings: () => ({ echoCancellation: true }) })],
+    [Object.assign(track(), { getSettings: () => ({ echoCancellation: 'remote-only' }) })],
+    [Object.assign(track(), { getSettings: () => ({}) })],
+    [Object.assign(track(), { getSettings: undefined })],
+    [Object.assign(track(), { kind: 'video' })],
+    [track(), Object.assign(track(), { kind: 'video' })],
+    [track(), track()],
+    [],
+  ];
+  for (const tracks of cases) {
+    result = stream(...tracks);
+    await mic.start();
+    assert.ok(tracks.every(item => item.readyState === 'ended'));
+    assert.equal(mic.sample(), null);
+  }
+  assert.equal(requests, 1 + cases.length);
+  assert.equal(attachments, 0);
+  assert.equal(warnings.mock.callCount(), 5);
+  assert.equal(time.running, true);
+});
+
+test('a superseded grant cannot attach to or close a newer stream and disposal releases the device', async t => {
+  const lifetime = new AbortController();
+  const requests = [];
+  const options = [];
+  mockMicrophone(t, constraints => {
+    options.push(constraints);
+    return new Promise(resolve => requests.push(resolve));
+  });
   const attached = [];
   let reads = 0, buffer;
   const audio = {
@@ -209,7 +282,8 @@ test('a superseded grant cannot attach to or close a newer stream and disposal r
   assert.equal(older.readyState, 'ended');
   assert.equal(newer.readyState, 'live');
   assert.deepEqual(options[1], {
-    video: false, audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: false },
+    video: false,
+    audio: { channelCount: 1, echoCancellation: { exact: false }, noiseSuppression: false, autoGainControl: false },
   });
   assert.equal(mic.sample(), mic.ambient);
   assert.ok(mic.forecast(0.1)[1] > 0);

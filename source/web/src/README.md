@@ -186,9 +186,15 @@ without waiting for a response. The microphone source feeds only an
 analyser. Pause, mute, tab hiding and disposal stop its tracks, including
 any stream granted after the original request was cancelled.
 
-The chamber requests echo cancellation and asks the browser to disable
-noise suppression and automatic gain control so sustained room sounds can
-reach the analyser. It uses a 4,096-sample FFT at up to 48 kHz and 8,192
+The chamber requests a single audio track on a visible, top-level page
+after a user gesture. It requires echo cancellation off and requests that
+the browser also disable noise suppression and automatic gain control. If
+the browser cannot confirm echo cancellation is off, the chamber stops
+the stream and continues playback without live input. Music reaches the
+microphone acoustically. The player has no direct access to system audio.
+Hardware and OS microphone processing can still affect the sound.
+
+It uses a 4,096-sample FFT at up to 48 kHz and 8,192
 samples at higher rates. It measures individual bins and also sums linear
 power over the intervals bounded by 70, 250, 750, 2,200 and 8,000 Hz. The
 logarithmic level spans −92 to −12 dB. A 60 ms envelope and a 240 ms

@@ -37,6 +37,8 @@ function fakeMicrophone(mode) {
     mic.gain = gain;
     tone.start();
     const [track] = destination.stream.getAudioTracks();
+    // Web Audio's synthetic track has no microphone processing settings.
+    track.getSettings = () => ({ echoCancellation: false });
     mic.tracks.push(track);
     if (mode === 'delay') await new Promise(resolve => { mic.grant = resolve; });
     return destination.stream;
@@ -47,7 +49,7 @@ async function checkAmbientResponse(page) {
   const capture = await page.evaluate(() => window.testMic.constraints);
   assert.equal(capture.noiseSuppression, false);
   assert.equal(capture.autoGainControl, false);
-  assert.equal(capture.echoCancellation, true);
+  assert.deepEqual(capture.echoCancellation, { exact: false });
 
   // Same stream and level throughout. Only the frequency changes.
   async function waitForBand(index) {
