@@ -31,6 +31,6 @@ self.onmessage = ({ data }) => {
     return;
   }
   const active = !!job;
-  job = { id: data.id, scan: predict(z, data.x, data.ticks) };
+  job = { id: data.id, scan: predict(z, data.x) };
   if (!active) advance();
 };

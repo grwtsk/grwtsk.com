@@ -1,3 +1,5 @@
+import { phase } from '../score/predictor.js';
+
 export function createSpatial(chamber) {
   const session = {};
   // One metre per model unit. The orthographic camera has no physical
@@ -75,11 +77,13 @@ export function createSpatial(chamber) {
     session.space.eye = eye.clone();
     session.space.ready = true;
   }
-  function bandPhase(i) {
+  function bandOrdinate(i) {
     const rank = chamber.affine.rank(i);
     const q = 2 ** (chamber.windowProfile.shape.bits ?? 19);
-    const g = rank ? Math.round(chamber.ordinates[rank - 1] * q) / q : 0;
-    return (g * Math.log(chamber.crests.cursor)) % chamber.windowProfile.tau;
+    return rank ? Math.round(chamber.ordinates[rank - 1] * q) / q : 0;
+  }
+  function bandPhase(i) {
+    return phase(bandOrdinate(i), chamber.crests.cursor);
   }
   function surfacePoint(i, axis, r, h) {
     const a = bandPhase(i);
@@ -101,10 +105,7 @@ export function createSpatial(chamber) {
     // ordinate steers both the drawn parallel and its spatial sound source.
     if (!chamber.windowProfile.elliptic) {
       for (const [band, pair] of bins) {
-        const rank = chamber.affine.rank(band);
-        if (!rank) continue;
-        const q = 2 ** (chamber.windowProfile.shape.bits ?? 19);
-        const g = Math.round(chamber.ordinates[rank - 1] * q) / q;
+        const g = bandOrdinate(band);
         if (chamber.windowProfile.widthAt(g) > 0) pair[0] = chamber.time.blend(pair[0], g * pair[1], 0.25);
       }
     }

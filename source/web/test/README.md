@@ -24,6 +24,7 @@ rather than raw escape spellings.
 | [Recovery](recovery.test.mjs) | Check pending echoes, archive migration and shared timing over twelve gaps |
 | [Chamber](chamber.test.mjs) | Run a 12-second four-return feedback test with moving delay paths, then check decay |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
+| [Day scheduler](day-transport.test.mjs) | Drive the real transport with simulated time and fixture worker replies through every block, the last crossing and restart |
 | [Sweep](sweep.test.mjs) | Compare the fast sums with direct evaluation near the threshold and at large ordinates |
 | [Ordinate memory](ordinate-memory.test.mjs) | Check encoding, precision and corrupt data |
 | [Spectrum](spectrum.test.mjs) | Check both aperture policies, manual knot multiplicity and sign, direct and cached crossings, word and control round trips, loading readiness and the day schedule |
@@ -33,7 +34,7 @@ rather than raw escape spellings.
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files; response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
 | Real site | The production build has exactly one HTML page. The homepage and its assets are served, and archive routes return 404 |
-| Visual layout | Verify responsive geometry, scriptless fallback, concurrent input bands, narrowing and widening on seek, and playback |
+| Visual layout | Verify the single logo, fixed toolbar, display mode, scriptless fallback, zero external inputs and play/pause |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
 The actual-data smoke test must remain independent of which letter is
@@ -55,11 +56,9 @@ obligation: inspect actual public HTML after deployment using the
 
 [layout.browser.mjs](layout.browser.mjs) runs Chromium against the built
 distribution through the production server. Inspect the screenshots for
-viewport fit and geometry. The bottom logo is the only control visible at
-rest. Open it and check that the timeline clears the drawing and that the
-logo stays fixed. Verify that the display mode
-sets the page and canvas backgrounds, manual inversion also affects SVG
-export, and the scriptless page keeps its matching background and centered logo. The
+viewport fit and geometry. The centered logo must remain the only
+control even during playback. Check the page, canvas and scriptless
+fallback in both display modes. The
 [chamber guide](../src/README.md) describes the application behind the page.
 
 CI installs the explicitly pinned playwright-core test tool in an isolated

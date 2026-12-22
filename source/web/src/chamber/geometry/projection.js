@@ -12,7 +12,6 @@ export function createInk(chamber) {
     V = THREE.Vector3,
     pi = Math.PI;
   session.svg = null;
-  // Keep manual inversion until the next display preference change.
   const display = window.matchMedia('(prefers-color-scheme: dark)');
   session.dark = display.matches;
   display.addEventListener(
@@ -31,7 +30,6 @@ export function createInk(chamber) {
   session.scale = undefined;
   session.cx = undefined;
   session.cy = undefined;
-  session.handles = [];
   session.graph = true;
   session.orbit = true;
   session.mod = 3;
@@ -91,7 +89,7 @@ export function createInk(chamber) {
     ctx.stroke();
     if (dash) ctx.setLineDash([]);
   }
-  function dot(p, r, solid = true, key) {
+  function dot(p, r, solid = true) {
     const [x, y] = project(p);
     ctx.globalAlpha = 1;
     ctx.beginPath();
@@ -119,12 +117,6 @@ export function createInk(chamber) {
           (solid ? 0 : 1.35) +
           '"/>',
       );
-    if (key != null)
-      session.handles.push({
-        x,
-        y,
-        key,
-      });
   }
   function rimPoint(a, r, y) {
     return chamber.frameBody.hoop(r >= 1 ? 2 : r >= 0.49 ? 1 : 0, a, r, y);

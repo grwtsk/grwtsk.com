@@ -14,7 +14,7 @@ export function createSkin(chamber) {
   let bottom = 0,
     height = 1,
     last = null,
-    enabled = false,
+    enabled = true,
     oldRows = null;
   function cubicMix(a, b, c, d, t) {
     const t2 = t * t,

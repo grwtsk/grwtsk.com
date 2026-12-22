@@ -18,9 +18,9 @@ Do not insert correspondence directly into HTML templates.
 
 - [homepage.html](homepage.html) loads `/src/main.js` and places
   `<zero-locus-app>` inside the main landmark. The [component library](../../web/src/README.md)
-  owns the controls, geometry and sound. Vite resolves the module during development
+  owns the play/pause button, geometry and sound. Vite resolves the module during development
   and emits a hashed URL at build time.
-- [layout.html](layout.html) supplies the skip link, metadata and analytics.
+- [layout.html](layout.html) supplies the article skip link, metadata and analytics.
   The homepage footer holds the [fallback logo](../assets/README.md).
   The daily traffic report is available separately at `/traffic.json`.
 - Edit [full-article.html](full-article.html) for an article's timestamp, status, sends, responses and body.
@@ -80,8 +80,9 @@ dark. The counts describe the text and the modeled keyboard movements.
 
 ## Semantic and security rules
 
-The skip link leads to `#main`. The chamber uses icon controls with accessible
-names. Each offline article has one h1 and Markdown section headings begin
+The homepage begins with the main landmark. Tab focuses its only button,
+whose accessible name alternates between Play and Pause. The article skip
+link leads to `#main`. Each offline article has one h1 and Markdown section headings begin
 at h2. Keep the main and footer landmarks. Preserve the article and
 header elements, meaningful link text, the correspondence definition list,
 data elements, machine-readable timestamps and canonical URLs on article pages.

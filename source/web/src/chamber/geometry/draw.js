@@ -1,6 +1,5 @@
 import { phase } from '../score/predictor.js';
 import * as THREE from 'three';
-import { userBands } from '../../domain/affine.js';
 export function createView(chamber) {
   function refresh(keepWindow = false) {
     if (!chamber.windowProfile.elliptic && chamber.score.automatic) chamber.score.syncAuto(keepWindow);
@@ -36,19 +35,7 @@ export function createView(chamber) {
     chamber.onFrame({
       dark: pen.dark,
       running: clock.running,
-      muted: clock.muted,
-      orbit: pen.orbit,
-      graph: pen.graph,
-      inspectWaves: pressure.inspectWaves,
-      solo: pen.solo,
-      radial: profile.radial,
-      elliptic: profile.elliptic,
-      cursor: crests.cursor,
-      anchor: clock.leg?.x ?? crests.cursor,
-      phase: clock.leg?.elapsed ?? 0,
       pending: chamber.score.pending && !pen.guide.locked,
-      knots: profile.frame?.samples,
-      windowKey: JSON.stringify(profile.shape),
     });
     if (chamber.synth.playing && !clock.running && !pen.svg) paint();
     if (pen.guide.pending) {
@@ -73,7 +60,8 @@ export function createView(chamber) {
     pen.ctx.globalAlpha = 1;
     pen.ctx.fillStyle = pen.bg;
     pen.ctx.fillRect(0, 0, pen.W, pen.D);
-    const azimuth = pen.yaw,
+    // The listener and camera turn together as logarithmic score time advances.
+    const azimuth = pen.yaw + clock.motion.turn,
       elevation = profile.clamp(
         pen.tilt + clock.motion.tilt + (pressure.inspectWaves ? (pressure.horizontal ? 0.26 : -0.31) : 0),
         0.07,
@@ -93,7 +81,6 @@ export function createView(chamber) {
       );
     pen.cx = pen.W / 2;
     pen.cy = pen.D / 2 + pen.scale * ((profile.radial ? 0.011 : 0.08) - clock.motion.lift);
-    pen.handles = [];
     const axis = new pen.V(profile.radial ? 0 : -1.54, 0, profile.radial ? 0 : -0.35);
     const at = (r, y) => pen.polar(azimuth + pen.pi / 2, r, y).add(axis);
     const ceiling = profile.elliptic ? 330 : profile.H;
@@ -118,7 +105,6 @@ export function createView(chamber) {
         (g <= profile.shape.high
           ? (extent * g) / profile.shape.high
           : extent + ((1 - extent) * (g - profile.shape.high)) / (ceiling - profile.shape.high));
-    const cuts = pen.seq(180, (t) => profile.start + t * profile.span);
     const inside = (x) => x >= profile.start && x <= profile.start + profile.span;
     if (profile.radial && !pressure.inspectWaves && !pen.solo) {
       pen.ring(1.13, -0.23, 1.3);
@@ -145,7 +131,7 @@ export function createView(chamber) {
       for (let i = 0; i < n; i += Math.ceil(n / 600)) pen.dot(site(i), n > 350 ? 0.4 : n > 90 ? 0.8 : 1.6);
       for (let i = 1; i < points.length; i++)
         pen.path(chamber.frameBody.line(points[i - 1], points[i], 0), 0.95, 0.82);
-      pen.dot(site(pen.mod % n), 5, false, 'base');
+      pen.dot(site(pen.mod % n), 3, false);
     }
     const ints = pen
       .seq(
@@ -192,7 +178,9 @@ export function createView(chamber) {
           continue;
         }
         const height = profile.elliptic
-          ? (prime ? -0.1 + crests.normalized(x) * 0.08 : -0.185)
+          ? prime
+            ? -0.1 + crests.normalized(x) * 0.08
+            : -0.185
           : -0.23 + 0.22 * value;
         const b = pen.loc(x, 1.05, height);
         temporal.tinted(temporal.scoreTime(x), () => {
@@ -201,12 +189,8 @@ export function createView(chamber) {
         });
       }
     // Sample the logarithmic grid more densely at the low end.
-    const detail = pressure.inspectWaves
-      ? 8
-      : (clock.running || chamber.controls.drag) && !pen.svg
-        ? 360
-        : 850;
-    let xs = Array.from(
+    const detail = pressure.inspectWaves ? 8 : clock.running && !pen.svg ? 360 : 850;
+    const xs = Array.from(
       new Set([
         ...ints,
         ...pen.seq(detail, (t) => profile.start + t * profile.span),
@@ -245,7 +229,7 @@ export function createView(chamber) {
         } else run = null;
       }
       for (let ids of runs) {
-        const layers = (clock.running || chamber.controls.drag) && !pen.svg ? 12 : 20;
+        const layers = clock.running && !pen.svg ? 12 : 20;
         for (let j = 0; j <= layers; j++) {
           const t = front ? j / layers : 1 - j / layers;
           let points = ids.map((i) => wave(xs[i], t, heights[i]));
@@ -330,7 +314,6 @@ export function createView(chamber) {
       pen.ctx.globalAlpha = 1;
       pen.ctx.fillStyle = pen.bg;
       pen.ctx.fillRect(0, 0, pen.W, pen.D);
-      pen.handles = [];
       pen.scale =
         pressure.lensZoom *
         Math.min(
@@ -390,19 +373,22 @@ export function createView(chamber) {
       }
       lathe.dispose();
     }
-    // Each sampled occurrence lies on its actual Bézier parallel. Angle
-    // is the root phase, radius is the weight, and height is the ordinate.
-    if (!profile.elliptic && !chamber.skin.enabled) {
+    // The weight sets the rest radius. Apply the same displacement as
+    // the sounding wall while preserving each root's phase and height.
+    if (!profile.elliptic) {
       const stride = Math.max(1, Math.ceil(profile.active.length / 96));
       for (let j = 0; j < profile.active.length; j += stride) {
-        const k = profile.active[j], g = profile.Z[k], y = yOf(g);
-        const r = 0.4 * profile.weights[k], a = phase(g, crests.cursor);
+        const k = profile.active[j],
+          g = profile.Z[k],
+          y = yOf(g),
+          a = phase(g, crests.cursor),
+          r = chamber.skin.radius(a, 0.4 * profile.weights[k], y);
         const point = pen.polar(a, r, y).add(axis);
         const front = Math.cos(a - azimuth) >= 0;
         pen.path([at(0, y), point], front ? 0.9 : 0.55, front ? 0.8 : 0.38, false, !front);
         pen.dot(point, front ? 2.6 : 1.8, front);
       }
-      // One division per retained fractional bit on the upper grip.
+      // One division per retained fractional bit at the upper ordinate.
       if (!pen.solo && pen.guide.locked) {
         const b = profile.shape.bits;
         for (let i = 0; i < b; i++) {
@@ -431,8 +417,7 @@ export function createView(chamber) {
         );
         temporal.tinted(temporal.bandTime(b), () => pen.path(arc, 0.42 + power * 1.3 + lead * 1.4, 0.86));
         const source = chamber.spatial.surfacePoint(b, axis, r, yOf(g));
-        if (Math.cos(chamber.spatial.bandPhase(b) - azimuth) > 0)
-          pen.dot(source, 1.4 + power * 2.1, false);
+        if (Math.cos(chamber.spatial.bandPhase(b) - azimuth) > 0) pen.dot(source, 1.4 + power * 2.1, false);
         if (lead) temporal.tinted(-temporal.epoch(), () => pen.dot(arc[34], 2.3 + lead * 3, false));
       }
     }
@@ -445,7 +430,6 @@ export function createView(chamber) {
       const y = yOf(pen.guide.required),
         r = 0.4 * profile.widthAt(pen.guide.required);
       pen.path([at(-r - 0.055, y), at(r + 0.055, y)], 1, 0.86, false, true);
-      pen.dot(at(-r - 0.055, y), 4, false, 'guide');
     }
     if (!pen.solo) {
       curtain(true);
@@ -475,11 +459,11 @@ export function createView(chamber) {
       if (pen.orbit) pen.ring(0.465, -0.17, 0.9);
     }
     if (chamber.skin.enabled) {
-    chamber.exchange.render(meshRows, axis, azimuth, kick, reply);
-    chamber.echoes.render();
-    chamber.returns.drawReturns();
-    chamber.beats.render(curve, axis);
-    chamber.anticipation.draw(curve, axis);
+      chamber.exchange.render(meshRows, axis, azimuth, kick, reply);
+      chamber.echoes.render();
+      chamber.returns.drawReturns();
+      chamber.beats.render(curve, axis);
+      chamber.anticipation.draw(curve, axis);
     }
     if (hit) {
       temporal.tinted(temporal.eventTime(hit, clock.leg, temporal.epoch()), () =>
@@ -510,19 +494,17 @@ export function createView(chamber) {
       );
     }
     if (pen.solo) return;
-    const grips = pts.map((p) => at(p.x, p.y));
-    pen.path(grips, 1.25, 1, false, true);
-    grips.forEach((p, i) => {
-      pen.dot(p, 5.2, false, i);
-      if (!i || i === 3) pen.dot(p, 2);
-    });
+    // The Bézier polygon records the profile. Only mark its two bounds.
+    const polygon = pts.map((p) => at(p.x, p.y));
+    pen.path(polygon, 1.25, 1, false, true);
+    pen.dot(polygon[0], 2);
+    pen.dot(polygon[3], 2);
     pen.dot(at(0, 1.065), 2.2);
     pen.dot(at(0, -0.52), 3, false);
     let gap = profile.clamp(pen.guide.delta / 2, profile.span * 0.009, profile.span * 0.22);
     for (let sign of [-1, 1]) {
       let x = profile.clamp(crests.cursor + sign * gap, profile.start, profile.start + profile.span);
       pen.path([pen.loc(x, 1.06, -0.2), pen.loc(x, 1.185, -0.2)], 1.5);
-      pen.dot(pen.loc(x, 1.185, -0.2), 4, false, 'jaw');
     }
     pen.path(
       pen.seq(40, (t) =>
@@ -535,14 +517,9 @@ export function createView(chamber) {
       1.6,
     );
     const tip = pen.loc(crests.cursor, 0.795, 0.44 + 0.055 * clock.motion.pulse);
-    pen.path(
-      [pen.loc(crests.cursor, 0.795, -0.15), tip],
-      2.2 + clock.motion.pulse + (chamber.affine.read(userBands.pressure) ?? 0),
-    );
+    pen.path([pen.loc(crests.cursor, 0.795, -0.15), tip], 2.2 + clock.motion.pulse);
     pen.path([pen.loc(crests.cursor, 0.53, -0.15), pen.loc(crests.cursor, 1.22, -0.15)], 1.7);
-    pen.dot(tip, 5.6 + 2 * clock.motion.pulse, false, 'top');
     pen.dot(tip, 2.5);
-    pen.dot(pen.loc(crests.cursor, 1.22, -0.15), 6, false, 'cursor');
     const pair = {
       prev: chamber.score.neighbor(-1),
       next: chamber.score.neighbor(1),
@@ -556,7 +533,13 @@ export function createView(chamber) {
         });
       }
     if (pen.guide.visible && pen.guide.locked) {
-      let p = pen.loc(pen.guide.predicted, 1.05, profile.elliptic ? -0.012 : -0.23 + 0.22 * pen.guide.block.scores[pen.guide.predicted - pen.guide.block.first]);
+      let p = pen.loc(
+        pen.guide.predicted,
+        1.05,
+        profile.elliptic
+          ? -0.012
+          : -0.23 + 0.22 * pen.guide.block.scores[pen.guide.predicted - pen.guide.block.first],
+      );
       temporal.tinted(temporal.scoreTime(pen.guide.predicted), () => {
         pen.dot(p, 5, false);
         if (chamber.resolutionStudy.inspectForecast(pen.guide) > 0) pen.dot(p, 2.4);

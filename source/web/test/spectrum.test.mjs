@@ -1,6 +1,7 @@
 import { scoreMap, ticksForGap } from '../src/domain/score-map.js';
 import { createWindowProfile } from '../src/chamber/score/bezier.js';
 import { createScore } from '../src/chamber/score/closed-points.js';
+import { comparisonTier, finishAt, playbackRange } from '../src/chamber/score/predictor.js';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFileSync, createReadStream } from 'node:fs';
@@ -70,6 +71,7 @@ test('live loading, probing and rendering use only the six frequency chunks', as
   });
   assert.deepEqual(Object.keys(chamber).sort(), ['affine', 'ordinates']);
   const { affine, ordinates } = chamber;
+  assert.equal(affine.snapshot().userCount, 0);
   assert.equal(digests.size, hashes.size);
   assert.equal(progress[0].fraction, 0);
   assert.equal(progress.at(-1).fraction, 1);
@@ -89,6 +91,8 @@ test('live loading, probing and rendering use only the six frequency chunks', as
   chamber.windowProfile = createWindowProfile(chamber);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   chamber.synth = createSynth(chamber);
+  // Exercise the optional adapter API only in this kernel test.
+  affine.reserveInputs(Object.keys(userBands).length);
   chamber.inputs = createInputs(affine);
   chamber.score = createScore(chamber);
   chamber.crests = createCrests(chamber);
@@ -223,7 +227,7 @@ test('live loading, probing and rendering use only the six frequency chunks', as
   const guide = chamber.ink.guide;
   assert.equal(guide.locked, true);
   assert.equal(guide.predicted, 101);
-  assert.equal(guide.decisionCount, 4);
+  assert.equal(guide.block.scores.length, guide.block.end - guide.block.first + 1);
   assert.equal(profile.shape.bits, guide.bits);
   assert.equal(profile.frame.count, guide.count);
   assert.equal(chamber.score.neighbor(1).x, guide.predicted);
@@ -244,6 +248,14 @@ test('offline reference decisions, nonrepeating transitions and day duration', (
   const points = affine.loadScore(spectralSamples, cutsByCell, fixture('apertures'));
   assert.equal(cutsByCell.length, 830_001);
   assert.equal(spectralSamples.length, 830_001);
+  // Each comparison window must meet the offline stable cutoff for every
+  // cell it covers, including both sides of each playback boundary.
+  for (let x = 2; x <= finishAt;) {
+    const { first, last, end } = playbackRange(x);
+    const tier = comparisonTier(end);
+    for (let n = first; n <= end; n++) assert.ok(tier <= cutsByCell[n]);
+    x = last + 1;
+  }
 
   // Produce all spectral decisions before constructing the verification sieve.
 

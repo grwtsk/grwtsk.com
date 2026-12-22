@@ -1,4 +1,3 @@
-import { phase } from './predictor.js';
 import { ticksForGap } from '../../domain/score-map.js';
 
 export function createTransport(chamber) {
@@ -8,14 +7,11 @@ export function createTransport(chamber) {
     const a = chamber.score.forPlayback(x);
     if (!a || a.predicted > chamber.score.finishAt) return null;
     const y = a.predicted;
-    let dest = viewStart;
-    if (y > viewStart + chamber.windowProfile.span * 0.78)
-      dest = chamber.windowProfile.clamp(
-        y - chamber.windowProfile.span * 0.28,
-        2,
-        Math.min(x, chamber.score.limit - chamber.windowProfile.span),
-      );
-    // The phrase ending uses the spectral gap across the boundary.
+    const dest = chamber.windowProfile.clamp(
+      y - chamber.windowProfile.span / 2,
+      2,
+      chamber.score.limit - chamber.windowProfile.span,
+    );
     const gap = y - x,
       ticks = ticksForGap(gap);
     return {
@@ -73,7 +69,7 @@ export function createTransport(chamber) {
     chamber.temporal.timeVoices(L, when);
     for (const e of L.hits) chamber.counterpoint.partEvent(L, e, true, when);
     for (const e of L.answers) chamber.counterpoint.partEvent(L, e, false, when);
-    // Use the same eased progression for the harmony and the mesh.
+    // Use the same progression for the harmony and the mesh.
     for (let k = 0; k <= 16; k++) {
       const t = chamber.time.blend(offset, 1, k / 16),
         f = morphAt(t);
@@ -159,8 +155,9 @@ export function createTransport(chamber) {
     chamber.crests.cursor = f === 1 ? y : x * Math.exp(f * Math.log(y / x));
     chamber.windowProfile.start = chamber.time.blend(from, dest, f);
     chamber.score.show(a);
-    const g = chamber.windowProfile.Z[0];
-    chamber.time.motion.turn = g ? phase(g, chamber.crests.cursor) : 0;
+    // A continuous reference angle for the camera. Each root separately
+    // advances by its own ordinate times this change in log time.
+    chamber.time.motion.turn = Math.log(chamber.crests.cursor / 2);
     chamber.time.motion.pulse = amplitude(t, chamber.time.leg) * chamber.interplay.layers[3].gain;
     chamber.time.motion.hit = chamber.counterpoint.partState(
       chamber.time.leg.hits,
@@ -186,12 +183,14 @@ export function createTransport(chamber) {
     while (last && last.end < chamber.time.clock() + 0.36 && chamber.time.queue.length < 8) {
       const next = nextLeg(last.y, last.dest);
       if (!next) break;
-      schedule(next, Math.max(last.end, chamber.time.clock() + 0.004));
+      // Absolute audio-clock boundaries prevent frame jitter accumulating
+      // across the day. A genuine buffer underrun must not skip events.
+      const now = chamber.time.clock();
+      if (now > last.end) console.warn('Zero Locus audio underrun', now - last.end);
+      schedule(next, now > last.end ? now + 0.004 : last.end);
       chamber.time.queue.push(next);
       last = next;
     }
-    if (last && last.y === last.a.block.points.at(-1) && last.end < chamber.time.clock() + 1.8)
-      chamber.score.forPlayback(last.y);
   }
   function advance() {
     if (!chamber.time.running) return;
@@ -213,19 +212,17 @@ export function createTransport(chamber) {
       chamber.view.refresh();
       return;
     }
-    if (now > chamber.time.leg.end + 0.5 && chamber.time.queue.length === 1 && !chamber.score.pending) {
-      pause();
-      return;
-    }
-    const t = chamber.windowProfile.clamp((now - chamber.time.leg.begin) / chamber.time.leg.duration, 0, 1);
-    chamber.time.leg.elapsed = t;
+
+    // Hold the paused phase while the audio context buffers the resumed leg.
+    const leg = chamber.time.leg;
+    const t = chamber.windowProfile.clamp((now - leg.begin) / leg.duration, leg.elapsed ?? 0, 1);
+    leg.elapsed = t;
     position(t);
     chamber.partials.present();
     chamber.view.draw();
     chamber.time.frame = requestAnimationFrame(advance);
   }
   function pause(clear = false) {
-    chamber.score.cancel();
     chamber.foresight.reset();
     chamber.time.running = false;
     cancelAnimationFrame(chamber.time.frame);
@@ -240,7 +237,7 @@ export function createTransport(chamber) {
         hit: null,
         answer: null,
         bands: null,
-        turn: 0,
+        turn: Math.log(chamber.crests.cursor / 2),
         tilt: 0,
         pulse: 0,
         lift: 0,
@@ -257,24 +254,8 @@ export function createTransport(chamber) {
       return;
     }
     if (!clock.leg) {
-      let x = startAt;
-      const res = chamber.score.forPlayback(x);
-      if (!res) return;
-      if (!res.block.points.includes(x)) x = res.predicted;
-      if (x >= chamber.score.finishAt) {
-        pause(true);
-        chamber.controls.seek(chamber.score.finishAt);
-        return;
-      }
-      startAt = x;
-      const p = chamber.windowProfile;
-      if (x < p.start || x > p.start + p.span * 0.85)
-        p.start = p.clamp(x - p.span * 0.28, 2, chamber.score.limit - p.span);
-      clock.leg = nextLeg(x, p.start);
-      if (!clock.leg) {
-        if (!chamber.score.pending) pause(true);
-        return;
-      }
+      clock.leg = nextLeg(startAt, chamber.windowProfile.start);
+      if (!clock.leg) return;
     }
     schedule(clock.leg, clock.clock() + 0.05, clock.leg.elapsed || 0);
     clock.queue = [clock.leg];
@@ -286,20 +267,13 @@ export function createTransport(chamber) {
       return;
     }
     if (!chamber.time.leg) {
-      if (chamber.windowProfile.elliptic) {
-        chamber.score.eShape = chamber.windowProfile.shape;
-        chamber.windowProfile.shape = chamber.score.zShape;
-        chamber.windowProfile.bindBank(false);
-      }
-      chamber.score.automatic = true;
-      chamber.crests.stepped = false;
       startAt = chamber.resolutionStudy.cursorCell();
       if (startAt >= chamber.score.finishAt) {
         startAt = chamber.crests.cursor = chamber.windowProfile.start = 2;
+        chamber.time.motion.turn = 0;
+        chamber.view.refresh();
       }
-      chamber.windowProfile.span = chamber.windowProfile.clamp(chamber.windowProfile.span, 160, 196);
     }
-    chamber.score.cancel();
     chamber.time.running = true;
     chamber.synth.sound(true);
     if (chamber.synth.audio)

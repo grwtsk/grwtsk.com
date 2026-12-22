@@ -1,7 +1,7 @@
 # Rust static generator
 
 The production command renders the Zero Locus HTML shell from embedded
-templates and styles. The homepage contains the skip link, the
+templates and styles. The homepage contains the
 `<zero-locus-app>` host and a fallback footer. The title and description
 come from `HOME_TITLE` and `HOME_DESCRIPTION` in [main.rs](src/main.rs).
 A separate offline command validates and renders synthetic article fixtures

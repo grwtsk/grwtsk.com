@@ -50,7 +50,7 @@ async function readBank(name, signal, consume, progress) {
 export async function loadSpectrum({ signal, onProgress, module } = {}) {
   signal?.throwIfAborted();
   const group = new AbortController();
-  const affine = createAffine(module ?? (await compileAffine(signal)));
+  const affine = createAffine(module ?? (await compileAffine(signal)), { userCount: 0 });
   signal?.throwIfAborted();
   affine.begin(parts.length, partSize);
   const abort = () => group.abort(signal.reason);

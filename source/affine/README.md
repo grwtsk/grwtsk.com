@@ -1,9 +1,9 @@
 # Affine state in the browser
 
-The [stage and worker](../web/src/domain/affine.js) share a compiled Rust
-module and use separate WebAssembly instances. Each instance owns its own
-buffers. The stage selects the live weighted frame. The worker cannot write
-the stage's controls, even if new inputs arrive during a scan.
+The [stage](../web/src/components/locus-stage.js) owns a Rust WebAssembly
+instance for decoding and weighted selection. The JavaScript prediction
+worker receives a copy of the ordinates. The player registers zero user
+inputs. The kernel supports additional slots for independent callers.
 
 ## Address width
 
@@ -48,7 +48,7 @@ Successive divisions by the radices recover the unique tuple. Fewer
 fixed-length bits cannot distinguish all those tuples. The implementation
 computes the bit length of the largest index without rounding a logarithm.
 For six million ordinates and the shipped pitch boundaries, the spectral
-digits take 247 bits. Four presence bits give 251 bits or 32 bytes.
+digits take 247 bits or 31 bytes when no user slots are reserved.
 
 This bound assumes the decoder has the same bank, pitch boundaries,
 interval and registration layout. It excludes framing and control values.
@@ -63,9 +63,8 @@ preserves its address and changes the value in the snapshot.
 common prefix and discards removed values. Growing again creates inactive
 slots. `snapshot()` and `restore(state)` use structured-cloneable records.
 The decoder checks the count, width, digit range, padding, flags and
-numeric values before replacing the live input state. The stage also
-recomputes spectral membership from the cursor and curve before restoration.
-See the [stage API](../web/src/README.md#browser-state).
+numeric values before replacing the live input state. The mounted stage
+exposes a [read-only snapshot](../web/src/README.md#browser-state).
 
 ## Weighted dependencies
 

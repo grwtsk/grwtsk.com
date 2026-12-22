@@ -7,44 +7,15 @@ into `dist/spectrum/`. The Node server serves this distribution along with
 
 ## Controls
 
-Click or tap the GRWTSK logo at bottom center to show or hide the controls.
-The arrows step between primes. Use the waveform to seek by integer.
-Select Layers to replace the waveform with the geometry, reset, SVG export
-and full screen controls. Escape closes one row at a time. Touching the
-drawing dismisses both rows without pausing playback.
+Click or tap the GRWTSK logo at bottom center to play or pause. Space
+performs the same action. The canvas takes no input. The logo stays
+in a fixed row as the page and drawing follow the display's color scheme.
 
-Press Play or use Space on the canvas to start the score. At the initial
-tempo the complete score has 24 hours of musical time. Live computation
-may delay playback.
-
-| Keyboard | Action |
-| --- | --- |
-| Space | Play or pause |
-| Left or Right | Move to the previous or next prime |
-| Shift + Left or Right | Move by one integer |
-| M | Toggle sound |
-| D or L | Switch light and dark |
-| A | Toggle modular orbits |
-| S | Toggle the sieve graph |
-| `[` or `]` | Slow down or speed up |
-| Home or 0 | Reset the view and return to the first prime |
-| End | Jump to the end |
-| R | Toggle radial projection |
-| W | Inspect the standing waves |
-| X | Change the wave cross-section |
-| C | Toggle chamber acoustics |
-| P | Save the current drawing as an SVG |
-| K | Export browser memory as JSON |
-| T | Inspect transfers between the four paths |
-| E | Switch to the auxiliary elliptic-curve spectral view |
-| B | Toggle deformation of the chamber wall |
-
-Arrow keys pause playback to inspect the selected position. See
-[controls.js](src/chamber/controls.js) for the full keyboard and pointer mapping.
-The page, chamber and SVG export follow the display's color scheme. Manual
-inversion lasts until the system preference changes or the page reloads.
-With scripts disabled the page and footer logo still follow the display.
-Playback requires JavaScript and localhost or HTTPS for the audio worklet.
+The score runs from 2 to 827,969 and stops. Play again to begin at 2.
+It contains 24 hours of musical time. Hiding the page pauses playback.
+Pauses, device suspension and a late computation can extend elapsed
+time. Playback requires JavaScript and localhost or HTTPS for the audio
+worklet. With scripts disabled the centered logo stays visible.
 
 ## First-time setup
 
@@ -226,8 +197,8 @@ does not display or request this report.
 2. Confirm the host deployed **that commit or artifact**, not an older
    build. Inspect its deployment ID, build result and routing.
 3. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Start
-   playback, check motion and sound, seek near the end of the timeline,
-   change layers and palette, then pause. Check the network panel for
+   playback with the logo, check motion and sound, pause and resume.
+   Switch display modes and check the background and logo. Check for
    successful module and spectrum requests and the console for CSP errors.
 4. Compare the public HTML with the tested build. Check that the build has
    a single HTML document, `/healthz` succeeds, `/traffic.json` returns
@@ -252,7 +223,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://grwtsk.com/unpublished-page/
 | Cargo or npm dependency mismatch | Installed versions and checked-in lockfiles; do not regenerate locks casually |
 | Local preview shows old content | Stop dev, regenerate with run dev, verify the correct local port |
 | Only the background and logo appear | Check JavaScript, the deployed module URL and browser console |
-| Playback fails | Check sound controls, the HTTPS or localhost origin, and network requests for the audio worklet and `/spectrum/` files |
+| Playback fails | Check device audio, the HTTPS or localhost origin, and network requests for the audio worklet and `/spectrum/` files |
 | Vite missing HTML entry | Check .generated and the generator error; build before preview |
 | Public page shows old content | Compare host source commit and actual served HTML, then request a fresh build of the intended source |
 | Traffic is unavailable or shows an older date | Check the snapshot on `main`, the Mac agent’s last run and its Railway and GitHub logins, then compare the public `/traffic.json` response |

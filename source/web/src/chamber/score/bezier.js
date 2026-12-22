@@ -1,3 +1,4 @@
+import { span } from './predictor.js';
 import { checkpoints, curveZeros } from './apertures.js';
 
 export function createWindowProfile(chamber) {
@@ -26,7 +27,7 @@ export function createWindowProfile(chamber) {
   });
   session.shape = init();
   session.start = 2;
-  session.span = 58;
+  session.span = span;
   function widthAt(g, profile = session.shape) {
     const { low, high, r1, h1, r2, h2 } = profile;
     if (g <= low || g >= high) return 0;
@@ -111,7 +112,7 @@ export function createWindowProfile(chamber) {
   function spectrum() {
     const { high, low, r1, r2, h1, h2 } = session.shape;
     session.spectralArea = (high - low) * 0.15 * (r1 * (1 + h2) + r2 * (2 - h1));
-    const handles = chamber.inputs.bindShape(chamber.score.automatic ? null : session.shape);
+    const handles = chamber.inputs?.bindShape(chamber.score.automatic ? null : session.shape);
     if (session.elliptic) {
       session.frame = null;
       populate(session.eBank);
@@ -120,7 +121,10 @@ export function createWindowProfile(chamber) {
 
     // The same Rust selection drives the sample ticks, wave, pitch energy
     // and recoverable rank in each occupied band. Never repeat a knot.
-    const frame = chamber.affine.sample(chamber.crests.cursor, handles ? { ...handles, bits: session.shape.bits } : session.shape);
+    const frame = chamber.affine.sample(
+      chamber.crests.cursor,
+      handles ? { ...handles, bits: session.shape.bits } : session.shape,
+    );
     session.frame = frame;
     const size = frame.samples.length / 4;
     if (zBank.zeros.length !== size) {

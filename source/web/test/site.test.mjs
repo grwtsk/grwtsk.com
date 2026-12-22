@@ -76,7 +76,8 @@ function checkHomepage(doc) {
   assert.equal(attr(main, 'tabindex'), '-1');
   assert.equal(text(main).trim(), '');
   assert.deepEqual(main.childNodes.filter(node => node.tagName).map(node => node.tagName), ['zero-locus-app']);
-  assert.deepEqual(elements(doc, 'nav').map(hrefs), [['#main']]);
+  assert.equal(elements(doc, 'nav').length, 0);
+  assert.deepEqual(hrefs(doc), []);
   const [footer] = elements(doc, 'footer');
   assert.deepEqual(hrefs(footer), []);
   const [logo] = select(footer, el => attr(el, 'class') === 'footer-logo');

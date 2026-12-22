@@ -10,7 +10,7 @@
 
 .homepage {
   --footer-gutter: 24px;
-  --logo-bottom: max(env(safe-area-inset-bottom), clamp(12px, 3dvh, 36px));
+  --toolbar-height: 80px;
   --footer-shadow: light-dark(color(srgb 0 0 0 / .87%), color(srgb 1 1 1 / .87%));
   height: 100vh;
   height: 100dvh;
@@ -228,8 +228,10 @@
   background: var(--paper);
   color: var(--ink);
 }
+.homepage:has(zero-locus-app) { padding-bottom: env(safe-area-inset-bottom); }
 .homepage:has(zero-locus-app) footer {
-  padding: 0 0 var(--logo-bottom);
+  height: var(--toolbar-height);
+  padding: 0;
   box-shadow: none;
 }
 .logo-control { justify-self: center; }
@@ -248,7 +250,7 @@
   background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") var(--logo-frame, right) center / 200% auto no-repeat;
 }
 @media (max-width: 560px) {
-  .homepage { --footer-gutter: 20px; }
+  .homepage { --footer-gutter: 20px; --toolbar-height: 62px; }
   .homepage main { padding: 20px max(20px, env(safe-area-inset-left), env(safe-area-inset-right)); }
   .homepage footer {
     padding-block: .5em max(.5em, env(safe-area-inset-bottom));

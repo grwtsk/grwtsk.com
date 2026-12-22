@@ -11,10 +11,11 @@ The [Zero Locus components](../../web/src/README.md) supply the active
 chamber's styling. Edit the browser source for geometry, controls and
 time colors. The generator stylesheet supplies the shared
 paper and ink colors from first paint. The 48 CSS pixel logo sits at bottom
-center. It opens the controls in the live chamber and remains static when
-scripting is disabled. The
+center in a fixed 80px toolbar, or 62px at widths up to 560px. The bottom
+safe area sits below the toolbar. The logo toggles playback and stays
+static when scripting is disabled. At rest the
 [WebP sprite](GRWTSK%20Logo%20Sprite.webp) uses its left frame on dark
-displays and its right frame on light displays.
+displays and its right frame on light displays. Playback swaps frames.
 The build preserves the supplied WebP and Google Sans Flex font byte for
 byte and includes the font license.
 

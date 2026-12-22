@@ -1,61 +1,55 @@
 import { timeGap } from './timing.js';
-import { comparisonTier, dayTicks, finishAt, limit, predict } from './predictor.js';
+import { dayTicks, finishAt, limit, playbackRange, predict } from './predictor.js';
 
-// Only two transient measurement intervals are needed: the current interval
-// and the one being prepared for playback. Seeking invalidates in-flight work.
+// Keep the playing block and one successor. Context cells may appear in
+// both, but only the block owning an anchor can start a leg there.
 export function createScore(chamber) {
   const profile = chamber.windowProfile;
   const session = {
     automatic: true,
-    lastWave: '',
-    zShape: profile.init(),
-    eShape: { ...profile.init(), high: 330 },
     finishAt: chamber.finishAt ?? finishAt,
     limit,
     xmax: finishAt,
     pending: false,
   };
   const nominal = 86400 / (chamber.dayTicks ?? dayTicks);
-  let worker, serial = 0, request, active, upcoming;
-  let queuedStep = 0;
+  let worker, request, active, upcoming;
+  let serial = 0;
   function cancel() {
     serial++;
     request = null;
-    queuedStep = 0;
     session.pending = false;
   }
   function dispose() {
     cancel();
     worker?.terminate();
     worker = null;
+    active = upcoming = null;
   }
   function deliver({ id, result, error }) {
     if (id !== serial || !request || chamber.lifetime.aborted) return;
-    const { playback, x } = request;
+    const { x } = request;
     request = null;
     session.pending = false;
-    if (error || !result || result.anchor !== x) {
-      queuedStep = 0;
-      if (playback) chamber.transport.pause(true);
-      chamber.view.paint();
-      return;
-    }
-    if (playback) {
-      active = upcoming;
-      upcoming = result;
-      chamber.transport.ready();
-    } else {
+    if (error || !result || result.base !== x)
+      return chamber.onError(new Error(error || 'Invalid spectral block'));
+    if (!active || x === 2) {
       active = result;
       upcoming = null;
-      chamber.view.refresh();
-      const direction = queuedStep;
-      queuedStep = 0;
-      if (direction) step(direction);
+      if (!chamber.time.running) chamber.view.refresh();
+    } else {
+      if (x !== active.last + 1) return chamber.onError(new Error('Discontinuous score'));
+      for (let n = result.first; n <= active.end; n++) {
+        if (active.scores[n - active.first] > 2 / 3 !== result.scores[n - result.first] > 2 / 3)
+          return chamber.onError(new Error('Conflicting spectral overlap'));
+      }
+      upcoming = result;
     }
+    if (chamber.time.running) chamber.transport.ready();
   }
   // Identical computation in short time slices if a module worker is unavailable.
-  function local({ id, x, ticks }) {
-    const scan = predict(chamber.ordinates.slice(), x, ticks);
+  function local({ id, x }) {
+    const scan = predict(chamber.ordinates, x);
     function run() {
       if (id !== serial || chamber.lifetime.aborted) return;
       const until = performance.now() + 8;
@@ -66,17 +60,14 @@ export function createScore(chamber) {
         } while (performance.now() < until);
         setTimeout(run, 0);
       } catch (error) {
-        deliver({ id, error });
+        deliver({ id, error: error.message });
       }
     }
     setTimeout(run, 0);
   }
-  function ask(x, playback) {
-    if (request?.x === x && request.playback === playback) return;
-    cancel();
-    // Cover the player's lookahead in ticks, never a fixed number of primes.
-    const ticks = playback ? Math.ceil(1.8 / (nominal * chamber.time.period / 180)) : 1;
-    request = { id: serial, x, ticks, playback };
+  function ask(x) {
+    if (request?.x === x) return;
+    request = { id: ++serial, x };
     session.pending = true;
     if (worker === undefined) {
       try {
@@ -98,78 +89,65 @@ export function createScore(chamber) {
     if (worker) worker.postMessage(request);
     else local(request);
   }
-  function measurement(block, anchor) {
-    if (!block || anchor < block.first || anchor >= block.points.at(-1)) return null;
-    const predicted = block.points.find(p => p > anchor);
-    if (!predicted) return null;
-    return {
-      anchor, predicted, target: predicted, required: block.high, bits: block.bits,
-      count: block.count, tier: block.tier, decisionCount: predicted - anchor,
-      locked: true, block,
-    };
-  }
   function forPlayback(x) {
-    const result = measurement(upcoming, x) ?? measurement(active, x);
-    if (!result && x < finishAt) ask(x, true);
-    return result;
+    const { base } = playbackRange(x);
+    const block = active?.base === base ? active : upcoming?.base === base ? upcoming : null;
+    if (!block) {
+      ask(base);
+      return null;
+    }
+    const predicted = block.points.find((p) => p > x);
+    return {
+      anchor: x,
+      predicted,
+      target: predicted,
+      required: block.high,
+      bits: block.bits,
+      count: block.count,
+      tier: block.tier,
+      locked: true,
+      block,
+    };
   }
   function dayTiming(L) {
     const incoming = L.timing?.incoming ?? chamber.time.queue.at(-1)?.timing?.lag ?? 0;
-    return (L.timing = timeGap({
-      basis: L.timing?.basis ?? L.feel,
-      secondsPerTick: nominal * ((chamber.time.period ?? 180) / 180),
-      ticks: L.ticks,
-      final: L.y === session.finishAt,
-    }, incoming, L.sequence));
+    return (L.timing = timeGap(
+      {
+        basis: L.timing?.basis ?? L.feel,
+        secondsPerTick: nominal * ((chamber.time.period ?? 180) / 180),
+        ticks: L.ticks,
+        final: L.y === session.finishAt,
+      },
+      incoming,
+      L.sequence,
+    ));
   }
   function show(res) {
-    const { required: high, bits } = res;
-    Object.assign(profile.shape, profile.init(), { high, bits });
+    const { required: high, bits, block } = res;
+    if (block && block === upcoming) {
+      active = block;
+      upcoming = null;
+    }
+    // Start preparing the next window as soon as this one becomes audible.
+    if (block && chamber.time.running && !upcoming && block.last < finishAt) ask(block.last + 1);
+    Object.assign(profile.shape, { high, bits });
     chamber.ink.guide = {
       ...res,
-      delta: profile.tau * chamber.crests.cursor / high,
+      delta: (profile.tau * chamber.crests.cursor) / high,
       visible: res.locked && res.target >= profile.start && res.target <= profile.start + profile.span,
     };
     profile.spectrum();
   }
-  function syncAuto(keepWindow = false) {
+  function syncAuto() {
     const x = chamber.resolutionStudy.cursorCell();
-    const res = active?.anchor === x ? measurement(active, x) : null;
-    if (keepWindow && !(res && res.required === profile.shape.high && res.bits === profile.shape.bits)) {
-      cancel();
-      chamber.ink.guide = { locked: false, delta: profile.tau * chamber.crests.cursor / profile.shape.high };
-      profile.spectrum();
-      return;
-    }
-    if (res) {
-      if (request) cancel();
-      show(res);
-    } else {
-      ask(x, false);
-      show({ anchor: x, required: profile.checkpoints[comparisonTier(x)][0], bits: 19, locked: false });
-    }
+    const res = forPlayback(x);
+    show(res ?? { anchor: x, required: profile.shape.high, bits: 19, locked: false });
   }
   function neighbor(d) {
-    if (profile.elliptic) return chamber.crests.atCursor()[d === 1 ? 'next' : 'prev'];
-    const points = chamber.ink.guide?.block?.points;
-    if (!points) return null;
-    const anchor = chamber.time.leg?.x ?? chamber.crests.cursor;
-    const x = d > 0 ? points.find(p => p > anchor) : points.findLast(p => p < anchor);
+    const guide = chamber.ink.guide;
+    if (!guide?.block) return null;
+    const x = d > 0 ? guide.predicted : guide.block.points.findLast((p) => p < guide.anchor);
     return x ? { x } : null;
   }
-  function step(direction) {
-    const p = neighbor(direction);
-    if (p && p.x <= finishAt) chamber.controls.seek(p.x);
-    else if (request && !request.playback) queuedStep = direction;
-    else if (!profile.elliptic && !chamber.ink.guide?.block && !chamber.time.running) {
-      chamber.score.automatic = true;
-      syncAuto();
-      if (request) queuedStep = direction;
-      else {
-        const measured = neighbor(direction);
-        if (measured && measured.x <= finishAt) chamber.controls.seek(measured.x);
-      }
-    }
-  }
-  return Object.assign(session, { cancel, dispose, forPlayback, dayTiming, syncAuto, show, neighbor, step });
+  return Object.assign(session, { cancel, dispose, forPlayback, dayTiming, syncAuto, show, neighbor });
 }

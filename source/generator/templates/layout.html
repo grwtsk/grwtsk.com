@@ -35,9 +35,11 @@
   <script type="application/ld+json">{{ structured | safe }}</script>
 </head>
 <body{% if page_type == "website" %} class="homepage"{% endif %}>
+{% if page_type == "article" %}
 <nav class="skip-links" aria-label="Skip links">
   <a href="#main">Skip to main content</a>
 </nav>
+{% endif %}
 <main id="main" tabindex="-1">
 {% block content %}{% endblock %}
 </main>

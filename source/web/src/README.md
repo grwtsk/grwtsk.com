@@ -2,23 +2,11 @@
 
 The [Rust template](../../generator/templates/homepage.html) mounts one
 `<zero-locus-app>` on the homepage. [main.js](main.js) registers native
-custom elements. The artwork has no visible copy. The controls use native
-buttons and a range input with accessible names. See the [controls](../README.md#controls).
-
-## Components
-
-| Element | Responsibility |
-| --- | --- |
-| [zero-locus-app](components/zero-locus-app.js) | Load the requested dependencies, own the score, route commands and dispose the host |
-| [locus-stage](components/locus-stage.js) | Report loading progress, create a chamber for one canvas and release it on disconnect |
-| [score-transport](components/score-transport.js) | Play, mute and seek by integer. The timeline draws the signed wave from the displayed knots |
-| [layer-controls](components/layer-controls.js) | Toggle the modular orbits, zero locus, radial projection and pressure cutaway |
-
-[createChamber](chamber/index.js) binds a single session. It accepts the
-canvas, decoded spectrum, evaluator and a frame callback.
-The UI issues commands and seeks without managing audio nodes. Each
-session owns its simulation state. Disposal aborts listeners, cancels
-scheduled work, terminates the spectral worker and closes the audio context.
+custom elements. The artwork has no visible copy. The [app](components/zero-locus-app.js)
+loads the spectrum and binds the logo to a single native play/pause button.
+The [stage](components/locus-stage.js) mounts the canvas and its
+[chamber](chamber/index.js). Disposal aborts listeners, cancels scheduled
+work, terminates the spectral worker and closes the audio context.
 
 ## Two topologies
 
@@ -61,41 +49,19 @@ the model. They do not certify this implementation.
 
 The [spectrum loader](domain/spectrum.js) expands the chamber request
 to select its files. It recomputes readiness during the transfer and
-reports progress through an accessible progress bar.
-The [WebAssembly module](domain/affine.js) is a shared prerequisite for
-decoding the frequency chunks and selecting closed points. Only the six ordinate streams enter the live predictor.
+signals loading through the logo opacity and the host's accessible busy
+state. The [WebAssembly module](domain/affine.js) decodes the six streams
+and samples the selected ordinates.
 
 ## Browser state
 
-The stage owns the [Rust evaluator](../../affine/README.md). Once decoding
-finishes, a module worker receives a copy of the ordinates. Each request
-sets an integer anchor and a horizon in score ticks. The stage marks an
-unresolved seek with `aria-busy`. A later seek supersedes the earlier one.
-
-On a ready stage, the four built-in channels carry pointer X, pointer Y,
-pressure and seek. The following example adds two adapter inputs. The
-registered count includes the built-ins. Changing the count preserves
-the surviving values. Six more bands follow the registered slots during
-manual editing in the order `low, high, r1, h1, r2, h2`. Returning to
-automatic mode releases them. The stage accepts 4–4,090 registered
-inputs, leaving room for the handles within the kernel's 4,096 slots.
-
-```js
-const stage = document.querySelector('locus-stage')
-stage.reserveInputs(6)
-stage.setInput(4, 0.125)
-const saved = structuredClone(stage.inputState)
-stage.setInput(4, 0.875)
-stage.restoreInputState(saved)
-```
-
-The snapshot contains the cursor, curve, input layout, control values,
-eligible rank interval, logical address width and packed selection. The
-`activity` array covers all bands in 32-bit words. `activeBands` exposes
-the first word for existing clients. Use `null` to deactivate an adapter.
-Restoring a stage pauses its transport and rebuilds the inspected window.
-Live audio nodes, camera orientation and learned memory have separate
-lifetimes. Input values remain local to the stage.
+The stage reserves zero external input slots. There is no pointer,
+pressure, microphone or seek input. The read-only `inputState` getter
+returns a snapshot of the cursor, curve, rank interval, address width
+and packed pitch selection. The worker receives a copy of the ordinates
+and a block address. Prefetch leaves the audible selection unchanged.
+The [Rust evaluator](../../affine/README.md) also supports optional input
+slots for independent uses outside this player.
 
 ## Numerical score
 
@@ -125,10 +91,12 @@ and ordinates with FLINT. Individual root isolation is uncertified.
 The [predictor](chamber/score/predictor.js) first measures a comparison
 window at 19 fractional bits. It takes the first available height at
 least $\max(330,2\pi n)$ for the right edge $n$, capped by the bank.
-It includes the previous crossing, the anchor and enough following
-crossings to cover the requested duration. Seeking asks for one tick.
-Playback requests about 1.8 seconds of events. The calculation expands
-its spatial range until it covers that interval or reaches the scan limit.
+Each block owns 256 consecutive integer anchors, truncated at the score
+endpoint. The worker measures another 160 cells on the left and 320 on
+the right, within the bank's domain. This covers the moving 160-cell
+view and the next crossing even across the longest observed gap of 114.
+The player checks every classification shared by consecutive blocks
+and switches windows when the first new anchor becomes audible.
 
 Candidates use 6, 9, 13 or 19 fractional bits. Up to 8,192 ranks the
 search tests all available heights through the comparison height. Above
@@ -151,7 +119,8 @@ The [worker](chamber/score/spectral.worker.js) yields between blocks.
 When unavailable, the same generator runs on the main thread. The
 cursor interpolates in log time. Each displayed phase is $\gamma\log x$
 modulo $2\pi$, with ordinate as height and Bézier weight setting radius.
-The precision marks count fractional bits. Unmeasured cells stay hollow.
+The precision marks count fractional bits. Integer markers use the
+replayed scores. The continuous surface uses a sample of the same window.
 
 The stage uses the [same Rust knots](../../affine/src/spectral.rs)
 for the visible wave, sampled pitch energy and live ranks. At each
@@ -162,16 +131,17 @@ ones use distinct pitch-stratified samples. In the interval from 58
 to the final checkpoint at 61.41227936669114, ranks 13 and 14 are
 the only inputs and the real component at 17 is approximately +0.216019.
 
-The first gap takes one tick. Later gaps $g$ take $1+g/2$ ticks. The
-default tick is $86{,}400/480{,}004$ seconds. Successive timing offsets
-cancel and the last returns to zero. In the offline reference, from 2 the score reaches 827,969
-after 66,021 transitions and stops. Pausing, changing tempo or waiting for a new measurement changes wall-clock duration.
+The first gap takes one tick. Later gaps $g$ take $1+g/2$ ticks. Each
+tick is $86{,}400/480{,}004$ seconds. Successive timing offsets cancel
+and the last returns to zero. The scheduler prepares the following
+block while the current one plays. Playback reaches 827,969 from 2 in
+66,021 transitions and stops. Pauses and audio underruns extend wall time.
 
 ## Feedback and memory
 
 Three.js constructs the Bézier surface, vectors, camera and lathe.
 [Projection](chamber/geometry/projection.js) emits canvas strokes and SVG.
-With B enabled, [pressure](chamber/geometry/pressure.js) drives the surface and three hoops,
+The [pressure field](chamber/geometry/pressure.js) drives the surface and three hoops,
 which in turn change the spatial paths. This is a discrete acoustic model.
 [Time shift](chamber/score/time-shift.js) colors the ring by signed logarithmic distance in units of the active period. Past voices move toward red and lower pitches.
 Future voices move toward blue and higher pitches.
@@ -188,9 +158,7 @@ target rest shapes. It resumes learned memory at a completed gap boundary.
 Playback and silent rehearsal share the [tick and phase transition](chamber/score/timing.js),
 including the final phase release. Live audio buffers and scheduler
 reservations are recreated locally.
-Storage belongs to the origin and browser profile. To carry memory from
-a standalone file, export it with K and drop the JSON onto a fresh stage
-before playing. The chamber does not upload this memory.
+Learned memory stays in the browser profile for the current origin.
 
 ## Reproduce the checks
 
@@ -202,8 +170,16 @@ uses Python 3, NumPy 2.3.5 and FINUFFT 2.6.0. From `source/web`, run
 python3 scripts/verify-spectrum.py --cutoffs
 ```
 
-It rebuilds the full signal from the six chunks, compares the signed samples
-and both aperture decisions, and verifies primality only after spectral selection.
+[verify-day.py](../scripts/verify-day.py) independently recomputes the
+19-bit comparison ranges from the six chunks, checks overlaps, then
+compares the decisions with a sieve. Run it with the same dependencies
+and Node available.
+
+```sh
+python3 scripts/verify-day.py
+```
+
+The first script checks the offline reference and both aperture decisions.
 Use `--write-apertures` to regenerate `public/spectrum/apertures.bin` from
 the same 70 trials.
 
