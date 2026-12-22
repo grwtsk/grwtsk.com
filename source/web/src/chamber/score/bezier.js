@@ -17,6 +17,7 @@ export function createWindowProfile(chamber) {
   };
   const init = () => ({
     low: 0,
+    bits: 19,
     high: H,
     r1: 1.19,
     h1: 0.065,
@@ -119,7 +120,7 @@ export function createWindowProfile(chamber) {
 
     // The same Rust selection drives the sample ticks, wave, pitch energy
     // and recoverable rank in each occupied band. Never repeat a knot.
-    const frame = chamber.affine.sample(chamber.crests.cursor, handles ?? session.shape);
+    const frame = chamber.affine.sample(chamber.crests.cursor, handles ? { ...handles, bits: session.shape.bits } : session.shape);
     session.frame = frame;
     const size = frame.samples.length / 4;
     if (zBank.zeros.length !== size) {

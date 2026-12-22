@@ -6,7 +6,6 @@ export function createTime(chamber) {
   session.period = 180;
   session.frame = 0;
   session.strikes = [];
-  session.toneCache = new Map();
   session.queue = [];
   session.timer = 0;
   const ease = (t) => t * t * (3 - 2 * t);

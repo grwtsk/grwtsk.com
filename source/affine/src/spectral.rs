@@ -8,6 +8,31 @@ const GRID: usize = 65536;
 const PREVIEW: usize = 640;
 const HANDLES: [f64; 4] = [1.19, 0.065, 0.845, 0.555];
 
+/// A dyadic grid for the absolute ordinate. Keep the source bank unchanged,
+/// even when two ranks round to the same frequency.
+#[derive(Clone, Copy)]
+pub struct Grid {
+    scale: f64,
+    unit: f64,
+}
+
+impl Grid {
+    pub fn new(bits: u32) -> Option<Self> {
+        if !(6..=19).contains(&bits) {
+            return None;
+        }
+        let scale = f64::from(1_u32 << bits);
+        Some(Self {
+            scale,
+            unit: scale.recip(),
+        })
+    }
+
+    fn ordinate(self, g: f64) -> f64 {
+        (g * self.scale).round() * self.unit
+    }
+}
+
 // Both coordinates have a zero first control point. Bisect the height of
 // the Bézier curve exactly as in the interactive widthAt function.
 fn cubic(t: f64, b: f64, c: f64, d: f64) -> f64 {
@@ -158,6 +183,9 @@ impl Scan {
         while self.bin < self.ends.len() && g > self.ends[self.bin] {
             self.bin += 1;
         }
+        if w == 0.0 {
+            return;
+        }
         let power = w * w * (0.55 - 0.45 * cosine);
         self.energy[self.bin] += power;
         if power > self.powers[self.bin] {
@@ -172,16 +200,37 @@ impl Scan {
 
     /// A preview must refer to the exact open prefix of the specified height.
     pub fn preview(&mut self, ordinates: &[f64], x: u32, count: usize, high: f64) -> bool {
+        self.preview_at(ordinates, x, count, high, None)
+    }
+
+    pub fn preview_at(
+        &mut self,
+        ordinates: &[f64],
+        x: u32,
+        count: usize,
+        high: f64,
+        grid: Option<Grid>,
+    ) -> bool {
         let [r1, h1, r2, h2] = HANDLES;
         count > 0
             && count == ordinates.partition_point(|&g| g < high)
-            && self.sample(ordinates, f64::from(x), [0.0, high, r1, h1, r2, h2])
+            && self.sample_at(ordinates, f64::from(x), [0.0, high, r1, h1, r2, h2], grid)
     }
 
     /// One weighted set for the visible knots, chord and selected source ranks.
     /// Strict endpoints have zero weight. A small window is enumerated once,
     /// and a larger window contributes one rank from each disjoint stratum.
     pub fn sample(&mut self, ordinates: &[f64], x: f64, shape: [f64; 6]) -> bool {
+        self.sample_at(ordinates, x, shape, None)
+    }
+
+    pub fn sample_at(
+        &mut self,
+        ordinates: &[f64],
+        x: f64,
+        shape: [f64; 6],
+        grid: Option<Grid>,
+    ) -> bool {
         let [low, high, r1, h1, r2, h2] = shape;
         if ordinates.len() != self.length
             || !x.is_finite()
@@ -230,13 +279,18 @@ impl Scan {
             for i in 0..size {
                 let index =
                     start + ((2 * i + 1) as u64 * population as u64 / (2 * size) as u64) as usize;
-                let g = ordinates[index];
-                let w = if low == 0.0 && handles == HANDLES {
+                // Pitch and rank describe the original occurrence. Only the
+                // phase, window weight and emitted frequency use the grid.
+                let source = ordinates[index];
+                let g = grid.map_or(source, |q| q.ordinate(source));
+                let w = if g <= low || g >= high {
+                    0.0
+                } else if low == 0.0 && handles == HANDLES {
                     self.weight(g * scale)
                 } else {
                     width((g - low) / (high - low), handles)
                 };
-                self.chord_sample(index, g, (g * self.log_x).cos(), w);
+                self.chord_sample(index, source, (g * self.log_x).cos(), w);
                 self.samples
                     .extend_from_slice(&[(index + 1) as f64, g, w, self.bin as f64]);
             }
@@ -326,7 +380,7 @@ impl Scan {
     }
 }
 
-/// A first-crossing search receives an anchor and an aperture only.
+/// A first-crossing search fixes its aperture and precision for all steps.
 /// It checks every intervening cell with the selected prefix, without
 /// consulting the full signal, cutoff table or requested endpoint.
 pub struct Crossing {
@@ -336,6 +390,7 @@ pub struct Crossing {
     count: usize,
     index: usize,
     sum: f64,
+    grid: Option<Grid>,
 }
 
 impl Crossing {
@@ -355,7 +410,13 @@ impl Crossing {
             count,
             index: 0,
             sum: 0.,
+            grid: None,
         })
+    }
+
+    pub fn on_grid(mut self, grid: Grid) -> Self {
+        self.grid = Some(grid);
+        self
     }
 
     /// None yields after at most one block. Some(0) indicates no crossing.
@@ -366,8 +427,11 @@ impl Crossing {
             let x = self.cell as f64;
             let log = x.ln();
             let stop = self.count.min(self.index + remaining);
-            for &g in &z[self.index..stop] {
-                self.sum -= scan.weight(g * scale) * (g * log).cos();
+            for &source in &z[self.index..stop] {
+                let g = self.grid.map_or(source, |q| q.ordinate(source));
+                if g > 0.0 && g < self.high {
+                    self.sum -= scan.weight(g * scale) * (g * log).cos();
+                }
             }
             remaining -= stop - self.index;
             self.index = stop;
@@ -620,6 +684,62 @@ mod tests {
         ] {
             assert!(!scan.sample(&z, 2.0, invalid));
         }
+    }
+
+    #[test]
+    fn precision_preserves_distinct_sources_on_opposite_sides_of_a_pitch_boundary() {
+        assert!(Grid::new(5).is_none());
+        assert!(Grid::new(20).is_none());
+        assert!(Grid::new(19).is_some());
+        let grid = Grid::new(6).unwrap();
+        assert_eq!(grid.ordinate(2.0 + 1.0 / 128.0), 2.0 + 1.0 / 64.0);
+        let z = [1.0, 2.0 - 1.0 / 256.0, 2.0 + 1.0 / 256.0, 4.0];
+        let mut scan = Scan::new(&z, &[0.0, 48.0], 5.0, AREA).unwrap();
+        assert_eq!(scan.ends(), [2.0]);
+        let shape = [1.5, 2.5, 1.19, 0.065, 0.845, 0.555];
+        assert!(scan.sample_at(&z, 17.0, shape, Some(grid)));
+        let weight = width(0.5, HANDLES);
+        assert_eq!(scan.samples(), [2., 2., weight, 0., 3., 2., weight, 1.]);
+        assert_eq!(scan.ranks(), [2, 3]);
+        let power = weight.powi(2) * (0.55 - 0.45 * (2.0 * 17.0_f64.ln()).cos());
+        assert_eq!(scan.energy(), [power, power]);
+    }
+
+    #[test]
+    fn rounding_to_or_beyond_the_window_leaves_no_active_source() {
+        let grid = Grid::new(6);
+        let z = [1.00390625, 1.99609375];
+        let mut scan = Scan::new(&z, NOTES, 2.0, AREA).unwrap();
+        let shape = [1.0, 1.999, 1.19, 0.065, 0.845, 0.555];
+        assert!(scan.sample_at(&z, 17., shape, grid));
+        assert_eq!(scan.count(), 2);
+        assert_eq!(scan.samples(), [1., 1., 0., 0., 2., 2., 0., 4.]);
+        assert_eq!(scan.ranks(), [0; NOTES.len()]);
+        assert_eq!(scan.energy(), [0.0; NOTES.len()]);
+        assert!(scan.preview_at(&z, 17, 2, 2., grid));
+        assert_eq!(scan.samples()[6], 0.0);
+        assert_eq!(scan.ranks()[4], 0);
+    }
+
+    #[test]
+    fn crossing_keeps_its_grid_across_yields_and_interleaved_previews() {
+        let z: Vec<_> = (1..=BLOCK + 1).map(|n| n as f64 + 1. / 256.).collect();
+        let high = (BLOCK + 2) as f64;
+        let mut scan = Scan::new(&z, NOTES, high, AREA).unwrap();
+        let mut search = Crossing::new(&z, 16, 17, high, &scan)
+            .unwrap()
+            .on_grid(Grid::new(6).unwrap());
+        assert_eq!(search.step(&z, &scan), None);
+        assert!(scan.preview_at(&z, 17, z.len(), high, Grid::new(19)));
+        let sum: f64 = (1..=z.len())
+            .map(|n| {
+                let g = n as f64;
+                -scan.weight(g * (GRID as f64 / high)) * (g * 17.0_f64.ln()).cos()
+            })
+            .sum();
+        let hit = sum * 2.0 * PI * 17.0_f64.sqrt() / (high * AREA * 17.0_f64.ln()) > 2.0 / 3.0;
+        assert_eq!(search.step(&z, &scan), Some(if hit { 17 } else { 0 }));
+        close(search.sum, sum);
     }
 
     #[test]

@@ -1,7 +1,13 @@
 /* The generator still supplies the scriptless page and offline articles. */
+:root:has(body.homepage zero-locus-app[data-ready]) {
+  color-scheme: light;
+}
+:root:has(body.homepage zero-locus-app[data-ready][data-dark]) {
+  color-scheme: dark;
+}
 body.homepage:has(zero-locus-app:defined) {
   display: block;
-  background: #fff;
+  background: var(--paper);
   overflow: hidden;
 }
 body.homepage main:has(zero-locus-app:defined) {
@@ -9,16 +15,13 @@ body.homepage main:has(zero-locus-app:defined) {
   height: 100%;
   padding: 0;
   overflow: hidden;
-  background: transparent;
+  background: var(--paper);
 }
 body.homepage:has(zero-locus-app:defined) footer {
   display: none;
 }
 zero-locus-app {
-  --paper: #fff;
-  --ink: #1e1e1e;
-
-  --future: #2737c8;
+  --future: light-dark(#2737c8, #759aff);
   --gutter: clamp(20px, 3.6vw, 68px);
   --top: clamp(16px, 3vh, 44px);
   --bottom: clamp(24px, 4vh, 56px);
@@ -28,19 +31,11 @@ zero-locus-app {
   position: relative;
   display: block;
   height: 100%;
-  color-scheme: light;
   color: var(--ink);
   background: var(--paper);
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
-}
-zero-locus-app[data-dark] {
-  --ink: #fff;
-  --paper: #1e1e1e;
-
-  --future: #759aff;
-  color-scheme: dark;
 }
 zero-locus-app:not([data-ready]) :is(.tools, score-transport) {
   visibility: hidden;
@@ -111,10 +106,14 @@ zero-locus-app:not([data-ready]) locus-stage canvas {
   visibility: hidden;
 }
 locus-stage .loading {
+  position: fixed;
+  inset: 0;
+  margin: auto;
   width: 96px;
   height: 96px;
 }
 locus-stage .loading svg {
+  display: block;
   width: 100%;
   height: 100%;
   stroke: currentColor;

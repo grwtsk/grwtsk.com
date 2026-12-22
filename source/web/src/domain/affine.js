@@ -7,6 +7,10 @@ const pitches = 21;
 const area = 0.15 * (1.19 * 1.555 + 0.845 * 1.935);
 // Validate before Wasm converts non-integers and wraps large values to i32.
 const unsigned = (value) => Number.isInteger(value) && value >= 0 && value <= 0xffff_ffff;
+function precision(bits) {
+  if (!Number.isInteger(bits) || bits < 6 || bits > 19) throw new RangeError('Invalid ordinate precision');
+  return bits;
+}
 
 export async function compileAffine(signal) {
   const response = await fetch('/affine.wasm', { mode: 'same-origin', signal });
@@ -97,20 +101,21 @@ export function createAffine(module, { userCount = builtInCount } = {}) {
   }
   function sample(x, shape) {
     const handles = handleNames.map((key) => shape[key]);
+    const bits = precision(shape.bits ?? 19);
     if (!Number.isFinite(x) || !handles.every(Number.isFinite)) throw new RangeError('Invalid Bézier input');
     new Float64Array(memory.buffer, wasm.labels_ptr(), handles.length).set(handles);
-    if (!wasm.scan_sample(x)) throw new RangeError('Invalid Bézier window');
+    if (!wasm.scan_sample_bits(x, bits)) throw new RangeError('Invalid Bézier window');
     const samples = new Float64Array(memory.buffer, wasm.knots_ptr(), wasm.knots_len()).slice();
     return { ...result(), samples };
   }
-  function preview(x, count, high) {
-    if (!unsigned(x) || !unsigned(count) || !wasm.scan_preview(x, count, high))
+  function preview(x, count, high, bits = 19) {
+    if (!unsigned(x) || !unsigned(count) || !wasm.scan_preview_bits(x, count, high, precision(bits)))
       throw new RangeError('Invalid preview');
     return result();
   }
   // A fresh probe needs no cached crossing. null yields for another block.
-  function probe(anchor, last, high) {
-    if (!unsigned(anchor) || !unsigned(last) || !wasm.crossing_start(anchor, last, high))
+  function probe(anchor, last, high, bits = 19) {
+    if (!unsigned(anchor) || !unsigned(last) || !wasm.crossing_start_bits(anchor, last, high, precision(bits)))
       throw new RangeError('Invalid spectral search');
     return advanceProbe();
   }

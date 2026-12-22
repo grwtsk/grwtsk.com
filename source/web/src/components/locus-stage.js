@@ -33,12 +33,10 @@ export class LocusStage extends HTMLElement {
     this.querySelector('.loading').setAttribute('aria-valuenow', Math.round(100 * fraction));
     this.querySelector('.progress').setAttribute('stroke-dasharray', fraction + ' 1');
   }
-  mount(banks, score, onFrame) {
+  mount(banks, onFrame) {
     this.engine = createChamber({
       banks,
       field: this.querySelector('canvas'),
-      points: score.points,
-      dayTicks: score.ticks,
       onFrame,
     });
   }

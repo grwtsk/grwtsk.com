@@ -9,7 +9,7 @@ mod state;
 use codec::Layout;
 use decode::Decoder;
 use scheme::Score;
-use spectral::{Crossing, Scan};
+use spectral::{Crossing, Grid, Scan};
 use state::{Frame, Inputs, MAX_USERS, MAX_ZEROS, PITCHES};
 use std::cell::RefCell;
 
@@ -207,14 +207,24 @@ pub extern "C" fn scan_init(height: f64, area: f64) -> bool {
 }
 #[no_mangle]
 pub extern "C" fn crossing_start(anchor: u32, last: u32, high: f64) -> bool {
+    start_search(anchor, last, high, None)
+}
+#[no_mangle]
+pub extern "C" fn crossing_start_bits(anchor: u32, last: u32, high: f64, bits: u32) -> bool {
+    Grid::new(bits).is_some_and(|grid| start_search(anchor, last, high, Some(grid)))
+}
+fn start_search(anchor: u32, last: u32, high: f64, grid: Option<Grid>) -> bool {
     with(|k| {
         if last as usize >= scheme::MAX_CELLS {
             return false;
         }
-        k.search = k
-            .scan
-            .as_ref()
-            .and_then(|scan| Crossing::new(&k.z, anchor, last, high, scan));
+        k.search = k.scan.as_ref().and_then(|scan| {
+            let search = Crossing::new(&k.z, anchor, last, high, scan)?;
+            Some(match grid {
+                Some(grid) => search.on_grid(grid),
+                None => search,
+            })
+        });
         k.search.is_some()
     })
 }
@@ -274,6 +284,15 @@ pub extern "C" fn scan_preview(x: u32, count: usize, high: f64) -> bool {
     })
 }
 #[no_mangle]
+pub extern "C" fn scan_preview_bits(x: u32, count: usize, high: f64, bits: u32) -> bool {
+    with(|k| {
+        let (Some(scan), Some(grid)) = (k.scan.as_mut(), Grid::new(bits)) else {
+            return false;
+        };
+        scan.preview_at(&k.z, x, count, high, Some(grid)) && k.publish()
+    })
+}
+#[no_mangle]
 pub extern "C" fn scan_sample(x: f64) -> bool {
     with(|k| {
         let Some(scan) = k.scan.as_mut() else {
@@ -281,6 +300,16 @@ pub extern "C" fn scan_sample(x: f64) -> bool {
         };
         let shape = k.labels[..6].try_into().unwrap();
         scan.sample(&k.z, x, shape) && k.publish()
+    })
+}
+#[no_mangle]
+pub extern "C" fn scan_sample_bits(x: f64, bits: u32) -> bool {
+    with(|k| {
+        let (Some(scan), Some(grid)) = (k.scan.as_mut(), Grid::new(bits)) else {
+            return false;
+        };
+        let shape = k.labels[..6].try_into().unwrap();
+        scan.sample_at(&k.z, x, shape, Some(grid)) && k.publish()
     })
 }
 #[no_mangle]

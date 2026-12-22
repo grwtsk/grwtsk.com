@@ -8,11 +8,12 @@ separate stylesheet for the offline article renderer.
 ## Homepage and fallback
 
 The [Zero Locus components](../../web/src/README.md) supply the active
-chamber's styling. Edit the browser source for the geometry, light and dark
-palettes and icon controls. The generator stylesheet supplies the original
-yellow page and centered footer logo when scripting is disabled. The logo is
-48 CSS pixels square and has no interactive behavior. Its background uses
-the right frame of the [WebP sprite](GRWTSK%20Logo%20Sprite.webp).
+chamber's styling. Edit the browser source for geometry, controls and
+time colors. The generator stylesheet supplies the shared
+paper and ink colors from first paint. With scripting disabled the centered
+footer logo is 48 CSS pixels square and has no interactive behavior. The
+[WebP sprite](GRWTSK%20Logo%20Sprite.webp) uses its left frame on dark
+displays and its right frame on light displays.
 The build preserves the supplied WebP and Google Sans Flex font byte for
 byte and includes the font license.
 

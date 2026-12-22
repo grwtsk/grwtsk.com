@@ -12,7 +12,17 @@ export function createInk(chamber) {
     V = THREE.Vector3,
     pi = Math.PI;
   session.svg = null;
-  session.dark = false;
+  // Keep manual inversion until the next display preference change.
+  const display = window.matchMedia('(prefers-color-scheme: dark)');
+  session.dark = display.matches;
+  display.addEventListener(
+    'change',
+    ({ matches }) => {
+      session.dark = matches;
+      chamber.view.paint();
+    },
+    { signal: chamber.lifetime },
+  );
   session.ink = undefined;
   session.bg = undefined;
   session.yaw = -1.73;

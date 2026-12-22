@@ -14,10 +14,10 @@ export function createTemporal(chamber) {
       base = chamber.ink.dark ? 255 : 30;
     const near = chamber.ink.dark
       ? v < 0
-        ? [255, 170, 119]
+        ? [255, 145, 166]
         : [107, 230, 255]
       : v < 0
-        ? [229, 93, 28]
+        ? [190, 43, 81]
         : [0, 144, 187];
     const far = chamber.ink.dark
       ? v < 0
@@ -50,32 +50,9 @@ export function createTemporal(chamber) {
     const t = chamber.time.leg?.elapsed || 0;
     return t;
   };
-  let grid = null;
   function scoreTime(x) {
-    if (chamber.windowProfile.elliptic || !chamber.score.automatic)
-      return (x - chamber.crests.cursor) / Math.max(1, Math.log(Math.max(chamber.crests.cursor, 3)));
-    if (!grid) {
-      grid = new Float64Array(chamber.score.limit + 1);
-      let n = 2,
-        k = 0;
-      for (let j = 3; j <= chamber.score.limit; j++)
-        if (chamber.score.passes(j) || j === chamber.score.limit) {
-          for (let m = n; m <= j; m++) grid[m] = k + (m - n) / (j - n);
-          n = j;
-          k++;
-        }
-    }
-    const pos = (v) => {
-      v = chamber.windowProfile.clamp(v, 2, chamber.score.limit);
-      const i = Math.floor(v);
-      return chamber.time.blend(grid[i], grid[Math.min(chamber.score.limit, i + 1)], v - i);
-    };
-    if (!chamber.time.leg) return pos(x) - pos(chamber.crests.cursor);
-    if (x > chamber.time.leg.x && x < chamber.time.leg.y) {
-      const y = (x - chamber.time.leg.x) / (chamber.time.leg.y - chamber.time.leg.x);
-      return 0.12 + 0.88 * (0.5 - Math.sin(Math.asin(1 - 2 * y) / 3)) - epoch();
-    }
-    return pos(x) - pos(chamber.time.leg.x) - epoch();
+    // Signed logarithmic distance in units of the active spectral period.
+    return Math.log(x / chamber.crests.cursor) * chamber.windowProfile.shape.high / chamber.windowProfile.tau;
   }
   function bandTime(i, t = epoch(), L = chamber.time.leg) {
     if (!L) return 0;

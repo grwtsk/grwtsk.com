@@ -1,13 +1,13 @@
+import { phase } from './predictor.js';
 import { ticksForGap } from '../../domain/score-map.js';
 
 export function createTransport(chamber) {
-  function nextLeg(x, viewStart, turn = 0) {
-    const a = chamber.score.minimum(x);
-    if (!a.locked) return null;
+  let startAt = 2;
+  function nextLeg(x, viewStart) {
     if (x >= chamber.score.finishAt) return null;
-    const y = a.target,
-      b = chamber.score.minimum(y);
-    if (!b.locked) return null;
+    const a = chamber.score.forPlayback(x);
+    if (!a || a.predicted > chamber.score.finishAt) return null;
+    const y = a.predicted;
     let dest = viewStart;
     if (y > viewStart + chamber.windowProfile.span * 0.78)
       dest = chamber.windowProfile.clamp(
@@ -16,24 +16,21 @@ export function createTransport(chamber) {
         Math.min(x, chamber.score.limit - chamber.windowProfile.span),
       );
     // The phrase ending uses the spectral gap across the boundary.
-    const gap = a.target - x,
+    const gap = y - x,
       ticks = ticksForGap(gap);
     return {
       x,
       y,
       a,
-      b,
       from: viewStart,
       dest,
       A: chamber.partials.levelsAt(x, a),
-      B: chamber.partials.levelsAt(y, b),
+      B: chamber.partials.levelsAt(y, a),
       gap,
       ticks,
-      turn,
-      rotation: 0.045 + 0.026 * ticks,
     };
   }
-  const morphAt = (t) => chamber.time.ease(chamber.windowProfile.clamp((t - 0.12) / 0.88, 0, 1));
+  const morphAt = (t) => chamber.windowProfile.clamp(t, 0, 1);
   function amplitude(t, L) {
     const s = t * L.duration;
     if (s <= 0 || s >= L.gate) return 0;
@@ -155,33 +152,15 @@ export function createTransport(chamber) {
     chamber.time.strikes = [];
   }
   function position(t) {
-    const { x, y, a, b, from, dest, A, B } = chamber.time.leg;
-    const f = morphAt(t),
-      u = f;
-    chamber.crests.cursor = chamber.time.blend(x, y, u);
-    chamber.windowProfile.start = chamber.time.blend(from, dest, u);
-    chamber.windowProfile.shape.low = 0;
-    chamber.windowProfile.shape.high = chamber.time.blend(a.required, b.required, f);
-    const g = u === 1 ? b : a;
-    chamber.ink.guide = {
-      ...g,
-      delta: (chamber.windowProfile.tau * chamber.crests.cursor) / chamber.windowProfile.shape.high,
-      visible:
-        g.target >= chamber.windowProfile.start &&
-        g.target <= chamber.windowProfile.start + chamber.windowProfile.span,
-    };
-    const key = [
-      chamber.crests.cursor,
-      chamber.windowProfile.shape.high,
-      chamber.windowProfile.start,
-      chamber.windowProfile.span,
-    ].join('/');
-    if (chamber.score.lastWave !== key) {
-      chamber.windowProfile.spectrum();
-      chamber.score.lastWave = key;
-    }
-    chamber.time.motion.turn =
-      chamber.time.leg.turn + chamber.time.leg.rotation * (0.28 * t + 0.72 * chamber.time.ease(t));
+    const { x, y, a, from, dest, A, B } = chamber.time.leg;
+    const f = morphAt(t);
+    // The window is held over the entire measured interval. Linear log-time
+    // gives each ordinate the exact phase increment γ log(y/x) per leg.
+    chamber.crests.cursor = f === 1 ? y : x * Math.exp(f * Math.log(y / x));
+    chamber.windowProfile.start = chamber.time.blend(from, dest, f);
+    chamber.score.show(a);
+    const g = chamber.windowProfile.Z[0];
+    chamber.time.motion.turn = g ? phase(g, chamber.crests.cursor) : 0;
     chamber.time.motion.pulse = amplitude(t, chamber.time.leg) * chamber.interplay.layers[3].gain;
     chamber.time.motion.hit = chamber.counterpoint.partState(
       chamber.time.leg.hits,
@@ -197,32 +176,34 @@ export function createTransport(chamber) {
       Math.sqrt(chamber.time.blend(v * v, B.chord[i] ** 2, f)),
     );
     chamber.time.motion.lead = A.lead;
-    chamber.time.motion.tilt =
-      0.085 * Math.sin(chamber.time.motion.turn * 1.7) +
-      0.045 * (chamber.time.blend(A.lead, B.lead, f) / 10 - 1) +
-      0.018 * chamber.time.motion.pulse;
-    chamber.time.motion.lift =
-      0.026 * chamber.time.motion.pulse + 0.009 * Math.sin(2 * chamber.time.motion.turn);
+    chamber.time.motion.tilt = 0;
+    chamber.time.motion.lift = 0;
   }
   // Schedule ahead so audio timing does not depend on the display frame rate.
   function fillQueue() {
     if (!chamber.time.running) return;
     let last = chamber.time.queue.at(-1);
     while (last && last.end < chamber.time.clock() + 0.36 && chamber.time.queue.length < 8) {
-      const next = nextLeg(last.y, last.dest, last.turn + last.rotation);
+      const next = nextLeg(last.y, last.dest);
       if (!next) break;
       schedule(next, Math.max(last.end, chamber.time.clock() + 0.004));
       chamber.time.queue.push(next);
       last = next;
     }
+    if (last && last.y === last.a.block.points.at(-1) && last.end < chamber.time.clock() + 1.8)
+      chamber.score.forPlayback(last.y);
   }
   function advance() {
     if (!chamber.time.running) return;
+    if (!chamber.time.leg) {
+      chamber.view.draw();
+      chamber.time.frame = requestAnimationFrame(advance);
+      return;
+    }
     const now = chamber.time.clock();
     while (chamber.time.queue.length > 1 && chamber.time.queue[1].begin <= now)
       chamber.echoes.complete(chamber.time.queue.shift());
     chamber.time.leg = chamber.time.queue[0];
-    chamber.partials.prefetch();
     if (now >= chamber.time.leg.end && chamber.time.leg.y === chamber.score.finishAt) {
       chamber.time.leg.elapsed = 1;
       position(1);
@@ -232,7 +213,7 @@ export function createTransport(chamber) {
       chamber.view.refresh();
       return;
     }
-    if (now > chamber.time.leg.end + 0.5 && chamber.time.queue.length === 1) {
+    if (now > chamber.time.leg.end + 0.5 && chamber.time.queue.length === 1 && !chamber.score.pending) {
       pause();
       return;
     }
@@ -244,6 +225,7 @@ export function createTransport(chamber) {
     chamber.time.frame = requestAnimationFrame(advance);
   }
   function pause(clear = false) {
+    chamber.score.cancel();
     chamber.foresight.reset();
     chamber.time.running = false;
     cancelAnimationFrame(chamber.time.frame);
@@ -253,7 +235,6 @@ export function createTransport(chamber) {
     chamber.spatial.resetRoutes();
     hush();
     if (clear) {
-      chamber.ink.yaw += chamber.time.motion.turn;
       chamber.time.leg = null;
       Object.assign(chamber.time.motion, {
         hit: null,
@@ -268,6 +249,37 @@ export function createTransport(chamber) {
     if (chamber.synth.playing) chamber.synth.sound(false);
     chamber.view.paint();
   }
+  function ready() {
+    const clock = chamber.time;
+    if (!clock.running) return;
+    if (clock.queue.length) {
+      fillQueue();
+      return;
+    }
+    if (!clock.leg) {
+      let x = startAt;
+      const res = chamber.score.forPlayback(x);
+      if (!res) return;
+      if (!res.block.points.includes(x)) x = res.predicted;
+      if (x >= chamber.score.finishAt) {
+        pause(true);
+        chamber.controls.seek(chamber.score.finishAt);
+        return;
+      }
+      startAt = x;
+      const p = chamber.windowProfile;
+      if (x < p.start || x > p.start + p.span * 0.85)
+        p.start = p.clamp(x - p.span * 0.28, 2, chamber.score.limit - p.span);
+      clock.leg = nextLeg(x, p.start);
+      if (!clock.leg) {
+        if (!chamber.score.pending) pause(true);
+        return;
+      }
+    }
+    schedule(clock.leg, clock.clock() + 0.05, clock.leg.elapsed || 0);
+    clock.queue = [clock.leg];
+    fillQueue();
+  }
   function toggle() {
     if (chamber.time.running) {
       pause();
@@ -281,48 +293,24 @@ export function createTransport(chamber) {
       }
       chamber.score.automatic = true;
       chamber.crests.stepped = false;
-      chamber.windowProfile.shape = chamber.windowProfile.init();
-      chamber.windowProfile.shape.low = 0;
-      chamber.time.toneCache.clear();
-      let x = chamber.resolutionStudy.cursorCell();
-      if (!chamber.score.passes(x)) x = chamber.score.minimum(x).target;
-      if (!x || x >= chamber.score.finishAt) {
-        x = chamber.windowProfile.xmin;
-        chamber.crests.cursor = x;
-        chamber.windowProfile.start = 2;
+      startAt = chamber.resolutionStudy.cursorCell();
+      if (startAt >= chamber.score.finishAt) {
+        startAt = chamber.crests.cursor = chamber.windowProfile.start = 2;
       }
       chamber.windowProfile.span = chamber.windowProfile.clamp(chamber.windowProfile.span, 160, 196);
-      if (
-        x < chamber.windowProfile.start ||
-        x > chamber.windowProfile.start + chamber.windowProfile.span * 0.85
-      )
-        chamber.windowProfile.start = chamber.windowProfile.clamp(
-          x - chamber.windowProfile.span * 0.28,
-          2,
-          chamber.score.limit - chamber.windowProfile.span,
-        );
-      chamber.time.leg = nextLeg(x, chamber.windowProfile.start);
-      if (!chamber.time.leg) return;
     }
+    chamber.score.cancel();
     chamber.time.running = true;
-    chamber.partials.openSpectralWorker();
-    chamber.partials.prefetch();
     chamber.synth.sound(true);
     if (chamber.synth.audio)
       for (const g of chamber.synth.voices) {
         g.cancelScheduledValues(chamber.synth.audio.currentTime);
         g.setValueAtTime(0, chamber.synth.audio.currentTime);
       }
-    schedule(chamber.time.leg, chamber.time.clock() + 0.05, chamber.time.leg.elapsed || 0);
-    chamber.time.queue = [chamber.time.leg];
-    fillQueue();
+    ready();
+    if (!chamber.time.running) return;
     chamber.time.timer = setInterval(fillQueue, 45);
     chamber.time.frame = requestAnimationFrame(advance);
   }
-  return {
-    amplitude,
-    morphAt,
-    pause,
-    toggle,
-  };
+  return { amplitude, morphAt, pause, toggle, ready };
 }

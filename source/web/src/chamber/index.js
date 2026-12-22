@@ -38,7 +38,7 @@ import { createControls } from './controls.js';
 
 // A session owns the cyclic paths between the clock, geometry and audio.
 // Factories keep their own histories. No frame or listener outlives the host.
-export function createChamber({ field, banks, points, dayTicks, onFrame }) {
+export function createChamber({ field, banks, onFrame }) {
   const controller = new AbortController();
   const chamber = {
     field,
@@ -47,8 +47,6 @@ export function createChamber({ field, banks, points, dayTicks, onFrame }) {
     get ordinates() {
       return banks.affine.ordinates();
     },
-    points,
-    dayTicks,
     onFrame,
     lifetime: controller.signal,
   };
@@ -92,6 +90,7 @@ export function createChamber({ field, banks, points, dayTicks, onFrame }) {
   const { seek, command, destroy } = chamber.controls;
   return {
     seek,
+    step: chamber.score.step,
     command,
     reserveInputs: chamber.inputs.reserveInputs,
     setInput: chamber.inputs.setInput,
@@ -115,7 +114,7 @@ export function createChamber({ field, banks, points, dayTicks, onFrame }) {
       )
         throw new RangeError('Invalid stage window');
       chamber.inputs.restore(state);
-      if (chamber.time.leg) chamber.transport.pause(true);
+      if (chamber.time.leg || chamber.time.running) chamber.transport.pause(true);
       chamber.crests.cursor = state.cursor;
       chamber.crests.stepped = false;
       chamber.score.automatic = state.automatic;

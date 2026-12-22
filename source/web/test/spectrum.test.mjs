@@ -23,44 +23,61 @@ const hashes = new Map([
   ['freq-03', '8c5e57fa5b2e30f268d88eb5e5ead26a9fe13763845c9239a9223b25ffff9d16'],
   ['freq-04', '975d389198b2850449d5ba0e0c886047f6cdea730d7af0b11e4f0305fc2c235a'],
   ['freq-05', '602347f577519eeac1016a652e80a566ea802173e2b698643be83e07bf4939c0'],
+]);
+const fixtureHashes = new Map([
+  ['apertures', '5373cadba31ce005ce2c6c2f289b85a65421109403aaf0adea08d07e18ffe502'],
   ['scores', '3c644c7f3bbae0c498358b6f00b7525de530a13ad14a914046342a3416cc4686'],
   ['cuts', '0f181b5d637f4765187218afe9ac9fafeea7f6c39d942e6caab87d5edb1084b2'],
 ]);
 
+// Offline numerical fixtures are read separately and never attached to the stage.
+function fixture(name) {
+  const bytes = readFileSync(new URL(`../public/spectrum/${name}.bin`, import.meta.url));
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), fixtureHashes.get(name));
+  return bytes;
+}
+
 test('shared dependencies are unique and consumers wait only for their own inputs', () => {
   assert.deepEqual(
     spectrumDependencies.expand(['zeroLocus', 'orbits']),
-    new Set(['zeroLocus', 'orbits', 'closedPoints', 'scores', 'cuts', 'apertures', 'affine']),
+    new Set(['zeroLocus', 'orbits', 'closedPoints', 'freq', ...hashes.keys(), 'affine']),
   );
-  assert.deepEqual(spectrumDependencies.adherence(['freq']), new Set(['freq', 'bezier', 'chamber']));
+  assert.deepEqual(
+    spectrumDependencies.adherence(['freq']),
+    new Set(['freq', 'closedPoints', 'zeroLocus', 'orbits', 'bezier', 'chamber']),
+  );
 });
 
-test('all spectral decisions, nonrepeating transitions and day duration', async (t) => {
+test('live loading, probing and rendering use only the six frequency chunks', async (t) => {
   const digests = new Map();
   t.mock.method(globalThis, 'fetch', async (path, { mode }) => {
     assert.equal(mode, 'same-origin');
-    const [, key] = /^\/spectrum\/(freq-0[0-5]|scores|cuts|apertures)\.bin$/.exec(path);
+    const [, key] = /^\/spectrum\/(freq-0[0-5])\.bin$/.exec(path);
     assert.equal(digests.has(key), false, 'a shared bank must only load once');
     const digest = createHash('sha256');
     digests.set(key, digest);
     const file = new URL('../public' + path, import.meta.url);
-    // Odd chunks exercise boundaries through both 16- and 24-bit words.
+    // Odd chunks exercise boundaries through 24-bit words.
     const stream = createReadStream(file, { highWaterMark: 65_537 });
     const body = Readable.toWeb(stream);
     stream.on('data', (chunk) => digest.update(chunk));
     return new Response(body);
   });
   const progress = [];
-  const { affine, points, ordinates, spectralSamples, cutsByCell } = await loadSpectrum({
+  const chamber = await loadSpectrum({
     module,
     onProgress: (fraction, ready) => progress.push({ fraction, ready }),
   });
+  assert.deepEqual(Object.keys(chamber).sort(), ['affine', 'ordinates']);
+  const { affine, ordinates } = chamber;
+  assert.equal(digests.size, hashes.size);
   assert.equal(progress[0].fraction, 0);
   assert.equal(progress.at(-1).fraction, 1);
   assert.ok(progress.at(-1).ready.has('chamber'));
   for (const { ready } of progress) {
+    for (const name of fixtureHashes.keys()) assert.ok(!ready.has(name));
     if (ready.has('closedPoints')) {
-      for (const name of ['affine', 'scores', 'cuts', 'apertures']) assert.ok(ready.has(name));
+      for (const name of ['affine', 'freq', ...hashes.keys()]) assert.ok(ready.has(name));
     }
   }
   for (let i = 1; i < progress.length; i++) assert.ok(progress[i].fraction > progress[i - 1].fraction);
@@ -69,102 +86,32 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
   assert.equal(ordinates[0], 14.134725570678711);
   assert.equal(ordinates.at(-1), 3_112_287.1270923615);
   for (let i = 1; i < 6; i++) assert.ok(ordinates[i * 1_000_000] > ordinates[i * 1_000_000 - 1]);
-  assert.equal(cutsByCell.length, 830_001);
-  assert.equal(spectralSamples.length, 830_001);
-
-  // Produce all spectral decisions before constructing the verification sieve.
-
-  const decisions = Uint8Array.from(spectralSamples, (_, n) => Number(affine.passes(n)));
-  const sieve = new Uint8Array(830_001).fill(1, 2);
-  for (let p = 2; p * p < sieve.length; p++) {
-    if (!sieve[p]) continue;
-    for (let n = p * p; n < sieve.length; n += p) sieve[n] = 0;
-  }
-  assert.equal(
-    decisions.findIndex((v, n) => v !== sieve[n]),
-    -1,
-  );
-  assert.equal(points.length - 1, 66_021);
-  assert.equal(points[0], 2);
-  assert.equal(points.at(-1), 827_969);
-  let ticks = 0;
-  let longest = 0;
-  for (let i = 1; i < points.length; i++) {
-    const gap = points[i] - points[i - 1];
-    assert.ok(gap > 0);
-    ticks += gap === 1 ? 1 : 1 + gap / 2;
-    longest = Math.max(longest, gap);
-  }
-  assert.equal(longest, 114);
-  assert.equal(ticks, 480_004);
-  // Exercise the actual scheduler under varying musical inflection.
-  const score = scoreMap(points);
-  const chamber = {
-    affine,
-    spectralSamples,
-    cutsByCell,
-    points: score.points,
-    dayTicks: score.ticks,
-    ordinates,
-    time: { queue: [] },
-  };
   chamber.windowProfile = createWindowProfile(chamber);
-  const { minimum, dayTiming } = createScore(chamber);
-  assert.equal(score.ticks, 480004);
-  assert.equal(score.rank(2), 0);
-  assert.equal(score.rank(4.99), 1);
-  assert.equal(score.rank(827969), 66021);
-  const wave = score.waveform(128);
-  assert.equal(Math.max(...wave), 1);
-  assert.ok(Math.min(...wave) > 0);
-  const after97 = minimum(97);
-  assert.equal(after97.predicted, 101);
-  assert.equal(after97.stableCount, 204);
-  assert.equal(after97.count, 14);
-  let smaller = 0,
-    moreThanTwice = 0;
-  let duration = 0;
-  for (let i = 1; i < score.points.length; i++) {
-    const x = score.points[i - 1],
-      y = score.points[i];
-    const result = minimum(x);
-    assert.equal(result.target, y);
-    assert.equal(result.predicted, y);
-    assert.ok(result.count <= result.stableCount);
-    if (result.count < result.stableCount) smaller++;
-    if (2 * result.count < result.stableCount) moreThanTwice++;
-    assert.ok(result.count > 0 && result.count <= 6_000_000);
-    const leg = { x, y, ticks: ticksForGap(y - x), feel: { ratio: 1 + 0.2 * Math.cos(i) } };
-    const timing = dayTiming(leg);
-    assert.ok(timing.duration > 0);
-    assert.ok(Math.abs(timing.lag) <= 0.43);
-    duration += timing.duration;
-    chamber.time.queue[0] = leg;
-  }
-  assert.equal(smaller, 22_948);
-  assert.equal(moreThanTwice, 18_226);
-  assert.equal(chamber.time.queue[0].timing.lag, 0);
-  assert.ok(Math.abs(duration - 86400) < 1e-6);
-
-  // Run the emitted Wasm, including the same narrow preview and full scan
-  // paths used in the live stage and its worker.
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   chamber.synth = createSynth(chamber);
   chamber.inputs = createInputs(affine);
   chamber.score = createScore(chamber);
   chamber.crests = createCrests(chamber);
   chamber.partials = createPartials(chamber);
-  assert.equal(minimum(97).measurement, 'direct');
-  assert.equal(minimum(97).predicted, 101);
-  assert.equal(minimum(97).decisionCount, 4);
+  // The Wasm search can first hit, miss and recover as the window narrows.
+  // No score, target or checkpoint selection has been loaded.
+  assert.equal(affine.next(97), null);
+  const smallHeight = checkpoints[69][0];
   assert.equal(affine.probe(97, 101, checkpoints[57][0]), 101);
   assert.equal(affine.probe(97, 101, checkpoints[58][0]), 0);
   assert.equal(affine.probe(97, 101, checkpoints[69][0]), 101);
-  let probe = affine.probe(827969, 830000, minimum(827969).required);
+  assert.equal(affine.probe(97, 109, checkpoints[65][0], 7), 102);
+  assert.equal(affine.probe(97, 109, checkpoints[65][0], 19), 109);
+  for (const bits of [5, 6.5, 20, 2 ** 32 + 6, NaN]) {
+    assert.throws(() => affine.probe(97, 109, smallHeight, bits), RangeError);
+    assert.throws(() => affine.preview(97, 14, smallHeight, bits), RangeError);
+    assert.throws(() => affine.sample(97, { ...chamber.windowProfile.init(), bits }), RangeError);
+  }
+  let probe = affine.probe(827969, 830000, checkpoints[22][0]);
   assert.equal(probe, null);
   let blocks = 1;
   while (probe === null && blocks++ < 10000) probe = affine.advanceProbe();
-  assert.equal(probe, minimum(827969).predicted);
+  assert.equal(probe, 827987);
   for (const channel of Object.values(userBands))
     assert.equal(affine.user(channel, channel / 4), channel / 4);
   const widths = new Set();
@@ -209,12 +156,12 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
   };
   change({ low: 58, high: 61.4123 });
   assert.ok(Math.abs(chamber.crests.channel(17).re - 0.2160264275987553) < 1e-9);
-  const clipped = change({ high: after97.required });
+  const clipped = change({ high: smallHeight });
   assert.equal(clipped.zeroCount, 2);
   assert.equal(clipped.zeroOffset, 12);
   assert.equal(clipped.userCount, 10);
   assert.equal(clipped.wordBits, 4);
-  assert.deepEqual(clipped.userValues.slice(4), [58, after97.required, 1.19, 0.065, 0.845, 0.555]);
+  assert.deepEqual(clipped.userValues.slice(4), [58, smallHeight, 1.19, 0.065, 0.845, 0.555]);
   assert.equal(profile.Z.length, 2);
   assert.equal(new Set(profile.Z).size, 2);
   assert.equal(profile.active.length, 2);
@@ -229,7 +176,7 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
   assert.equal(edited.userCount, 70);
   assert.equal(edited.userValues[63], 0);
   assert.notDeepEqual(profile.frame.energy, levels);
-  assert.deepEqual(edited.userValues.slice(64), [58, after97.required, 0.4, 0.1, 0.6, 0.8]);
+  assert.deepEqual(edited.userValues.slice(64), [58, smallHeight, 0.4, 0.1, 0.6, 0.8]);
   const empty = change({ low: profile.Z[0], high: profile.Z[1] });
   assert.equal(empty.zeroCount, 0);
   assert.equal(empty.activeBands & ((1 << 21) - 1), 0);
@@ -237,20 +184,21 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
   assert.equal(chamber.crests.channel(17).re, 0);
   chamber.inputs.reserveInputs(4);
   chamber.score.automatic = true;
-  assert.equal(change({ ...profile.init(), high: after97.required }).userCount, 4);
+  assert.equal(change({ ...profile.init(), high: smallHeight }).userCount, 4);
   assert.equal(profile.Z.length, 14);
   assert.equal(new Set(profile.Z).size, 14);
 
   assert.equal(affine.user(userBands.x, null), null);
   assert.equal(affine.read(userBands.x), null);
   assert.throws(() => affine.user(4, 1), RangeError);
+  const measured = new Map();
   for (const x of [2, 104729, 829999]) {
     const [high, count] = checkpoints[0];
     affine.start(x, count, high);
     let steps = 1;
     while (!affine.step()) steps++;
     assert.equal(steps, 733);
-    assert.ok(Math.abs(affine.score() - spectralSamples[x] / 24000) < 0.000023);
+    measured.set(x, affine.score());
     const result = affine.result();
     assert.equal(result.count, count);
     assert.ok(result.energy.every(Number.isFinite));
@@ -258,6 +206,112 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
     assert.ok(affine.rank(result.lead) > 0);
     assert.equal(affine.snapshot().activeBands >>> 21, 14);
   }
+  // Without a Worker, the asynchronous fallback must publish only a fresh
+  // measurement. The WASM search sees the chosen window and an open bound.
+  chamber.lifetime = new AbortController().signal;
+  chamber.crests.cursor = 97;
+  chamber.ink = {};
+  chamber.time = { queue: [] };
+  chamber.resolutionStudy = { cursorCell: () => chamber.crests.cursor };
+  const { promise, resolve, reject } = Promise.withResolvers();
+  chamber.view = { refresh: resolve, paint: () => reject(new Error('Spectral measurement failed')) };
+  chamber.score.syncAuto();
+  assert.equal(chamber.ink.guide.locked, false);
+  assert.equal(chamber.score.neighbor(1), null);
+  await promise;
+  chamber.score.syncAuto();
+  const guide = chamber.ink.guide;
+  assert.equal(guide.locked, true);
+  assert.equal(guide.predicted, 101);
+  assert.equal(guide.decisionCount, 4);
+  assert.equal(profile.shape.bits, guide.bits);
+  assert.equal(profile.frame.count, guide.count);
+  assert.equal(chamber.score.neighbor(1).x, guide.predicted);
+  assert.equal(affine.probe(97, 830000, guide.required, guide.bits), guide.predicted);
+  chamber.score.dispose();
+  // Open the independent full-score reference only after every scan finishes.
+  const reference = fixture('scores');
+  for (const [x, score] of measured)
+    assert.ok(Math.abs(score - reference.readInt16LE(2 * x) / 24000) < 0.000023);
+});
+
+test('offline reference decisions, nonrepeating transitions and day duration', () => {
+  const affine = createAffine(module);
+  const bytes = fixture('scores');
+  const spectralSamples = new Int16Array(bytes.length / 2);
+  for (let i = 0; i < spectralSamples.length; i++) spectralSamples[i] = bytes.readInt16LE(i * 2);
+  const cutsByCell = fixture('cuts');
+  const points = affine.loadScore(spectralSamples, cutsByCell, fixture('apertures'));
+  assert.equal(cutsByCell.length, 830_001);
+  assert.equal(spectralSamples.length, 830_001);
+
+  // Produce all spectral decisions before constructing the verification sieve.
+
+  const decisions = Uint8Array.from(spectralSamples, (_, n) => Number(affine.passes(n)));
+  const sieve = new Uint8Array(830_001).fill(1, 2);
+  for (let p = 2; p * p < sieve.length; p++) {
+    if (!sieve[p]) continue;
+    for (let n = p * p; n < sieve.length; n += p) sieve[n] = 0;
+  }
+  assert.equal(
+    decisions.findIndex((v, n) => v !== sieve[n]),
+    -1,
+  );
+  assert.equal(points.length - 1, 66_021);
+  assert.equal(points[0], 2);
+  assert.equal(points.at(-1), 827_969);
+  let ticks = 0;
+  let longest = 0;
+  for (let i = 1; i < points.length; i++) {
+    const gap = points[i] - points[i - 1];
+    assert.ok(gap > 0);
+    ticks += gap === 1 ? 1 : 1 + gap / 2;
+    longest = Math.max(longest, gap);
+  }
+  assert.equal(longest, 114);
+  assert.equal(ticks, 480_004);
+  // Exercise the actual scheduler under varying musical inflection.
+  const score = scoreMap(points);
+  const chamber = { time: { queue: [] } };
+  chamber.windowProfile = createWindowProfile(chamber);
+  const { dayTiming } = createScore(chamber);
+  assert.equal(score.ticks, 480004);
+  assert.equal(score.rank(2), 0);
+  assert.equal(score.rank(4.99), 1);
+  assert.equal(score.rank(827969), 66021);
+  const wave = score.waveform(128);
+  assert.equal(Math.max(...wave), 1);
+  assert.ok(Math.min(...wave) > 0);
+  const after97 = affine.next(97);
+  assert.equal(after97.predicted, 101);
+  assert.equal(checkpoints[after97.stableTier][1], 204);
+  assert.equal(checkpoints[after97.tier][1], 14);
+  let smaller = 0,
+    moreThanTwice = 0;
+  let duration = 0;
+  for (let i = 1; i < score.points.length; i++) {
+    const x = score.points[i - 1],
+      y = score.points[i];
+    const { target, predicted, tier, stableTier } = affine.next(x);
+    assert.equal(target, y);
+    assert.equal(predicted, y);
+    const count = checkpoints[tier][1];
+    const stableCount = checkpoints[stableTier][1];
+    assert.ok(count <= stableCount);
+    if (count < stableCount) smaller++;
+    if (2 * count < stableCount) moreThanTwice++;
+    assert.ok(count > 0 && count <= 6_000_000);
+    const leg = { x, y, ticks: ticksForGap(y - x), feel: { ratio: 1 + 0.2 * Math.cos(i) } };
+    const timing = dayTiming(leg);
+    assert.ok(timing.duration > 0);
+    assert.ok(Math.abs(timing.lag) <= 0.43);
+    duration += timing.duration;
+    chamber.time.queue[0] = leg;
+  }
+  assert.equal(smaller, 22_948);
+  assert.equal(moreThanTwice, 18_226);
+  assert.equal(chamber.time.queue[0].timing.lag, 0);
+  assert.ok(Math.abs(duration - 86400) < 1e-6);
 });
 
 test('dynamic input widths, numeric identity, masks above 32 bits and atomic recovery', () => {
@@ -320,31 +374,20 @@ test('cancelled loads stop before fetch and truncated data cannot signal complet
   assert.ok(!progress.includes(1));
 });
 
-test('closed points stay unavailable until the spectral table has been constructed and checked', async (t) => {
+test('an invalid frequency delta blocks the entire chamber', async (t) => {
   const readiness = [];
   t.mock.method(globalThis, 'fetch', async (path) => {
-    const name = path.split('/').at(-1).split('.')[0];
-    if (name.startsWith('freq')) {
-      return new Response(
-        new ReadableStream({
-          start(controller) {
-            // Keep the frequency transfer unresolved until score validation.
-            controller.enqueue(new Uint8Array([1, 0, 0]));
-          },
-        }),
-      );
-    }
-    const cells = 830001;
-    const bytes = new Uint8Array(name === 'cuts' ? cells : 2 * cells);
-    if (name === 'apertures') bytes[4] = 1;
+    assert.match(path, /^\/spectrum\/freq-0[0-5]\.bin$/);
+    const bytes = new Uint8Array(3_000_000).fill(1);
+    if (path.endsWith('freq-05.bin')) bytes.fill(0, bytes.length - 3);
     return new Response(bytes);
   });
   await assert.rejects(
     loadSpectrum({ module, onProgress: (_, ready) => readiness.push(ready) }),
-    /Invalid spectral cutoff/,
+    /Invalid zero deltas/,
   );
   assert.ok(readiness.length > 1);
-  for (const ready of readiness) {
-    assert.ok(!ready.has('closedPoints') && !ready.has('orbits') && !ready.has('zeroLocus'));
-  }
+  for (const ready of readiness)
+    for (const name of ['freq', 'closedPoints', 'orbits', 'zeroLocus', 'bezier', 'chamber'])
+      assert.ok(!ready.has(name));
 });

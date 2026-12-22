@@ -1,14 +1,14 @@
 # Build, preview, publish and recover
 
 Zero Locus runs as one page at `/`. Vite combines the Rust-generated HTML
-with the [component library](src/README.md) and copies `public/spectrum/`
+with the [component library](src/README.md) and copies only the six frequency chunks from `public/spectrum/`
 into `dist/spectrum/`. The Node server serves this distribution along with
 `/healthz` and the daily traffic report at `/traffic.json`.
 
 ## Controls
 
 Press Play to start the score. At the initial tempo the complete score
-lasts 24 hours. The icon controls let you pause, step to
+has 24 hours of musical time. Live computation may delay playback. The icon controls let you pause, step to
 the previous or next prime, seek on the timeline, change the sound, toggle
 layers, switch palettes and enter full screen.
 
@@ -36,8 +36,10 @@ layers, switch palettes and enter full screen.
 
 Arrow keys pause playback to inspect the selected position. See
 [controls.js](src/chamber/controls.js) for the full keyboard and pointer mapping.
-JavaScript is required for playback. With scripts disabled, the yellow page
-and footer logo remain. Use localhost or HTTPS for the audio worklet.
+The page, chamber and SVG export follow the display's color scheme. Manual
+inversion lasts until the system preference changes or the page reloads.
+With scripts disabled the page and footer logo still follow the display.
+Playback requires JavaScript and localhost or HTTPS for the audio worklet.
 
 ## First-time setup
 
@@ -244,7 +246,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://grwtsk.com/unpublished-page/
 | CMake cannot find a library | Native packages and [parser instructions](../parser/README.md) |
 | Cargo or npm dependency mismatch | Installed versions and checked-in lockfiles; do not regenerate locks casually |
 | Local preview shows old content | Stop dev, regenerate with run dev, verify the correct local port |
-| Only the yellow page and logo appear | Check JavaScript, the deployed module URL and browser console |
+| Only the background and logo appear | Check JavaScript, the deployed module URL and browser console |
 | Playback fails | Check sound controls, the HTTPS or localhost origin, and network requests for the audio worklet and `/spectrum/` files |
 | Vite missing HTML entry | Check .generated and the generator error; build before preview |
 | Public page shows old content | Compare host source commit and actual served HTML, then request a fresh build of the intended source |

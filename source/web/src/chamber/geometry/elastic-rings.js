@@ -16,6 +16,7 @@ export function createFrameBody(chamber) {
     perimeter = 1;
   const index = (layer, a) => N * layer + (((Math.round((a * N) / chamber.windowProfile.tau) % N) + N) % N);
   function sample(layer, a) {
+    if (!chamber.skin.enabled) return 0;
     const z = ((((a / chamber.windowProfile.tau) % 1) + 1) % 1) * N,
       i = Math.floor(z),
       j = N * layer;
@@ -27,6 +28,7 @@ export function createFrameBody(chamber) {
     return B + 0.5 * t * (C - A + t * (2 * A - 5 * B + 4 * C - D + t * (3 * (B - C) + D - A)));
   }
   function step() {
+    if (!chamber.skin.enabled) return;
     if (!chamber.synth.playing || chamber.ink.svg || !chamber.synth.audio) return;
     const now = chamber.synth.audio.currentTime,
       dt = last === null ? 0 : chamber.windowProfile.clamp(now - last, 0, 0.085);
@@ -83,6 +85,7 @@ export function createFrameBody(chamber) {
     perimeter = s / (2 * N * 1.05 * Math.sin(chamber.ink.pi / N));
   }
   function hoop(l, a, r, y) {
+    if (!chamber.skin.enabled) return chamber.ink.polar(a, r, y);
     const u = sample(l, a),
       v = sample(l, a + 0.2);
     const memory = chamber.archive.fieldAt(l + 1, a);

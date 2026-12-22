@@ -23,6 +23,9 @@ rather than raw escape spellings.
 | [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and live controls during a resize |
 | [Recovery](recovery.test.mjs) | Check pending echoes, archive migration and shared timing over twelve gaps |
 | [Chamber](chamber.test.mjs) | Run a 12-second four-return feedback test with moving delay paths, then check decay |
+| [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
+| [Sweep](sweep.test.mjs) | Compare the fast sums with direct evaluation near the threshold and at large ordinates |
+| [Ordinate memory](ordinate-memory.test.mjs) | Check encoding, precision and corrupt data |
 | [Spectrum](spectrum.test.mjs) | Check both aperture policies, manual knot multiplicity and sign, direct and cached crossings, word and control round trips, loading readiness and the day schedule |
 | Daily traffic | Check Pacific midnight boundaries, report updates and the JSON endpoint. A temporary page exercises the server's optional HTML summary |
 | Offline article fixtures | The generator renders temporary articles with accurate status, send histories, and response links |
@@ -52,8 +55,9 @@ obligation: inspect actual public HTML after deployment using the
 
 [layout.browser.mjs](layout.browser.mjs) runs Chromium against the built
 distribution through the production server. Inspect the screenshots for
-viewport fit, visible controls and geometry. The JavaScript-disabled case
-should retain the original blank yellow page and centered logo. The
+viewport fit, visible controls and geometry. Verify that the display mode
+sets the page and canvas backgrounds, manual inversion also affects SVG
+export, and the scriptless page keeps its matching background and centered logo. The
 [chamber guide](../src/README.md) describes the application behind the page.
 
 CI installs the explicitly pinned playwright-core test tool in an isolated

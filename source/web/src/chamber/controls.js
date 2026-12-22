@@ -52,8 +52,8 @@ export function createControls(chamber) {
       return;
     }
     if (!chamber.pressure.inspectWaves && !chamber.ink.solo && k == null && track(x, y)[1] < 13) k = 'track';
-    if (k != null && chamber.time.leg) {
-      const anchor = chamber.time.leg.x;
+    if (k != null && (chamber.time.leg || chamber.time.running)) {
+      const anchor = chamber.time.leg?.x ?? chamber.crests.cursor;
       chamber.transport.pause(true);
       if (k === 'base') chamber.crests.cursor = anchor;
       chamber.crests.stepped = false;
@@ -143,6 +143,7 @@ export function createControls(chamber) {
       return;
     }
     chamber.score.automatic = false;
+    chamber.windowProfile.shape.bits = 19;
     const ceiling = chamber.windowProfile.elliptic ? 330 : chamber.windowProfile.H;
     if (k === 'jaw') {
       let gap = Math.abs(
@@ -274,7 +275,7 @@ export function createControls(chamber) {
       return;
     }
     if (k === 'b') {
-      if (!e.repeat) chamber.skin.toggle();
+      if (!e.repeat) { chamber.skin.toggle(); chamber.view.paint(); }
       return;
     }
     if (k === 'w') {
@@ -329,7 +330,7 @@ export function createControls(chamber) {
       return;
     }
     if (
-      chamber.time.leg &&
+      (chamber.time.leg || chamber.time.running) &&
       (k.startsWith('arrow') || ['0', 'home', 'end', 'f', 'e', '+', '-', '='].includes(k))
     ) {
       chamber.transport.pause(true);
@@ -384,6 +385,10 @@ export function createControls(chamber) {
     if (k.startsWith('arrow')) {
       e.preventDefault();
       let d = k === 'arrowleft' || k === 'arrowdown' ? -1 : 1;
+      if (!e.shiftKey && !chamber.windowProfile.elliptic && chamber.score.automatic) {
+        chamber.score.step(d);
+        return;
+      }
       let p = chamber.score.neighbor(d);
       chamber.score.automatic = true;
       if (e.shiftKey) {
@@ -461,7 +466,7 @@ export function createControls(chamber) {
   function seek(x) {
     if (!Number.isFinite(x)) return;
     const resume = chamber.time.running;
-    if (chamber.time.leg) chamber.transport.pause(true);
+    if (chamber.time.leg || chamber.time.running) chamber.transport.pause(true);
     if (chamber.windowProfile.elliptic) {
       chamber.score.eShape = chamber.windowProfile.shape;
       chamber.windowProfile.shape = chamber.score.zShape;
@@ -516,7 +521,7 @@ export function createControls(chamber) {
     if (chamber.time.running) chamber.transport.pause(true);
     chamber.view.cancelPaint();
     clearTimeout(chamber.synth.stopTimer);
-    chamber.partials.spectralWorker?.terminate();
+    chamber.score.dispose();
     if (chamber.synth.audio && chamber.synth.audio.state !== 'closed')
       chamber.synth.audio.close().catch(() => {});
     chamber.field.onpointerdown =

@@ -75,8 +75,14 @@ export function createSpatial(chamber) {
     session.space.eye = eye.clone();
     session.space.ready = true;
   }
+  function bandPhase(i) {
+    const rank = chamber.affine.rank(i);
+    const q = 2 ** (chamber.windowProfile.shape.bits ?? 19);
+    const g = rank ? Math.round(chamber.ordinates[rank - 1] * q) / q : 0;
+    return (g * Math.log(chamber.crests.cursor)) % chamber.windowProfile.tau;
+  }
   function surfacePoint(i, axis, r, h) {
-    const a = i * chamber.ink.pi * (3 - Math.sqrt(5));
+    const a = bandPhase(i);
     return chamber.ink.polar(a, chamber.skin.radius(a, r, h), h).add(axis);
   }
   function followSurface(axis, yOf) {
@@ -97,7 +103,8 @@ export function createSpatial(chamber) {
       for (const [band, pair] of bins) {
         const rank = chamber.affine.rank(band);
         if (!rank) continue;
-        const g = chamber.ordinates[rank - 1];
+        const q = 2 ** (chamber.windowProfile.shape.bits ?? 19);
+        const g = Math.round(chamber.ordinates[rank - 1] * q) / q;
         if (chamber.windowProfile.widthAt(g) > 0) pair[0] = chamber.time.blend(pair[0], g * pair[1], 0.25);
       }
     }
@@ -146,7 +153,7 @@ export function createSpatial(chamber) {
       left = chamber.time.blend(L.from, L.dest, f);
     if (kind === 'lead')
       return sceneLoc(
-        chamber.time.blend(L.x, L.y, f),
+        L.x * Math.exp(f * Math.log(L.y / L.x)),
         0.795,
         0.44 + 0.055 * chamber.transport.amplitude(t, L),
         left,
@@ -217,5 +224,6 @@ export function createSpatial(chamber) {
     followCamera,
     followSurface,
     surfacePoint,
+    bandPhase,
   });
 }

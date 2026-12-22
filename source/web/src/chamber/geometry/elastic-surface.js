@@ -14,7 +14,7 @@ export function createSkin(chamber) {
   let bottom = 0,
     height = 1,
     last = null,
-    enabled = true,
+    enabled = false,
     oldRows = null;
   function cubicMix(a, b, c, d, t) {
     const t2 = t * t,
@@ -44,6 +44,7 @@ export function createSkin(chamber) {
     }
   }
   function radius(a, r, y) {
+    if (!enabled) return r;
     const z = chamber.windowProfile.clamp((y - bottom) / height, 0, 1) * 64,
       j = Math.min(63, z | 0),
       f = z - j;
@@ -219,7 +220,7 @@ export function createSkin(chamber) {
       enabled = !enabled;
     },
     get stretch() {
-      return u[N];
+      return enabled ? u[N] : 0;
     },
     get peak() {
       return Math.max(...u) - Math.min(...u);

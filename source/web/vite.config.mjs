@@ -11,6 +11,14 @@ export default defineConfig({
   publicDir: fileURLToPath(new URL('./public/', import.meta.url)),
   resolve: { alias: { '/src': src } },
   plugins: [{
+    name: 'bundle-spectral-inputs',
+    generateBundle() {
+      // The offline verification fixtures must never enter the published site.
+      const inputs = ['affine.wasm', ...Array.from({ length: 6 }, (_, i) => `spectrum/freq-0${i}.bin`)];
+      for (const fileName of inputs)
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(new URL('./public/' + fileName, import.meta.url)) });
+    }
+  }, {
     name: 'bundle-font-license',
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'Google-Sans-Flex-OFL.txt', source: readFileSync(join(root, 'Google-Sans-Flex-OFL.txt')) });
@@ -21,5 +29,5 @@ export default defineConfig({
   server: { host: '127.0.0.1', fs: { strict: true, allow: [root, src] } },
   preview: { host: '127.0.0.1' },
   // Even small worklets must be external files under the same-origin CSP.
-  build: { outDir, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: join(root, 'index.html') } }
+  build: { outDir, copyPublicDir: false, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: join(root, 'index.html') } }
 });

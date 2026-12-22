@@ -11,11 +11,11 @@ buttons and a range input with accessible names. See the [controls](../README.md
 | --- | --- |
 | [zero-locus-app](components/zero-locus-app.js) | Load the requested dependencies, own the score, route commands and dispose the host |
 | [locus-stage](components/locus-stage.js) | Draw the loading lattice, create a chamber for one canvas and release it on disconnect |
-| [score-transport](components/score-transport.js) | Play, mute and seek by closed-point rank. Each bar shows the largest gap in a group of ranks |
+| [score-transport](components/score-transport.js) | Play, mute and seek by integer. The timeline draws the signed wave from the displayed knots |
 | [layer-controls](components/layer-controls.js) | Toggle the modular orbits, zero locus, radial projection and pressure cutaway |
 
 [createChamber](chamber/index.js) binds a single session. It accepts the
-canvas, numerical banks, point labels, tick count and a frame callback.
+canvas, decoded spectrum, evaluator and a frame callback.
 The UI issues commands and seeks without managing audio nodes. Each
 session owns its simulation state. Disposal aborts listeners, cancels
 scheduled work, terminates the spectral worker and closes the audio context.
@@ -63,17 +63,14 @@ The [spectrum loader](domain/spectrum.js) expands the chamber request
 to select its files. It recomputes readiness during the transfer. The four
 families of loading ellipses darken as their dependencies become available.
 The [WebAssembly module](domain/affine.js) is a shared prerequisite for
-decoding the frequency chunks and selecting closed points. The orbits
-and zero locus share the score-derived closed points. The
-Bézier surface additionally needs the frequency chunks and aperture indices.
+decoding the frequency chunks and selecting closed points. Only the six ordinate streams enter the live predictor.
 
 ## Browser state
 
-Each stage and worker has its own instance of the [Rust evaluator](../../affine/README.md).
-Readiness starts with the instantiated module. Closed points become ready
-only after Rust validates the signed scores and both aperture tables and
-constructs the point sequence. Decoding the six streams completes the
-frequency dependency.
+The stage owns the [Rust evaluator](../../affine/README.md). Once decoding
+finishes, a module worker receives a copy of the ordinates. Each request
+sets an integer anchor and a horizon in score ticks. The stage marks an
+unresolved seek with `aria-busy`. A later seek supersedes the earlier one.
 
 On a ready stage, the four built-in channels carry pointer X, pointer Y,
 pressure and seek. The following example adds two adapter inputs. The
@@ -108,6 +105,8 @@ Bézier-weighted cosine sum at $\log n$ and accepts values above $2/3$
 after normalization. Reference primes enter only the independent checks.
 The sieve chords and elliptic-curve comparison marks do not select the next event.
 
+Only the frequency chunks ship with the site. The remaining three files serve as offline verification fixtures.
+
 | Files in [public/spectrum](../public/spectrum/) | Encoding |
 | --- | --- |
 | `freq-00.bin` through `freq-05.bin` | Six million successive positive ordinate differences, little-endian unsigned 24-bit in units of $2^{-19}$. The cumulative sum continues across chunk boundaries |
@@ -123,46 +122,36 @@ and ordinates with FLINT. Individual root isolation is uncertified.
 
 ### Aperture selection and information cost
 
-For an anchor $x$, let $y$ be the first cell above threshold in the full
-signal. The [evaluator](../../affine/src/scheme.rs) keeps two measurements.
+The [predictor](chamber/score/predictor.js) first measures a comparison
+window at 19 fractional bits. It takes the first available height at
+least $\max(330,2\pi n)$ for the right edge $n$, capped by the bank.
+It includes the previous crossing, the anchor and enough following
+crossings to cover the requested duration. Seeking asks for one tick.
+Playback requests about 1.8 seconds of events. The calculation expands
+its spatial range until it covers that interval or reaches the scan limit.
 
-- The **minimum successful aperture** is the narrowest tested window with
-  first crossing $y$. This drives the score. A failed trial does not end
-  the search.
-- The **minimum stable aperture** is the narrowest tested window for which
-  this agreement also holds at every wider checkpoint. Its tier is the
-  minimum stable index across cells $x+1$ through $y$.
+Candidates use 6, 9, 13 or 19 fractional bits. Up to 8,192 ranks the
+search tests all available heights through the comparison height. Above
+that it takes every fourth checkpoint relative to the comparison.
+For $N$ ordinates and precision $b$ the [encoding](chamber/score/ordinate-memory.js)
+costs $11+N(5+b)$ bits before byte padding. The header identifies the
+checkpoint and precision. Absolute ordinates are rounded before differencing.
+The cost excludes the source bank, working arrays and cursor coordinates.
 
-After 97 the 204-zero window finds 101, the 166-zero window misses it and
-the 14-zero window finds it again. On the day schedule 22,948 out of
-66,021 transitions admit a smaller successful window. The median drops
-from 914,749 to 545,241 ordinates. Intermediate untested windows may work.
-
-**Answer identification** depends on the allowed observations. With only
-independent yes/no queries at cells and no promise of a hit, identifying
-a first hit at distance $g$ requires exactly $g$ answers. Omitting any
-earlier negative allows an earlier hit. Omitting the positive allows a miss.
-Testing in order achieves the bound. The evaluator records this conditional
-count as `decisionCount`. The actual spectral decisions can be correlated.
-
-A separate encoding model gives both parties the sorted dictionary of
-distinct first crossings at one anchor over the 70 trials, including a
-no-hit outcome when observed. With $m$ distinct outcomes, the minimum
-fixed width to transmit any answer is $\lceil\log_2 m\rceil$. The
-[verifier](../scripts/verify-spectrum.py) round-trips these indices and
-counts 334,032 payload bits across the day, excluding the dictionaries,
-anchors and framing. Neither model establishes an unrestricted minimum
-for predicting a prime from spectral data alone.
+The cheapest tested candidate must reproduce every threshold decision
+between the two ends, including intervening misses. The worker packs it,
+decodes it and [recomputes](chamber/score/sweep.js) the events from that
+payload. Large sums use local frequency bins with a direct evaluation
+near the threshold. Agreement is empirical. Neither global minimality
+nor primality follows from matching a finite comparison.
 
 ### Computation and rendering
 
-The browser recomputes small searches directly. The
-[worker](chamber/score/spectral.worker.js) checks upcoming gaps in blocks
-of 8,192 terms from the anchor and window alone. At its first crossing
-it measures both the selected score and the six-million-term score.
-The measured crossing table keeps navigation responsive during long
-searches. The full signal supplies the independent reference for selecting
-the window. Only the verification code consults a reference sieve.
+The [worker](chamber/score/spectral.worker.js) yields between blocks.
+When unavailable, the same generator runs on the main thread. The
+cursor interpolates in log time. Each displayed phase is $\gamma\log x$
+modulo $2\pi$, with ordinate as height and Bézier weight setting radius.
+The precision marks count fractional bits. Unmeasured cells stay hollow.
 
 The stage uses the [same Rust knots](../../affine/src/spectral.rs)
 for the visible wave, sampled pitch energy and live ranks. At each
@@ -175,18 +164,16 @@ the only inputs and the real component at 17 is approximately +0.216019.
 
 The first gap takes one tick. Later gaps $g$ take $1+g/2$ ticks. The
 default tick is $86{,}400/480{,}004$ seconds. Successive timing offsets
-cancel and the last returns to zero. From 2 the score reaches 827,969
-after 66,021 transitions and stops. Pausing, changing tempo or hiding the
-tab changes wall-clock duration.
+cancel and the last returns to zero. In the offline reference, from 2 the score reaches 827,969
+after 66,021 transitions and stops. Pausing, changing tempo or waiting for a new measurement changes wall-clock duration.
 
 ## Feedback and memory
 
 Three.js constructs the Bézier surface, vectors, camera and lathe.
 [Projection](chamber/geometry/projection.js) emits canvas strokes and SVG.
-[Pressure](chamber/geometry/pressure.js) drives the surface and three hoops,
+With B enabled, [pressure](chamber/geometry/pressure.js) drives the surface and three hoops,
 which in turn change the spatial paths. This is a discrete acoustic model.
-[Time shift](chamber/score/time-shift.js) uses the same signed distance in
-prime gaps for ink and pitch. Past voices move toward red and lower pitches.
+[Time shift](chamber/score/time-shift.js) colors the ring by signed logarithmic distance in units of the active period. Past voices move toward red and lower pitches.
 Future voices move toward blue and higher pitches.
 
 The [audio worklet](chamber/audio/four-returns.worklet.js) scatters energy
@@ -208,7 +195,7 @@ before playing. The chamber does not upload this memory.
 ## Reproduce the checks
 
 Run the [site tests](../test/README.md) for the browser, data and scheduling
-checks. The optional [independent transform](../scripts/verify-spectrum.py)
+checks. The optional offline [independent transform](../scripts/verify-spectrum.py)
 uses Python 3, NumPy 2.3.5 and FINUFFT 2.6.0. From `source/web`, run
 
 ```sh

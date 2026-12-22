@@ -36,13 +36,17 @@ export function createCounterpoint(chamber) {
     for (let i = 0; i < size; i++) sites.push((sites[i] * chamber.ink.mod) % n);
     return sites;
   }
+  // These labels belong exclusively to the incidence diagram and its
+  // percussion. The spectral worker has no access to arithmetic checks.
+  const labels = [];
+  let checked = 1;
   function sieveNodes(end) {
-    const ps = [];
-    for (const p of chamber.points) {
-      if (p * p > end) break;
-      ps.push(p);
+    const stop = Math.floor(Math.sqrt(end));
+    while (checked < stop) {
+      checked++;
+      if (chamber.crests.firstDivisor(checked) === checked) labels.push(checked);
     }
-    return ps;
+    return labels.filter((p) => p <= stop);
   }
   function edges(x, ps) {
     return chamber.affine.zeroLocus(x, ps).filter((p) => x > p);

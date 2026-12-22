@@ -1,5 +1,4 @@
 import { loadSpectrum } from '../domain/spectrum.js';
-import { scoreMap } from '../domain/score-map.js';
 import { button, setIcon } from './icons.js';
 
 const shortcuts = {
@@ -31,7 +30,7 @@ export class ZeroLocusApp extends HTMLElement {
     this.stage = this.querySelector('locus-stage');
     this.transport = this.querySelector('score-transport');
     this.layers = this.querySelector('layer-controls');
-    this.addEventListener('seek', (event) => this.seek(event.detail), { signal });
+    this.addEventListener('seek', (event) => this.stage.engine?.seek(event.detail), { signal });
     this.addEventListener('click', (event) => this.activate(event.target.closest('button')?.dataset.action), {
       signal,
     });
@@ -74,15 +73,15 @@ export class ZeroLocusApp extends HTMLElement {
         onProgress: (fraction, ready) => this.stage.progress(fraction, ready),
       });
       if (signal.aborted) return;
-      this.score = scoreMap(banks.points);
-      this.transport.bind(this.score);
-      this.stage.mount(banks, this.score, (state) => {
+      this.stage.mount(banks, (state) => {
         if (!this.hasAttribute('data-ready')) {
           this.toggleAttribute('data-ready', true);
           this.setAttribute('aria-busy', 'false');
           this.stage.querySelector('.loading')?.remove();
         }
         this.toggleAttribute('data-dark', state.dark);
+        const busy = String(Boolean(state.pending));
+        if (this.stage.getAttribute('aria-busy') !== busy) this.stage.setAttribute('aria-busy', busy);
         this.transport.sync(state);
         this.layers.sync(state);
       });
@@ -97,10 +96,6 @@ export class ZeroLocusApp extends HTMLElement {
     this.layers.hidden = !open;
     this.transport.layers.setAttribute('aria-expanded', String(open));
   }
-  seek(index) {
-    const { points } = this.score;
-    this.stage.engine.seek(points[Math.max(0, Math.min(index, points.length - 1))]);
-  }
   activate(action) {
     if (action === 'retry') {
       location.reload();
@@ -108,7 +103,7 @@ export class ZeroLocusApp extends HTMLElement {
     }
     if (!this.stage.engine) return;
     if (action === 'previous' || action === 'next')
-      this.seek(this.transport.index + (action === 'next' ? 1 : -1));
+      this.stage.engine.step(action === 'next' ? 1 : -1);
     else if (action === 'layers') this.showLayers(this.layers.hidden);
     else if (action === 'fullscreen') {
       const task = document.fullscreenElement ? document.exitFullscreen() : this.requestFullscreen();
@@ -119,7 +114,6 @@ export class ZeroLocusApp extends HTMLElement {
   }
   disconnectedCallback() {
     this.life.abort();
-    this.score = null;
     this.removeAttribute('data-ready');
     this.removeAttribute('data-dark');
   }

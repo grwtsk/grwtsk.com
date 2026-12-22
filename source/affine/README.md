@@ -78,11 +78,13 @@ per nonempty pitch bin. A knot carries its global rank, ordinate, weight
 and pitch. The pitch power, source ranks and visible wave all consume
 that sample. Sampling gives a bounded rendering cost.
 
-The [closed-point detector](src/scheme.rs) uses the full signed signal
-and the independent first crossings recorded for the 70 tested apertures.
-The [search](src/spectral.rs) checks every intervening integer using all
-ordinates in its selected prefix. It yields after 8,192 terms. The
-rendering sample never determines the next closed point.
+The [live predictor](../web/src/chamber/score/predictor.js) selects a
+window and fractional precision. The Rust sampler applies the strict
+cut to source ranks before rounding their ordinates for weights and
+phases. The [direct probe](src/spectral.rs) provides an independent
+check and yields after 8,192 terms. The [table detector](src/scheme.rs)
+remains available for offline fixture checks. Neither the rendering
+sample nor the tables select live events.
 
 ## Scope of the mathematical results
 

@@ -50,13 +50,13 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 
 ## Play Zero Locus
 
-Press **Play** or the space bar to start the 24-hour score. Use the
+Press **Play** or the space bar to start the nominal 24-hour score. Use the
 previous and next controls to step between primes, or drag the timeline
 to seek. Toggle the sound, individual layers, the palette or full screen
 with the icon controls. See the [keyboard guide](source/web/README.md#controls).
 
-The chamber runs in the browser. With JavaScript disabled, the original
-yellow page and footer logo remain. The daily traffic report is available
+The chamber runs in the browser. With JavaScript disabled, the page and
+footer logo follow the display's color scheme. The daily traffic report is available
 separately at [traffic.json](https://grwtsk.com/traffic.json).
 
 ## Local commands

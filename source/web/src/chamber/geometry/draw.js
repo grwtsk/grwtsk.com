@@ -1,10 +1,11 @@
+import { phase } from '../score/predictor.js';
 import * as THREE from 'three';
 import { userBands } from '../../domain/affine.js';
 export function createView(chamber) {
   function refresh(keepWindow = false) {
     if (!chamber.windowProfile.elliptic && chamber.score.automatic) chamber.score.syncAuto(keepWindow);
     else {
-      chamber.score.lastWave = '';
+      chamber.score.cancel();
       chamber.windowProfile.spectrum();
       if (chamber.windowProfile.elliptic) chamber.crests.locateCrests();
       chamber.ink.guide = chamber.windowProfile.elliptic
@@ -45,6 +46,9 @@ export function createView(chamber) {
       cursor: crests.cursor,
       anchor: clock.leg?.x ?? crests.cursor,
       phase: clock.leg?.elapsed ?? 0,
+      pending: chamber.score.pending && !pen.guide.locked,
+      knots: profile.frame?.samples,
+      windowKey: JSON.stringify(profile.shape),
     });
     if (chamber.synth.playing && !clock.running && !pen.svg) paint();
     if (pen.guide.pending) {
@@ -69,7 +73,7 @@ export function createView(chamber) {
     pen.ctx.globalAlpha = 1;
     pen.ctx.fillStyle = pen.bg;
     pen.ctx.fillRect(0, 0, pen.W, pen.D);
-    const azimuth = pen.yaw + clock.motion.turn,
+    const azimuth = pen.yaw,
       elevation = profile.clamp(
         pen.tilt + clock.motion.tilt + (pressure.inspectWaves ? (pressure.horizontal ? 0.26 : -0.31) : 0),
         0.07,
@@ -81,7 +85,7 @@ export function createView(chamber) {
     chamber.spatial.followCamera();
     pen.scale =
       pen.zoom *
-      (1 + 0.022 * clock.motion.pulse) *
+      (chamber.skin.enabled ? 1 + 0.022 * clock.motion.pulse : 1) *
       Math.min(
         pen.W / (profile.radial ? 2.82 : 4.16),
         pen.D /
@@ -117,31 +121,12 @@ export function createView(chamber) {
     const cuts = pen.seq(180, (t) => profile.start + t * profile.span);
     const inside = (x) => x >= profile.start && x <= profile.start + profile.span;
     if (profile.radial && !pressure.inspectWaves && !pen.solo) {
-      for (let [r, y, w] of [
-        [1.13, -0.23, 1.8],
-        [1.115, -0.23, 0.55],
-        [1.05, -0.23, 0.75],
-        [1.05, -0.265, 0.65],
-        [0.52, -0.23, 1.3],
-        [0.49, -0.23, 0.6],
-        [0.385, -0.37, 1.2],
-        [0.38, -0.39, 0.45],
-      ])
-        pen.ring(r, y, w);
-      for (let j = 0; j < 180; j++) {
-        let a = (profile.tau * j) / 180;
-        pen.path(
-          [pen.rimPoint(a, 1.05, -0.23), pen.rimPoint(a, j % 5 ? 1.079 : 1.114, -0.23)],
-          j % 5 ? 0.56 : 1.25,
-        );
-        if (j % 3 === 0) pen.path([pen.rimPoint(a, 1.05, -0.265), pen.rimPoint(a + 0.035, 1.05, -0.23)], 0.5);
-        if (j % 5 === 0)
-          pen.path([pen.rimPoint(a, 0.385, -0.37), pen.rimPoint(a + 0.135, 0.49, -0.23)], 0.55, 0.72);
-      }
-      for (let j = 0; j < 4; j++) {
-        let a = (j * pen.pi) / 2;
-        pen.path([pen.rimPoint(a, 1.13, -0.23), pen.rimPoint(a, 1.23, -0.23)], 1.1);
-        pen.dot(pen.rimPoint(a, 1.165, -0.23), 3, false);
+      pen.ring(1.13, -0.23, 1.3);
+      pen.ring(1.05, -0.23, 0.75);
+      // One tick per integer cell. No fixed ornamental subdivisions.
+      for (let x = Math.ceil(profile.start); x <= profile.start + profile.span; x++) {
+        const a = pen.angle(x);
+        pen.path([pen.rimPoint(a, 1.05, -0.23), pen.rimPoint(a, 1.13, -0.23)], 0.7, 0.64);
       }
     }
     const hit = pen.orbit && clock.leg ? clock.motion.hit : null,
@@ -197,15 +182,23 @@ export function createView(chamber) {
     }
     if (!pressure.inspectWaves && !pen.solo)
       for (let x of ints) {
-        let prime = chamber.score.passes(x),
-          a = pen.loc(x, 1.05, -0.23),
-          b = pen.loc(
-            x,
-            1.05,
-            prime ? (profile.elliptic ? -0.1 + crests.normalized(x) * 0.08 : -0.012) : -0.185,
-          );
-        pen.path([a, b], prime ? 1.4 : 0.65);
-        pen.dot(b, prime ? 2.8 : 1.15, !prime);
+        const block = pen.guide.block;
+        const value = block?.scores[x - block.first];
+        const measured = Number.isFinite(value);
+        const prime = profile.elliptic ? crests.firstDivisor(x) === x : measured && value > 2 / 3;
+        const a = pen.loc(x, 1.05, -0.23);
+        if (!profile.elliptic && !measured) {
+          pen.dot(a, 1.15, false);
+          continue;
+        }
+        const height = profile.elliptic
+          ? (prime ? -0.1 + crests.normalized(x) * 0.08 : -0.185)
+          : -0.23 + 0.22 * value;
+        const b = pen.loc(x, 1.05, height);
+        temporal.tinted(temporal.scoreTime(x), () => {
+          pen.path([a, b], prime ? 1.4 : 0.65);
+          pen.dot(b, prime ? 3 : 1.15, prime);
+        });
       }
     // Sample the logarithmic grid more densely at the low end.
     const detail = pressure.inspectWaves
@@ -368,7 +361,7 @@ export function createView(chamber) {
       if (chamber.synth.playing && !clock.running && !pen.svg) paint();
       return;
     }
-    if (chamber.acoustics.room && pressure.field3D.steps) {
+    if (chamber.skin.enabled && chamber.acoustics.room && pressure.field3D.steps) {
       chamber.cutaway.pressureDrawing(curve, axis, azimuth);
     } else {
       const lathe = new THREE.LatheGeometry(rows, ns);
@@ -397,9 +390,30 @@ export function createView(chamber) {
       }
       lathe.dispose();
     }
+    // Each sampled occurrence lies on its actual Bézier parallel. Angle
+    // is the root phase, radius is the weight, and height is the ordinate.
+    if (!profile.elliptic && !chamber.skin.enabled) {
+      const stride = Math.max(1, Math.ceil(profile.active.length / 96));
+      for (let j = 0; j < profile.active.length; j += stride) {
+        const k = profile.active[j], g = profile.Z[k], y = yOf(g);
+        const r = 0.4 * profile.weights[k], a = phase(g, crests.cursor);
+        const point = pen.polar(a, r, y).add(axis);
+        const front = Math.cos(a - azimuth) >= 0;
+        pen.path([at(0, y), point], front ? 0.9 : 0.55, front ? 0.8 : 0.38, false, !front);
+        pen.dot(point, front ? 2.6 : 1.8, front);
+      }
+      // One division per retained fractional bit on the upper grip.
+      if (!pen.solo && pen.guide.locked) {
+        const b = profile.shape.bits;
+        for (let i = 0; i < b; i++) {
+          const r = 0.105 + 0.012 * i;
+          pen.path([at(r, yOf(high)), at(r, yOf(high) + 0.022)], 1);
+        }
+      }
+    }
     // Trace the audible pitch bands along the lathe parallels.
     const bins = chamber.spatial.followSurface(axis, yOf);
-    if (clock.leg && clock.motion.bands) {
+    if (chamber.skin.enabled && clock.leg && clock.motion.bands) {
       for (const [b, [moment, total]] of bins) {
         const power = clock.motion.bands[b] * chamber.interplay.weights[b],
           lead = b === clock.motion.lead ? clock.motion.pulse : 0;
@@ -417,7 +431,7 @@ export function createView(chamber) {
         );
         temporal.tinted(temporal.bandTime(b), () => pen.path(arc, 0.42 + power * 1.3 + lead * 1.4, 0.86));
         const source = chamber.spatial.surfacePoint(b, axis, r, yOf(g));
-        if (Math.cos(b * pen.pi * (3 - Math.sqrt(5)) - azimuth) > 0)
+        if (Math.cos(chamber.spatial.bandPhase(b) - azimuth) > 0)
           pen.dot(source, 1.4 + power * 2.1, false);
         if (lead) temporal.tinted(-temporal.epoch(), () => pen.dot(arc[34], 2.3 + lead * 3, false));
       }
@@ -460,11 +474,13 @@ export function createView(chamber) {
       pen.ring(1.065, -0.23, 0.5);
       if (pen.orbit) pen.ring(0.465, -0.17, 0.9);
     }
+    if (chamber.skin.enabled) {
     chamber.exchange.render(meshRows, axis, azimuth, kick, reply);
     chamber.echoes.render();
     chamber.returns.drawReturns();
     chamber.beats.render(curve, axis);
     chamber.anticipation.draw(curve, axis);
+    }
     if (hit) {
       temporal.tinted(temporal.eventTime(hit, clock.leg, temporal.epoch()), () =>
         chamber.counterpoint.traceEvent(site(hit.a), site(hit.b), hit),
@@ -540,8 +556,8 @@ export function createView(chamber) {
         });
       }
     if (pen.guide.visible && pen.guide.locked) {
-      let p = pen.loc(pen.guide.target, 1.05, -0.012);
-      temporal.tinted(temporal.scoreTime(pen.guide.target), () => {
+      let p = pen.loc(pen.guide.predicted, 1.05, profile.elliptic ? -0.012 : -0.23 + 0.22 * pen.guide.block.scores[pen.guide.predicted - pen.guide.block.first]);
+      temporal.tinted(temporal.scoreTime(pen.guide.predicted), () => {
         pen.dot(p, 5, false);
         if (chamber.resolutionStudy.inspectForecast(pen.guide) > 0) pen.dot(p, 2.4);
       });

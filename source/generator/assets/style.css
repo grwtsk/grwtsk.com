@@ -10,7 +10,6 @@
 
 .homepage {
   --footer-gutter: 24px;
-  --application-yellow: #ffff00;
   --footer-shadow: light-dark(color(srgb 0 0 0 / .87%), color(srgb 1 1 1 / .87%));
   height: 100vh;
   height: 100dvh;
@@ -24,14 +23,14 @@
   flex-direction: column;
   overflow: auto;
   padding: 24px max(24px, env(safe-area-inset-left), env(safe-area-inset-right));
-  background: var(--application-yellow);
+  background: var(--paper);
 }
 .home-reading {
   width: 100%;
   max-width: 72ch;
   flex-shrink: 0;
   margin: auto;
-  color: #202020;
+  color: var(--ink);
   font-family: "Google Sans Flex", Arial, sans-serif;
   font-size: var(--reading-size, 1rem);
   line-height: var(--reading-leading, 1.6);
@@ -181,6 +180,18 @@
 .dark-copy { display: var(--dark-copy-display, revert); }
 @media screen {
   :root { color-scheme: var(--reading-scheme); --logo-frame: var(--screen-logo-frame); }
+  /* The instrument follows the display even before the module loads.
+     The reading recommendation belongs to the correspondence pages. */
+  :root:has(body.homepage zero-locus-app) {
+    color-scheme: light dark;
+    --paper: light-dark(#fff, #1e1e1e);
+    --ink: light-dark(#1e1e1e, #fff);
+    --logo-frame: right;
+    background: var(--paper);
+  }
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root:has(body.homepage zero-locus-app) { --logo-frame: left; }
 }
 :root[data-text-size="large"],
 :root:not(.has-reader-script):has(#text-size-choice option[value="large"]:checked) {
@@ -213,28 +224,29 @@
   padding-inline: max(var(--footer-gutter), env(safe-area-inset-left), env(safe-area-inset-right));
   border: 0;
   box-shadow: 0 0 .5in .5in var(--footer-shadow);
-  background: var(--application-yellow);
-  color: #202020;
+  background: var(--paper);
+  color: var(--ink);
 }
-.logo-control { position: relative; justify-self: center; }
-.logo-control::before {
-  content: "";
+.homepage:has(zero-locus-app) footer {
   position: absolute;
   inset: 0;
-  border-radius: 50%;
-  background: linear-gradient(90deg, var(--application-yellow) 10%, #202020 90%);
-  opacity: .13;
-  pointer-events: none;
-  print-color-adjust: exact;
+  padding: 0;
+  box-shadow: none;
 }
+.logo-control { justify-self: center; }
 .footer-logo {
   position: relative;
   display: block;
   width: .5in;
   height: .5in;
-  padding: 0;
-  border: 0;
-  background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") right center / 200% auto no-repeat;
+}
+.footer-logo::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* The visible mark is 5px right of center in each 48px sprite frame. */
+  transform: translateX(-5px);
+  background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") var(--logo-frame, right) center / 200% auto no-repeat;
 }
 @media (max-width: 560px) {
   .homepage { --footer-gutter: 20px; }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
@@ -25,7 +25,8 @@ try {
     { name: 'mobile', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     { name: 'landscape', viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true }
   ]) {
-    const page = await browser.newPage(config);
+    const startsDark = config.name === 'mobile';
+    const page = await browser.newPage({ ...config, colorScheme: startsDark ? 'dark' : 'light' });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => {
@@ -38,7 +39,10 @@ try {
 
     // AudioWorklet requests are not always surfaced as Playwright page responses.
     const modules = new Map();
+    const spectrumRequests = new Set();
     function observeModule(req, res) {
+      const path = new URL(req.url, origin).pathname;
+      if (path.startsWith('/spectrum/')) spectrumRequests.add(path);
       if (req.url === '/affine.wasm') res.once('finish', () => modules.set('wasm', res.statusCode));
       const name = req.url.match(/\/(spectral\.worker|four-returns\.worklet)(?:-[\w-]+)?\.js$/)?.[1];
       if (name) res.once('finish', () => modules.set(name, res.statusCode));
@@ -49,7 +53,16 @@ try {
     const canvas = app.locator('locus-stage canvas');
     const position = app.locator('score-transport input[type=range]');
     const button = name => app.getByRole('button', { name, exact: true });
+    // A native range input can move before the frame and its worker result.
+    // Wait for the same anchor to be drawn with the settled measurement.
+    const waitForPosition = integer => page.waitForFunction(expected => {
+      const transport = document.querySelector('score-transport');
+      return transport.anchor === expected &&
+        transport.querySelector('input[type=range]').valueAsNumber === expected &&
+        document.querySelector('locus-stage').getAttribute('aria-busy') === 'false';
+    }, integer);
     await canvas.waitFor({ state: 'visible' });
+    await waitForPosition(2);
     await page.waitForFunction(() => {
       const surface = document.querySelector('locus-stage canvas');
       const { width, height } = surface;
@@ -70,6 +83,8 @@ try {
         return {
           text: document.querySelector('main').innerText.trim(),
           background: Array.from(canvas.getContext('2d').getImageData(0, 0, 1, 1).data),
+          surfaces: ['html', 'body', 'main', 'zero-locus-app'].map(selector =>
+            getComputedStyle(document.querySelector(selector)).backgroundColor),
           width: innerWidth, height: innerHeight, scrollWidth, scrollHeight,
           resetEdge: reset.right, invertEdge: invert.left,
           stage: { width: stage.width, height: stage.height }
@@ -79,6 +94,7 @@ try {
       assert.ok(layout.resetEdge < layout.width * .22 && layout.invertEdge > layout.width * .68,
         'Top controls must leave the center of the chamber clear');
       assert.deepEqual(layout.background, dark ? [30, 30, 30, 255] : [255, 255, 255, 255]);
+      assert.deepEqual(layout.surfaces, Array(4).fill(dark ? 'rgb(30, 30, 30)' : 'rgb(255, 255, 255)'));
       assert.ok(layout.stage.width > layout.width / 2 && layout.stage.height > layout.height / 2);
       assert.ok(layout.scrollWidth <= layout.width + 1);
       assert.ok(layout.scrollHeight <= layout.height + 1);
@@ -86,7 +102,12 @@ try {
         assert.ok(await button(name).isVisible(), config.name + ' missing ' + name);
       }
     };
-    await verifyLayout(false);
+    await verifyLayout(startsDark);
+    if (startsDark) {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.locator('zero-locus-app[data-dark]').waitFor({ state: 'detached' });
+      await verifyLayout(false);
+    }
     assert.equal(modules.get('wasm'), 200, 'browser received the Rust module');
     const inputState = () => app.locator('locus-stage').evaluate(stage => {
       const { wordBits, zeroCount, userCount, activeBands, packedBits, packed } = stage.inputState;
@@ -97,9 +118,9 @@ try {
     assert.equal(first.userCount, 4);
     assert.equal(first.wordBits, Math.ceil(Math.log2(first.zeroCount + first.userCount + 1)));
     assert.equal(first.bytes, Math.ceil(first.packedBits / 8));
-    assert.equal(await position.getAttribute('min'), '0');
-    assert.equal(await position.getAttribute('max'), '66021');
-    assert.equal(await position.inputValue(), '0');
+    assert.equal(await position.getAttribute('min'), '2');
+    assert.equal(await position.getAttribute('max'), '827969');
+    assert.equal(await position.inputValue(), '2');
     await page.screenshot({ path: join(output, config.name + '-home.png') });
     if (config.name === 'desktop') {
       const recovered = await app.locator('locus-stage').evaluate(stage => {
@@ -125,24 +146,27 @@ try {
     await page.locator('zero-locus-app[data-dark]').waitFor();
     await verifyLayout(true);
     await page.screenshot({ path: join(output, config.name + '-dark.png') });
+    if (config.name === 'desktop') {
+      const downloading = page.waitForEvent('download');
+      await button('Download current geometry as SVG').click();
+      const svg = readFileSync(await (await downloading).path(), 'utf8');
+      assert.match(svg, /<rect width="100%" height="100%" fill="#1e1e1e"/i);
+    }
     await button('Invert ink and paper').click();
     await page.locator('zero-locus-app[data-dark]').waitFor({ state: 'detached' });
 
-    const waitForPosition = index => page.waitForFunction(
-      expected => document.querySelector('score-transport input[type=range]').valueAsNumber === expected, index
-    );
     await button('Next closed point').click();
-    await waitForPosition(1);
+    await waitForPosition(3);
     await button('Previous closed point').click();
-    await waitForPosition(0);
+    await waitForPosition(2);
     await position.press('End');
-    await waitForPosition(66021);
+    await waitForPosition(827969);
     const last = await inputState();
     assert.equal(last.userMask, 8, 'the seek band is reserved');
     assert.equal(last.wordBits, Math.ceil(Math.log2(last.zeroCount + last.userCount + 1)));
     assert.ok(last.wordBits > first.wordBits, 'resolution expands with the aperture');
     await position.press('Home');
-    await waitForPosition(0);
+    await waitForPosition(2);
     assert.equal((await inputState()).wordBits, first.wordBits);
     if (config.name === 'desktop') {
       // Drag an empty margin to rotate the chamber, away from the track.
@@ -165,29 +189,42 @@ try {
           widths: [before.wordBits, expanded.wordBits, after.wordBits],
         };
       });
-      assert.deepEqual(resized, { intact: true, distant: 0.875, active: 1, widths: [5, 7, 5] });
+      const expandedBits = Math.ceil(Math.log2(first.zeroCount + 65 + 1));
+      assert.deepEqual(resized, {
+        intact: true, distant: 0.875, active: 1, widths: [first.wordBits, expandedBits, first.wordBits],
+      });
       await page.mouse.up();
       await page.waitForFunction(() => (document.querySelector('locus-stage').inputState.activeBands >>> 21) === 8);
     }
     await button('Play').click();
     await button('Pause').waitFor();
-    await page.waitForFunction(() => document.querySelector('score-transport input[type=range]').valueAsNumber > 0);
+    await page.waitForFunction(() => document.querySelector('score-transport input[type=range]').valueAsNumber > 2);
     await button('Pause').click();
     await button('Play').waitFor();
     assert.deepEqual(errors, [], config.name + ' browser errors: ' + errors.join('\n'));
     assert.equal(modules.get('spectral.worker'), 200, 'spectral worker loaded');
     assert.equal(modules.get('four-returns.worklet'), 200, 'audio worklet loaded');
+    assert.deepEqual([...spectrumRequests].sort(),
+      Array.from({ length: 6 }, (_, i) => '/spectrum/freq-0' + i + '.bin'),
+      'navigation and playback may only request ordinates from the spectrum directory');
     server.off('request', observeModule);
     await page.close();
   }
-  const scriptless = await browser.newPage({ javaScriptEnabled: false });
+  const scriptless = await browser.newPage({ javaScriptEnabled: false, colorScheme: 'dark' });
   await scriptless.route('https://**/*', route => route.abort());
   await scriptless.goto(origin);
   assert.equal(await scriptless.locator('main').count(), 1);
   assert.equal(await scriptless.locator('main > *').count(), 1);
   assert.equal(await scriptless.locator('main > zero-locus-app:empty').count(), 1);
   assert.equal((await scriptless.locator('main').textContent()).trim(), '');
-  assert.ok(await scriptless.locator('footer .footer-logo').isVisible());
+  const logo = await scriptless.locator('footer .footer-logo').boundingBox();
+  const viewport = scriptless.viewportSize();
+  assert.ok(logo && Math.abs(2 * logo.x + logo.width - viewport.width) <= 1);
+  assert.ok(logo && Math.abs(2 * logo.y + logo.height - viewport.height) <= 1);
+  for (const selector of ['body', 'main', 'footer']) {
+    assert.equal(await scriptless.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor),
+      'rgb(30, 30, 30)');
+  }
   await scriptless.close();
   console.log('Verified responsive chamber, navigation, playback, audio modules and scriptless fallback.');
 } finally {

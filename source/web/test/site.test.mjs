@@ -293,7 +293,11 @@ test('production serves only the homepage and its assets', async t => {
   await WebAssembly.compileStreaming(wasm.clone());
   assert.deepEqual(Buffer.from(await wasm.arrayBuffer()),
     readFileSync(join(source, 'affine/target/wasm32-unknown-unknown/release/affine.wasm')));
-  for (const name of ['freq-00.bin', 'freq-05.bin', 'scores.bin', 'cuts.bin', 'apertures.bin']) {
+  for (const name of ['scores.bin', 'cuts.bin', 'apertures.bin']) {
+    const data = await fetch(new URL('/spectrum/' + name, origin), { method: 'HEAD' });
+    assert.equal(data.status, 404);
+  }
+  for (const name of ['freq-00.bin', 'freq-05.bin']) {
     const data = await fetch(new URL('/spectrum/' + name, origin), { method: 'HEAD' });
     assert.equal(data.status, 200);
     assert.match(data.headers.get('content-type'), /application\/octet-stream/);
