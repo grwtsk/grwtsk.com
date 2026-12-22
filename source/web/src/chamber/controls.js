@@ -316,7 +316,7 @@ export function createControls(chamber) {
       );
       return;
     }
-    if (chamber.time.leg && ['d', 'l', 'r', 'a', 's'].includes(k)) {
+    if ((chamber.time.leg || chamber.time.running) && ['d', 'l', 'r', 'a', 's'].includes(k)) {
       if (k === 'd' || k === 'l') chamber.ink.dark = !chamber.ink.dark;
       if (k === 'r') {
         chamber.ink.solo = false;

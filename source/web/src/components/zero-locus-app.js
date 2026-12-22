@@ -1,5 +1,5 @@
 import { loadSpectrum } from '../domain/spectrum.js';
-import { button, setIcon } from './icons.js';
+import { setIcon } from './icons.js';
 
 const shortcuts = {
   play: ' ',
@@ -19,14 +19,14 @@ export class ZeroLocusApp extends HTMLElement {
     const { signal } = this.life;
     this.innerHTML =
       '<locus-stage></locus-stage>' +
-      '<div class="tools">' +
-      button('reset', 'Reset chamber view and cursor', 'knot') +
-      '<div>' +
-      button('save', 'Download current geometry as SVG') +
-      button('invert', 'Invert ink and paper') +
-      (document.fullscreenEnabled ? button('fullscreen', 'Enter fullscreen') : '') +
-      '</div></div>' +
-      '<score-transport role="group" aria-label="Playback"></score-transport><layer-controls></layer-controls>';
+      '<div class="dock">' +
+      '<button type="button" data-action="controls" aria-label="GRWTSK controls" aria-expanded="false" aria-controls="chamber-controls" disabled>' +
+      '<span class="footer-logo" aria-hidden="true"></span></button>' +
+      '<div id="chamber-controls" hidden>' +
+      '<score-transport role="group" aria-label="Playback"></score-transport>' +
+      '<layer-controls id="chamber-layers"></layer-controls></div></div>';
+    this.logo = this.querySelector('[data-action="controls"]');
+    this.panel = this.querySelector('#chamber-controls');
     this.stage = this.querySelector('locus-stage');
     this.transport = this.querySelector('score-transport');
     this.layers = this.querySelector('layer-controls');
@@ -37,16 +37,20 @@ export class ZeroLocusApp extends HTMLElement {
     this.addEventListener(
       'pointerdown',
       (event) => {
-        if (!event.target.closest('layer-controls,[data-action="layers"]')) this.showLayers(false);
+        if (!this.panel.hidden && !event.target.closest('.dock')) this.showControls(false);
       },
       { signal },
     );
     document.addEventListener(
       'keydown',
       (event) => {
-        if (event.key === 'Escape' && !this.layers.hidden) {
+        if (event.key !== 'Escape' || this.panel.hidden) return;
+        if (!this.layers.hidden) {
           this.showLayers(false);
           this.transport.layers.focus();
+        } else {
+          this.showControls(false);
+          this.logo.focus();
         }
       },
       { signal },
@@ -70,11 +74,12 @@ export class ZeroLocusApp extends HTMLElement {
     try {
       const banks = await loadSpectrum({
         signal,
-        onProgress: (fraction, ready) => this.stage.progress(fraction, ready),
+        onProgress: (fraction) => this.stage.progress(fraction),
       });
       if (signal.aborted) return;
       this.stage.mount(banks, (state) => {
         if (!this.hasAttribute('data-ready')) {
+          this.logo.disabled = false;
           this.toggleAttribute('data-ready', true);
           this.setAttribute('aria-busy', 'false');
           this.stage.querySelector('.loading')?.remove();
@@ -92,7 +97,13 @@ export class ZeroLocusApp extends HTMLElement {
       this.stage.fail();
     }
   }
+  showControls(open) {
+    if (!open) this.showLayers(false);
+    this.panel.hidden = !open;
+    this.logo.setAttribute('aria-expanded', String(open));
+  }
   showLayers(open) {
+    this.transport.querySelector('.timeline').hidden = open;
     this.layers.hidden = !open;
     this.transport.layers.setAttribute('aria-expanded', String(open));
   }
@@ -102,7 +113,8 @@ export class ZeroLocusApp extends HTMLElement {
       return;
     }
     if (!this.stage.engine) return;
-    if (action === 'previous' || action === 'next')
+    if (action === 'controls') this.showControls(this.panel.hidden);
+    else if (action === 'previous' || action === 'next')
       this.stage.engine.step(action === 'next' ? 1 : -1);
     else if (action === 'layers') this.showLayers(this.layers.hidden);
     else if (action === 'fullscreen') {

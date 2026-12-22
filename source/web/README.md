@@ -7,10 +7,15 @@ into `dist/spectrum/`. The Node server serves this distribution along with
 
 ## Controls
 
-Press Play to start the score. At the initial tempo the complete score
-has 24 hours of musical time. Live computation may delay playback. The icon controls let you pause, step to
-the previous or next prime, seek on the timeline, change the sound, toggle
-layers, switch palettes and enter full screen.
+Click or tap the GRWTSK logo at bottom center to show or hide the controls.
+The arrows step between primes. Use the waveform to seek by integer.
+Select Layers to replace the waveform with the geometry, reset, SVG export
+and full screen controls. Escape closes one row at a time. Touching the
+drawing dismisses both rows without pausing playback.
+
+Press Play or use Space on the canvas to start the score. At the initial
+tempo the complete score has 24 hours of musical time. Live computation
+may delay playback.
 
 | Keyboard | Action |
 | --- | --- |

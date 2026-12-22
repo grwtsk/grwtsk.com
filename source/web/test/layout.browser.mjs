@@ -53,6 +53,15 @@ try {
     const canvas = app.locator('locus-stage canvas');
     const position = app.locator('score-transport input[type=range]');
     const button = name => app.getByRole('button', { name, exact: true });
+    const logo = button('GRWTSK controls');
+    const openControls = async () => {
+      if (config.hasTouch) await logo.tap();
+      else await logo.click();
+      assert.equal(await logo.getAttribute('aria-expanded'), 'true');
+      for (const name of ['Play', 'Next closed point', 'Previous closed point', 'Invert ink and paper', 'Mute', 'Layers'])
+        assert.ok(await button(name).isVisible(), config.name + ' missing ' + name);
+      assert.ok(await position.isVisible());
+    };
     // A native range input can move before the frame and its worker result.
     // Wait for the same anchor to be drawn with the settled measurement.
     const waitForPosition = integer => page.waitForFunction(expected => {
@@ -78,29 +87,35 @@ try {
         const { scrollWidth, scrollHeight } = document.documentElement;
         const canvas = document.querySelector('locus-stage canvas');
         const stage = canvas.getBoundingClientRect();
-        const reset = document.querySelector('[data-action="reset"]').getBoundingClientRect();
-        const invert = document.querySelector('[data-action="invert"]').getBoundingClientRect();
+        const mark = document.querySelector('zero-locus-app .footer-logo');
+        const { x, y, width, height } = mark.getBoundingClientRect();
+        const sprite = getComputedStyle(mark, '::before');
         return {
           text: document.querySelector('main').innerText.trim(),
           background: Array.from(canvas.getContext('2d').getImageData(0, 0, 1, 1).data),
           surfaces: ['html', 'body', 'main', 'zero-locus-app'].map(selector =>
             getComputedStyle(document.querySelector(selector)).backgroundColor),
           width: innerWidth, height: innerHeight, scrollWidth, scrollHeight,
-          resetEdge: reset.right, invertEdge: invert.left,
+          logo: { x, y, width, height, sprite: sprite.backgroundImage, frame: sprite.backgroundPositionX },
           stage: { width: stage.width, height: stage.height }
         };
       });
       assert.equal(layout.text, '');
-      assert.ok(layout.resetEdge < layout.width * .22 && layout.invertEdge > layout.width * .68,
-        'Top controls must leave the center of the chamber clear');
+      assert.equal(await app.getByRole('button').count(), 1, 'only the logo is visible at rest');
+      assert.equal(await logo.getAttribute('aria-expanded'), 'false');
+      assert.equal(await position.isVisible(), false);
+      const mark = layout.logo;
+      assert.equal(mark.width, 48);
+      assert.equal(mark.height, 48);
+      assert.ok(Math.abs(2 * mark.x + mark.width - layout.width) <= 1);
+      assert.ok(layout.height - mark.y - mark.height >= 10 && layout.height - mark.y - mark.height <= 38);
+      assert.match(mark.sprite, /\.webp/);
+      assert.equal(mark.frame, dark ? '0%' : '100%');
       assert.deepEqual(layout.background, dark ? [30, 30, 30, 255] : [255, 255, 255, 255]);
       assert.deepEqual(layout.surfaces, Array(4).fill(dark ? 'rgb(30, 30, 30)' : 'rgb(255, 255, 255)'));
       assert.ok(layout.stage.width > layout.width / 2 && layout.stage.height > layout.height / 2);
       assert.ok(layout.scrollWidth <= layout.width + 1);
       assert.ok(layout.scrollHeight <= layout.height + 1);
-      for (const name of ['Play', 'Next closed point', 'Previous closed point', 'Invert ink and paper', 'Mute', 'Layers']) {
-        assert.ok(await button(name).isVisible(), config.name + ' missing ' + name);
-      }
     };
     await verifyLayout(startsDark);
     if (startsDark) {
@@ -142,14 +157,35 @@ try {
       });
       assert.deepEqual(recovered, [0.125, 0.875, 0.125, true, 0.125]);
     }
+    const beforeOpen = await logo.boundingBox();
+    const drawing = await canvas.boundingBox();
+    await openControls();
+    assert.deepEqual(await logo.boundingBox(), beforeOpen);
+    assert.deepEqual(await canvas.boundingBox(), drawing);
+    assert.ok(drawing.y + drawing.height <= (await position.boundingBox()).y + 0.5,
+      'the expanded timeline must clear the canvas');
+    await page.screenshot({ path: join(output, config.name + '-controls.png') });
+    await button('Layers').click();
+    assert.ok(await button('Reset chamber view and cursor').isVisible());
+    assert.equal(await position.isVisible(), false);
+    const extra = await app.locator('layer-controls').boundingBox();
+    assert.ok(drawing.y + drawing.height <= extra.y + 0.5);
+    assert.ok(extra.x >= 0 && extra.x + extra.width <= config.viewport.width);
+    await page.keyboard.press('Escape');
+    assert.ok(await position.isVisible());
     await button('Invert ink and paper').click();
     await page.locator('zero-locus-app[data-dark]').waitFor();
+    await logo.click();
+    await page.mouse.move(2, 2);
     await verifyLayout(true);
     await page.screenshot({ path: join(output, config.name + '-dark.png') });
+    await openControls();
     if (config.name === 'desktop') {
+      await button('Layers').click();
       const downloading = page.waitForEvent('download');
       await button('Download current geometry as SVG').click();
       const svg = readFileSync(await (await downloading).path(), 'utf8');
+      await button('Layers').click();
       assert.match(svg, /<rect width="100%" height="100%" fill="#1e1e1e"/i);
     }
     await button('Invert ink and paper').click();
@@ -195,12 +231,17 @@ try {
       });
       await page.mouse.up();
       await page.waitForFunction(() => (document.querySelector('locus-stage').inputState.activeBands >>> 21) === 8);
+      await verifyLayout(false);
+      await openControls();
     }
     await button('Play').click();
     await button('Pause').waitFor();
     await page.waitForFunction(() => document.querySelector('score-transport input[type=range]').valueAsNumber > 2);
     await button('Pause').click();
     await button('Play').waitFor();
+    await page.keyboard.press('Escape');
+    await verifyLayout(false);
+    assert.equal(await logo.evaluate(el => document.activeElement === el), true);
     assert.deepEqual(errors, [], config.name + ' browser errors: ' + errors.join('\n'));
     assert.equal(modules.get('spectral.worker'), 200, 'spectral worker loaded');
     assert.equal(modules.get('four-returns.worklet'), 200, 'audio worklet loaded');
@@ -220,7 +261,7 @@ try {
   const logo = await scriptless.locator('footer .footer-logo').boundingBox();
   const viewport = scriptless.viewportSize();
   assert.ok(logo && Math.abs(2 * logo.x + logo.width - viewport.width) <= 1);
-  assert.ok(logo && Math.abs(2 * logo.y + logo.height - viewport.height) <= 1);
+  assert.ok(logo && viewport.height - logo.y - logo.height >= 10 && viewport.height - logo.y - logo.height <= 38);
   for (const selector of ['body', 'main', 'footer']) {
     assert.equal(await scriptless.locator(selector).evaluate(el => getComputedStyle(el).backgroundColor),
       'rgb(30, 30, 30)');

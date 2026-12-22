@@ -31,12 +31,14 @@ export class ScoreTransport extends HTMLElement {
       '<div class="timeline"><canvas aria-hidden="true"></canvas><input type="range" aria-label="Integer along the spectrum" min="2" step="1" value="2"></div>' +
       '<div class="mix">' +
       button('volume', 'Mute') +
+      button('invert', 'Invert ink and paper') +
       button('layers', 'Layers') +
       '</div>';
     this.play = this.querySelector('[data-action="play"]');
     this.volume = this.querySelector('[data-action="volume"]');
     this.layers = this.querySelector('[data-action="layers"]');
     this.layers.setAttribute('aria-expanded', 'false');
+    this.layers.setAttribute('aria-controls', 'chamber-layers');
     this.slider = this.querySelector('input');
     this.slider.max = finishAt;
     this.preview = false;

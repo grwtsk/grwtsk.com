@@ -1,9 +1,11 @@
 /* The generator still supplies the scriptless page and offline articles. */
 :root:has(body.homepage zero-locus-app[data-ready]) {
   color-scheme: light;
+  --logo-frame: right;
 }
 :root:has(body.homepage zero-locus-app[data-ready][data-dark]) {
   color-scheme: dark;
+  --logo-frame: left;
 }
 body.homepage:has(zero-locus-app:defined) {
   display: block;
@@ -22,12 +24,9 @@ body.homepage:has(zero-locus-app:defined) footer {
 }
 zero-locus-app {
   --future: light-dark(#2737c8, #759aff);
-  --gutter: clamp(20px, 3.6vw, 68px);
-  --top: clamp(16px, 3vh, 44px);
-  --bottom: clamp(24px, 4vh, 56px);
-  --control: 44px;
-  --play: 54px;
-  --space: clamp(2px, 0.55vw, 12px);
+  --row: 44px;
+  --control: min(44px, calc((100vw - 64px) / 6));
+  --space: clamp(0px, 1vw, 8px);
   position: relative;
   display: block;
   height: 100%;
@@ -37,17 +36,11 @@ zero-locus-app {
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-zero-locus-app:not([data-ready]) :is(.tools, score-transport) {
-  visibility: hidden;
-}
-zero-locus-app :where(button, .tools, .tools > div, .transport, .mix, layer-controls, score-transport) {
+zero-locus-app :where(button, .transport, .mix, layer-controls) {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: var(--space);
-}
-zero-locus-app [hidden] {
-  display: none;
 }
 zero-locus-app button {
   appearance: none;
@@ -56,7 +49,7 @@ zero-locus-app button {
   border: none;
   border-radius: 50%;
   width: var(--control);
-  height: var(--control);
+  height: var(--row);
   flex-shrink: 0;
   cursor: pointer;
   color: inherit;
@@ -72,26 +65,9 @@ body.homepage zero-locus-app :is(input, button):focus-visible {
   outline: 2px solid var(--future);
   outline-offset: 3px;
 }
-zero-locus-app [data-action='reset'] svg {
-  width: 38px;
-  height: 38px;
-}
-zero-locus-app .tools,
-zero-locus-app score-transport {
-  position: absolute;
-  inset-inline: max(var(--gutter), env(safe-area-inset-left)) max(var(--gutter), env(safe-area-inset-right));
-  justify-content: space-between;
-}
-zero-locus-app .tools {
-  top: max(var(--top), env(safe-area-inset-top));
-  pointer-events: none;
-}
-zero-locus-app .tools button {
-  pointer-events: auto;
-}
 zero-locus-app locus-stage {
   position: absolute;
-  inset: calc(var(--top) + 12px) 0 calc(var(--play) + var(--bottom));
+  inset: max(env(safe-area-inset-top), min(4dvh, var(--row))) 0 calc(var(--logo-bottom) + 48px + var(--row));
   display: grid;
   place-items: center;
 }
@@ -105,42 +81,46 @@ locus-stage canvas {
 zero-locus-app:not([data-ready]) locus-stage canvas {
   visibility: hidden;
 }
-locus-stage .loading {
-  position: fixed;
+/* The mark stays in the same place as controls open on either side.
+   Both rows clear the canvas, even on a phone in landscape. */
+zero-locus-app .dock {
+  position: absolute;
+  bottom: var(--logo-bottom);
+  inset-inline: 0;
+  margin-inline: auto;
+  width: min(400px, 100% - 12px);
+  height: 48px;
+}
+zero-locus-app [data-action='controls'] {
+  position: absolute;
+  z-index: 1;
   inset: 0;
   margin: auto;
-  width: 96px;
-  height: 96px;
+  width: 48px;
+  height: 48px;
 }
-locus-stage .loading svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  stroke: currentColor;
-  stroke-width: 0.85;
-  fill: none;
-}
-locus-stage .progress {
-  stroke-width: 2;
+zero-locus-app [data-action='controls']:disabled {
+  cursor: progress;
 }
 zero-locus-app score-transport {
-  bottom: max(var(--bottom), env(safe-area-inset-bottom));
-  gap: clamp(14px, 3.6vw, 80px);
+  display: grid;
+  grid-template-columns: 1fr 48px 1fr;
+  align-items: center;
+  height: 48px;
 }
-zero-locus-app [data-action='play'] {
-  background: var(--ink);
-  color: var(--paper);
-  width: var(--play);
-  height: var(--play);
+zero-locus-app .mix {
+  grid-column: 3;
 }
-zero-locus-app [data-action='play'] svg {
-  width: 24px;
-  height: 24px;
+zero-locus-app .timeline,
+zero-locus-app layer-controls {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: var(--row);
+  background: var(--paper);
 }
 zero-locus-app .timeline {
-  position: relative;
-  flex: 1;
-  height: 44px;
+  margin-inline: 12px;
 }
 .timeline canvas {
   position: absolute;
@@ -155,7 +135,7 @@ zero-locus-app .timeline {
   position: absolute;
   inset: 0;
   width: 100%;
-  height: 44px;
+  height: var(--row);
   background: transparent;
   opacity: 0;
   cursor: ew-resize;
@@ -186,98 +166,34 @@ zero-locus-app .timeline {
   top: 18px;
   box-shadow: 0 0 0 2px var(--paper);
 }
-zero-locus-app layer-controls {
-  position: absolute;
-  right: max(var(--gutter), env(safe-area-inset-right));
-  bottom: calc(max(var(--bottom), env(safe-area-inset-bottom)) + var(--play) + 14px);
-  background: var(--paper);
-  color: var(--ink);
-  padding: 6px;
-  border-radius: 40px;
-  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
-}
 zero-locus-app [data-action='graph'][aria-pressed='true'] circle {
   fill: var(--ink);
 }
 zero-locus-app [aria-pressed='true'],
-zero-locus-app [aria-expanded='true'] {
+zero-locus-app [data-action='layers'][aria-expanded='true'] {
   color: var(--paper);
   background: var(--ink);
+}
+zero-locus-app .dock [hidden] {
+  display: none;
 }
 @media (hover: hover) {
   zero-locus-app button:hover {
     box-shadow: 0 0 0 1px currentColor;
   }
-  zero-locus-app [data-action='play']:hover {
-    box-shadow:
-      0 0 0 3px var(--paper),
-      0 0 0 4px var(--ink);
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   zero-locus-app button {
-    transition:
-      box-shadow 0.18s,
-      transform 0.18s;
-  }
-  zero-locus-app button:active {
-    transform: scale(0.92);
+    transition: box-shadow 0.18s;
   }
 }
-@media (max-width: 620px) and (orientation: portrait) {
+@media (max-width: 370px) {
   zero-locus-app {
-    --gutter: 16px;
-    --bottom: max(24px, 5dvh);
-    --space: 1px;
-  }
-  zero-locus-app score-transport {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    row-gap: 16px;
-  }
-  score-transport .timeline {
-    grid-column: 1/-1;
-    grid-row: 1;
-    margin-inline: 10px;
-  }
-  zero-locus-app .transport {
-    justify-content: flex-start;
-    gap: 6px;
-  }
-  zero-locus-app locus-stage {
-    inset: calc(var(--top) + 42px) 0 calc(var(--play) + var(--bottom) + 48px);
-  }
-  zero-locus-app layer-controls {
-    bottom: calc(var(--bottom) + var(--play) + 72px);
-  }
-}
-@media (max-height: 500px) and (orientation: landscape) {
-  zero-locus-app {
-    --bottom: 8px;
-    --top: 6px;
-    --gutter: 12px;
-    --play: 44px;
     --space: 0px;
-  }
-  zero-locus-app locus-stage {
-    inset: 0 0 48px;
-  }
-  zero-locus-app .tools > div {
-    flex-direction: column;
-  }
-  zero-locus-app .tools {
-    align-items: flex-start;
-  }
-  zero-locus-app score-transport {
-    display: flex;
-    gap: 16px;
-  }
-  zero-locus-app layer-controls {
-    bottom: 62px;
   }
 }
 @media print {
-  zero-locus-app :is(score-transport, .tools, layer-controls) {
+  zero-locus-app .dock {
     display: none;
   }
 }

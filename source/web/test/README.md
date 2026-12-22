@@ -55,7 +55,9 @@ obligation: inspect actual public HTML after deployment using the
 
 [layout.browser.mjs](layout.browser.mjs) runs Chromium against the built
 distribution through the production server. Inspect the screenshots for
-viewport fit, visible controls and geometry. Verify that the display mode
+viewport fit and geometry. The bottom logo is the only control visible at
+rest. Open it and check that the timeline clears the drawing and that the
+logo stays fixed. Verify that the display mode
 sets the page and canvas backgrounds, manual inversion also affects SVG
 export, and the scriptless page keeps its matching background and centered logo. The
 [chamber guide](../src/README.md) describes the application behind the page.

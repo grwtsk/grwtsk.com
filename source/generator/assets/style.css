@@ -10,6 +10,7 @@
 
 .homepage {
   --footer-gutter: 24px;
+  --logo-bottom: max(env(safe-area-inset-bottom), clamp(12px, 3dvh, 36px));
   --footer-shadow: light-dark(color(srgb 0 0 0 / .87%), color(srgb 1 1 1 / .87%));
   height: 100vh;
   height: 100dvh;
@@ -228,9 +229,7 @@
   color: var(--ink);
 }
 .homepage:has(zero-locus-app) footer {
-  position: absolute;
-  inset: 0;
-  padding: 0;
+  padding: 0 0 var(--logo-bottom);
   box-shadow: none;
 }
 .logo-control { justify-self: center; }

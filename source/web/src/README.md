@@ -10,7 +10,7 @@ buttons and a range input with accessible names. See the [controls](../README.md
 | Element | Responsibility |
 | --- | --- |
 | [zero-locus-app](components/zero-locus-app.js) | Load the requested dependencies, own the score, route commands and dispose the host |
-| [locus-stage](components/locus-stage.js) | Draw the loading lattice, create a chamber for one canvas and release it on disconnect |
+| [locus-stage](components/locus-stage.js) | Report loading progress, create a chamber for one canvas and release it on disconnect |
 | [score-transport](components/score-transport.js) | Play, mute and seek by integer. The timeline draws the signed wave from the displayed knots |
 | [layer-controls](components/layer-controls.js) | Toggle the modular orbits, zero locus, radial projection and pressure cutaway |
 
@@ -60,8 +60,8 @@ including every directed relation on three nodes. The Lean theorems describe
 the model. They do not certify this implementation.
 
 The [spectrum loader](domain/spectrum.js) expands the chamber request
-to select its files. It recomputes readiness during the transfer. The four
-families of loading ellipses darken as their dependencies become available.
+to select its files. It recomputes readiness during the transfer and
+reports progress through an accessible progress bar.
 The [WebAssembly module](domain/affine.js) is a shared prerequisite for
 decoding the frequency chunks and selecting closed points. Only the six ordinate streams enter the live predictor.
 

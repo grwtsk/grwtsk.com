@@ -10,8 +10,9 @@ separate stylesheet for the offline article renderer.
 The [Zero Locus components](../../web/src/README.md) supply the active
 chamber's styling. Edit the browser source for geometry, controls and
 time colors. The generator stylesheet supplies the shared
-paper and ink colors from first paint. With scripting disabled the centered
-footer logo is 48 CSS pixels square and has no interactive behavior. The
+paper and ink colors from first paint. The 48 CSS pixel logo sits at bottom
+center. It opens the controls in the live chamber and remains static when
+scripting is disabled. The
 [WebP sprite](GRWTSK%20Logo%20Sprite.webp) uses its left frame on dark
 displays and its right frame on light displays.
 The build preserves the supplied WebP and Google Sans Flex font byte for
