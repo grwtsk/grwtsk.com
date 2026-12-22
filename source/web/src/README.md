@@ -178,6 +178,31 @@ cancel and the last returns to zero. From 2 the score reaches 827,969
 after 66,021 transitions and stops. Pausing, changing tempo or hiding the
 tab changes wall-clock duration.
 
+## Microphone input
+
+[Microphone analysis](chamber/audio/microphone.js) starts on Play using
+the browser permission prompt. Use localhost or HTTPS. The score starts
+without waiting for a response. The microphone source feeds only an
+analyser. Pause, mute, tab hiding and disposal stop its tracks, including
+any stream granted after the original request was cancelled.
+
+The analyser sums linear power from a 2,048-sample spectrum over four
+ranges between 70, 250, 750, 2,200 and 8,000 Hz. These correspond in order
+to the surface, modular walk, sieve and prime ring. The difference between
+60 ms and 240 ms smoothed levels estimates the trend. Extrapolation is
+bounded and fades out in silence.
+
+[Anticipation](chamber/memory/anticipation.js) uses a 120 ms forecast to
+steer the moving geometry, register, timing, replies and articulation.
+When scheduling a gap it projects to that gap's onset. Before any motif
+recurs, this gives the drawing a preview of the four modes. With a learned
+forecast, the microphone supplies up to 45% of each expected modal power.
+Already scheduled predictions stay fixed. The detector, aperture choices
+and order of primes remain independent of the microphone.
+
+Audio and microphone spectra stay out of the archive and network. The
+existing browser memory can learn from the resulting music and geometry.
+
 ## Feedback and memory
 
 Three.js constructs the Bézier surface, vectors, camera and lathe.

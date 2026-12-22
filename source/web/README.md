@@ -12,12 +12,23 @@ frames distinguish playing from paused. If the score fails to load,
 activate the logo to retry. The drawing responds to dragging and scrolling.
 At the initial tempo the complete score lasts 24 hours.
 
+On Play, the browser may ask for microphone access. Allow it to let nearby
+sounds influence the next phrase and the moving surface and rings. Try a
+low hum, then a higher whistle. Headphones help keep the speakers out of
+the input. Decline to hear the original score without live input.
+
+The chamber analyzes sound in the browser. It does not record, upload or
+play back the microphone signal. Pause, mute with M, hide the tab or leave
+the page to release the microphone. Unmuting during playback requests it
+again. The [chamber guide](src/README.md#microphone-input) describes the
+forecast and the local memory that can reflect the resulting performance.
+
 | Keyboard | Action |
 | --- | --- |
 | Space | Play or pause |
 | Left or Right | Move to the previous or next prime |
 | Shift + Left or Right | Move by one integer |
-| M | Toggle sound |
+| M | Mute or unmute sound and microphone input |
 | D or L | Switch light and dark |
 | A | Toggle modular orbits |
 | S | Toggle the sieve graph |

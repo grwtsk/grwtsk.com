@@ -49,6 +49,8 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
     }
     const json = pathname === '/traffic.json';
     if (json || /^\/(?:index(?:\.html)?\/?)?$/.test(pathname)) {
+      // The page still needs the listener's browser permission on Play.
+      if (!json) res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', (json ? 'application/json' : 'text/html') + '; charset=utf-8');
       if (!json && !hasTrafficSummary) {

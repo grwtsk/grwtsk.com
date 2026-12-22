@@ -296,6 +296,8 @@ export function createControls(chamber) {
     if (k === 'm') {
       if (!e.repeat) {
         chamber.time.muted = !chamber.time.muted;
+        if (chamber.time.muted) chamber.microphone.stop();
+        else if (chamber.time.running) void chamber.microphone.start();
         if (chamber.synth.output)
           chamber.synth.output.gain.setTargetAtTime(
             !chamber.time.muted && chamber.synth.playing ? 0.085 : 0,

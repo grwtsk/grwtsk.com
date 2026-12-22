@@ -6,11 +6,28 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('./.generated/', import.meta.url));
 const src = fileURLToPath(new URL('./src', import.meta.url));
 const outDir = fileURLToPath(new URL('./dist/', import.meta.url));
+
+// Match the production server's document policy in both local servers.
+function installDevicePolicy(server, preview = false) {
+  server.middlewares.use((req, res, next) => {
+    const path = req.url.split('?')[0];
+    // The preview server also serves the document at /index.html/.
+    const homepage = (req.method === 'GET' || req.method === 'HEAD') &&
+      (path === '/' || path === '/index' || path === '/index.html' || (preview && path === '/index.html/'));
+    res.setHeader('Permissions-Policy', `camera=(), microphone=(${homepage ? 'self' : ''}), geolocation=()`);
+    next();
+  });
+}
+
 export default defineConfig({
   root,
   publicDir: fileURLToPath(new URL('./public/', import.meta.url)),
   resolve: { alias: { '/src': src } },
   plugins: [{
+    name: 'homepage-device-policy',
+    configureServer: installDevicePolicy,
+    configurePreviewServer: server => installDevicePolicy(server, true),
+  }, {
     name: 'bundle-font-license',
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'Google-Sans-Flex-OFL.txt', source: readFileSync(join(root, 'Google-Sans-Flex-OFL.txt')) });

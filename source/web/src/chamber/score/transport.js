@@ -50,7 +50,7 @@ export function createTransport(chamber) {
       chamber.echoes.prepare(L);
       chamber.duets.schedule(L);
     }
-    chamber.anticipation.predict(L);
+    chamber.anticipation.predict(L, when);
     if (!L.adjusted && L.forecast) {
       L.adjusted = true;
       chamber.horizon.schedule(L);
@@ -244,6 +244,7 @@ export function createTransport(chamber) {
     chamber.time.frame = requestAnimationFrame(advance);
   }
   function pause(clear = false) {
+    chamber.microphone.stop();
     chamber.foresight.reset();
     chamber.time.running = false;
     cancelAnimationFrame(chamber.time.frame);
@@ -317,6 +318,8 @@ export function createTransport(chamber) {
     chamber.time.queue = [chamber.time.leg];
     fillQueue();
     chamber.time.timer = setInterval(fillQueue, 45);
+    // Start inside the play gesture without blocking the score on permission.
+    void chamber.microphone.start();
     chamber.time.frame = requestAnimationFrame(advance);
   }
   return {

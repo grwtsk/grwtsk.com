@@ -12,11 +12,13 @@ export function createAnticipation(chamber) {
     loss = error.slice(),
     last = 0;
   const rhythm = (L) => L.ticks / (L.ticks + 3);
-  function predict(L) {
-    if (L.forecast || !L.memoryNote || !chamber.acoustics.roomOn || !chamber.skin.enabled) return;
+  function predict(L, when) {
+    if (L.forecast || L.modalPreview || !chamber.acoustics.roomOn || !chamber.skin.enabled) return;
+    const input = chamber.microphone.forecast(when);
+    if (!L.memoryNote && !input) return;
     const ahead = [...chamber.time.queue, L].map(rhythm),
       candidates = [];
-    for (const m of chamber.recurring.save()) {
+    for (const m of L.memoryNote ? chamber.recurring.save() : []) {
       if (m.count < 2) continue;
       for (let j = 0; j < 4; j++) {
         const row = (k) => m.sig[(j + k + 32) % 4];
@@ -34,7 +36,12 @@ export function createAnticipation(chamber) {
         });
       }
     }
-    if (!candidates.length) return;
+    if (!candidates.length) {
+      // Show the upcoming modes immediately, without fabricating a memory
+      // observation or enabling the learned rehearsal path prematurely.
+      if (input) L.modalPreview = input;
+      return;
+    }
     const best = candidates.sort((a, b) => a.cost - b.cost).slice(0, 5);
     const weights = best.map((c) => Math.sqrt(c.support) * Math.exp(-25 * (c.cost - best[0].cost)));
     const sum = weights.reduce((x, y) => x + y, 0);
@@ -45,6 +52,12 @@ export function createAnticipation(chamber) {
         1,
       ),
     );
+    if (input) {
+      // Only the final four coordinates are modal powers. Keep the learned
+      // pressure, speed and phase estimates and the prime sequence intact.
+      const mix = 0.45 * Math.max(...input);
+      input.forEach((power, i) => (expected[7 + i] += mix * (power - expected[7 + i])));
+    }
     L.forecast = {
       expected,
       trust: chamber.windowProfile.clamp(
@@ -95,7 +108,15 @@ export function createAnticipation(chamber) {
       chamber.skin.enabled &&
       chamber.ink.orbit &&
       chamber.ink.graph;
-    drive.forEach((x, i) => (drive[i] += g * ((live ? error[i] : 0) - x)));
+    // Anticipate the next 120 ms in the same four modes that drive the
+    // elastic surface, rings, register, timing, answers and articulation.
+    const input = live && chamber.microphone.forecast(now + 0.12);
+    const peak = input ? Math.max(...input) : 0;
+    drive.forEach((x, i) => {
+      let target = live ? error[i] : 0;
+      if (input) target = (1 - 0.5 * peak) * target + input[i] - 0.5 * peak;
+      drive[i] += g * (target - x);
+    });
   }
   function field(i, a) {
     return (
@@ -113,12 +134,12 @@ export function createAnticipation(chamber) {
       return;
     const next = chamber.time.queue[1],
       pred = next?.forecast;
-    if (!pred) return;
+    if (!pred && !next?.modalPreview) return;
     const center = chamber.ink.angle(next.x);
     chamber.temporal.tinted(1 - chamber.temporal.epoch(), () => {
       for (let i = 0; i < (close ? 1 : 4); i++) {
         if ((i === 1 && !chamber.ink.orbit) || (i === 2 && !chamber.ink.graph)) continue;
-        const power = pred.expected[7 + i],
+        const power = pred ? pred.expected[7 + i] : next.modalPreview[i],
           width = 0.14 + 0.44 * power;
         const point = (u, f, spread = 0) => {
           const h = Math.sin(chamber.ink.pi * u),
@@ -150,7 +171,7 @@ export function createAnticipation(chamber) {
         chamber.ink.path(
           chamber.ink.seq(28, (u) => point(u, 0)),
           0.65 + 0.85 * power + 0.75 * (confidence ?? 0),
-          0.35 + 0.55 * pred.trust,
+          0.35 + 0.55 * (pred?.trust ?? power),
         );
         chamber.ink.path(
           chamber.ink.seq(28, (u) => point(u, 1)),

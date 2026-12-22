@@ -51,8 +51,10 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 ## Play Zero Locus
 
 Click or tap the logo centered below the drawing to play or pause the
-24-hour score. The logo reverses while playing. Drag the drawing to rotate
-it or use the arrow keys to step between primes.
+24-hour score. The logo reverses while playing. Allow microphone access
+to let nearby sounds shape the upcoming music and drawing, or decline to
+play without live input. Drag the drawing to rotate it or use the arrow
+keys to step between primes.
 See the [keyboard guide](source/web/README.md#controls).
 
 The chamber runs in the browser. With JavaScript disabled, the original

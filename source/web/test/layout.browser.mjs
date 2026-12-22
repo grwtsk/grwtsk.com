@@ -18,14 +18,47 @@ await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
 let browser;
 const close = () => new Promise(resolve => server.close(resolve));
+
+// No physical device, browser permission prompt or loopback to the speakers.
+function fakeMicrophone(mode) {
+  const mic = window.testMic = { requests: [], tracks: [], heard: false };
+  // Observe the real analyser only on the microphone input, never a synth meter.
+  const connect = MediaStreamAudioSourceNode.prototype.connect;
+  MediaStreamAudioSourceNode.prototype.connect = function (node, ...args) {
+    if (node instanceof AnalyserNode) {
+      const read = node.getFloatFrequencyData.bind(node);
+      node.getFloatFrequencyData = bins => {
+        read(bins);
+        if (bins.some(db => db > -60)) mic.heard = true;
+      };
+    }
+    return connect.call(this, node, ...args);
+  };
+  navigator.mediaDevices.getUserMedia = async constraints => {
+    mic.requests.push(Boolean(constraints.audio) && !constraints.video);
+    if (mode === 'deny') throw new DOMException('Permission denied', 'NotAllowedError');
+    const audio = mic.audio ??= new AudioContext();
+    const tone = audio.createOscillator();
+    const destination = audio.createMediaStreamDestination();
+    tone.frequency.value = 440;
+    tone.connect(destination);
+    tone.start();
+    const [track] = destination.stream.getAudioTracks();
+    mic.tracks.push(track);
+    if (mode === 'delay') await new Promise(resolve => { mic.grant = resolve; });
+    return destination.stream;
+  };
+}
+
 try {
   browser = await chromium.launch({ headless: true });
-  for (const config of [
-    { name: 'desktop', viewport: { width: 1440, height: 900 } },
-    { name: 'mobile', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
-    { name: 'landscape', viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true }
+  for (const { name, mic, ...options } of [
+    { name: 'desktop', mic: 'allow', viewport: { width: 1440, height: 900 } },
+    { name: 'mobile', mic: 'deny', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+    { name: 'landscape', mic: 'delay', viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true }
   ]) {
-    const page = await browser.newPage(config);
+    const page = await browser.newPage(options);
+    await page.addInitScript(fakeMicrophone, mic);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => {
@@ -104,8 +137,8 @@ try {
       expected => document.querySelector('locus-stage').inputState.cursor === expected, x
     );
     await waitForCursor(2);
-    await page.screenshot({ path: join(output, config.name + '-home.png') });
-    if (config.name === 'desktop') {
+    await page.screenshot({ path: join(output, name + '-home.png') });
+    if (name === 'desktop') {
       const recovered = await app.locator('locus-stage').evaluate(stage => {
         stage.reserveInputs(6);
         stage.setInput(4, 0.125);
@@ -128,7 +161,7 @@ try {
     await page.keyboard.press('d');
     await page.locator('zero-locus-app[data-dark]').waitFor();
     await verifyLayout(true);
-    await page.screenshot({ path: join(output, config.name + '-dark.png') });
+    await page.screenshot({ path: join(output, name + '-dark.png') });
     await page.keyboard.press('d');
     await page.locator('zero-locus-app[data-dark]').waitFor({ state: 'detached' });
 
@@ -144,7 +177,7 @@ try {
     await page.keyboard.press('Home');
     await waitForCursor(2);
     assert.equal((await inputState()).wordBits, first.wordBits);
-    if (config.name === 'desktop') {
+    if (name === 'desktop') {
       // Exercise the seek input through the engine now that there is no slider.
       await app.locator('locus-stage').evaluate(stage => stage.engine.seek(2));
       assert.equal((await inputState()).userMask, 8, 'the seek band is reserved');
@@ -172,24 +205,45 @@ try {
       await page.mouse.up();
       await page.waitForFunction(() => (document.querySelector('locus-stage').inputState.activeBands >>> 21) === 8);
     }
-    const activateLogo = () => config.hasTouch ? toggle.tap() : toggle.click();
+    const activateLogo = () => options.hasTouch ? toggle.tap() : toggle.click();
     const spriteFrame = () => logo.evaluate(element => getComputedStyle(element).backgroundPositionX);
     const idleFrame = await spriteFrame();
+    const requests = () => page.evaluate(() => window.testMic.requests);
+    const tracks = () => page.evaluate(() => window.testMic.tracks.map(track => track.readyState));
+    assert.deepEqual(await requests(), [], 'no capture on load or canvas interaction');
     await activateLogo();
     await button('Pause').waitFor();
     assert.notEqual(await spriteFrame(), idleFrame, 'the mark changes with playback');
     await page.waitForFunction(() => document.querySelector('locus-stage').inputState.cursor >= 3);
+    assert.deepEqual(await requests(), [true], 'request only audio once on play');
+    assert.deepEqual(await tracks(), mic === 'deny' ? [] : ['live']);
+    assert.equal(await page.getByRole('button').count(), 1, 'no additional microphone control');
+    if (mic === 'allow') await page.waitForFunction(() => window.testMic.heard);
     await activateLogo();
     await button('Play').waitFor();
     assert.equal(await spriteFrame(), idleFrame);
-    if (config.name === 'desktop') {
+    if (mic === 'delay') {
+      // A permission decision arriving after Pause must not restart capture.
+      await page.evaluate(() => window.testMic.grant());
+      await page.waitForFunction(() => window.testMic.tracks[0].readyState === 'ended');
+    }
+    assert.deepEqual(await tracks(), mic === 'deny' ? [] : ['ended']);
+    if (name === 'desktop') {
       // A focused button should handle Space exactly once, even with the global shortcut.
       await button('Play').press('Space');
       await button('Pause').waitFor();
+      assert.deepEqual(await requests(), [true, true]);
+      assert.deepEqual(await tracks(), ['ended', 'live'], 'resume captures a new track');
+      await page.keyboard.press('m');
+      assert.deepEqual(await tracks(), ['ended', 'ended'], 'mute stops listening');
+      await page.keyboard.press('m');
+      await page.waitForFunction(() => window.testMic.tracks[2]?.readyState === 'live');
       await page.keyboard.press('Enter');
       await button('Play').waitFor();
+      assert.deepEqual(await tracks(), ['ended', 'ended', 'ended']);
     }
-    assert.deepEqual(errors, [], config.name + ' browser errors: ' + errors.join('\n'));
+    await page.evaluate(() => window.testMic.audio?.close());
+    assert.deepEqual(errors, [], name + ' browser errors: ' + errors.join('\n'));
     assert.equal(modules.get('spectral.worker'), 200, 'spectral worker loaded');
     assert.equal(modules.get('four-returns.worklet'), 200, 'audio worklet loaded');
     server.off('request', observeModule);
@@ -197,6 +251,7 @@ try {
   }
   // The same mark is the only retry affordance if the initial load fails.
   const retry = await browser.newPage();
+  await retry.addInitScript(fakeMicrophone, 'deny');
   await retry.route('https://**/*', route => route.abort());
   await retry.route('**/affine.wasm', route => route.fulfill({ status: 503 }), { times: 1 });
   await retry.goto(origin);
@@ -215,7 +270,7 @@ try {
   assert.equal((await scriptless.locator('main').textContent()).trim(), '');
   assert.ok(await scriptless.locator('footer .footer-logo').isVisible());
   await scriptless.close();
-  console.log('Verified responsive chamber, navigation, playback, audio modules and scriptless fallback.');
+  console.log('Verified responsive chamber, navigation, playback, microphone lifetime, audio modules and scriptless fallback.');
 } finally {
   if (browser) await browser.close();
   await close();

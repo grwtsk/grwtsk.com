@@ -256,6 +256,23 @@ test('reject raw HTML, dangerous links, invalid dates and inconsistent status be
     assert.throws(() => readFileSync(join(out, 'index.html')));
   }
 });
+test('only the homepage can request same-origin microphone access', async t => {
+  const server = createStaticServer(dist, async () => ({ date: '2026-12-01', count: 21 })).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  for (const [path, method, granted] of [
+    ['/', 'GET', true], ['/?reading=dark', 'HEAD', true], ['/index.html', 'GET', true],
+    ['/healthz', 'GET', false], ['/traffic.json', 'GET', false], ['/affine.wasm', 'HEAD', false],
+    ['/unknown', 'GET', false], ['/', 'POST', false]
+  ]) {
+    const response = await fetch(origin + path, { method });
+    await response.body?.cancel();
+    assert.equal(response.headers.get('permissions-policy'), granted
+      ? 'camera=(), microphone=(self), geolocation=()'
+      : 'camera=(), microphone=(), geolocation=()', method + ' ' + path);
+  }
+});
 test('production serves only the homepage and its assets', async t => {
   const files = readdirSync(dist, { recursive: true });
   assert.deepEqual(files.filter(path => path.endsWith('.html')), ['index.html']);
