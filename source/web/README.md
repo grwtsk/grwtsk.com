@@ -7,10 +7,10 @@ into `dist/spectrum/`. The Node server serves this distribution along with
 
 ## Controls
 
-Press Play to start the score. At the initial tempo the complete score
-lasts 24 hours. The icon controls let you pause, step to
-the previous or next prime, seek on the timeline, change the sound, toggle
-layers, switch palettes and enter full screen.
+Click or tap the logo at the bottom center to play or pause. Its two
+frames distinguish playing from paused. If the score fails to load,
+activate the logo to retry. The drawing responds to dragging and scrolling.
+At the initial tempo the complete score lasts 24 hours.
 
 | Keyboard | Action |
 | --- | --- |
@@ -219,8 +219,8 @@ does not display or request this report.
 2. Confirm the host deployed **that commit or artifact**, not an older
    build. Inspect its deployment ID, build result and routing.
 3. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Start
-   playback, check motion and sound, seek near the end of the timeline,
-   change layers and palette, then pause. Check the network panel for
+   playback with the logo, check motion and sound, change layers and
+   palette, then pause with the logo. Use End to inspect the last prime. Check the network panel for
    successful module and spectrum requests and the console for CSP errors.
 4. Compare the public HTML with the tested build. Check that the build has
    a single HTML document, `/healthz` succeeds, `/traffic.json` returns

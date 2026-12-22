@@ -2,21 +2,20 @@
 
 The [Rust template](../../generator/templates/homepage.html) mounts one
 `<zero-locus-app>` on the homepage. [main.js](main.js) registers native
-custom elements. The artwork has no visible copy. The controls use native
-buttons and a range input with accessible names. See the [controls](../README.md#controls).
+custom elements. One canvas holds the full drawing. The centered logo
+is a native button with an accessible Play or Pause label.
+See the [controls](../README.md#controls).
 
 ## Components
 
 | Element | Responsibility |
 | --- | --- |
 | [zero-locus-app](components/zero-locus-app.js) | Load the requested dependencies, own the score, route commands and dispose the host |
-| [locus-stage](components/locus-stage.js) | Draw the loading lattice, create a chamber for one canvas and release it on disconnect |
-| [score-transport](components/score-transport.js) | Play, mute and seek by closed-point rank. Each bar shows the largest gap in a group of ranks |
-| [layer-controls](components/layer-controls.js) | Toggle the modular orbits, zero locus, radial projection and pressure cutaway |
+| [locus-stage](components/locus-stage.js) | Create a chamber for one canvas and release it on disconnect |
 
 [createChamber](chamber/index.js) binds a single session. It accepts the
 canvas, numerical banks, point labels, tick count and a frame callback.
-The UI issues commands and seeks without managing audio nodes. Each
+The logo uses the same playback command as the space bar. Each
 session owns its simulation state. Disposal aborts listeners, cancels
 scheduled work, terminates the spectral worker and closes the audio context.
 
@@ -60,8 +59,8 @@ including every directed relation on three nodes. The Lean theorems describe
 the model. They do not certify this implementation.
 
 The [spectrum loader](domain/spectrum.js) expands the chamber request
-to select its files. It recomputes readiness during the transfer. The four
-families of loading ellipses darken as their dependencies become available.
+to select its files. It recomputes readiness during the transfer. The logo
+brightens as bytes arrive and becomes active on the first frame.
 The [WebAssembly module](domain/affine.js) is a shared prerequisite for
 decoding the frequency chunks and selecting closed points. The orbits
 and zero locus share the score-derived closed points. The

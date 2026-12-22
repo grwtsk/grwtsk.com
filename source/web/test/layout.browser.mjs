@@ -47,7 +47,8 @@ try {
     await page.goto(origin);
     const app = page.locator('main > zero-locus-app[data-ready]');
     const canvas = app.locator('locus-stage canvas');
-    const position = app.locator('score-transport input[type=range]');
+    const toggle = app.locator('button[data-action="play"]');
+    const logo = toggle.locator('.footer-logo');
     const button = name => app.getByRole('button', { name, exact: true });
     await canvas.waitFor({ state: 'visible' });
     await page.waitForFunction(() => {
@@ -65,26 +66,28 @@ try {
         const { scrollWidth, scrollHeight } = document.documentElement;
         const canvas = document.querySelector('locus-stage canvas');
         const stage = canvas.getBoundingClientRect();
-        const reset = document.querySelector('[data-action="reset"]').getBoundingClientRect();
-        const invert = document.querySelector('[data-action="invert"]').getBoundingClientRect();
         return {
           text: document.querySelector('main').innerText.trim(),
           background: Array.from(canvas.getContext('2d').getImageData(0, 0, 1, 1).data),
           width: innerWidth, height: innerHeight, scrollWidth, scrollHeight,
-          resetEdge: reset.right, invertEdge: invert.left,
           stage: { width: stage.width, height: stage.height }
         };
       });
       assert.equal(layout.text, '');
-      assert.ok(layout.resetEdge < layout.width * .22 && layout.invertEdge > layout.width * .68,
-        'Top controls must leave the center of the chamber clear');
+      assert.equal(await page.locator('canvas:visible').count(), 1, 'one composite drawing');
+      assert.equal(await page.getByRole('button').count(), 1, 'only the logo controls playback');
+      assert.equal(await page.locator('input:visible, select:visible, textarea:visible').count(), 0);
+      assert.equal(await page.locator('.footer-logo:visible').count(), 1, 'no duplicate footer mark');
+      const mark = await logo.boundingBox();
+      assert.ok(mark && Math.abs(mark.x + mark.width / 2 - layout.width / 2) <= 1, 'centered logo');
+      assert.ok(mark.y > layout.height / 2 && mark.y + mark.height <= layout.height, 'logo in view');
+      assert.notEqual(await logo.evaluate(element => getComputedStyle(element).backgroundImage), 'none');
+      const target = await button('Play').boundingBox();
+      assert.ok(target && target.width >= 44 && target.height >= 44, 'touch-sized play button');
       assert.deepEqual(layout.background, dark ? [30, 30, 30, 255] : [255, 255, 255, 255]);
       assert.ok(layout.stage.width > layout.width / 2 && layout.stage.height > layout.height / 2);
       assert.ok(layout.scrollWidth <= layout.width + 1);
       assert.ok(layout.scrollHeight <= layout.height + 1);
-      for (const name of ['Play', 'Next closed point', 'Previous closed point', 'Invert ink and paper', 'Mute', 'Layers']) {
-        assert.ok(await button(name).isVisible(), config.name + ' missing ' + name);
-      }
     };
     await verifyLayout(false);
     assert.equal(modules.get('wasm'), 200, 'browser received the Rust module');
@@ -97,9 +100,10 @@ try {
     assert.equal(first.userCount, 4);
     assert.equal(first.wordBits, Math.ceil(Math.log2(first.zeroCount + first.userCount + 1)));
     assert.equal(first.bytes, Math.ceil(first.packedBits / 8));
-    assert.equal(await position.getAttribute('min'), '0');
-    assert.equal(await position.getAttribute('max'), '66021');
-    assert.equal(await position.inputValue(), '0');
+    const waitForCursor = x => page.waitForFunction(
+      expected => document.querySelector('locus-stage').inputState.cursor === expected, x
+    );
+    await waitForCursor(2);
     await page.screenshot({ path: join(output, config.name + '-home.png') });
     if (config.name === 'desktop') {
       const recovered = await app.locator('locus-stage').evaluate(stage => {
@@ -121,30 +125,29 @@ try {
       });
       assert.deepEqual(recovered, [0.125, 0.875, 0.125, true, 0.125]);
     }
-    await button('Invert ink and paper').click();
+    await page.keyboard.press('d');
     await page.locator('zero-locus-app[data-dark]').waitFor();
     await verifyLayout(true);
     await page.screenshot({ path: join(output, config.name + '-dark.png') });
-    await button('Invert ink and paper').click();
+    await page.keyboard.press('d');
     await page.locator('zero-locus-app[data-dark]').waitFor({ state: 'detached' });
 
-    const waitForPosition = index => page.waitForFunction(
-      expected => document.querySelector('score-transport input[type=range]').valueAsNumber === expected, index
-    );
-    await button('Next closed point').click();
-    await waitForPosition(1);
-    await button('Previous closed point').click();
-    await waitForPosition(0);
-    await position.press('End');
-    await waitForPosition(66021);
+    await page.keyboard.press('ArrowRight');
+    await waitForCursor(3);
+    await page.keyboard.press('ArrowLeft');
+    await waitForCursor(2);
+    await page.keyboard.press('End');
+    await waitForCursor(827_969);
     const last = await inputState();
-    assert.equal(last.userMask, 8, 'the seek band is reserved');
     assert.equal(last.wordBits, Math.ceil(Math.log2(last.zeroCount + last.userCount + 1)));
     assert.ok(last.wordBits > first.wordBits, 'resolution expands with the aperture');
-    await position.press('Home');
-    await waitForPosition(0);
+    await page.keyboard.press('Home');
+    await waitForCursor(2);
     assert.equal((await inputState()).wordBits, first.wordBits);
     if (config.name === 'desktop') {
+      // Exercise the seek input through the engine now that there is no slider.
+      await app.locator('locus-stage').evaluate(stage => stage.engine.seek(2));
+      assert.equal((await inputState()).userMask, 8, 'the seek band is reserved');
       // Drag an empty margin to rotate the chamber, away from the track.
       const bounds = await canvas.boundingBox();
       await page.mouse.move(bounds.x + 90, bounds.y + bounds.height / 2);
@@ -169,17 +172,40 @@ try {
       await page.mouse.up();
       await page.waitForFunction(() => (document.querySelector('locus-stage').inputState.activeBands >>> 21) === 8);
     }
-    await button('Play').click();
+    const activateLogo = () => config.hasTouch ? toggle.tap() : toggle.click();
+    const spriteFrame = () => logo.evaluate(element => getComputedStyle(element).backgroundPositionX);
+    const idleFrame = await spriteFrame();
+    await activateLogo();
     await button('Pause').waitFor();
-    await page.waitForFunction(() => document.querySelector('score-transport input[type=range]').valueAsNumber > 0);
-    await button('Pause').click();
+    assert.notEqual(await spriteFrame(), idleFrame, 'the mark changes with playback');
+    await page.waitForFunction(() => document.querySelector('locus-stage').inputState.cursor >= 3);
+    await activateLogo();
     await button('Play').waitFor();
+    assert.equal(await spriteFrame(), idleFrame);
+    if (config.name === 'desktop') {
+      // A focused button should handle Space exactly once, even with the global shortcut.
+      await button('Play').press('Space');
+      await button('Pause').waitFor();
+      await page.keyboard.press('Enter');
+      await button('Play').waitFor();
+    }
     assert.deepEqual(errors, [], config.name + ' browser errors: ' + errors.join('\n'));
     assert.equal(modules.get('spectral.worker'), 200, 'spectral worker loaded');
     assert.equal(modules.get('four-returns.worklet'), 200, 'audio worklet loaded');
     server.off('request', observeModule);
     await page.close();
   }
+  // The same mark is the only retry affordance if the initial load fails.
+  const retry = await browser.newPage();
+  await retry.route('https://**/*', route => route.abort());
+  await retry.route('**/affine.wasm', route => route.fulfill({ status: 503 }), { times: 1 });
+  await retry.goto(origin);
+  await retry.getByRole('button', { name: 'Retry loading' }).click();
+  await retry.getByRole('button', { name: 'Play', exact: true }).waitFor();
+  assert.equal(await retry.locator('canvas:visible').count(), 1);
+  assert.equal(await retry.getByRole('button').count(), 1);
+  await retry.close();
+
   const scriptless = await browser.newPage({ javaScriptEnabled: false });
   await scriptless.route('https://**/*', route => route.abort());
   await scriptless.goto(origin);

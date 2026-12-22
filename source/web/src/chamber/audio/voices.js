@@ -20,7 +20,6 @@ export function createSynth(chamber) {
     ePitch = pitchBins(chamber.windowProfile.curveZeros);
   session.audio = null;
   session.playing = false;
-  session.chosen = false;
   session.voices = [];
   session.output = undefined;
   session.stopTimer = undefined;
@@ -47,7 +46,6 @@ export function createSynth(chamber) {
     session.voices.forEach((gain, i) => gain.setTargetAtTime(levels[i], now, 0.035));
   }
   function sound(on) {
-    session.chosen = true;
     if (!window.AudioContext && !window.webkitAudioContext) return;
     if (!session.audio) {
       session.audio = new (window.AudioContext || window.webkitAudioContext)();
@@ -70,7 +68,6 @@ export function createSynth(chamber) {
     if (on) {
       session.audio.resume().catch(() => {
         session.playing = false;
-        session.chosen = false;
       });
       tune();
     }

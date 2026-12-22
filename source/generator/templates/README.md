@@ -80,8 +80,8 @@ dark. The counts describe the text and the modeled keyboard movements.
 
 ## Semantic and security rules
 
-The skip link leads to `#main`. The chamber uses icon controls with accessible
-names. Each offline article has one h1 and Markdown section headings begin
+The skip link leads to `#main`. The chamber uses a logo button labeled Play
+or Pause for assistive technology. Each offline article has one h1 and Markdown section headings begin
 at h2. Keep the main and footer landmarks. Preserve the article and
 header elements, meaningful link text, the correspondence definition list,
 data elements, machine-readable timestamps and canonical URLs on article pages.
@@ -100,7 +100,7 @@ After template changes, run the full test suite and preview the homepage in each
 
 ## Identity and data signals
 
-The homepage uses the browser title “Zero Locus · GRWTSK” and a self-canonical URL.
+The homepage uses the browser title “Zero Locus” and a self-canonical URL.
 The description and shared previews describe the chamber. Its JSON-LD
 graph identifies the WebSite and WebPage.
 

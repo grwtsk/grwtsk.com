@@ -52,7 +52,7 @@ obligation: inspect actual public HTML after deployment using the
 
 [layout.browser.mjs](layout.browser.mjs) runs Chromium against the built
 distribution through the production server. Inspect the screenshots for
-viewport fit, visible controls and geometry. The JavaScript-disabled case
+viewport fit, a single centered logo button and the composite drawing. The JavaScript-disabled case
 should retain the original blank yellow page and centered logo. The
 [chamber guide](../src/README.md) describes the application behind the page.
 

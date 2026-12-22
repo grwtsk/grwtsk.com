@@ -1,7 +1,6 @@
 export const ticksForGap = (gap) => (gap === 1 ? 1 : 1 + gap / 2);
 
-// The scrubber selects a point by rank. Its waveform summarizes the
-// length of the prime gaps in each visible interval of ranks.
+// Rank and waveform remain available for inspecting the score without a timeline UI.
 export function scoreMap(points) {
   if (points.length < 2) throw new RangeError('Incomplete day score');
   const gaps = new Uint32Array(points.length - 1);

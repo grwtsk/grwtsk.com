@@ -50,10 +50,10 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 
 ## Play Zero Locus
 
-Press **Play** or the space bar to start the 24-hour score. Use the
-previous and next controls to step between primes, or drag the timeline
-to seek. Toggle the sound, individual layers, the palette or full screen
-with the icon controls. See the [keyboard guide](source/web/README.md#controls).
+Click or tap the logo centered below the drawing to play or pause the
+24-hour score. The logo reverses while playing. Drag the drawing to rotate
+it or use the arrow keys to step between primes.
+See the [keyboard guide](source/web/README.md#controls).
 
 The chamber runs in the browser. With JavaScript disabled, the original
 yellow page and footer logo remain. The daily traffic report is available

@@ -59,7 +59,6 @@ export function createControls(chamber) {
       chamber.crests.stepped = false;
       chamber.view.refresh();
     }
-    if (!chamber.synth.chosen && (k === 'cursor' || k === 'track' || k === 'top')) chamber.synth.sound(true);
     chamber.field.setPointerCapture(e.pointerId);
     [x, y] = point(e, bounds);
     session.drag = {

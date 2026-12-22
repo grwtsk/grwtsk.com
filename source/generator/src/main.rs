@@ -11,7 +11,7 @@ mod typing;
 const ORIGIN: &str = "https://grwtsk.com";
 const REPO: &str = "https://github.com/grwtsk/grwtsk.com/blob/main/source/data/articles";
 const SITE_TITLE: &str = "GRWTSK";
-const HOME_TITLE: &str = "Zero Locus · GRWTSK";
+const HOME_TITLE: &str = "Zero Locus";
 const DARK_SYLLABLES: &str = "A doc·tor tried to kill me. I bled so.";
 const LIGHT_SYLLABLES: &str = "A doc·tor tried to put out my light. How it poured from me.";
 const HOME_DESCRIPTION: &str = "Explore the closed points of Spec ℤ through a 24-hour audiovisual composition of prime gaps and zeros of the Riemann zeta function.";
