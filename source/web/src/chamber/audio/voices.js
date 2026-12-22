@@ -40,15 +40,28 @@ export function createSynth(chamber) {
     return levels;
   }
   function tune() {
-    if (chamber.time.running || !session.playing || !session.audio) return;
+    if (chamber.time.armed || !session.playing || !session.audio) return;
     const levels = chord(),
       now = session.audio.currentTime;
     session.voices.forEach((gain, i) => gain.setTargetAtTime(levels[i], now, 0.035));
+  }
+  // This gate follows the compressor and every dry and reflected voice.
+  // Mute, permission loss and a missing observation must reach exact zero.
+  function allowOutput(open) {
+    if (!session.gate) return;
+    const now = session.audio.currentTime;
+    const gain = session.gate.gain;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(0, now);
+    if (open && chamber.time.running && !chamber.time.muted && chamber.equalizer.frame)
+      gain.linearRampToValueAtTime(1, now + 0.012);
   }
   function sound(on) {
     if (!window.AudioContext && !window.webkitAudioContext) return;
     if (!session.audio) {
       session.audio = new (window.AudioContext || window.webkitAudioContext)();
+      session.gate = session.audio.createGain();
+      session.gate.gain.value = 0;
       session.output = session.audio.createGain();
       session.output.gain.value = 0;
       chamber.spatial.createSpace();
@@ -65,6 +78,7 @@ export function createSynth(chamber) {
     }
     clearTimeout(session.stopTimer);
     session.playing = on;
+    allowOutput(false);
     if (on) {
       session.audio.resume().catch(() => {
         session.playing = false;
@@ -72,7 +86,7 @@ export function createSynth(chamber) {
       tune();
     }
     session.output.gain.setTargetAtTime(
-      on && !chamber.time.muted ? 0.085 : 0,
+      on ? 0.085 : 0,
       session.audio.currentTime,
       0.025,
     );
@@ -85,6 +99,7 @@ export function createSynth(chamber) {
     notes,
     zPitch,
     ePitch,
+    allowOutput,
     sound,
     tune,
   });

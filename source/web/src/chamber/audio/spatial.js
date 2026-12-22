@@ -51,8 +51,9 @@ export function createSpatial(chamber) {
       .connect(trim)
       .connect(limiter)
       .connect(finalMix)
+      .connect(chamber.synth.gate)
       .connect(chamber.synth.audio.destination);
-    chamber.adaptation.monitor(finalMix);
+    chamber.adaptation.monitor(chamber.synth.gate);
   }
   function followCamera() {
     if (!session.space || !chamber.synth.playing) return;
@@ -86,33 +87,59 @@ export function createSpatial(chamber) {
       const b = pitch[k],
         g = chamber.windowProfile.Z[k],
         w = chamber.equalizer.weights[k] ** 2;
-      const pair = bins.get(b) || [0, 0];
-      pair[0] += w * g;
-      pair[1] += w;
-      bins.set(b, pair);
+      const bin = bins.get(b) ?? { moment: 0, total: 0, mass: 0, points: [] };
+      bin.moment += w * g;
+      bin.total += w;
+      bins.set(b, bin);
     }
-    // Resolve the dominant zero in each packed source word. Its exact
-    // ordinate steers both the drawn parallel and its spatial sound source.
+    // Keep the original parallel as the reference for each packed word.
     if (!chamber.windowProfile.elliptic) {
-      for (const [band, pair] of bins) {
+      for (const [band, bin] of bins) {
         const rank = chamber.affine.rank(band);
         if (!rank) continue;
         const g = chamber.ordinates[rank - 1];
-        if (chamber.windowProfile.widthAt(g) > 0) pair[0] = chamber.time.blend(pair[0], g * pair[1], 0.25);
+        if (chamber.windowProfile.widthAt(g) > 0)
+          bin.moment = chamber.time.blend(bin.moment, g * bin.total, 0.25);
       }
+    }
+    // A frequency can support several zeros, and several zeros can share
+    // a voice. Keep every point for drawing. Sum in Cartesian space so a
+    // cluster straddling the seam never moves its panner to the opposite side.
+    for (const mode of chamber.equalizer.frame?.points ?? []) {
+      const bin = bins.get(mode.pitch);
+      if (!bin || !(mode.power > 0)) continue;
+      const angle = 0.12 + (chamber.windowProfile.tau - 0.24) * mode.frequency;
+      const y = yOf(mode.height);
+      const at = radius => chamber.ink.polar(angle, radius, y).add(axis);
+      const point = at(0.405 + 0.19 * mode.precision);
+      bin.points.push({ angle, point, strength: mode.strength });
+      bin.source ??= new chamber.ink.V();
+      bin.source.addScaledVector(point, mode.power);
+      bin.mass += mode.power;
+      if (!bin.peak || mode.power > bin.peak.power) {
+        const r = 0.4 * chamber.windowProfile.widthAt(mode.height);
+        bin.peak = {
+          power: mode.power, angle, point,
+          wall: at(chamber.skin.radius(angle, r, y)),
+          limit: at(0.405 + 0.19 * mode.resolution),
+        };
+      }
+    }
+    for (const bin of bins.values()) {
+      if (bin.source) bin.source.divideScalar(bin.mass);
     }
     if (!session.space || !chamber.synth.playing) return bins;
     const now = chamber.synth.audio.currentTime;
     session.space.bands.forEach((p, i) => {
-      const pair = bins.get(i);
+      const bin = bins.get(i);
       // If a pitch is still fading after its band exits, let it leave
       // through the appropriate endpoint of the lathe.
-      const g = pair
-        ? pair[0] / pair[1]
+      const g = bin
+        ? bin.moment / bin.total
         : pitch.indexOf(i) < (chamber.windowProfile.active[0] ?? 0)
           ? chamber.windowProfile.shape.low
           : chamber.windowProfile.shape.high;
-      const point = surfacePoint(i, axis, 0.4 * chamber.windowProfile.widthAt(g), yOf(g));
+      const point = bin?.source ?? surfacePoint(i, axis, 0.4 * chamber.windowProfile.widthAt(g), yOf(g));
       vectorParams(p, 'position', point, now, p.placed ? 'follow' : 'place');
       p.placed = true;
     });

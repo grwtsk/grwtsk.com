@@ -181,16 +181,16 @@ tab changes wall-clock duration.
 ## Microphone input
 
 [Microphone analysis](chamber/audio/microphone.js) starts on Play using
-the browser permission prompt. Use localhost or HTTPS. The score starts
-without waiting for a response. The microphone source feeds only an
-analyser. Pause, mute, tab hiding and disposal stop its tracks, including
-any stream granted after the original request was cancelled.
+the browser permission prompt. Use localhost or HTTPS. Play starts the
+analyser with the output closed. The microphone feeds only the analyser.
+Pause, mute, tab hiding and disposal stop its tracks, including any
+stream granted after the original request was cancelled.
 
 The chamber requests a single audio track on a visible, top-level page
 after a user gesture. It requires echo cancellation off and requests that
 the browser also disable noise suppression and automatic gain control. If
 the browser cannot confirm echo cancellation is off, the chamber stops
-the stream and continues playback without live input. Music reaches the
+the stream and stays silent. Music reaches the
 microphone acoustically. The player has no direct access to system audio.
 Hardware and OS microphone processing can still affect the sound.
 
@@ -199,6 +199,13 @@ samples at higher rates. It measures individual bins and also sums linear
 power over the intervals bounded by 70, 250, 750, 2,200 and 8,000 Hz. The
 logarithmic level spans −92 to −12 dB. A 60 ms envelope and a 240 ms
 baseline estimate the trend. Each bin also keeps a one-second average.
+
+Every 20 ms or more, the analyser predicts the normalized level in each
+frequency bin 120 ms ahead. It compares that prediction once with the
+fast envelope interpolated at the due time. Accuracy is one minus the
+mean absolute error with a 0.5 second exponential time constant. Empty
+endpoints do not earn accuracy. Scores expire after a second without a
+comparison. Gaps over 160 ms discard pending comparisons and scores.
 
 ### Equalization by zero
 
@@ -210,6 +217,16 @@ strongest such contribution and interpolates between FFT bins when the
 zeros are closer than the FFT resolution. It mixes 60% local detail with
 40% support from the surrounding frequency band.
 
+Each active point keeps its measured frequency, zero ordinate and
+precision together. Angle follows the strongest live bin on a log scale.
+Height follows the ordinate. The aperture width in cells is
+`Δx = 2πx/H`, so a finer aperture gives a larger radial limit
+`resolution = 1/(1 + Δx)`. The point covers a fraction of the available
+radial distance given by its frequency's accuracy, initially one half
+until the first comparison. For the strongest point in each pitch the
+dashed segment shows the remaining distance to the limit. The spatial
+voice follows the power-weighted center of that pitch's points in 3D.
+
 Each occurrence keeps its original rank as the aperture changes. Its
 state includes the 120 ms prediction `p` and a smoothed history `m` of
 observed levels with a 1.2 second time constant. The bin average starts
@@ -219,7 +236,9 @@ forecast confidence and input level. It is zero before a motif recurs.
 The gain rule is
 
 ```text
-gain = 2 ^ (1.6 × tanh(3 × (p − mean(p)) + 1.5 × (p − m) + a))
+precision = resolution × (accuracy ?? 0.5)
+contrast = 3 × (p − mean(p)) + 1.5 × (p − m) + a
+gain = 2 ^ (1.6 × tanh(contrast × (0.5 + precision)))
 ```
 
 This is a finite signed-height model of the Hilbert–Pólya operator.
@@ -240,8 +259,12 @@ into a learned modal forecast. Already scheduled predictions stay fixed.
 The detector, aperture choices and order of primes stay independent of
 the microphone.
 
-Silence restores the unfiltered coefficients. Stopping capture clears
-the per-rank history. Audio and microphone spectra stay out of the archive
+Playback requires a live measured bin with a positive forecast, positive
+precision and nonzero weight on a sampled zero. With no such point, the
+final gain after the limiter closes, including room reflections. The
+transport cancels queued notes, holds its position and continues listening.
+Memory alone cannot start it. Stopping capture clears the per-rank history.
+Audio and microphone spectra stay out of the archive
 and network. The existing browser memory can learn from the resulting
 music and geometry.
 

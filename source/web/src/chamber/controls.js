@@ -215,7 +215,7 @@ export function createControls(chamber) {
     releasePointer();
     const moved = session.drag?.k === 'cursor' || session.drag?.k === 'track';
     session.drag = null;
-    if (moved && !chamber.time.running) reveal();
+    if (moved && !chamber.time.armed) reveal();
     chamber.view.paint();
     chamber.field.style.cursor = 'grab';
   };
@@ -296,14 +296,10 @@ export function createControls(chamber) {
     if (k === 'm') {
       if (!e.repeat) {
         chamber.time.muted = !chamber.time.muted;
-        if (chamber.time.muted) chamber.microphone.stop();
-        else if (chamber.time.running) void chamber.microphone.start();
-        if (chamber.synth.output)
-          chamber.synth.output.gain.setTargetAtTime(
-            !chamber.time.muted && chamber.synth.playing ? 0.085 : 0,
-            chamber.synth.audio.currentTime,
-            0.018,
-          );
+        if (chamber.time.muted) {
+          chamber.transport.hold();
+          chamber.microphone.stop();
+        } else if (chamber.time.armed) void chamber.microphone.start();
         chamber.view.paint();
       }
       return;
@@ -461,7 +457,7 @@ export function createControls(chamber) {
   };
   function seek(x) {
     if (!Number.isFinite(x)) return;
-    const resume = chamber.time.running;
+    const resume = chamber.time.armed;
     if (chamber.time.leg) chamber.transport.pause(true);
     if (chamber.windowProfile.elliptic) {
       chamber.score.eShape = chamber.windowProfile.shape;
@@ -497,7 +493,7 @@ export function createControls(chamber) {
   const observer = new ResizeObserver(chamber.view.paint);
   observer.observe(chamber.field);
   function silence() {
-    if (chamber.time.running) chamber.transport.pause();
+    if (chamber.time.armed) chamber.transport.pause();
     else if (chamber.synth.playing) chamber.synth.sound(false);
   }
   document.addEventListener(
@@ -514,7 +510,7 @@ export function createControls(chamber) {
   });
   function destroy() {
     observer.disconnect();
-    if (chamber.time.running) chamber.transport.pause(true);
+    if (chamber.time.armed) chamber.transport.pause(true);
     chamber.view.cancelPaint();
     clearTimeout(chamber.synth.stopTimer);
     chamber.partials.spectralWorker?.terminate();

@@ -22,9 +22,9 @@ rather than raw escape spellings.
 | [Dependency space](dependency-space.test.mjs) | Verify zero loci and principal opens, dependency closure, readiness and cycles |
 | [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and live controls during a resize |
 | [Recovery](recovery.test.mjs) | Check pending echoes, archive migration and shared timing over twelve gaps |
-| [Microphone](microphone.test.mjs) | Check band selection, attack and release, silence, live phrase changes, stable queued forecasts and late permission grants |
+| [Microphone](microphone.test.mjs) | Check live bin selection, 120 ms forecast accuracy, jitter, expiration, silence, live phrase changes and late grants |
 | [Private preview](secure.test.mjs) | Verify TLS identity, untrusted-client failure, loopback binding, origin checks, local-only CSP, read-only routes and absence of analytics |
-| [Zero equalizer](zero-equalizer.test.mjs) | Check the signed diagonal, inverse, same-pitch separation, sparse knots, rank memory and unchanged detector inputs |
+| [Zero equalizer](zero-equalizer.test.mjs) | Check the signed diagonal, inverse, rank memory, empty predictions, both precision inputs and agreement between drawn points and spatial voices |
 | [Ambient music](ambient-music.test.mjs) | Check the pitch projection, weighted mix, articulation, silent fallback and unchanged tick duration |
 | [Chamber](chamber.test.mjs) | Run a 12-second four-return feedback test with moving delay paths, then check decay |
 | [Spectrum](spectrum.test.mjs) | Check both aperture policies, manual knot multiplicity and sign, direct and cached crossings, word and control round trips, loading readiness and the day schedule |
@@ -57,9 +57,10 @@ obligation: inspect actual public HTML after deployment using the
 [layout.browser.mjs](layout.browser.mjs) runs Chromium against the built
 distribution through the production server. Inspect the screenshots for
 viewport fit, a single centered logo button and the composite drawing.
-The browser tests change a quiet oscillator from 150 Hz to 3,500 Hz
-during playback, then verify the return to silence. They simulate denial
-and a late permission grant and check that Pause and M stop the tracks
+The browser tests measure the final speaker mix and cursor while permission
+is pending or denied, before the first tone and after it stops. They change
+a quiet oscillator from 150 Hz to 3,500 Hz, verify the automatic return
+from silence on the same stream and check that Pause and M stop capture
 without using a physical device. The JavaScript-disabled case should retain the original
 blank yellow page and centered logo. The
 [chamber guide](../src/README.md) describes the application behind the page.

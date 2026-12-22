@@ -22,6 +22,25 @@ const close = () => new Promise(resolve => server.close(resolve));
 // No physical device, browser permission prompt or loopback to the speakers.
 function fakeMicrophone(mode) {
   const mic = window.testMic = { requests: [], tracks: [] };
+  // Tap the speaker mix in parallel. The synthetic mic feeds a MediaStream,
+  // so its own oscillator cannot satisfy the output check.
+  const connect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (target, ...args) {
+    if (target === this.context.destination) {
+      const meter = this.context.createAnalyser();
+      meter.fftSize = 4096;
+      const samples = new Float32Array(meter.fftSize);
+      connect.call(this, meter);
+      mic.outputPeak = () => {
+        if (meter.context.state !== 'running') return 0;
+        meter.getFloatTimeDomainData(samples);
+        let peak = 0;
+        for (const value of samples) peak = Math.max(peak, Math.abs(value));
+        return peak;
+      };
+    }
+    return connect.call(this, target, ...args);
+  };
   navigator.mediaDevices.getUserMedia = async constraints => {
     mic.requests.push(Boolean(constraints.audio) && !constraints.video);
     mic.constraints = constraints.audio;
@@ -31,7 +50,7 @@ function fakeMicrophone(mode) {
     const gain = audio.createGain();
     const destination = audio.createMediaStreamDestination();
     tone.frequency.value = 150;
-    gain.gain.value = 0.001;
+    gain.gain.value = 0;
     tone.connect(gain).connect(destination);
     mic.tone = tone;
     mic.gain = gain;
@@ -45,11 +64,40 @@ function fakeMicrophone(mode) {
   };
 }
 
+async function checkSilence(page, expectedCursor) {
+  // Allow the release to finish, then check more than a single silent frame.
+  await page.waitForFunction(() =>
+    document.querySelector('locus-stage').engine.ambient === null && window.testMic.outputPeak() < 1e-6,
+    undefined, { timeout: 4000 });
+  const { start, finish, peak } = await page.evaluate(async () => {
+    const stage = document.querySelector('locus-stage');
+    const start = stage.inputState.cursor;
+    const until = performance.now() + 400;
+    let peak = 0;
+    do {
+      await new Promise(requestAnimationFrame);
+      peak = Math.max(peak, window.testMic.outputPeak());
+    } while (performance.now() < until);
+    return { start, finish: stage.inputState.cursor, peak };
+  });
+  if (expectedCursor !== undefined) assert.equal(start, expectedCursor, 'waiting did not advance the score');
+  assert.equal(finish, start, 'the cursor holds without a prediction');
+  assert.ok(peak < 1e-6, 'no speaker output without a prediction');
+  return start;
+}
+
 async function checkAmbientResponse(page) {
   const capture = await page.evaluate(() => window.testMic.constraints);
   assert.equal(capture.noiseSuppression, false);
   assert.equal(capture.autoGainControl, false);
   assert.deepEqual(capture.echoCancellation, { exact: false });
+
+  async function startTone(cursor) {
+    await page.evaluate(() => { window.testMic.gain.gain.value = 0.001; });
+    await page.waitForFunction(from =>
+      document.querySelector('locus-stage').inputState.cursor > from && window.testMic.outputPeak() > 1e-5,
+      cursor, { timeout: 5000 });
+  }
 
   // Same stream and level throughout. Only the frequency changes.
   async function waitForBand(index) {
@@ -61,6 +109,8 @@ async function checkAmbientResponse(page) {
     }, index, { timeout: 4000 });
     return state.jsonValue();
   }
+  await startTone(2);
+  await page.waitForFunction(() => document.querySelector('locus-stage').inputState.cursor >= 3);
   const hum = await waitForBand(0);
   await page.evaluate(() => { window.testMic.tone.frequency.value = 3500; });
   const high = await waitForBand(3);
@@ -69,10 +119,11 @@ async function checkAmbientResponse(page) {
   assert.equal(await page.locator('.footer-logo:visible').count(), 1);
 
   await page.evaluate(() => { window.testMic.gain.gain.value = 0; });
-  await page.waitForFunction(() => document.querySelector('locus-stage').engine.ambient === null,
-    undefined, { timeout: 4000 });
+  const held = await checkSilence(page);
   assert.ok(await page.getByRole('button', { name: 'Pause', exact: true }).isVisible(),
-    'the score keeps playing through the return to silence');
+    'listening remains active while the score waits');
+  await startTone(held);
+  await waitForBand(3);
   assert.deepEqual(await page.evaluate(() => window.testMic.tracks.map(t => t.readyState)), ['live']);
 }
 
@@ -240,7 +291,7 @@ try {
     await activateLogo();
     await button('Pause').waitFor();
     assert.notEqual(await spriteFrame(), idleFrame, 'the mark changes with playback');
-    await page.waitForFunction(() => document.querySelector('locus-stage').inputState.cursor >= 3);
+    await checkSilence(page, 2);
     assert.deepEqual(await requests(), [true], 'request only audio once on play');
     assert.deepEqual(await tracks(), mic === 'deny' ? [] : ['live']);
     assert.equal(await page.getByRole('button').count(), 1, 'no additional microphone control');
@@ -254,6 +305,7 @@ try {
       await page.waitForFunction(() => window.testMic.tracks[0].readyState === 'ended');
     }
     assert.deepEqual(await tracks(), mic === 'deny' ? [] : ['ended']);
+    await checkSilence(page);
     if (name === 'desktop') {
       // A focused button should handle Space exactly once, even with the global shortcut.
       await button('Play').press('Space');
@@ -270,8 +322,10 @@ try {
     }
     await page.evaluate(() => window.testMic.audio?.close());
     assert.deepEqual(errors, [], name + ' browser errors: ' + errors.join('\n'));
-    assert.equal(modules.get('spectral.worker'), 200, 'spectral worker loaded');
-    assert.equal(modules.get('four-returns.worklet'), 200, 'audio worklet loaded');
+    if (mic === 'allow') {
+      assert.equal(modules.get('spectral.worker'), 200, 'spectral worker loaded');
+      assert.equal(modules.get('four-returns.worklet'), 200, 'audio worklet loaded');
+    }
     server.off('request', observeModule);
     await page.close();
   }

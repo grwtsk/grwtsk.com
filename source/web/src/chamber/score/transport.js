@@ -29,6 +29,7 @@ export function createTransport(chamber) {
       B: chamber.partials.levelsAt(y, b),
       gap,
       ticks,
+      answers: [],
       turn,
       rotation: 0.045 + 0.026 * ticks,
     };
@@ -154,8 +155,8 @@ export function createTransport(chamber) {
     }
     chamber.time.strikes = [];
   }
-  function position(t) {
-    const { x, y, a, b, from, dest, A, B } = chamber.time.leg;
+  function selectWindow(t) {
+    const { x, y, a, b, from, dest } = chamber.time.leg;
     const f = morphAt(t),
       u = f;
     chamber.crests.cursor = chamber.time.blend(x, y, u);
@@ -180,6 +181,11 @@ export function createTransport(chamber) {
       chamber.windowProfile.spectrum();
       chamber.score.lastWave = key;
     }
+    return f;
+  }
+  function position(t) {
+    const { A, B } = chamber.time.leg;
+    const f = selectWindow(t);
     chamber.time.motion.turn =
       chamber.time.leg.turn + chamber.time.leg.rotation * (0.28 * t + 0.72 * chamber.time.ease(t));
     chamber.time.motion.pulse = amplitude(t, chamber.time.leg) * chamber.interplay.layers[3].gain;
@@ -207,7 +213,8 @@ export function createTransport(chamber) {
   // Schedule ahead so audio timing does not depend on the display frame rate.
   function fillQueue() {
     if (!chamber.time.running) return;
-    chamber.microphone.sample();
+    // The audio clock can continue while display frames are throttled.
+    if (!chamber.equalizer.ready()) return hold();
     let last = chamber.time.queue.at(-1);
     while (last && last.end < chamber.time.clock() + 0.36 && chamber.time.queue.length < 8) {
       const next = nextLeg(last.y, last.dest, last.turn + last.rotation);
@@ -217,8 +224,40 @@ export function createTransport(chamber) {
       last = next;
     }
   }
-  function advance() {
+  // Leave the analyser alive while the score is held. Discard look-ahead
+  // reservations and automation, never complete a gap that was not heard.
+  function hold() {
     if (!chamber.time.running) return;
+    chamber.synth.allowOutput(false);
+    chamber.equalizer.invalidate();
+    chamber.time.running = false;
+    chamber.foresight.reset();
+    chamber.echoes.rewind(false);
+    chamber.time.queue = [];
+    chamber.spatial.resetRoutes();
+    hush();
+    chamber.view.paint();
+  }
+  function begin() {
+    chamber.time.running = true;
+    const now = chamber.time.clock();
+    for (const g of chamber.synth.voices) {
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(0, now);
+    }
+    schedule(chamber.time.leg, now + 0.025, chamber.time.leg.elapsed || 0);
+    chamber.time.queue = [chamber.time.leg];
+    chamber.synth.allowOutput(true);
+    fillQueue();
+  }
+  function advance() {
+    if (!chamber.time.armed) return;
+    chamber.time.frame = requestAnimationFrame(advance);
+    if (!chamber.equalizer.ready()) return hold();
+    if (!chamber.time.running) {
+      begin();
+      if (!chamber.time.running) return;
+    }
     const now = chamber.time.clock();
     while (chamber.time.queue.length > 1 && chamber.time.queue[1].begin <= now)
       chamber.echoes.complete(chamber.time.queue.shift());
@@ -241,10 +280,12 @@ export function createTransport(chamber) {
     chamber.time.leg.elapsed = t;
     position(t);
     chamber.partials.present();
+    chamber.equalizer.step();
+    if (!chamber.equalizer.frame) return hold();
     chamber.view.draw();
-    chamber.time.frame = requestAnimationFrame(advance);
   }
   function pause(clear = false) {
+    chamber.time.armed = false;
     chamber.microphone.stop();
     chamber.foresight.reset();
     chamber.time.running = false;
@@ -271,7 +312,7 @@ export function createTransport(chamber) {
     chamber.view.paint();
   }
   function toggle() {
-    if (chamber.time.running) {
+    if (chamber.time.armed) {
       pause();
       return;
     }
@@ -306,26 +347,22 @@ export function createTransport(chamber) {
       chamber.time.leg = nextLeg(x, chamber.windowProfile.start);
       if (!chamber.time.leg) return;
     }
-    chamber.time.running = true;
+    chamber.time.armed = true;
+    selectWindow(chamber.time.leg.elapsed || 0);
+    chamber.partials.present();
     chamber.partials.openSpectralWorker();
     chamber.partials.prefetch();
     chamber.synth.sound(true);
-    if (chamber.synth.audio)
-      for (const g of chamber.synth.voices) {
-        g.cancelScheduledValues(chamber.synth.audio.currentTime);
-        g.setValueAtTime(0, chamber.synth.audio.currentTime);
-      }
-    schedule(chamber.time.leg, chamber.time.clock() + 0.05, chamber.time.leg.elapsed || 0);
-    chamber.time.queue = [chamber.time.leg];
-    fillQueue();
+    chamber.view.paint();
     chamber.time.timer = setInterval(fillQueue, 45);
-    // Start inside the play gesture without blocking the score on permission.
+    // Permission and the first live prediction both precede scheduling.
     void chamber.microphone.start();
     chamber.time.frame = requestAnimationFrame(advance);
   }
   return {
     amplitude,
     morphAt,
+    hold,
     pause,
     toggle,
   };

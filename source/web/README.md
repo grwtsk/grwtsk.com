@@ -8,17 +8,21 @@ into `dist/spectrum/`. The Node server serves this distribution along with
 ## Controls
 
 Click or tap the logo at the bottom center to play or pause. Its two
-frames distinguish playing from paused. If the score fails to load,
+frames distinguish listening from paused. If the score fails to load,
 activate the logo to retry. The drawing responds to dragging and scrolling.
 At the initial tempo the complete score lasts 24 hours.
 
-On Play, the browser may ask for microphone access. Allow it to let nearby
-sounds reshape the wave and the music. Try a low hum, hold it, then
-whistle a higher note. Different zeros come forward as the frequency
-changes. The initial accent settles as the chamber learns the room.
+On Play, the browser may ask for microphone access. The score stays
+silent while permission is pending or denied. With access, it waits for
+a live prediction, holds its position whenever the prediction disappears
+and resumes automatically when one returns.
+
+Try a low hum, hold it, then whistle a higher note. Each point turns
+with the measured frequency and sits at the height of its zero. Its
+distance from the axis reflects both the aperture resolution and how
+accurately the chamber predicted the level at that frequency.
 The microphone can hear the speakers, including the chamber's own sound.
 Start at low volume. Headphones help isolate the room from the player.
-Decline microphone permission to hear the score without live input.
 
 The chamber analyzes sound in the browser. It does not record, upload or
 play back the microphone signal. Pause, mute with M, hide the tab or leave
@@ -290,7 +294,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://grwtsk.com/unpublished-page/
 | Cargo or npm dependency mismatch | Installed versions and checked-in lockfiles; do not regenerate locks casually |
 | Local preview shows old content | Stop dev, regenerate with run dev, verify the correct local port |
 | Only the yellow page and logo appear | Check JavaScript, the deployed module URL and browser console |
-| Playback fails | Check sound controls, the HTTPS or localhost origin, and network requests for the audio worklet and `/spectrum/` files |
+| No sound | Allow the microphone, check that M is unmuted and try a sustained sound. Check the HTTPS or localhost origin, echo cancellation settings and requests for the audio worklet and `/spectrum/` files |
 | Vite missing HTML entry | Check .generated and the generator error; build before preview |
 | Public page shows old content | Compare host source commit and actual served HTML, then request a fresh build of the intended source |
 | Traffic is unavailable or shows an older date | Check the snapshot on `main`, the Mac agent’s last run and its Railway and GitHub logins, then compare the public `/traffic.json` response |

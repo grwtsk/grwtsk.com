@@ -1,5 +1,7 @@
 export function createTime(chamber) {
   const session = {};
+  // Play arms the microphone. Only a supported prediction runs the score.
+  session.armed = false;
   session.running = false;
   session.muted = false;
   session.leg = null;

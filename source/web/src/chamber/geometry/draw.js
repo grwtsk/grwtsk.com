@@ -34,7 +34,7 @@ export function createView(chamber) {
     if (chamber.lifetime.aborted) return;
     chamber.onFrame({
       dark: pen.dark,
-      running: clock.running,
+      running: clock.armed,
       muted: clock.muted,
       orbit: pen.orbit,
       graph: pen.graph,
@@ -46,7 +46,7 @@ export function createView(chamber) {
       anchor: clock.leg?.x ?? crests.cursor,
       phase: clock.leg?.elapsed ?? 0,
     });
-    if (chamber.synth.playing && !clock.running && !pen.svg) paint();
+    if (chamber.synth.playing && !clock.armed && !pen.svg) paint();
     if (pen.guide.pending) {
       pen.guide = chamber.resolutionStudy.resolution(performance.now() + 5);
       if (pen.guide.pending) paint();
@@ -94,7 +94,6 @@ export function createView(chamber) {
     const at = (r, y) => pen.polar(azimuth + pen.pi / 2, r, y).add(axis);
     const ceiling = profile.elliptic ? 330 : profile.H;
     // Magnify the active interval affinely, keeping the cubic exact.
-    chamber.equalizer.step();
     chamber.anticipation.step();
     chamber.adaptation.step();
     chamber.beats.step();
@@ -335,8 +334,8 @@ export function createView(chamber) {
       : null;
     chamber.frameBody.listen();
     pressure.field3D.advance(meshRows, axis, tip3, drum3, response3);
+    const bins = chamber.spatial.followSurface(axis, yOf);
     if (pressure.inspectWaves) {
-      chamber.spatial.followSurface(axis, yOf);
       pen.ctx.globalAlpha = 1;
       pen.ctx.fillStyle = pen.bg;
       pen.ctx.fillRect(0, 0, pen.W, pen.D);
@@ -368,9 +367,26 @@ export function createView(chamber) {
       chamber.cutaway.pressureDrawing(curve, axis, azimuth);
       chamber.beats.render(curve, axis, true);
       chamber.anticipation.draw(curve, axis, true);
-      if (chamber.synth.playing && !clock.running && !pen.svg) paint();
+      if (chamber.synth.playing && !clock.armed && !pen.svg) paint();
       return;
     }
+    // Place measured frequencies in the same world coordinates as the
+    // panners. Draw the far side first so the chamber occludes it.
+    function predictions(front) {
+      const visible = angle => (Math.cos(angle - azimuth) >= 0) === front;
+      for (const [pitch, { points, peak }] of bins) {
+        if (!peak) continue;
+        temporal.tinted(temporal.bandTime(pitch), () => {
+          if (visible(peak.angle)) {
+            pen.path([peak.wall, peak.point], 0.9, 0.72);
+            pen.path([peak.point, peak.limit], 0.6, 0.45, false, true);
+          }
+          for (const { angle, point, strength } of points)
+            if (visible(angle)) pen.dot(point, 0.55 + 1.25 * strength);
+        });
+      }
+    }
+    predictions(false);
     if (chamber.acoustics.room && pressure.field3D.steps) {
       chamber.cutaway.pressureDrawing(curve, axis, azimuth);
     } else {
@@ -400,10 +416,10 @@ export function createView(chamber) {
       }
       lathe.dispose();
     }
+    predictions(true);
     // Trace the audible pitch bands along the lathe parallels.
-    const bins = chamber.spatial.followSurface(axis, yOf);
     if (clock.leg && clock.motion.bands) {
-      for (const [b, [moment, total]] of bins) {
+      for (const [b, { moment, total, source }] of bins) {
         const power = clock.motion.bands[b] * chamber.interplay.weights[b],
           lead = b === clock.motion.lead ? clock.motion.pulse : 0;
         if (power < 0.12 && !lead) continue;
@@ -419,9 +435,8 @@ export function createView(chamber) {
             .add(axis),
         );
         temporal.tinted(temporal.bandTime(b), () => pen.path(arc, 0.42 + power * 1.3 + lead * 1.4, 0.86));
-        const source = chamber.spatial.surfacePoint(b, axis, r, yOf(g));
-        if (Math.cos(b * pen.pi * (3 - Math.sqrt(5)) - azimuth) > 0)
-          pen.dot(source, 1.4 + power * 2.1, false);
+        const center = source ?? chamber.spatial.surfacePoint(b, axis, r, yOf(g));
+        if (depth(center) > depth(axis)) pen.dot(center, 1.4 + power * 2.1, false);
         if (lead) temporal.tinted(-temporal.epoch(), () => pen.dot(arc[34], 2.3 + lead * 3, false));
       }
     }
