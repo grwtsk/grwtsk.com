@@ -1,3 +1,4 @@
+import { archiveByteLimit } from './memory/archive.js';
 import { userBands } from '../domain/affine.js';
 export function createControls(chamber) {
   const inputs = chamber.affine;
@@ -455,7 +456,7 @@ export function createControls(chamber) {
   chamber.field.ondrop = async (e) => {
     e.preventDefault();
     const file = e.dataTransfer.files[0];
-    if (file && file.size < 100000) chamber.echoes.open(await file.text());
+    if (file && file.size <= archiveByteLimit) chamber.echoes.open(await file.text());
   };
   function seek(x) {
     if (!Number.isFinite(x)) return;

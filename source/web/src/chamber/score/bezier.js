@@ -2,12 +2,8 @@ import { checkpoints, curveZeros } from './apertures.js';
 
 export function createWindowProfile(chamber) {
   const session = {};
-  const zetaZeros = new Float64Array(640);
+  const zetaZeros = new Float64Array();
   const fullHeight = checkpoints[0][0];
-  function sampleKnots(count) {
-    for (let i = 0; i < 640; i++) zetaZeros[i] = chamber.ordinates[Math.floor(((count - 1) * i) / 639)];
-  }
-  sampleKnots(6000000);
   session.radial = true;
   session.elliptic = false;
   session.Z = zetaZeros;
@@ -114,29 +110,32 @@ export function createWindowProfile(chamber) {
   function spectrum() {
     const { high, low, r1, r2, h1, h2 } = session.shape;
     session.spectralArea = (high - low) * 0.15 * (r1 * (1 + h2) + r2 * (2 - h1));
-    if (!session.elliptic) {
-      let a = 0,
-        b = chamber.score.budget;
-      while (a < b) {
-        const mid = (a + b) >> 1;
-        if (chamber.ordinates[mid] < high) a = mid + 1;
-        else b = mid;
-      }
-      session.prefixCount = a;
-      sampleKnots(Math.max(1, a));
-      session.active.length = 0;
-      let bin = 0;
-      for (let i = 0; i < session.Z.length; i++) {
-        const v =
-          (48 * Math.log(session.Z[i] / chamber.ordinates[0])) /
-          Math.log(chamber.ordinates.at(-1) / chamber.ordinates[0]);
-        while (bin < 20 && v > (chamber.synth.notes[bin] + chamber.synth.notes[bin + 1]) * 0.5) bin++;
-        chamber.synth.zPitch[i] = bin;
-        session.weights[i] = widthAt(session.Z[i]);
-        if (session.weights[i] > 0) session.active.push(i);
-      }
+    const handles = chamber.inputs.bindShape(chamber.score.automatic ? null : session.shape);
+    if (session.elliptic) {
+      session.frame = null;
+      populate(session.eBank);
+      return;
     }
-    if (session.elliptic) populate(session.eBank);
+
+    // The same Rust selection drives the sample ticks, wave, pitch energy
+    // and recoverable rank in each occupied band. Never repeat a knot.
+    const frame = chamber.affine.sample(chamber.crests.cursor, handles ?? session.shape);
+    session.frame = frame;
+    const size = frame.samples.length / 4;
+    if (zBank.zeros.length !== size) {
+      zBank.zeros = new Float64Array(size);
+      zBank.weights = new Float64Array(size);
+      chamber.synth.zPitch = new Uint8Array(size);
+    }
+    session.Z = session.zetaZeros = zBank.zeros;
+    session.weights = zBank.weights;
+    session.active.length = 0;
+    for (let i = 0; i < size; i++) {
+      session.Z[i] = frame.samples[4 * i + 1];
+      session.weights[i] = frame.samples[4 * i + 2];
+      chamber.synth.zPitch[i] = frame.samples[4 * i + 3];
+      if (session.weights[i] > 0) session.active.push(i);
+    }
   }
   return Object.assign(session, {
     u0,

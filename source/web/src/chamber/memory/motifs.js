@@ -9,7 +9,9 @@ export function createEchoes(chamber) {
     rest = 0;
   function open(raw) {
     if (raw !== undefined && (bank.length || chamber.time.running || chamber.time.leg)) return;
-    serial = chamber.archive.read(raw, bank);
+    const restored = chamber.archive.read(raw, bank);
+    if (restored == null) return;
+    serial = restored;
     if (raw !== undefined && serial) {
       chamber.archive.save(bank, serial);
       chamber.view.paint();
@@ -65,6 +67,30 @@ export function createEchoes(chamber) {
   }
   // Memory is measured in completed prime gaps. Silence suspends the clock.
   let joining = null;
+  // At most one variation can be outstanding. Record the uncompleted
+  // suffix, including notes reserved by look-ahead. Reservations belong to
+  // this audio clock only and are released on import.
+  function save() {
+    const first = pending[0];
+    return {
+      rest,
+      recent,
+      joining: joining && { at: joining.at, from: joining.from.id, to: joining.to.id },
+      pending: first ? { id: first.m.id, first: first.j, variation: first.m.current } : null,
+    };
+  }
+  function restore(state) {
+    rest = state?.rest ?? 0;
+    recent.splice(0, recent.length, ...(state?.recent ?? []));
+    const join = state?.joining;
+    joining = join ? { at: join.at, from: { id: join.from }, to: { id: join.to } } : null;
+    pending.length = 0;
+    if (!state?.pending) return;
+    const { id, first, variation } = state.pending;
+    const m = bank.find((item) => item.id === id);
+    m.current = variation;
+    for (let j = first; j < 4; j++) pending.push({ m, j, v: variation[j] });
+  }
   const sector = (m) => (((m.id * 3) % 8) * chamber.windowProfile.tau) / 8 + 0.046;
   function ageBank() {
     for (const m of bank) {
@@ -164,6 +190,7 @@ export function createEchoes(chamber) {
     }
   }
   function complete(L) {
+    if (L.echo && L.echo === pending[0]) pending.shift();
     const had = bank.length;
     chamber.adaptation.finish(L);
     chamber.anticipation.complete(L);
@@ -306,8 +333,10 @@ export function createEchoes(chamber) {
       0.1,
       0.84,
     );
-    if (!pending.length) return;
-    L.echo = pending.shift();
+    const next = pending.find((item) => !item.reserved);
+    if (!next) return;
+    next.reserved = true;
+    L.echo = next;
     const { v } = L.echo;
     L.A = {
       ...L.A,
@@ -332,14 +361,15 @@ export function createEchoes(chamber) {
   function rewind(clear) {
     chamber.adaptation.reset();
     chamber.duets.rewind(clear);
-    if (serial) chamber.archive.save(bank, serial);
+    // Pausing keeps the current leg. Seeking discards the scheduler's
+    // reservations, but unfinished echoes remain part of learned memory.
+    for (const item of pending) item.reserved = !clear && chamber.time.leg?.echo === item;
     if (clear) {
       chamber.anticipation.reset();
       chamber.recurring.reset();
-      pending.length = recent.length = 0;
-      return;
+      recent.length = 0;
     }
-    for (const L of chamber.time.queue.slice(1).reverse()) if (L.echo) pending.unshift(L.echo);
+    if (serial) chamber.archive.save(bank, serial);
   }
   function render() {
     chamber.recurring.render();
@@ -417,6 +447,8 @@ export function createEchoes(chamber) {
   }
   return {
     open,
+    save,
+    restore,
     snapshot,
     listen,
     complete,

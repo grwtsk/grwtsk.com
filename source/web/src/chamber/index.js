@@ -33,6 +33,7 @@ import { createTemporal } from './score/time-shift.js';
 import { createReturns } from './geometry/returns.js';
 import { createInk } from './geometry/projection.js';
 import { createView } from './geometry/draw.js';
+import { createInputs } from './inputs.js';
 import { createControls } from './controls.js';
 
 // A session owns the cyclic paths between the clock, geometry and audio.
@@ -42,11 +43,16 @@ export function createChamber({ field, banks, points, dayTicks, onFrame }) {
   const chamber = {
     field,
     ...banks,
+    // New user slots may grow Wasm memory and invalidate an old typed view.
+    get ordinates() {
+      return banks.affine.ordinates();
+    },
     points,
     dayTicks,
     onFrame,
     lifetime: controller.signal,
   };
+  chamber.inputs = createInputs(chamber.affine);
   chamber.windowProfile = createWindowProfile(chamber);
   chamber.crests = createCrests(chamber);
   chamber.resolutionStudy = createResolutionStudy(chamber);
@@ -87,7 +93,43 @@ export function createChamber({ field, banks, points, dayTicks, onFrame }) {
   return {
     seek,
     command,
-    snapshot: chamber.affine.snapshot,
+    reserveInputs: chamber.inputs.reserveInputs,
+    setInput: chamber.inputs.setInput,
+    snapshot() {
+      return {
+        ...chamber.inputs.snapshot(),
+        cursor: chamber.crests.cursor,
+        automatic: chamber.score.automatic,
+        shape: { ...chamber.windowProfile.shape },
+        elliptic: chamber.windowProfile.elliptic,
+      };
+    },
+    restoreInputState(state) {
+      const profile = chamber.windowProfile;
+      if (
+        !Number.isFinite(state.cursor) ||
+        state.cursor < 2 ||
+        state.cursor > chamber.score.xmax ||
+        (state.elliptic && state.shape?.high > 330) ||
+        !(state.shape?.high > state.shape?.low)
+      )
+        throw new RangeError('Invalid stage window');
+      chamber.inputs.restore(state);
+      if (chamber.time.leg) chamber.transport.pause(true);
+      chamber.crests.cursor = state.cursor;
+      chamber.crests.stepped = false;
+      chamber.score.automatic = state.automatic;
+      profile.bindBank(state.elliptic);
+      profile.shape = { ...state.shape };
+      profile.start = profile.clamp(
+        state.cursor - 0.28 * profile.span,
+        2,
+        chamber.score.limit - profile.span,
+      );
+      chamber.score.lastWave = '';
+      // Restore the inspected window even if captured partway through a gap.
+      chamber.view.refresh(true);
+    },
     dispose() {
       controller.abort();
       destroy();

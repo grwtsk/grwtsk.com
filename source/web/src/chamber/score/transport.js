@@ -54,17 +54,10 @@ export function createTransport(chamber) {
     if (!L.adjusted && L.forecast) {
       L.adjusted = true;
       chamber.horizon.schedule(L);
-      const [, drums, reply, lead] = L.sequence?.action.slice(4) ?? [0, 0, 0, 0];
-      const v = L.sequence?.v;
-      L.feel.ratio = chamber.windowProfile.clamp(
-        L.feel.ratio * (1 - 0.045 * drums) * (v?.ratio ?? 1),
-        0.66,
-        1.45,
-      );
-      L.feel.answer = chamber.windowProfile.clamp(L.feel.answer + 0.05 * reply + (v?.delay ?? 0), 0.1, 0.84);
-      L.feel.gate = chamber.windowProfile.clamp(L.feel.gate - 0.04 * lead + (v?.gate ?? 0), 0.04, 0.46);
     }
-    L.duration = (chamber.score.dayTiming(L).duration * chamber.time.period) / 180;
+    const timing = chamber.score.dayTiming(L);
+    L.feel = timing.feel;
+    L.duration = timing.duration;
     L.gate = L.duration * (1 - L.feel.gate / L.ticks);
     L.attack = Math.min(0.036, L.gate * 0.25);
     L.begin = when - offset * L.duration;
@@ -178,6 +171,7 @@ export function createTransport(chamber) {
         g.target <= chamber.windowProfile.start + chamber.windowProfile.span,
     };
     const key = [
+      chamber.crests.cursor,
       chamber.windowProfile.shape.high,
       chamber.windowProfile.start,
       chamber.windowProfile.span,

@@ -16,7 +16,7 @@ export function createSynth(chamber) {
       return notes.reduce((best, v, i) => (Math.abs(v - s) < Math.abs(notes[best] - s) ? i : best), 0);
     });
   }
-  const zPitch = pitchBins(chamber.windowProfile.zetaZeros),
+  const zPitch = new Uint8Array(),
     ePitch = pitchBins(chamber.windowProfile.curveZeros);
   session.audio = null;
   session.playing = false;
@@ -25,13 +25,13 @@ export function createSynth(chamber) {
   session.output = undefined;
   session.stopTimer = undefined;
   function chord() {
-    const levels = new Float64Array(notes.length),
-      bins = chamber.windowProfile.elliptic ? ePitch : zPitch;
+    const levels = chamber.windowProfile.frame?.energy.slice() ?? new Float64Array(notes.length);
     const u = Math.log(chamber.crests.cursor);
-    for (const i of chamber.windowProfile.active) {
-      const power = chamber.windowProfile.weights[i] ** 2;
-      levels[bins[i]] += power * (0.55 - 0.45 * Math.cos(chamber.windowProfile.Z[i] * u));
-    }
+    if (chamber.windowProfile.elliptic)
+      for (const i of chamber.windowProfile.active) {
+        const power = chamber.windowProfile.weights[i] ** 2;
+        levels[ePitch[i]] += power * (0.55 - 0.45 * Math.cos(chamber.windowProfile.Z[i] * u));
+      }
     let sum = 0;
     for (let j = 0; j < levels.length; j++) {
       levels[j] = Math.sqrt(levels[j]) * 2 ** (-notes[j] / 32);

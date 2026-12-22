@@ -70,15 +70,35 @@ Bézier surface additionally needs the frequency chunks and aperture indices.
 ## Browser state
 
 Each stage and worker has its own instance of the [Rust evaluator](../../affine/README.md).
-The stage selects the inspected cell or the current musical event. Its
-21 pitch bands store the strongest contributing zero per pitch. Four more
-bands hold horizontal position, vertical position, pressure and seek.
-Across aperture changes Rust resizes the packed addresses and preserves
-live input values. Worker previews cannot write those controls.
+Readiness starts with the instantiated module. Closed points become ready
+only after Rust validates the signed scores and both aperture tables and
+constructs the point sequence. Decoding the six streams completes the
+frequency dependency.
 
-Reading `document.querySelector('locus-stage').inputState` after startup
-returns a snapshot with the zero count, reserved input count, word width,
-activity mask and a copy of the packed bytes. No labels are drawn.
+On a ready stage, the four built-in channels carry pointer X, pointer Y,
+pressure and seek. The following example adds two adapter inputs. The
+registered count includes the built-ins. Changing the count preserves
+the surviving values. Six more bands follow the registered slots during
+manual editing in the order `low, high, r1, h1, r2, h2`. Returning to
+automatic mode releases them. The stage accepts 4–4,090 registered
+inputs, leaving room for the handles within the kernel's 4,096 slots.
+
+```js
+const stage = document.querySelector('locus-stage')
+stage.reserveInputs(6)
+stage.setInput(4, 0.125)
+const saved = structuredClone(stage.inputState)
+stage.setInput(4, 0.875)
+stage.restoreInputState(saved)
+```
+
+The snapshot contains the cursor, curve, input layout, control values,
+eligible rank interval, logical address width and packed selection. The
+`activity` array covers all bands in 32-bit words. `activeBands` exposes
+the first word for existing clients. Use `null` to deactivate an adapter.
+Restoring a stage pauses its transport and rebuilds the inspected window.
+Live audio nodes, camera orientation and learned memory have separate
+lifetimes. Input values remain local to the stage.
 
 ## Numerical score
 
@@ -92,7 +112,8 @@ The sieve chords and elliptic-curve comparison marks do not select the next even
 | --- | --- |
 | `freq-00.bin` through `freq-05.bin` | Six million successive positive ordinate differences, little-endian unsigned 24-bit in units of $2^{-19}$. The cumulative sum continues across chunk boundaries |
 | `scores.bin` | Signed 16-bit little-endian samples scaled by 24,000 for integer indices 0 through 830,000 |
-| `cuts.bin` | One index per cell into [70 decreasing aperture heights](chamber/score/apertures.js) |
+| `cuts.bin` | Stable index per cell into [70 decreasing aperture heights](chamber/score/apertures.js) |
+| `apertures.bin` | Two bytes per anchor, the narrowest successful tier and the first crossing distance measured there. A zero distance marks no crossing |
 
 The prototype uses the first 2,001,052 ordinates from [Andrew Odlyzko's
 zeros6 table](https://www-users.cse.umn.edu/~odlyzko/zeta_tables/zeros6.gz).
@@ -100,15 +121,57 @@ The rest were numerically reconstructed by sampling a Riemann–Siegel sum,
 interpolating roots, reconciling the overlap and checking selected counts
 and ordinates with FLINT. Individual root isolation is uncertified.
 
-The [closed-point evaluator](../../affine/src/scheme.rs) selects the
-lowest tested aperture that agrees at every larger checkpoint for the
-cells through the next event. Individual zeros between checkpoints may
-give smaller cutoffs. The [worker](chamber/score/spectral.worker.js) runs
-the [Rust spectral scan](../../affine/src/spectral.rs) over
-the six million terms for upcoming events in blocks of 8,192 and yields
-after 32 blocks. A late scan can fall back to sampled chord energy.
-The 3D view samples up to 640 knots. It uses the full cached integer signal
-for the automatic profile and a sampled preview for hand-edited profiles.
+### Aperture selection and information cost
+
+For an anchor $x$, let $y$ be the first cell above threshold in the full
+signal. The [evaluator](../../affine/src/scheme.rs) keeps two measurements.
+
+- The **minimum successful aperture** is the narrowest tested window with
+  first crossing $y$. This drives the score. A failed trial does not end
+  the search.
+- The **minimum stable aperture** is the narrowest tested window for which
+  this agreement also holds at every wider checkpoint. Its tier is the
+  minimum stable index across cells $x+1$ through $y$.
+
+After 97 the 204-zero window finds 101, the 166-zero window misses it and
+the 14-zero window finds it again. On the day schedule 22,948 out of
+66,021 transitions admit a smaller successful window. The median drops
+from 914,749 to 545,241 ordinates. Intermediate untested windows may work.
+
+**Answer identification** depends on the allowed observations. With only
+independent yes/no queries at cells and no promise of a hit, identifying
+a first hit at distance $g$ requires exactly $g$ answers. Omitting any
+earlier negative allows an earlier hit. Omitting the positive allows a miss.
+Testing in order achieves the bound. The evaluator records this conditional
+count as `decisionCount`. The actual spectral decisions can be correlated.
+
+A separate encoding model gives both parties the sorted dictionary of
+distinct first crossings at one anchor over the 70 trials, including a
+no-hit outcome when observed. With $m$ distinct outcomes, the minimum
+fixed width to transmit any answer is $\lceil\log_2 m\rceil$. The
+[verifier](../scripts/verify-spectrum.py) round-trips these indices and
+counts 334,032 payload bits across the day, excluding the dictionaries,
+anchors and framing. Neither model establishes an unrestricted minimum
+for predicting a prime from spectral data alone.
+
+### Computation and rendering
+
+The browser recomputes small searches directly. The
+[worker](chamber/score/spectral.worker.js) checks upcoming gaps in blocks
+of 8,192 terms from the anchor and window alone. At its first crossing
+it measures both the selected score and the six-million-term score.
+The measured crossing table keeps navigation responsive during long
+searches. The full signal supplies the independent reference for selecting
+the window. Only the verification code consults a reference sieve.
+
+The stage uses the [same Rust knots](../../affine/src/spectral.rs)
+for the visible wave, sampled pitch energy and live ranks. At each
+musical endpoint the scheduler uses the same knot selection, then
+crossfades the voices while the surface moves between endpoints.
+Windows of at most 640 ordinates are enumerated exactly once. Larger
+ones use distinct pitch-stratified samples. In the interval from 58
+to the final checkpoint at 61.41227936669114, ranks 13 and 14 are
+the only inputs and the real component at 17 is approximately +0.216019.
 
 The first gap takes one tick. Later gaps $g$ take $1+g/2$ ticks. The
 default tick is $86{,}400/480{,}004$ seconds. Successive timing offsets
@@ -131,7 +194,13 @@ across four delay lines and regulates each return. Its silent copies compare
 candidate changes under the same excitation. [Motifs](chamber/memory/motifs.js)
 learn from completed events. [Horizon](chamber/memory/horizon.js) compares
 rehearsal forecasts with observed performance. The [archive](chamber/memory/archive.js)
-keeps the prototype's versioned local storage key, `prime-cursor.chamber.v9`.
+uses version 10 records under the existing storage key `prime-cursor.chamber.v9`.
+Records from versions 1–9 remain readable. The archive includes unfinished
+echoes, recent motifs, the cooldown, a pending merge and the current and
+target rest shapes. It resumes learned memory at a completed gap boundary.
+Playback and silent rehearsal share the [tick and phase transition](chamber/score/timing.js),
+including the final phase release. Live audio buffers and scheduler
+reservations are recreated locally.
 Storage belongs to the origin and browser profile. To carry memory from
 a standalone file, export it with K and drop the JSON onto a fresh stage
 before playing. The chamber does not upload this memory.
@@ -147,7 +216,9 @@ python3 scripts/verify-spectrum.py --cutoffs
 ```
 
 It rebuilds the full signal from the six chunks, compares the signed samples
-and aperture decisions, and verifies primality only after spectral selection.
+and both aperture decisions, and verifies primality only after spectral selection.
+Use `--write-apertures` to regenerate `public/spectrum/apertures.bin` from
+the same 70 trials.
 
 [reach]: https://github.com/grwtsk/math/blob/c7cd4eb97d7e59c39b77504cf7f3168d8d093f47/GRWTSK/OrderLatticesOrderedAlgebraicStructures/OrderedSets/DependencySpace/Reachability/Reachability.lean
 [alex]: https://github.com/grwtsk/math/blob/c7cd4eb97d7e59c39b77504cf7f3168d8d093f47/GRWTSK/OrderLatticesOrderedAlgebraicStructures/OrderedSets/DependencySpace/Alexandrov/Alexandrov.lean

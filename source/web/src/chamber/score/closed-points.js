@@ -1,3 +1,5 @@
+import { timeGap } from './timing.js';
+
 export function createScore(chamber) {
   const session = {};
   // Cached type-3 nonuniform Fourier transform. Each signed sample is
@@ -18,38 +20,49 @@ export function createScore(chamber) {
   function minimum(n) {
     const selected = chamber.affine.next(n);
     if (!selected) return { anchor: n, target: null, predicted: null, locked: false };
-    const { target, tier } = selected;
+    const { target, tier, stableTier } = selected;
+    const [stableHeight, stableCount] = chamber.windowProfile.checkpoints[stableTier];
     const [required, count] = chamber.windowProfile.checkpoints[tier];
+    // A one-block budget keeps seeking responsive. Larger searches have
+    // their own measured crossings and run again on the worker.
+    const direct =
+      count <= 8192 && chamber.affine.initialized ? chamber.affine.probe(n, limit, required) : null;
+    const predicted = direct ?? selected.predicted;
     return {
       anchor: n,
       target,
-      predicted: target,
+      predicted,
+      measurement: direct === null ? 'cached' : 'direct',
+      // A threshold oracle must exclude every earlier hit and include this one.
+      decisionCount: predicted > n ? predicted - n : null,
+      tier,
+      stableTier,
+      stableHeight,
+      stableCount,
       count,
       required,
-      locked: target <= limit,
+      locked: predicted === target && target <= limit,
     };
   }
   const finishAt = chamber.points.at(-1),
     xmax = finishAt,
     nominal = 86400 / chamber.dayTicks;
   function dayTiming(L) {
-    // Phase deviations are bounded by a fraction of one tick. Consecutive
-    // offsets cancel, so tempo inflection cannot accumulate clock drift.
-    if (L.timing) return L.timing;
-    const lag = chamber.time.queue.at(-1)?.timing?.lag ?? 0;
-    const next =
-      L.y === finishAt
-        ? 0
-        : chamber.windowProfile.clamp(lag * 0.46 + (L.feel.ratio - 1) * L.ticks * 0.84, -0.43, 0.43);
-    return (L.timing = {
-      lag: next,
-      duration: nominal * (L.ticks + next - lag),
-    });
+    // A resumed leg keeps its original incoming phase and unmodified gesture.
+    const incoming = L.timing?.incoming ?? chamber.time.queue.at(-1)?.timing?.lag ?? 0;
+    const gap = {
+      basis: L.timing?.basis ?? L.feel,
+      secondsPerTick: nominal * ((chamber.time.period ?? 180) / 180),
+      ticks: L.ticks,
+      final: L.y === finishAt,
+    };
+    return (L.timing = timeGap(gap, incoming, L.sequence));
   }
-  function syncAuto() {
+  function syncAuto(keepWindow = false) {
     const res = minimum(chamber.resolutionStudy.cursorCell());
-    chamber.windowProfile.shape.low = 0;
-    chamber.windowProfile.shape.high = res.required;
+    // The measured aperture table is conditional on these exact handles.
+    if (!keepWindow)
+      Object.assign(chamber.windowProfile.shape, chamber.windowProfile.init(), { high: res.required });
     chamber.ink.guide = {
       ...res,
       delta: (chamber.windowProfile.tau * chamber.crests.cursor) / chamber.windowProfile.shape.high,

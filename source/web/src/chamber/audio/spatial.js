@@ -93,7 +93,7 @@ export function createSpatial(chamber) {
     }
     // Resolve the dominant zero in each packed source word. Its exact
     // ordinate steers both the drawn parallel and its spatial sound source.
-    if (!chamber.windowProfile.elliptic && chamber.score.automatic) {
+    if (!chamber.windowProfile.elliptic) {
       for (const [band, pair] of bins) {
         const rank = chamber.affine.rank(band);
         if (!rank) continue;

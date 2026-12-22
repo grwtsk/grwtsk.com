@@ -20,9 +20,10 @@ rather than raw escape spellings.
 | --- | --- |
 | Homepage | Both generator modes produce the same shell with one Zero Locus host, module entry and fallback logo |
 | [Dependency space](dependency-space.test.mjs) | Verify zero loci and principal opens, dependency closure, readiness and cycles |
-| [Input words](../../affine/src/state.rs) | Check bit boundaries, rank packing, invalid frames and live controls during a resize |
+| [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and live controls during a resize |
+| [Recovery](recovery.test.mjs) | Check pending echoes, archive migration and shared timing over twelve gaps |
 | [Chamber](chamber.test.mjs) | Run a 12-second four-return feedback test with moving delay paths, then check decay |
-| [Spectrum](spectrum.test.mjs) | Exercise the emitted WebAssembly across 70 apertures, run full scans, check incremental loading and compare the 24-hour score with a verification sieve |
+| [Spectrum](spectrum.test.mjs) | Check both aperture policies, manual knot multiplicity and sign, direct and cached crossings, word and control round trips, loading readiness and the day schedule |
 | Daily traffic | Check Pacific midnight boundaries, report updates and the JSON endpoint. A temporary page exercises the server's optional HTML summary |
 | Offline article fixtures | The generator renders temporary articles with accurate status, send histories, and response links |
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |

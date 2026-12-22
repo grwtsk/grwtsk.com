@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { userBands } from '../../domain/affine.js';
 export function createView(chamber) {
-  function refresh() {
-    if (!chamber.windowProfile.elliptic && chamber.score.automatic) chamber.score.syncAuto();
+  function refresh(keepWindow = false) {
+    if (!chamber.windowProfile.elliptic && chamber.score.automatic) chamber.score.syncAuto(keepWindow);
     else {
       chamber.score.lastWave = '';
       chamber.windowProfile.spectrum();
@@ -227,11 +227,7 @@ export function createView(chamber) {
           0.5 *
           crests.traceScale(x)
         );
-      if (!chamber.score.automatic) return crests.channel(x).re;
-      const j = profile.clamp(Math.floor(x), 2, chamber.score.limit - 1);
-      return (
-        clock.blend(chamber.spectralSamples[j], chamber.spectralSamples[j + 1], clock.ease(x - j)) / 24000
-      );
+      return crests.channel(x, true).re;
     };
     const heights = xs.map(raw),
       peak = Math.max(0.001, ...heights.map(Math.abs));

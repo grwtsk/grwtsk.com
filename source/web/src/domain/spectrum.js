@@ -5,7 +5,12 @@ const partSize = 1_000_000;
 const parts = Array.from({ length: 6 }, (_, i) => `freq-0${i}`);
 const zeroCount = parts.length * partSize;
 const cells = 830_001;
-const bytes = new Map([...parts.map((name) => [name, 3 * partSize]), ['scores', 2 * cells], ['cuts', cells]]);
+const bytes = new Map([
+  ...parts.map((name) => [name, 3 * partSize]),
+  ['scores', 2 * cells],
+  ['cuts', cells],
+  ['apertures', 2 * cells],
+]);
 
 // The runtime follows outgoing edges to prerequisites. Readiness is
 // computed after each bank finishes, independent of the arrival order.
@@ -16,10 +21,11 @@ export const spectrumDependencies = dependencySpace(
     ['freq', [...parts, 'affine']],
     ['scores', []],
     ['cuts', []],
-    ['closedPoints', ['scores', 'affine']],
+    ['apertures', []],
+    ['closedPoints', ['scores', 'cuts', 'apertures', 'affine']],
     ['zeroLocus', ['closedPoints']],
     ['orbits', ['closedPoints']],
-    ['bezier', ['freq', 'cuts', 'closedPoints']],
+    ['bezier', ['freq', 'closedPoints']],
     ['chamber', ['bezier', 'zeroLocus', 'orbits']],
   ]),
 );
@@ -61,14 +67,17 @@ export async function loadSpectrum({ signal, onProgress, module } = {}) {
   const spectralSamples = new Int16Array(cells);
   const scoreBytes = new Uint8Array(spectralSamples.buffer);
   const cutsByCell = new Uint8Array(cells);
+  const apertures = new Uint8Array(2 * cells);
   const consume = new Map([
     ...parts.map((name, i) => [name, (chunk) => affine.feed(i, chunk)]),
     ['scores', (chunk, offset) => scoreBytes.set(chunk, offset)],
     ['cuts', (chunk, offset) => cutsByCell.set(chunk, offset)],
+    ['apertures', (chunk, offset) => apertures.set(chunk, offset)],
   ]);
   const needed = [...spectrumDependencies.expand(['chamber'])];
   const banks = needed.filter((key) => bytes.has(key));
-  const available = new Set(needed.filter((key) => !bytes.has(key)));
+  const available = new Set(['affine']);
+  let points;
   const total = banks.reduce((n, key) => n + bytes.get(key), 0);
   let remaining = parts.length;
   let received = 0;
@@ -90,6 +99,7 @@ export async function loadSpectrum({ signal, onProgress, module } = {}) {
           const z = affine.finish();
           if (z.length !== zeroCount || z.at(-1) !== 3_112_287.1270923615)
             throw new Error('Unexpected spectral endpoint');
+          available.add('freq');
         }
         if (name === 'cuts' && cutsByCell.some((tier) => tier >= 70)) {
           throw new Error('Invalid spectral cutoff');
@@ -100,10 +110,19 @@ export async function loadSpectrum({ signal, onProgress, module } = {}) {
           for (let i = 0; i < cells; i++) spectralSamples[i] = view.getInt16(2 * i, true);
         }
         available.add(name);
+        if (!points && ['scores', 'cuts', 'apertures'].every((key) => available.has(key))) {
+          points = affine.loadScore(spectralSamples, cutsByCell, apertures);
+          if (points.length < 2) throw new Error('Incomplete closed-point sequence');
+          available.add('closedPoints');
+          available.add('zeroLocus');
+          available.add('orbits');
+        }
       }),
     );
     group.signal.throwIfAborted();
-    const points = affine.loadScore(spectralSamples, cutsByCell);
+    if (!points || !available.has('freq')) throw new Error('Incomplete spectral dependencies');
+    available.add('bezier');
+    available.add('chamber');
     onProgress?.(1, spectrumDependencies.ready(available));
     return {
       affine,

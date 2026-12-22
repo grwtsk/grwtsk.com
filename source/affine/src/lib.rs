@@ -1,14 +1,16 @@
 //! Browser kernel. Each WebAssembly instance owns its buffers. The host
 //! copies into exported staging areas and never passes an arbitrary pointer.
+mod codec;
 mod decode;
 mod scheme;
 mod spectral;
 mod state;
 
+use codec::Layout;
 use decode::Decoder;
 use scheme::Score;
-use spectral::Scan;
-use state::{Frame, Inputs, MAX_ZEROS, PITCHES};
+use spectral::{Crossing, Scan};
+use state::{Frame, Inputs, MAX_USERS, MAX_ZEROS, PITCHES};
 use std::cell::RefCell;
 
 struct Kernel {
@@ -18,7 +20,7 @@ struct Kernel {
     z: Vec<f64>,
     score: Score,
     scan: Option<Scan>,
-    count: usize,
+    search: Option<Crossing>,
     result: Frame,
     inputs: Inputs,
 }
@@ -27,22 +29,30 @@ impl Kernel {
     fn new() -> Self {
         Self {
             scratch: vec![0; 65536],
-            labels: vec![0.; 1024],
+            labels: vec![0.; MAX_USERS],
             decoder: None,
             z: vec![],
             score: Score::default(),
             scan: None,
-            count: 0,
+            search: None,
             result: Frame::empty(),
             inputs: Inputs::new(),
         }
+    }
+
+    fn layout(&self, offset: usize, count: usize) -> Option<Layout> {
+        let ends = self.scan.as_ref().map_or(&[][..], Scan::ends);
+        Layout::new(&self.z, ends, offset, count)
     }
 
     fn publish(&mut self) -> bool {
         let Some(scan) = self.scan.as_ref() else {
             return false;
         };
-        let Some(frame) = Frame::encode(self.count, scan.ranks()) else {
+        let Some(layout) = self.layout(scan.offset(), scan.count()) else {
+            return false;
+        };
+        let Some(frame) = Frame::encode(layout, scan.offset(), scan.count(), scan.ranks()) else {
             return false;
         };
         self.result = frame;
@@ -138,6 +148,10 @@ pub extern "C" fn cuts_ptr() -> *mut u8 {
     with(|k| k.score.cuts.as_mut_ptr())
 }
 #[no_mangle]
+pub extern "C" fn apertures_ptr() -> *mut u8 {
+    with(|k| k.score.apertures.as_mut_ptr())
+}
+#[no_mangle]
 pub extern "C" fn closed_points() -> i32 {
     with(|k| {
         if k.score.build() {
@@ -166,6 +180,14 @@ pub extern "C" fn next_point(cell: usize) -> u32 {
     })
 }
 #[no_mangle]
+pub extern "C" fn selected_point(cell: usize) -> u32 {
+    with(|k| {
+        k.score
+            .selection(cell)
+            .map_or(0, |(n, tier)| ((n as u32) << 8) | tier as u32)
+    })
+}
+#[no_mangle]
 pub extern "C" fn project(n: f64, len: usize, open: bool) -> i32 {
     with(|k| {
         k.labels
@@ -178,8 +200,36 @@ pub extern "C" fn project(n: f64, len: usize, open: bool) -> i32 {
 #[no_mangle]
 pub extern "C" fn scan_init(height: f64, area: f64) -> bool {
     with(|k| {
+        k.search = None;
         k.scan = Scan::new(&k.z, &k.labels[..PITCHES], height, area);
         k.scan.is_some()
+    })
+}
+#[no_mangle]
+pub extern "C" fn crossing_start(anchor: u32, last: u32, high: f64) -> bool {
+    with(|k| {
+        if last as usize >= scheme::MAX_CELLS {
+            return false;
+        }
+        k.search = k
+            .scan
+            .as_ref()
+            .and_then(|scan| Crossing::new(&k.z, anchor, last, high, scan));
+        k.search.is_some()
+    })
+}
+/// -1 means yield, 0 no hit, a positive cell is the first crossing.
+#[no_mangle]
+pub extern "C" fn crossing_step() -> i32 {
+    with(|k| {
+        let (Some(search), Some(scan)) = (&mut k.search, &k.scan) else {
+            return -2;
+        };
+        let Some(cell) = search.step(&k.z, scan) else {
+            return -1;
+        };
+        k.search = None;
+        cell as i32
     })
 }
 #[no_mangle]
@@ -191,7 +241,6 @@ pub extern "C" fn scan_start(x: u32, count: usize, high: f64) -> bool {
         if !scan.start(x, count, high) {
             return false;
         }
-        k.count = count;
         true
     })
 }
@@ -221,9 +270,34 @@ pub extern "C" fn scan_preview(x: u32, count: usize, high: f64) -> bool {
         if !scan.preview(&k.z, x, count, high) {
             return false;
         }
-        k.count = count;
         k.publish()
     })
+}
+#[no_mangle]
+pub extern "C" fn scan_sample(x: f64) -> bool {
+    with(|k| {
+        let Some(scan) = k.scan.as_mut() else {
+            return false;
+        };
+        let shape = k.labels[..6].try_into().unwrap();
+        scan.sample(&k.z, x, shape) && k.publish()
+    })
+}
+#[no_mangle]
+pub extern "C" fn knots_ptr() -> *const f64 {
+    with(|k| {
+        k.scan
+            .as_ref()
+            .map_or(std::ptr::null(), |scan| scan.samples().as_ptr())
+    })
+}
+#[no_mangle]
+pub extern "C" fn knots_len() -> usize {
+    with(|k| k.scan.as_ref().map_or(0, |scan| scan.samples().len()))
+}
+#[no_mangle]
+pub extern "C" fn aperture_score() -> f64 {
+    with(|k| k.scan.as_ref().map_or(f64::NAN, Scan::aperture_score))
 }
 #[no_mangle]
 pub extern "C" fn scan_score() -> f64 {
@@ -243,32 +317,43 @@ pub extern "C" fn energy_ptr() -> *const f64 {
 }
 
 #[no_mangle]
-pub extern "C" fn word_bits(count: usize) -> usize {
-    if count <= MAX_ZEROS {
-        state::width(count)
-    } else {
-        0
-    }
+pub extern "C" fn word_bits() -> usize {
+    with(|k| state::width(k.inputs.live.count, k.inputs.len()))
 }
 #[no_mangle]
 pub extern "C" fn result_count() -> usize {
     with(|k| k.result.count)
 }
 #[no_mangle]
+pub extern "C" fn result_offset() -> usize {
+    with(|k| k.result.offset)
+}
+#[no_mangle]
 pub extern "C" fn result_ptr() -> *const u8 {
-    with(|k| k.result.packed().as_ptr())
+    with(|k| k.result.packed.as_ptr())
 }
 #[no_mangle]
 pub extern "C" fn result_len() -> usize {
-    with(|k| k.result.packed().len())
+    with(|k| k.result.packed.len())
 }
 #[no_mangle]
-pub extern "C" fn select_frame(count: usize, len: usize) -> bool {
+pub extern "C" fn select_frame(offset: usize, count: usize, len: usize) -> bool {
     with(|k| {
+        let Some(layout) = k.layout(offset, count) else {
+            return false;
+        };
         k.scratch
             .get(..len)
-            .is_some_and(|data| k.inputs.select(count, data))
+            .is_some_and(|data| k.inputs.select(layout, offset, count, data))
     })
+}
+#[no_mangle]
+pub extern "C" fn reserve_users(users: usize) -> bool {
+    with(|k| k.inputs.resize(users))
+}
+#[no_mangle]
+pub extern "C" fn user_count() -> usize {
+    with(|k| k.inputs.len())
 }
 #[no_mangle]
 pub extern "C" fn input_set(channel: usize, active: bool, value: f64) -> bool {
@@ -279,22 +364,48 @@ pub extern "C" fn input_read(channel: usize) -> f64 {
     with(|k| k.inputs.read(channel).unwrap_or(f64::NAN))
 }
 #[no_mangle]
-pub extern "C" fn activity() -> u32 {
-    with(|k| k.inputs.live.activity())
-}
-#[no_mangle]
 pub extern "C" fn source_address(band: usize) -> u32 {
-    with(|k| k.inputs.live.address(band))
+    with(|k| k.inputs.address(band))
 }
 #[no_mangle]
 pub extern "C" fn active_count() -> usize {
     with(|k| k.inputs.live.count)
 }
 #[no_mangle]
-pub extern "C" fn active_ptr() -> *const u8 {
-    with(|k| k.inputs.live.packed().as_ptr())
+pub extern "C" fn active_offset() -> usize {
+    with(|k| k.inputs.live.offset)
 }
 #[no_mangle]
-pub extern "C" fn active_len() -> usize {
-    with(|k| k.inputs.live.packed().len())
+pub extern "C" fn capture() -> usize {
+    with(|k| {
+        k.inputs.capture(&mut k.labels);
+        k.inputs.live.bits(k.inputs.len())
+    })
+}
+#[no_mangle]
+pub extern "C" fn active_ptr() -> *const u8 {
+    with(|k| k.inputs.snapshot.as_ptr())
+}
+#[no_mangle]
+pub extern "C" fn restore(
+    offset: usize,
+    count: usize,
+    len: usize,
+    users: usize,
+    bits: usize,
+) -> bool {
+    with(|k| {
+        let Some(layout) = k.layout(offset, count) else {
+            return false;
+        };
+        let Some(values) = k.labels.get(..users) else {
+            return false;
+        };
+        if bits != layout.bits(users) {
+            return false;
+        }
+        k.scratch
+            .get(..len)
+            .is_some_and(|data| k.inputs.restore(layout, offset, count, data, values))
+    })
 }

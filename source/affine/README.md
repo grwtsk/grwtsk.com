@@ -1,62 +1,103 @@
 # Affine state in the browser
 
-This crate builds a WebAssembly module with no imports. The [stage and
-worker](../web/src/domain/affine.js) share the compiled module and create
-separate instances. Each instance owns its memory. A worker result carries
-the size of its own aperture, so computing a future chord cannot resize
-the current state.
+The [stage and worker](../web/src/domain/affine.js) share a compiled Rust
+module and use separate WebAssembly instances. Each instance owns its own
+buffers. The stage selects the live weighted frame. The worker cannot write
+the stage's controls, even if new inputs arrive during a scan.
 
-## Word size
+## Address width
 
-Let $Z$ be the number of addressable zeros in the selected Bézier prefix
-and $U=4$ the number of reserved user inputs. Each band selects one source
-or idle. There are $Z+U+1$ choices, so the minimum fixed width for each
-address within that frame is
+Let $Z$ be the number of eligible zero inputs in the current open interval
+and $U$ the number of registered user inputs, including inactive reservations.
+The global address alphabet has $Z+U+1$ symbols. Its minimum uniform width is
 
 $$
-b = \lceil \log_2(Z+U+1) \rceil.
+b=\lceil\log_2(Z+U+1)\rceil.
 $$
 
 [The encoder](src/state.rs) counts the significant bits of $Z+U$ using
-integer operations. Width depends on the available inputs, including
-reserved controls even when released. Pressing a control cannot renumber
-a zero. The 24-bit frequency differences and the decoded ordinates retain
-their precision across every change of width.
+integer arithmetic. The sole idle state needs zero bits. The logical address
+0 denotes inactivity. It has no connection to the generic point of the scheme.
+Control $i$ uses $i+1$. If $o$ ordinates precede the interval, global rank
+$k$ uses $U+k-o$. Changing the interval or registration count changes the
+logical address but preserves the one-based rank and all retained control values.
 
-| Addressable zeros | User inputs | Bits per address | Bytes for 25 addresses |
+| Eligible zeros | User inputs | Logical inputs | Bits per address |
 | ---: | ---: | ---: | ---: |
-| 0 | 4 | 3 | 10 |
-| 14 | 4 | 5 | 16 |
-| 27 | 4 | 5 | 16 |
-| 28 | 4 | 6 | 19 |
-| 6,000,000 | 4 | 23 | 72 |
+| 0 | 0 | 0 | 0 |
+| 2 | 10 | 12 | 4 |
+| 14 | 4 | 18 | 5 |
+| 14 | 18 | 32 | 6 |
+| 6,000,000 | 4 | 6,000,004 | 23 |
 
-## Band layout
+## Recoverable selection
 
-- Address 0 means idle. It is distinct from the generic point $(0)$ of the scheme.
-- Bands 0–20 hold spectral sources. Rank $k$ is one-based and uses address $k+4$.
-- Bands 21–24 reserve addresses 1–4 for pointer X, pointer Y, pressure and seek respectively. The input values are stored separately as floating-point numbers. A pressure of zero can still be active.
-- Band $i$ starts at bit $ib$, least significant bit first. Only the final byte may contain padding. A separate activity mask records all simultaneous sources.
+Each of the 21 pitch bands can be idle or name one of its own $n_i$
+eligible ranks. The [mixed-radix codec](src/codec.rs) assigns digit zero
+to idle and the other digits in order of increasing global rank.
+Pitch zero is the least significant digit. The integer is little-endian,
+followed by one presence bit per registered control and zero padding in
+the final byte. The width of the selection payload is
 
-Rust validates the spectral addresses and rejects worker writes to the user
-bands or padding before changing the live state. It then writes the active
-controls at the new width. The stage can read a copy of the packed bytes
-without retaining a view across memory growth.
+$$
+B=\left\lceil\log_2\left(\prod_{i=0}^{20}(n_i+1)\right)\right\rceil+U.
+$$
 
-## Computation
+There are exactly $2^U\prod_i(n_i+1)$ combinations in this model.
+Successive divisions by the radices recover the unique tuple. Fewer
+fixed-length bits cannot distinguish all those tuples. The implementation
+computes the bit length of the largest index without rounding a logarithm.
+For six million ordinates and the shipped pitch boundaries, the spectral
+digits take 247 bits. Four presence bits give 251 bits or 32 bytes.
 
-[Decoding](src/decode.rs) accepts interleaved chunks. [The detector](src/scheme.rs)
-reads the cached signed samples and aperture indices to drive the score.
-It also computes the zero locus and principal open on supplied closed points.
-[The worker scan](src/spectral.rs) evaluates the full cosine sum in blocks
-of 8,192 zeros. It accumulates chord energy and the strongest contributing
-rank per band within the selected prefix. An immediate preview uses up to
-4,096 evenly stratified samples. Neither path consults a prime list.
+This bound assumes the decoder has the same bank, pitch boundaries,
+interval and registration layout. It excludes framing and control values.
+The weighted selection rule may visit a smaller subset of all legal tuples.
+A snapshot includes an array of finite numeric values or nulls. The
+activity mask is derived from the selection. An active zero and an
+inactive control remain distinct. Changing a pointer from 0.125 to 0.875
+preserves its address and changes the value in the snapshot.
 
-The use of one-based ranks follows [ZetaMemory][rank]. The separation of
-word width from numeric value follows [TensorWords][word]. The packed
-format here is an application design. The [site tests](../web/test/README.md)
-check the native code and the emitted WebAssembly independently.
+[The browser binding](../web/src/domain/affine.js) exposes
+`reserveInputs(count)` for 0 through 4,096 slots. Resizing preserves the
+common prefix and discards removed values. Growing again creates inactive
+slots. `snapshot()` and `restore(state)` use structured-cloneable records.
+The decoder checks the count, width, digit range, padding, flags and
+numeric values before replacing the live input state. The stage also
+recomputes spectral membership from the cursor and curve before restoration.
+See the [stage API](../web/src/README.md#browser-state).
+
+## Weighted dependencies
+
+[Decoding](src/decode.rs) accepts interleaved 24-bit delta streams.
+For a Bézier window, [the sampler](src/spectral.rs) uses both endpoints,
+both handle pairs and the cursor. The interval is strict. A flat profile
+produces silence. Each eligible occurrence contributes once when there
+are at most 640. Larger windows use 640 distinct ranks with at least one
+per nonempty pitch bin. A knot carries its global rank, ordinate, weight
+and pitch. The pitch power, source ranks and visible wave all consume
+that sample. Sampling gives a bounded rendering cost.
+
+The [closed-point detector](src/scheme.rs) uses the full signed signal
+and the independent first crossings recorded for the 70 tested apertures.
+The [search](src/spectral.rs) checks every intervening integer using all
+ordinates in its selected prefix. It yields after 8,192 terms. The
+rendering sample never determines the next closed point.
+
+## Scope of the mathematical results
+
+One-based rank addresses follow [ZetaMemory][rank] and explicit word widths
+follow [TensorWords][word]. The [description-cost results][cost] motivate
+specifying which data a decoder already knows. Their binary height-pair
+test bound has no established transfer to these spectral states. The
+[Schur construction][schur] indexes occurrences with multiplicity. The
+sampler preserves the occurrence indices in its input, so filling unused
+display positions cannot introduce extra copies.
+
+The [site tests](../web/test/README.md) check the native code and the
+emitted WebAssembly. The linked Lean proofs do not certify this program.
 
 [rank]: https://github.com/grwtsk/math/blob/c7cd4eb97d7e59c39b77504cf7f3168d8d093f47/GRWTSK/ComputerScience/TheoryOfData/DataStructures/ZetaMemory/README.md
 [word]: https://github.com/grwtsk/math/blob/c7cd4eb97d7e59c39b77504cf7f3168d8d093f47/GRWTSK/OrderLatticesOrderedAlgebraicStructures/OrderedSets/DependencySpace/WeightedSelection/TensorWords/README.md
+[cost]: https://github.com/grwtsk/math/commit/d534ed7ce3461cc8496d7eabe21772b5130a8bce
+[schur]: https://github.com/grwtsk/math/commit/ba52256b82055be15c8a651cfda3dd6cc220aedc

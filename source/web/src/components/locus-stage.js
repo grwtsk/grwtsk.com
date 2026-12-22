@@ -15,6 +15,15 @@ export class LocusStage extends HTMLElement {
   get inputState() {
     return this.engine?.snapshot() ?? null;
   }
+  restoreInputState(state) {
+    this.engine.restoreInputState(state);
+  }
+  reserveInputs(count) {
+    this.engine.reserveInputs(count);
+  }
+  setInput(index, value) {
+    return this.engine.setInput(index, value);
+  }
   progress(fraction, ready) {
     // The four sets of ellipses brighten as their prerequisites arrive.
     const layers = ['closedPoints', 'orbits', 'zeroLocus', 'bezier'];

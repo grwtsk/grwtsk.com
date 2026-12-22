@@ -10,10 +10,30 @@ port.port1.onmessage = advance;
 function advance() {
   if (!request) return;
   for (let block = 0; block < 32; block++) {
+    if (request.crossing === null) {
+      request.crossing = engine.advanceProbe();
+      continue;
+    }
+    if (!request.crossing) {
+      self.postMessage({ x: request.x, crossing: 0 });
+      request = null;
+      return;
+    }
+    if (!request.scanning) {
+      engine.start(request.crossing, request.count, request.high);
+      request.scanning = true;
+    }
     if (!engine.step()) continue;
-    const { x } = request;
-    const result = engine.result();
-    self.postMessage({ x, score: engine.score(), ...result }, [result.energy.buffer, result.packed.buffer]);
+    const { x, count, high } = request;
+    const score = engine.score();
+    const apertureScore = engine.apertureScore();
+    // The two detector sums measure the predicted crossing. The sounding
+    // vertex uses the same unique weighted knots as the stage at x.
+    const result = engine.preview(x, count, high);
+    self.postMessage({ x, crossing: request.crossing, score, apertureScore, ...result }, [
+      result.energy.buffer,
+      result.packed.buffer,
+    ]);
     request = null;
     return;
   }
@@ -22,12 +42,12 @@ function advance() {
 
 self.onmessage = ({ data }) => {
   if (data.init) {
-    engine = createAffine(data.module);
+    engine = createAffine(data.module, { userCount: 0 });
     engine.initializeScan(data.notes, data.H, data.z);
     return;
   }
   const active = !!request;
   request = data;
-  engine.start(data.x, data.count, data.high);
+  request.crossing = engine.probe(data.x, data.limit, data.high);
   if (!active) advance();
 };

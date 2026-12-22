@@ -89,18 +89,38 @@ try {
     await verifyLayout(false);
     assert.equal(modules.get('wasm'), 200, 'browser received the Rust module');
     const inputState = () => app.locator('locus-stage').evaluate(stage => {
-      const { wordBits, zeroCount, userCount, activeBands, packed } = stage.inputState;
-      return { wordBits, zeroCount, userCount, userMask: activeBands >>> 21, bytes: packed.length };
+      const { wordBits, zeroCount, userCount, activeBands, packedBits, packed } = stage.inputState;
+      return { wordBits, zeroCount, userCount, packedBits, userMask: activeBands >>> 21, bytes: packed.length };
     });
     const first = await inputState();
     assert.equal(first.userMask, 0);
     assert.equal(first.userCount, 4);
     assert.equal(first.wordBits, Math.ceil(Math.log2(first.zeroCount + first.userCount + 1)));
-    assert.equal(first.bytes, Math.ceil(25 * first.wordBits / 8));
+    assert.equal(first.bytes, Math.ceil(first.packedBits / 8));
     assert.equal(await position.getAttribute('min'), '0');
     assert.equal(await position.getAttribute('max'), '66021');
     assert.equal(await position.inputValue(), '0');
     await page.screenshot({ path: join(output, config.name + '-home.png') });
+    if (config.name === 'desktop') {
+      const recovered = await app.locator('locus-stage').evaluate(stage => {
+        stage.reserveInputs(6);
+        stage.setInput(4, 0.125);
+        const original = structuredClone(stage.inputState);
+        stage.setInput(4, 0.875);
+        const updated = stage.inputState;
+        stage.reserveInputs(4);
+        stage.restoreInputState(original);
+        const restored = stage.inputState;
+        const broken = structuredClone(updated);
+        broken.shape.high = 500;
+        let rejected = false;
+        try { stage.restoreInputState(broken); } catch { rejected = true; }
+        const intact = stage.inputState.userValues[4];
+        stage.reserveInputs(4);
+        return [original.userValues[4], updated.userValues[4], restored.userValues[4], rejected, intact];
+      });
+      assert.deepEqual(recovered, [0.125, 0.875, 0.125, true, 0.125]);
+    }
     await button('Invert ink and paper').click();
     await page.locator('zero-locus-app[data-dark]').waitFor();
     await verifyLayout(true);
@@ -131,6 +151,21 @@ try {
       await page.mouse.down();
       await page.mouse.move(bounds.x + 120, bounds.y + bounds.height / 2 + 10);
       assert.equal((await inputState()).userMask, 15, 'all four controls are concurrent');
+      const resized = await app.locator('locus-stage').evaluate(stage => {
+        const before = stage.inputState;
+        stage.reserveInputs(65);
+        stage.setInput(64, 0.875);
+        const expanded = stage.inputState;
+        stage.reserveInputs(4);
+        const after = stage.inputState;
+        return {
+          intact: before.userValues.every((v, i) => v === expanded.userValues[i] && v === after.userValues[i]),
+          distant: expanded.userValues[64],
+          active: (expanded.activity[2] >>> 21) & 1,
+          widths: [before.wordBits, expanded.wordBits, after.wordBits],
+        };
+      });
+      assert.deepEqual(resized, { intact: true, distant: 0.875, active: 1, widths: [5, 7, 5] });
       await page.mouse.up();
       await page.waitForFunction(() => (document.querySelector('locus-stage').inputState.activeBands >>> 21) === 8);
     }

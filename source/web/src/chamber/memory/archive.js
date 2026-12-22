@@ -1,3 +1,5 @@
+export const archiveByteLimit = 256 * 1024;
+
 export function createArchive(chamber) {
   // Persistent rest shape, independent of instantaneous pressure and velocity.
   // Deposit four smooth, localised crests in the sector of each returning motif.
@@ -67,10 +69,10 @@ export function createArchive(chamber) {
       }
     }
   }
-  function step(force = false) {
-    if (!force && (!chamber.synth.playing || chamber.ink.svg)) return;
+  function step(restoring = false) {
+    if (!restoring && (!chamber.synth.playing || chamber.ink.svg)) return;
     const now = chamber.synth.audio?.currentTime || 0;
-    const f = force ? 1 : 1 - Math.exp(-chamber.windowProfile.clamp(now - (last ?? now), 0, 0.12) / 1.7);
+    const f = restoring ? 0 : 1 - Math.exp(-chamber.windowProfile.clamp(now - (last ?? now), 0, 0.12) / 1.7);
     last = now;
     for (let l = 0; l < 4; l++) {
       let power = 0;
@@ -89,7 +91,8 @@ export function createArchive(chamber) {
   }
   function encode(bank, serial) {
     return JSON.stringify({
-      version: 9,
+      version: 10,
+      echoes: chamber.echoes.save(),
       horizon: chamber.horizon.save(),
       adaptation: chamber.adaptation.save(),
       forecast: chamber.anticipation.save(),
@@ -113,6 +116,7 @@ export function createArchive(chamber) {
         fused,
       })),
       target,
+      form,
     });
   }
   function save(bank, serial) {
@@ -133,11 +137,14 @@ export function createArchive(chamber) {
           localStorage.getItem('prime-cursor.chamber.v3') ??
           localStorage.getItem('prime-cursor.chamber.v2') ??
           localStorage.getItem('prime-cursor.chamber.v1');
-      if (!raw || raw.length > 100000) return 0;
+      if (!raw || raw.length > archiveByteLimit || new TextEncoder().encode(raw).length > archiveByteLimit)
+        return null;
       const s = JSON.parse(raw);
       const arr = (v, n, test) => Array.isArray(v) && v.length === n && v.every(test);
       const num = (x, a, b) => Number.isFinite(x) && x >= a && x <= b;
       const integer = (x, max) => Number.isSafeInteger(x) && num(x, 0, max);
+      const field = (f) => arr(f, 4, (r) => arr(r, N, (v) => num(v, -1, 1)));
+      const voice = (p) => arr(p, 13, (v) => num(v, 0, 1.001));
       const note = (v) =>
         integer(v.pitch, 20) &&
         integer(v.answer, 20) &&
@@ -147,7 +154,8 @@ export function createArchive(chamber) {
         num(v.lock, 0, 1.001) &&
         num(v.res, 0, 1.001);
       if (
-        ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(s.version) ||
+        !integer(s.version, 10) ||
+        s.version === 0 ||
         !integer(s.serial, 1e12) ||
         !Array.isArray(s.bank) ||
         new Set(s.bank.map((m) => m.id)).size !== s.bank.length ||
@@ -160,11 +168,41 @@ export function createArchive(chamber) {
             integer(m.count, s.serial) &&
             integer(m.last, s.serial) &&
             arr(m.phrase, 4, note) &&
-            arr(m.print, 4, (p) => arr(p, 13, (v) => num(v, 0, 1.001))),
+            arr(m.print, 4, voice),
         ) ||
-        !arr(s.target, 4, (r) => arr(r, N, (v) => num(v, -1, 1)))
+        !field(s.target)
       )
-        return 0;
+        return null;
+      // Validate every reference before restoring a single model. A missing
+      // or stale motif cannot own a pending variation.
+      if (s.version === 10) {
+        const { rest, recent, pending, joining } = s.echoes;
+        const has = (id) => s.bank.some((m) => m.id === id);
+        if (
+          !field(s.form) ||
+          !integer(rest, s.serial + 7) ||
+          !Array.isArray(recent) ||
+          recent.length > Math.min(s.serial, 4) ||
+          !recent.every(
+            (r) =>
+              voice(r.print) &&
+              integer(r.pitch, 20) &&
+              (r.answer === undefined || integer(r.answer, 20)) &&
+              num(r.beat, 0.001, 60) &&
+              num(r.gate, 0, 0.5) &&
+              num(r.accent, 0, 3),
+          ) ||
+          (pending !== null &&
+            (!has(pending.id) || !integer(pending.first, 3) || !arr(pending.variation, 4, note))) ||
+          (joining !== null &&
+            (!integer(joining.at, s.serial) ||
+              s.serial - joining.at >= 6 ||
+              !integer(joining.from, 7) ||
+              has(joining.from) ||
+              !has(joining.to)))
+        )
+          return null;
+      }
       if (s.version === 1)
         for (const m of s.bank) {
           m.strength = (0.36 + 0.58 * (1 - Math.exp(-m.count * 0.55))) * 2 ** (-(s.serial - m.last) / 45);
@@ -184,11 +222,13 @@ export function createArchive(chamber) {
       chamber.outcomes.restore(s.outcomes);
       chamber.foresight.restore(s.learning);
       target = s.target;
+      form = s.version === 10 ? s.form : target.map((row) => row.slice());
       bank.splice(0, bank.length, ...s.bank);
+      chamber.echoes.restore(s.version === 10 ? s.echoes : null);
       step(true);
       return s.serial;
     } catch {
-      return 0;
+      return null;
     }
   }
   return {

@@ -1,3 +1,5 @@
+import { timeGap } from '../score/timing.js';
+
 export function createHorizon(chamber) {
   // Silent counterfactual replay of the same twelve measured gaps. No audio
   // nodes, scheduler writes or random draws occur in the candidate loop.
@@ -475,6 +477,9 @@ export function createHorizon(chamber) {
     };
   }
   function simulate(id, seq) {
+    // Carry the candidate phase through all twelve gaps, starting from
+    // the observed phase at the left edge of the recording.
+    let lag = seq[0].timing.incoming;
     let drift = zero(4),
       elastic = zero(4),
       previous = zero(4);
@@ -486,9 +491,10 @@ export function createHorizon(chamber) {
       const pitch = chamber.synth.notes[chamber.windowProfile.clamp(r.index + v.pitch, 0, 20)],
         reply = chamber.synth.notes[chamber.windowProfile.clamp(r.answerIndex + v.reply, 0, 20)];
       const gain = (1 + 0.064 * avg(m)) * v.gain;
-      const beat = r.beat * (1 - 0.045 * m[1]) * v.ratio,
-        answer = chamber.windowProfile.clamp(r.answer + 0.05 * m[2] + v.delay, 0.1, 0.84);
-      const gate = chamber.windowProfile.clamp(r.gate - 0.04 * m[3] + v.gate, 0.04, 0.46);
+      const timing = timeGap(r.timing, lag, { action: a, v });
+      lag = timing.lag;
+      const beat = timing.duration;
+      const { answer, gate } = timing.feel;
       const prior = features(r.pitch, r.reply, r.beat, r.answer, r.gate, r.level);
       const change = features(pitch, reply, beat, answer, gate, r.level * gain).map((x, k) => x - prior[k]);
       const delta = [
@@ -523,6 +529,7 @@ export function createHorizon(chamber) {
         signature: profile,
         e: previous,
         range: r.range * gain,
+        timing,
         beat,
         answer,
         pitch,
@@ -645,6 +652,7 @@ export function createHorizon(chamber) {
       range: (m.high - m.low) / (0.005 + m.high),
       level: m.total / m.frames,
       reg: m.burden / m.frames,
+      timing: L.timing,
       beat: L.duration,
       answer: L.feel.answer,
       gate: L.feel.gate,

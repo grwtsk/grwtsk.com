@@ -5,28 +5,15 @@ export function createPartials(chamber) {
   let waiting = 0;
   const engine = chamber.affine;
   engine.initializeScan(chamber.synth.notes, chamber.windowProfile.H);
-  // The LUT allocation can grow WebAssembly memory. Rebind once before drawing.
-  chamber.ordinates = engine.ordinates();
-  // A preview and a completed scan use the same packed wire format. Only
-  // the sounding leg (or the inspected cell) may replace the live frame.
-  let selected = null;
+  // Even between score points, the live rank and the rendered window
+  // must describe the same weighted ordinates. Prefetch never selects it.
+  let selected;
   function present() {
-    const profile = chamber.windowProfile;
-    if (profile.elliptic || !profile.prefixCount) {
-      engine.idle();
-      selected = null;
-      return;
-    }
-    const x = chamber.resolutionStudy.cursorCell();
-    const frame =
-      chamber.time.leg?.A ??
-      (chamber.score.automatic
-        ? levelsAt(x, chamber.ink.guide)
-        : engine.preview(x, profile.prefixCount, profile.shape.high));
-    if (frame !== selected) {
-      engine.select(frame);
-      selected = frame;
-    }
+    const frame = chamber.windowProfile.frame;
+    if (frame === selected) return;
+    if (frame) engine.select(frame);
+    else engine.idle();
+    selected = frame;
   }
   function openSpectralWorker() {
     if (session.spectralWorker || typeof Worker === 'undefined') return;
@@ -48,8 +35,11 @@ export function createPartials(chamber) {
       session.spectralWorker.onmessage = ({ data: r }) => {
         // A disagreement must never alter the frozen score or queue the
         // same scan forever. Keep the sampled fallback for that note.
-        const detected = r.score > 2 / 3;
-        if (detected === chamber.score.passes(r.x)) {
+        if (
+          r.crossing === chamber.score.minimum(r.x).predicted &&
+          r.score > 2 / 3 &&
+          r.apertureScore > 2 / 3
+        ) {
           queueTones.set(r.x, finishChord(r));
         } else {
           queueTones.set(r.x, levelsAt(r.x, chamber.score.minimum(r.x)));
@@ -72,6 +62,7 @@ export function createPartials(chamber) {
         waiting = x;
         session.spectralWorker.postMessage({
           x,
+          limit: chamber.score.limit,
           count: res.count,
           high: res.required,
         });

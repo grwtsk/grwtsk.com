@@ -8,6 +8,9 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 import { loadSpectrum, spectrumDependencies } from '../src/domain/spectrum.js';
 
+import { createInputs } from '../src/chamber/inputs.js';
+import { createCrests } from '../src/chamber/score/crests.js';
+import { createPartials } from '../src/chamber/score/partials.js';
 import { createAffine, userBands } from '../src/domain/affine.js';
 import { checkpoints } from '../src/chamber/score/apertures.js';
 import { createSynth } from '../src/chamber/audio/voices.js';
@@ -27,7 +30,7 @@ const hashes = new Map([
 test('shared dependencies are unique and consumers wait only for their own inputs', () => {
   assert.deepEqual(
     spectrumDependencies.expand(['zeroLocus', 'orbits']),
-    new Set(['zeroLocus', 'orbits', 'closedPoints', 'scores', 'affine']),
+    new Set(['zeroLocus', 'orbits', 'closedPoints', 'scores', 'cuts', 'apertures', 'affine']),
   );
   assert.deepEqual(spectrumDependencies.adherence(['freq']), new Set(['freq', 'bezier', 'chamber']));
 });
@@ -36,7 +39,7 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
   const digests = new Map();
   t.mock.method(globalThis, 'fetch', async (path, { mode }) => {
     assert.equal(mode, 'same-origin');
-    const [, key] = /^\/spectrum\/(freq-0[0-5]|scores|cuts)\.bin$/.exec(path);
+    const [, key] = /^\/spectrum\/(freq-0[0-5]|scores|cuts|apertures)\.bin$/.exec(path);
     assert.equal(digests.has(key), false, 'a shared bank must only load once');
     const digest = createHash('sha256');
     digests.set(key, digest);
@@ -55,6 +58,11 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
   assert.equal(progress[0].fraction, 0);
   assert.equal(progress.at(-1).fraction, 1);
   assert.ok(progress.at(-1).ready.has('chamber'));
+  for (const { ready } of progress) {
+    if (ready.has('closedPoints')) {
+      for (const name of ['affine', 'scores', 'cuts', 'apertures']) assert.ok(ready.has(name));
+    }
+  }
   for (let i = 1; i < progress.length; i++) assert.ok(progress[i].fraction > progress[i - 1].fraction);
   for (const [key, hash] of hashes) assert.equal(digests.get(key).digest('hex'), hash);
   assert.equal(ordinates.length, 6_000_000);
@@ -109,12 +117,22 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
   const wave = score.waveform(128);
   assert.equal(Math.max(...wave), 1);
   assert.ok(Math.min(...wave) > 0);
+  const after97 = minimum(97);
+  assert.equal(after97.predicted, 101);
+  assert.equal(after97.stableCount, 204);
+  assert.equal(after97.count, 14);
+  let smaller = 0,
+    moreThanTwice = 0;
   let duration = 0;
   for (let i = 1; i < score.points.length; i++) {
     const x = score.points[i - 1],
       y = score.points[i];
     const result = minimum(x);
     assert.equal(result.target, y);
+    assert.equal(result.predicted, y);
+    assert.ok(result.count <= result.stableCount);
+    if (result.count < result.stableCount) smaller++;
+    if (2 * result.count < result.stableCount) moreThanTwice++;
     assert.ok(result.count > 0 && result.count <= 6_000_000);
     const leg = { x, y, ticks: ticksForGap(y - x), feel: { ratio: 1 + 0.2 * Math.cos(i) } };
     const timing = dayTiming(leg);
@@ -123,14 +141,30 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
     duration += timing.duration;
     chamber.time.queue[0] = leg;
   }
+  assert.equal(smaller, 22_948);
+  assert.equal(moreThanTwice, 18_226);
   assert.equal(chamber.time.queue[0].timing.lag, 0);
   assert.ok(Math.abs(duration - 86400) < 1e-6);
 
   // Run the emitted Wasm, including the same narrow preview and full scan
   // paths used in the live stage and its worker.
   assert.deepEqual(WebAssembly.Module.imports(module), []);
-  const synth = createSynth(chamber);
-  affine.initializeScan(synth.notes, chamber.windowProfile.H);
+  chamber.synth = createSynth(chamber);
+  chamber.inputs = createInputs(affine);
+  chamber.score = createScore(chamber);
+  chamber.crests = createCrests(chamber);
+  chamber.partials = createPartials(chamber);
+  assert.equal(minimum(97).measurement, 'direct');
+  assert.equal(minimum(97).predicted, 101);
+  assert.equal(minimum(97).decisionCount, 4);
+  assert.equal(affine.probe(97, 101, checkpoints[57][0]), 101);
+  assert.equal(affine.probe(97, 101, checkpoints[58][0]), 0);
+  assert.equal(affine.probe(97, 101, checkpoints[69][0]), 101);
+  let probe = affine.probe(827969, 830000, minimum(827969).required);
+  assert.equal(probe, null);
+  let blocks = 1;
+  while (probe === null && blocks++ < 10000) probe = affine.advanceProbe();
+  assert.equal(probe, minimum(827969).predicted);
   for (const channel of Object.values(userBands))
     assert.equal(affine.user(channel, channel / 4), channel / 4);
   const widths = new Set();
@@ -142,23 +176,71 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
     widths.add(bits);
     assert.equal(state.zeroCount, count);
     assert.equal(state.wordBits, bits);
-    assert.equal(state.packed.length, Math.ceil((25 * bits) / 8));
+    assert.equal(state.packed.length, Math.ceil(state.packedBits / 8));
     assert.equal(state.activeBands >>> 21, 15);
-    const packed = BigInt('0x' + Buffer.from(state.packed).reverse().toString('hex'));
-    for (let channel = 0; channel < 25; channel++) {
-      const word = Number((packed >> BigInt(bits * channel)) & ((1n << BigInt(bits)) - 1n));
-      if (channel >= 21) {
-        assert.equal(word, channel - 20);
-        assert.equal(affine.read(channel - 21), (channel - 21) / 4);
-      } else {
-        assert.ok(word === 0 || (word >= 5 && word <= count + 4));
-        assert.equal(affine.rank(channel), word ? word - 4 : 0);
-      }
+    assert.deepEqual(state.userValues, [0, 0.25, 0.5, 0.75]);
+    if (count === 6_000_000) {
+      assert.equal(state.packedBits, 251);
+      assert.equal(state.packed.length, 32);
+      assert.equal(state.activeBands, 2 ** 25 - 1);
     }
+    const ranks = Array.from({ length: 21 }, (_, i) => affine.rank(i));
+    assert.ok(ranks.every((rank) => rank >= 0 && rank <= count));
+    affine.reserveInputs(0);
+    affine.idle();
+    affine.restore(structuredClone(state));
+    assert.deepEqual(affine.snapshot(), state);
+    assert.deepEqual(
+      ranks,
+      ranks.map((_, i) => affine.rank(i)),
+    );
     assert.ok(affine.rank(frame.lead) > 0);
   }
   assert.equal(Math.min(...widths), 5);
   assert.equal(Math.max(...widths), 23);
+  const profile = chamber.windowProfile;
+  chamber.score.automatic = false;
+  chamber.crests.cursor = 17;
+  const change = (shape) => {
+    Object.assign(profile.shape, shape);
+    profile.spectrum();
+    chamber.partials.present();
+    return chamber.inputs.snapshot();
+  };
+  change({ low: 58, high: 61.4123 });
+  assert.ok(Math.abs(chamber.crests.channel(17).re - 0.2160264275987553) < 1e-9);
+  const clipped = change({ high: after97.required });
+  assert.equal(clipped.zeroCount, 2);
+  assert.equal(clipped.zeroOffset, 12);
+  assert.equal(clipped.userCount, 10);
+  assert.equal(clipped.wordBits, 4);
+  assert.deepEqual(clipped.userValues.slice(4), [58, after97.required, 1.19, 0.065, 0.845, 0.555]);
+  assert.equal(profile.Z.length, 2);
+  assert.equal(new Set(profile.Z).size, 2);
+  assert.equal(profile.active.length, 2);
+  assert.ok(Math.abs(chamber.crests.channel(17).re - 0.21601938579232738) < 1e-9);
+  const selected = Array.from({ length: 21 }, (_, i) => affine.rank(i)).filter(Boolean);
+  assert.ok(selected.length && selected.every((r) => r === 13 || r === 14));
+  assert.ok(profile.Z.every((g) => g > 58 && g < 61.4123));
+  const levels = profile.frame.energy.slice();
+  chamber.inputs.reserveInputs(64);
+  chamber.inputs.setInput(63, 0);
+  const edited = change({ r1: 0.4, r2: 0.6, h1: 0.1, h2: 0.8 });
+  assert.equal(edited.userCount, 70);
+  assert.equal(edited.userValues[63], 0);
+  assert.notDeepEqual(profile.frame.energy, levels);
+  assert.deepEqual(edited.userValues.slice(64), [58, after97.required, 0.4, 0.1, 0.6, 0.8]);
+  const empty = change({ low: profile.Z[0], high: profile.Z[1] });
+  assert.equal(empty.zeroCount, 0);
+  assert.equal(empty.activeBands & ((1 << 21) - 1), 0);
+  assert.equal(profile.Z.length, 0);
+  assert.equal(chamber.crests.channel(17).re, 0);
+  chamber.inputs.reserveInputs(4);
+  chamber.score.automatic = true;
+  assert.equal(change({ ...profile.init(), high: after97.required }).userCount, 4);
+  assert.equal(profile.Z.length, 14);
+  assert.equal(new Set(profile.Z).size, 14);
+
   assert.equal(affine.user(userBands.x, null), null);
   assert.equal(affine.read(userBands.x), null);
   assert.throws(() => affine.user(4, 1), RangeError);
@@ -176,6 +258,34 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
     assert.ok(affine.rank(result.lead) > 0);
     assert.equal(affine.snapshot().activeBands >>> 21, 14);
   }
+});
+
+test('dynamic input widths, numeric identity, masks above 32 bits and atomic recovery', () => {
+  const a = createAffine(module, { userCount: 0 });
+  for (const n of [0, 1, 2, 3, 4, 11, 12, 31, 32, 33, 255, 256, 4096]) {
+    a.reserveInputs(n);
+    const state = a.snapshot();
+    assert.equal(state.wordBits, Math.ceil(Math.log2(n + 1)));
+    assert.equal(state.packedBits, n);
+    assert.equal(state.packed.length, Math.ceil(n / 8));
+  }
+  a.user(4095, -0);
+  a.user(0, 0.125);
+  const original = a.snapshot();
+  a.user(0, 0.875);
+  const changed = a.snapshot();
+  assert.notDeepEqual(changed, original);
+  assert.equal(changed.activity[128] & (1 << 20), 1 << 20);
+  assert.deepEqual(changed.packed, original.packed);
+  assert.throws(() => a.restore({ ...changed, userValues: Array(4096).fill(null) }), RangeError);
+  assert.deepEqual(a.snapshot(), changed);
+  assert.throws(() => a.reserveInputs(4097), RangeError);
+  a.reserveInputs(1);
+  assert.equal(a.read(4095), null);
+  a.restore(structuredClone(original));
+  assert.equal(a.read(0), 0.125);
+  assert.ok(Object.is(a.read(4095), -0));
+  assert.deepEqual(a.snapshot(), original);
 });
 
 test('non-integer or wrapped inputs cannot alias a reserved band or clear the frame', () => {
@@ -208,4 +318,33 @@ test('cancelled loads stop before fetch and truncated data cannot signal complet
   const progress = [];
   await assert.rejects(loadSpectrum({ module, onProgress: (n) => progress.push(n) }), /Incomplete/);
   assert.ok(!progress.includes(1));
+});
+
+test('closed points stay unavailable until the spectral table has been constructed and checked', async (t) => {
+  const readiness = [];
+  t.mock.method(globalThis, 'fetch', async (path) => {
+    const name = path.split('/').at(-1).split('.')[0];
+    if (name.startsWith('freq')) {
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            // Keep the frequency transfer unresolved until score validation.
+            controller.enqueue(new Uint8Array([1, 0, 0]));
+          },
+        }),
+      );
+    }
+    const cells = 830001;
+    const bytes = new Uint8Array(name === 'cuts' ? cells : 2 * cells);
+    if (name === 'apertures') bytes[4] = 1;
+    return new Response(bytes);
+  });
+  await assert.rejects(
+    loadSpectrum({ module, onProgress: (_, ready) => readiness.push(ready) }),
+    /Invalid spectral cutoff/,
+  );
+  assert.ok(readiness.length > 1);
+  for (const ready of readiness) {
+    assert.ok(!ready.has('closedPoints') && !ready.has('orbits') && !ready.has('zeroLocus'));
+  }
 });
