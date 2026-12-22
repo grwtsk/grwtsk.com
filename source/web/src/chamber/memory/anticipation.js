@@ -14,7 +14,7 @@ export function createAnticipation(chamber) {
   const rhythm = (L) => L.ticks / (L.ticks + 3);
   function predict(L, when) {
     if (L.forecast || L.modalPreview || !chamber.acoustics.roomOn || !chamber.skin.enabled) return;
-    const input = chamber.microphone.forecast(when);
+    const input = chamber.equalizer.forecast(when);
     if (!L.memoryNote && !input) return;
     const ahead = [...chamber.time.queue, L].map(rhythm),
       candidates = [];
@@ -110,7 +110,7 @@ export function createAnticipation(chamber) {
       chamber.ink.graph;
     // Anticipate the next 120 ms in the same four modes that drive the
     // elastic surface, rings, register, timing, answers and articulation.
-    const input = live && chamber.microphone.forecast(now + 0.12);
+    const input = live && chamber.equalizer.ambient?.bands;
     const peak = input ? Math.max(...input) : 0;
     drive.forEach((x, i) => {
       let target = live ? error[i] : 0;

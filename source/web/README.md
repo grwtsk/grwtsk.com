@@ -13,9 +13,11 @@ activate the logo to retry. The drawing responds to dragging and scrolling.
 At the initial tempo the complete score lasts 24 hours.
 
 On Play, the browser may ask for microphone access. Allow it to let nearby
-sounds influence the next phrase and the moving surface and rings. Try a
-low hum, then a higher whistle. Headphones help keep the speakers out of
-the input. Decline to hear the original score without live input.
+sounds reshape the wave and the music. Try a low hum, hold it, then
+whistle a higher note. Different zeros come forward as the frequency
+changes. The initial accent settles as the chamber learns the room.
+Headphones help keep the speakers out of the input. Decline to hear
+the original score without live input.
 
 The chamber analyzes sound in the browser. It does not record, upload or
 play back the microphone signal. Pause, mute with M, hide the tab or leave

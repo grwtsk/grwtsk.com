@@ -23,6 +23,8 @@ rather than raw escape spellings.
 | [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and live controls during a resize |
 | [Recovery](recovery.test.mjs) | Check pending echoes, archive migration and shared timing over twelve gaps |
 | [Microphone](microphone.test.mjs) | Check band selection, attack and release, silence, live phrase changes, stable queued forecasts and late permission grants |
+| [Zero equalizer](zero-equalizer.test.mjs) | Check the signed diagonal, inverse, same-pitch separation, sparse knots, rank memory and unchanged detector inputs |
+| [Ambient music](ambient-music.test.mjs) | Check the pitch projection, weighted mix, articulation, silent fallback and unchanged tick duration |
 | [Chamber](chamber.test.mjs) | Run a 12-second four-return feedback test with moving delay paths, then check decay |
 | [Spectrum](spectrum.test.mjs) | Check both aperture policies, manual knot multiplicity and sign, direct and cached crossings, word and control round trips, loading readiness and the day schedule |
 | Daily traffic | Check Pacific midnight boundaries, report updates and the JSON endpoint. A temporary page exercises the server's optional HTML summary |
@@ -54,9 +56,10 @@ obligation: inspect actual public HTML after deployment using the
 [layout.browser.mjs](layout.browser.mjs) runs Chromium against the built
 distribution through the production server. Inspect the screenshots for
 viewport fit, a single centered logo button and the composite drawing.
-The browser tests use a synthetic oscillator and simulate denial and a late
-permission grant. They check that Pause and M stop the tracks without using
-a physical device. The JavaScript-disabled case should retain the original
+The browser tests change a quiet oscillator from 150 Hz to 3,500 Hz
+during playback, then verify the return to silence. They simulate denial
+and a late permission grant and check that Pause and M stop the tracks
+without using a physical device. The JavaScript-disabled case should retain the original
 blank yellow page and centered logo. The
 [chamber guide](../src/README.md) describes the application behind the page.
 

@@ -93,14 +93,14 @@ export function createCrests(chamber) {
       session.peaks.push(p);
     }
   }
-  function channel(x, realOnly = false) {
+  function channel(x, realOnly = false, weights = chamber.windowProfile.weights) {
     const u = Math.log(x);
     let re = 0,
       im = 0;
     for (const k of chamber.windowProfile.active) {
       const angle = chamber.windowProfile.Z[k] * u;
-      re -= chamber.windowProfile.weights[k] * Math.cos(angle);
-      if (!realOnly) im -= chamber.windowProfile.weights[k] * Math.sin(angle);
+      re -= weights[k] * Math.cos(angle);
+      if (!realOnly) im -= weights[k] * Math.sin(angle);
     }
     return {
       re,

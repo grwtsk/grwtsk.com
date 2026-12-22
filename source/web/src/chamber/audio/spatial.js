@@ -85,7 +85,7 @@ export function createSpatial(chamber) {
     for (const k of chamber.windowProfile.active) {
       const b = pitch[k],
         g = chamber.windowProfile.Z[k],
-        w = chamber.windowProfile.weights[k] ** 2;
+        w = chamber.equalizer.weights[k] ** 2;
       const pair = bins.get(b) || [0, 0];
       pair[0] += w * g;
       pair[1] += w;

@@ -47,6 +47,10 @@ export function createInterplay(chamber) {
   function tuneNode(o, i) {
     o.detune.value = layers[i].cents;
   }
+  // Compress the projected level so quiet sounds still shape articulation.
+  function coloration(room) {
+    return room ? (2 * room.brightness - 1) * Math.sqrt(room.level) : 0;
+  }
   function step() {
     if (!chamber.synth.audio || !chamber.synth.playing || chamber.ink.svg) return;
     const now = chamber.synth.audio.currentTime,
@@ -108,6 +112,10 @@ export function createInterplay(chamber) {
     // Rebalance existing zeta bands around the lead. Favour fifths and
     // octaves under lock, upper or lower registers under interference.
     const root = chamber.synth.notes[chamber.time.leg?.A.lead ?? 0];
+    const pitchGains = chamber.equalizer?.pitchGains;
+    const room = chamber.equalizer?.ambient;
+    // A brief pitch inflection survives even in a single-note chord.
+    const bend = 22 * coloration(room) + 48 * (room?.onset ?? 0);
     let norm = 0,
       total = 0;
     bands.forEach(({ o }, i) => {
@@ -122,10 +130,16 @@ export function createInterplay(chamber) {
           shell.lock * affinity +
           register * (shell.cross + 0.55 * reply.flow) +
           0.48 * shell.res * Math.cos((d * chamber.ink.pi) / 3));
+      // Apply the per-zero projection once, before normalizing the chord.
+      weights[i] *= pitchGains?.[i] ?? 1;
       const w = chamber.time.motion.bands?.[i] ?? 1;
       total += w * w;
       norm += (weights[i] * w) ** 2;
-      o.detune.setTargetAtTime(shell.cents + (1 - shell.lock) * 14 * register * shell.cross, now, 0.065);
+      o.detune.setTargetAtTime(
+        shell.cents + (1 - shell.lock) * 14 * register * shell.cross + bend,
+        now,
+        0.065,
+      );
     });
     const scale = Math.sqrt(total / (norm || 1));
     bands.forEach(({ g }, i) => {
@@ -135,6 +149,10 @@ export function createInterplay(chamber) {
   }
   // Commit timing once per prime gap, before spatial and audio scheduling.
   function phrase() {
+    const room = chamber.equalizer?.ambient;
+    const color = coloration(room);
+    const attack = room?.onset ?? 0;
+    const texture = room ? room.level * (2 * room.texture - 1) : 0;
     const [s, d, r, l] = layers,
       lock = (d.lock + r.lock + l.lock) / 3;
     return {
@@ -151,14 +169,20 @@ export function createInterplay(chamber) {
         1.24,
       ),
       swing:
-        chamber.windowProfile.clamp(0.22 * d.cross + 0.17 * d.res - 0.1 * r.flow, -0.14, 0.29) * (1 - lock),
+        chamber.windowProfile.clamp(
+          0.22 * d.cross + 0.17 * d.res - 0.1 * r.flow + 0.18 * attack + 0.09 * texture,
+          -0.14,
+          0.29,
+        ) * (1 - lock),
       answer: chamber.windowProfile.clamp(
         0.5 +
           0.085 * chamber.anticipation.drive[2] +
           0.09 * chamber.beats.field(2, chamber.ink.angle(chamber.crests.cursor)) +
           0.21 * r.cross -
           0.25 * lock +
-          0.1 * r.flow,
+          0.1 * r.flow +
+          0.16 * color -
+          0.18 * attack,
         0.16,
         0.8,
       ),
@@ -168,11 +192,15 @@ export function createInterplay(chamber) {
           0.065 * chamber.beats.field(3, chamber.ink.angle(chamber.crests.cursor)) -
           0.16 * l.res -
           0.1 * l.cross +
-          0.13 * lock,
+          0.13 * lock +
+          0.1 * texture +
+          0.16 * attack,
         0.05,
         0.44,
       ),
-      shift: r.res > 0.14 ? Math.round(2 * r.flow - 1.5 * r.cross + 2 * r.surge) : 0,
+      shift:
+        (r.res > 0.14 ? Math.round(2 * r.flow - 1.5 * r.cross + 2 * r.surge) : 0) +
+        Math.round(6 * color + 2 * attack),
       lock,
     };
   }

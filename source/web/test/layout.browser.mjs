@@ -21,33 +21,57 @@ const close = () => new Promise(resolve => server.close(resolve));
 
 // No physical device, browser permission prompt or loopback to the speakers.
 function fakeMicrophone(mode) {
-  const mic = window.testMic = { requests: [], tracks: [], heard: false };
-  // Observe the real analyser only on the microphone input, never a synth meter.
-  const connect = MediaStreamAudioSourceNode.prototype.connect;
-  MediaStreamAudioSourceNode.prototype.connect = function (node, ...args) {
-    if (node instanceof AnalyserNode) {
-      const read = node.getFloatFrequencyData.bind(node);
-      node.getFloatFrequencyData = bins => {
-        read(bins);
-        if (bins.some(db => db > -60)) mic.heard = true;
-      };
-    }
-    return connect.call(this, node, ...args);
-  };
+  const mic = window.testMic = { requests: [], tracks: [] };
   navigator.mediaDevices.getUserMedia = async constraints => {
     mic.requests.push(Boolean(constraints.audio) && !constraints.video);
+    mic.constraints = constraints.audio;
     if (mode === 'deny') throw new DOMException('Permission denied', 'NotAllowedError');
     const audio = mic.audio ??= new AudioContext();
     const tone = audio.createOscillator();
+    const gain = audio.createGain();
     const destination = audio.createMediaStreamDestination();
-    tone.frequency.value = 440;
-    tone.connect(destination);
+    tone.frequency.value = 150;
+    gain.gain.value = 0.001;
+    tone.connect(gain).connect(destination);
+    mic.tone = tone;
+    mic.gain = gain;
     tone.start();
     const [track] = destination.stream.getAudioTracks();
     mic.tracks.push(track);
     if (mode === 'delay') await new Promise(resolve => { mic.grant = resolve; });
     return destination.stream;
   };
+}
+
+async function checkAmbientResponse(page) {
+  const capture = await page.evaluate(() => window.testMic.constraints);
+  assert.equal(capture.noiseSuppression, false);
+  assert.equal(capture.autoGainControl, false);
+  assert.equal(capture.echoCancellation, true);
+
+  // Same stream and level throughout. Only the frequency changes.
+  async function waitForBand(index) {
+    const state = await page.waitForFunction(i => {
+      const room = document.querySelector('locus-stage').engine.ambient;
+      if (!room || room.level <= 0) return false;
+      const dominant = room.bands[i] > Math.max(...room.bands.filter((_, j) => i !== j));
+      return dominant && { brightness: room.brightness, level: room.level };
+    }, index, { timeout: 4000 });
+    return state.jsonValue();
+  }
+  const hum = await waitForBand(0);
+  await page.evaluate(() => { window.testMic.tone.frequency.value = 3500; });
+  const high = await waitForBand(3);
+  assert.ok(high.brightness > hum.brightness, 'high frequencies brighten the chamber');
+  assert.equal(await page.locator('canvas:visible').count(), 1);
+  assert.equal(await page.locator('.footer-logo:visible').count(), 1);
+
+  await page.evaluate(() => { window.testMic.gain.gain.value = 0; });
+  await page.waitForFunction(() => document.querySelector('locus-stage').engine.ambient === null,
+    undefined, { timeout: 4000 });
+  assert.ok(await page.getByRole('button', { name: 'Pause', exact: true }).isVisible(),
+    'the score keeps playing through the return to silence');
+  assert.deepEqual(await page.evaluate(() => window.testMic.tracks.map(t => t.readyState)), ['live']);
 }
 
 try {
@@ -218,7 +242,7 @@ try {
     assert.deepEqual(await requests(), [true], 'request only audio once on play');
     assert.deepEqual(await tracks(), mic === 'deny' ? [] : ['live']);
     assert.equal(await page.getByRole('button').count(), 1, 'no additional microphone control');
-    if (mic === 'allow') await page.waitForFunction(() => window.testMic.heard);
+    if (mic === 'allow') await checkAmbientResponse(page);
     await activateLogo();
     await button('Play').waitFor();
     assert.equal(await spriteFrame(), idleFrame);
@@ -270,7 +294,7 @@ try {
   assert.equal((await scriptless.locator('main').textContent()).trim(), '');
   assert.ok(await scriptless.locator('footer .footer-logo').isVisible());
   await scriptless.close();
-  console.log('Verified responsive chamber, navigation, playback, microphone lifetime, audio modules and scriptless fallback.');
+  console.log('Verified responsive chamber, navigation, playback, ambient response, microphone lifetime, audio modules and scriptless fallback.');
 } finally {
   if (browser) await browser.close();
   await close();

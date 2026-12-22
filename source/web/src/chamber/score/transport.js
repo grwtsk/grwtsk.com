@@ -207,6 +207,7 @@ export function createTransport(chamber) {
   // Schedule ahead so audio timing does not depend on the display frame rate.
   function fillQueue() {
     if (!chamber.time.running) return;
+    chamber.microphone.sample();
     let last = chamber.time.queue.at(-1);
     while (last && last.end < chamber.time.clock() + 0.36 && chamber.time.queue.length < 8) {
       const next = nextLeg(last.y, last.dest, last.turn + last.rotation);

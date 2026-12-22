@@ -94,6 +94,7 @@ export function createView(chamber) {
     const at = (r, y) => pen.polar(azimuth + pen.pi / 2, r, y).add(axis);
     const ceiling = profile.elliptic ? 330 : profile.H;
     // Magnify the active interval affinely, keeping the cubic exact.
+    chamber.equalizer.step();
     chamber.anticipation.step();
     chamber.adaptation.step();
     chamber.beats.step();
@@ -107,7 +108,9 @@ export function createView(chamber) {
     const baseExtent = profile.elliptic
       ? profile.shape.high / 330
       : 0.23 + 0.77 * Math.pow(profile.shape.high / profile.H, 0.72);
-    const extent = profile.clamp(baseExtent * (1 + chamber.skin.stretch), 0.001, 1);
+    const room = chamber.equalizer.ambient;
+    const stretch = room ? room.level * (0.42 * room.brightness - 0.21) + 0.12 * room.onset : 0;
+    const extent = profile.clamp(baseExtent * (1 + chamber.skin.stretch + stretch), 0.001, 1);
     const yOf = (g) =>
       0.045 +
       0.92 *
@@ -227,7 +230,7 @@ export function createView(chamber) {
           0.5 *
           crests.traceScale(x)
         );
-      return crests.channel(x, true).re;
+      return crests.channel(x, true, chamber.equalizer.weights).re;
     };
     const heights = xs.map(raw),
       peak = Math.max(0.001, ...heights.map(Math.abs));
@@ -442,10 +445,11 @@ export function createView(chamber) {
       }
       for (let i = 0; i < profile.Z.length; i++) {
         let g = profile.Z[i],
-          r = chamber.skin.radius(azimuth - pen.pi / 2, 0.4 * profile.weights[i], yOf(profile.Z[i]));
+          r = chamber.skin.radius(azimuth - pen.pi / 2, 0.4 * profile.weights[i], yOf(g)),
+          gain = chamber.equalizer.frame?.modes[i]?.gain ?? 1;
         if (r > 0 && i % Math.max(1, Math.ceil(profile.active.length / 180)) === 0)
           pen.path(
-            [at(-r - 0.012, yOf(g)), at(-r - (i % 5 ? 0.024 : 0.048), yOf(g))],
+            [at(-r - 0.012, yOf(g)), at(-r - 0.012 - gain * (i % 5 ? 0.012 : 0.036), yOf(g))],
             i % 5 ? 0.56 : 1,
             0.93,
           );

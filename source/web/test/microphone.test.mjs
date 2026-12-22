@@ -4,7 +4,7 @@ import { createBandPredictor, createMicrophone } from '../src/chamber/audio/micr
 import { createAnticipation } from '../src/chamber/memory/anticipation.js';
 import { createInterplay } from '../src/chamber/audio/interplay.js';
 
-const fft = 2048;
+const fft = 4096;
 const quiet = () => new Float32Array(fft / 2).fill(-Infinity);
 
 test('frequency bands forecast attacks, decay to silence and track sample rate', () => {
@@ -31,9 +31,71 @@ test('frequency bands forecast attacks, decay to silence and track sample rate',
   }
 });
 
+test('quiet sounds, register, onset and noise texture are bounded and fade out in silence', () => {
+  const p = createBandPredictor(48000, fft);
+  const spectrum = quiet();
+  spectrum[13] = -92;
+  p.observe(spectrum, 0);
+  assert.equal(p.ambient, null);
+  assert.equal(p.atFrequency(150, 0.12), null);
+  spectrum[13] = -90;
+  p.observe(spectrum, 0.1);
+  const quietTone = p.ambient;
+  assert.ok(quietTone.level > 0 && quietTone.level < 0.03);
+  assert.ok(quietTone.onset > 0);
+  spectrum[13] = -52;
+  p.observe(spectrum, 0.2);
+  const attack = p.ambient;
+  p.observe(spectrum, 2.2);
+  const steady = p.ambient;
+  assert.ok(Math.abs(steady.level - 0.5) < 1e-6);
+  assert.ok(steady.onset < attack.onset);
+  assert.ok(steady.texture < 1e-6);
+  spectrum[13] = -Infinity;
+  spectrum[400] = -52;
+  p.observe(spectrum, 2.25);
+  const changing = p.ambient;
+  p.observe(spectrum, 2.8);
+  assert.ok(changing.brightness > steady.brightness && changing.brightness < p.ambient.brightness);
+  assert.ok(p.ambient.bands[3] > p.ambient.bands[0]);
+  p.observe(spectrum.fill(-70), 3.4);
+  const { level, onset, texture, brightness, bands } = p.ambient;
+  assert.ok(texture > 0.99);
+  assert.ok([level, onset, texture, brightness, ...bands].every(x => x >= 0 && x <= 1));
+  p.observe(quiet(), 4.4);
+  assert.equal(p.ambient, null);
+  assert.equal(p.atFrequency(150, 4.52), null);
+});
+
+test('interpolated frequency forecasts separate two tones in one band and retain a slower memory', () => {
+  for (const [sampleRate, size] of [[48000, 4096], [96000, 8192]]) {
+    const hz = j => j * sampleRate / size;
+    const p = createBandPredictor(sampleRate, size);
+    const spectrum = new Float32Array(size / 2).fill(-Infinity);
+    spectrum[36] = -44;
+    p.observe(spectrum, 0);
+    const a = p.atFrequency(hz(36), 0.12);
+    assert.ok(a.prediction > a.present && a.present > a.memory && a.memory > 0);
+    assert.equal(p.atFrequency(hz(42), 0.12).prediction, 0);
+    const midpoint = p.atFrequency(hz(36.5), 0.12);
+    for (const key of ['prediction', 'present', 'memory']) assert.equal(midpoint[key], a[key] / 2);
+    p.observe(spectrum, 1);
+    spectrum[36] = -Infinity;
+    spectrum[42] = -44;
+    p.observe(spectrum, 1.18);
+    const fading = p.atFrequency(hz(36), 1.3);
+    const rising = p.atFrequency(hz(42), 1.3);
+    assert.ok(fading.prediction < rising.prediction);
+    assert.ok(fading.memory > rising.memory);
+    assert.ok(p.ambient.bands[1] > 0);
+    assert.deepEqual(p.atFrequency(1), p.atFrequency(70));
+    assert.deepEqual(p.atFrequency(20000), p.atFrequency(8000));
+  }
+});
+
 function session(input) {
   const chamber = {
-    microphone: { forecast: () => input },
+    equalizer: { forecast: () => input, ambient: input && { bands: input } },
     time: { queue: [], running: true, muted: false },
     synth: { playing: true, audio: { currentTime: 0.1 }, notes: [0, 2, 4] },
     acoustics: { roomOn: true },
@@ -63,7 +125,8 @@ test('with no motif, a mic forecast moves the drawing and the next phrase withou
   assert.ok(c.interplay.phrase().ratio < before.ratio);
   assert.ok(c.anticipation.drive.every(v => Math.abs(v) <= 1));
   assert.equal(JSON.stringify(c.anticipation.save()), memory);
-  c.microphone.forecast = () => null;
+  c.equalizer.forecast = () => null;
+  c.equalizer.ambient = null;
   for (let i = 0; i < 30; i++) {
     c.synth.audio.currentTime += 0.1;
     c.anticipation.step();
@@ -85,7 +148,7 @@ test('the mic affects only the four predicted powers at scheduling and cannot re
   assert.ok(expected[8] < reference.forecast.expected[8]);
   assert.deepEqual([leg.x, leg.y, leg.ticks], [3, 5, 2]);
   const frozen = structuredClone(leg.forecast);
-  c.microphone.forecast = () => [0, 0, 0, 1];
+  c.equalizer.forecast = () => [0, 0, 0, 1];
   c.anticipation.predict(leg, 0.3);
   assert.deepEqual(leg.forecast, frozen);
   const later = next();
@@ -96,7 +159,11 @@ test('the mic affects only the four predicted powers at scheduling and cannot re
 test('a superseded grant cannot attach to or close a newer stream and disposal releases the device', async t => {
   const lifetime = new AbortController();
   const requests = [];
-  const devices = { getUserMedia: () => new Promise(resolve => requests.push(resolve)) };
+  const options = [];
+  const devices = { getUserMedia: constraints => {
+    options.push(constraints);
+    return new Promise(resolve => requests.push(resolve));
+  } };
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { mediaDevices: devices } });
   t.after(() => {
@@ -110,6 +177,7 @@ test('a superseded grant cannot attach to or close a newer stream and disposal r
   });
   const stream = t => ({ getTracks: () => [t], getAudioTracks: () => [t] });
   const attached = [];
+  let reads = 0, buffer;
   const audio = {
     currentTime: 0,
     sampleRate: 48000,
@@ -118,8 +186,13 @@ test('a superseded grant cannot attach to or close a newer stream and disposal r
       return { connect() {}, disconnect() {} };
     },
     createAnalyser: () => ({
-      frequencyBinCount: fft / 2,
-      getFloatFrequencyData(data) { data.fill(-Infinity); data[20] = -30; },
+      get frequencyBinCount() { return this.fftSize / 2; },
+      getFloatFrequencyData(data) {
+        reads++;
+        buffer = data;
+        data.fill(-Infinity);
+        data[40] = -30;
+      },
       disconnect() {},
     }),
   };
@@ -135,10 +208,38 @@ test('a superseded grant cannot attach to or close a newer stream and disposal r
   assert.deepEqual(attached, [newer]);
   assert.equal(older.readyState, 'ended');
   assert.equal(newer.readyState, 'live');
+  assert.deepEqual(options[1], {
+    video: false, audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: false },
+  });
+  assert.equal(mic.sample(), mic.ambient);
   assert.ok(mic.forecast(0.1)[1] > 0);
+  assert.equal(buffer.length, 2048);
+  assert.ok(buffer.every(db => db === -Infinity), 'discard analyser output after processing');
+  audio.currentTime = 0.015;
+  assert.ok(mic.atFrequency(468.75, 0.1).prediction > 0);
+  mic.sample();
+  mic.forecast(0.12);
+  assert.equal(reads, 1);
+  audio.currentTime = 0.025;
+  mic.forecast(0.15);
+  mic.sample();
+  assert.equal(reads, 2);
   newer.muted = true;
   assert.equal(mic.forecast(0.1), null);
+  assert.equal(mic.ambient, null);
+  assert.equal(mic.atFrequency(468.75), null);
+  mic.stop();
+  assert.equal(mic.sample(), null);
+  const highRate = track();
+  audio.sampleRate = 96000;
+  const restart = mic.start();
+  requests[2](stream(highRate));
+  await restart;
+  assert.ok(mic.sample());
+  assert.equal(buffer.length, 4096);
   lifetime.abort();
   assert.equal(newer.readyState, 'ended');
+  assert.equal(highRate.readyState, 'ended');
+  assert.equal(mic.ambient, null);
   assert.equal(mic.forecast(0.1), null);
 });

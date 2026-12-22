@@ -186,22 +186,58 @@ without waiting for a response. The microphone source feeds only an
 analyser. Pause, mute, tab hiding and disposal stop its tracks, including
 any stream granted after the original request was cancelled.
 
-The analyser sums linear power from a 2,048-sample spectrum over four
-ranges between 70, 250, 750, 2,200 and 8,000 Hz. These correspond in order
-to the surface, modular walk, sieve and prime ring. The difference between
-60 ms and 240 ms smoothed levels estimates the trend. Extrapolation is
-bounded and fades out in silence.
+The chamber requests echo cancellation and asks the browser to disable
+noise suppression and automatic gain control so sustained room sounds can
+reach the analyser. It uses a 4,096-sample FFT at up to 48 kHz and 8,192
+samples at higher rates. It measures individual bins and also sums linear
+power over the intervals bounded by 70, 250, 750, 2,200 and 8,000 Hz. The
+logarithmic level spans −92 to −12 dB. A 60 ms envelope and a 240 ms
+baseline estimate the trend. Each bin also keeps a one-second average.
 
-[Anticipation](chamber/memory/anticipation.js) uses a 120 ms forecast to
-steer the moving geometry, register, timing, replies and articulation.
-When scheduling a gap it projects to that gap's onset. Before any motif
-recurs, this gives the drawing a preview of the four modes. With a learned
-forecast, the microphone supplies up to 45% of each expected modal power.
-Already scheduled predictions stay fixed. The detector, aperture choices
-and order of primes remain independent of the microphone.
+### Equalization by zero
 
-Audio and microphone spectra stay out of the archive and network. The
-existing browser memory can learn from the resulting music and geometry.
+The [equalizer](chamber/memory/zero-equalizer.js) uses the sampled active
+zeros, up to 640 per window. It maps their heights linearly onto log
+frequency from 70 to 8,000 Hz. Between two zeros, a bin contributes to both
+neighbors with complementary triangular weights. Each zero takes its
+strongest such contribution and interpolates between FFT bins when the
+zeros are closer than the FFT resolution. It mixes 60% local detail with
+40% support from the surrounding frequency band.
+
+Each occurrence keeps its original rank as the aperture changes. Its
+state includes the 120 ms prediction `p` and a smoothed history `m` of
+observed levels with a 1.2 second time constant. The bin average starts
+a new rank's history. At most 4,096 recent ranks stay in session memory.
+The term `a` is the learned modal power centered on 0.5, weighted by
+forecast confidence and input level. It is zero before a motif recurs.
+The gain rule is
+
+```text
+gain = 2 ^ (1.6 × tanh(3 × (p − mean(p)) + 1.5 × (p − m) + a))
+```
+
+This is a finite signed-height model of the Hilbert–Pólya operator.
+For each occurrence the two diagonal entries of the height operator are
+`+γ` and `−γ`. Both receive the same positive gain. The real cosine channel
+represents this pair once. At fixed rank order and gains the filter is
+bijective on the sampled coefficients. Divide by the saved gains to invert
+it. The gain and its reciprocal are bounded by `2^1.6`. Sampling, measuring
+a microphone spectrum and combining zeros into pitches each lose
+information. The inverse applies only to the coefficient filter.
+
+The wave, zero ticks, spatial positions and chord share this calculation.
+For each pitch the amplitude ratio is the square root of equalized power
+divided by original power, using the same phase weighting as the Rust
+scan. The mixer normalizes the chord separately. [Anticipation](chamber/memory/anticipation.js)
+projects the filtered modes to each scheduled onset and blends up to 45%
+into a learned modal forecast. Already scheduled predictions stay fixed.
+The detector, aperture choices and order of primes stay independent of
+the microphone.
+
+Silence restores the unfiltered coefficients. Stopping capture clears
+the per-rank history. Audio and microphone spectra stay out of the archive
+and network. The existing browser memory can learn from the resulting
+music and geometry.
 
 ## Feedback and memory
 

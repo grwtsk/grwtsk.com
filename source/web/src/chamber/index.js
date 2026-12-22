@@ -21,6 +21,7 @@ import { createExchange } from './geometry/exchange.js';
 import { createAcoustics } from './audio/chamber.js';
 import { createSpatial } from './audio/spatial.js';
 import { createMicrophone } from './audio/microphone.js';
+import { createZeroEqualizer } from './memory/zero-equalizer.js';
 import { createSynth } from './audio/voices.js';
 import { createInterplay } from './audio/interplay.js';
 import { createCounterpoint } from './audio/zero-locus.js';
@@ -78,6 +79,7 @@ export function createChamber({ field, banks, points, dayTicks, onFrame }) {
   chamber.spatial = createSpatial(chamber);
   chamber.synth = createSynth(chamber);
   chamber.microphone = createMicrophone(chamber);
+  chamber.equalizer = createZeroEqualizer(chamber);
   chamber.interplay = createInterplay(chamber);
   chamber.counterpoint = createCounterpoint(chamber);
   chamber.echoes = createEchoes(chamber);
@@ -97,6 +99,10 @@ export function createChamber({ field, banks, points, dayTicks, onFrame }) {
     command,
     reserveInputs: chamber.inputs.reserveInputs,
     setInput: chamber.inputs.setInput,
+    get ambient() {
+      const room = chamber.equalizer.ambient;
+      return room && { ...room, bands: room.bands.slice() };
+    },
     snapshot() {
       return {
         ...chamber.inputs.snapshot(),
