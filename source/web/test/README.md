@@ -6,7 +6,8 @@ Run the build and automated Rust and Node tests from the repository root.
 npm --prefix source/web test
 ```
 
-This builds the native parser and Rust generator, generates the homepage,
+This builds the native parser, Rust generator and [affine WebAssembly
+module](../../affine/README.md), generates the homepage,
 builds the Vite distribution and runs the Rust and Node tests. The
 [browser checks](#browser-layout-regression) run separately. [site.test.mjs](site.test.mjs) uses
 temporary synthetic Markdown fixtures for behavior that may not occur
@@ -19,15 +20,16 @@ rather than raw escape spellings.
 | --- | --- |
 | Homepage | Both generator modes produce the same shell with one Zero Locus host, module entry and fallback logo |
 | [Dependency space](dependency-space.test.mjs) | Verify zero loci and principal opens, dependency closure, readiness and cycles |
+| [Input words](../../affine/src/state.rs) | Check bit boundaries, rank packing, invalid frames and live controls during a resize |
 | [Chamber](chamber.test.mjs) | Run a 12-second four-return feedback test with moving delay paths, then check decay |
-| [Spectrum](spectrum.test.mjs) | Check spectral data integrity, incremental loading, prime decisions against a verification sieve, and the 24-hour score at its default tempo |
+| [Spectrum](spectrum.test.mjs) | Exercise the emitted WebAssembly across 70 apertures, run full scans, check incremental loading and compare the 24-hour score with a verification sieve |
 | Daily traffic | Check Pacific midnight boundaries, report updates and the JSON endpoint. A temporary page exercises the server's optional HTML summary |
 | Offline article fixtures | The generator renders temporary articles with accurate status, send histories, and response links |
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files; response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
 | Real site | The production build has exactly one HTML page. The homepage and its assets are served, and archive routes return 404 |
-| Visual layout | Verify the chamber on desktop, mobile and landscape screens plus the scriptless fallback |
+| Visual layout | Verify responsive geometry, scriptless fallback, concurrent input bands, narrowing and widening on seek, and playback |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
 The actual-data smoke test must remain independent of which letter is

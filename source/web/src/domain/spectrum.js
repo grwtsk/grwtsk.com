@@ -1,4 +1,4 @@
-import { detected, ticksForGap } from './score-map.js';
+import { compileAffine, createAffine } from './affine.js';
 import { dependencySpace } from './dependency-space.js';
 
 const partSize = 1_000_000;
@@ -12,71 +12,17 @@ const bytes = new Map([...parts.map((name) => [name, 3 * partSize]), ['scores', 
 export const spectrumDependencies = dependencySpace(
   new Map([
     ...parts.map((name) => [name, []]),
-    ['freq', parts],
+    ['affine', []],
+    ['freq', [...parts, 'affine']],
     ['scores', []],
     ['cuts', []],
-    ['closedPoints', ['scores']],
+    ['closedPoints', ['scores', 'affine']],
     ['zeroLocus', ['closedPoints']],
     ['orbits', ['closedPoints']],
     ['bezier', ['freq', 'cuts', 'closedPoints']],
     ['chamber', ['bezier', 'zeroLocus', 'orbits']],
   ]),
 );
-
-/**
- * Detect the closed-point labels of the day score from the signed spectral
- * signal. The two-thirds threshold is expressed in units of 1/24,000.
- * @param {Int16Array} spectralSamples
- * @returns {Uint32Array} A fresh list in order of playback.
- */
-export function closedPoints(spectralSamples) {
-  const points = [];
-  let ticks = 0;
-  for (let x = 2; x < spectralSamples.length; x++) {
-    if (!detected(spectralSamples[x])) continue;
-    if (points.length) {
-      const gap = x - points[points.length - 1];
-      ticks += ticksForGap(gap);
-    }
-    points.push(x);
-    if (ticks >= 480_000) break;
-  }
-  return Uint32Array.from(points);
-}
-
-// Cumulative little-endian 24-bit differences in units of 2^-19. Keep
-// only the unfinished word between reads, never a second 18 MB input.
-function ordinateDecoder(ordinates) {
-  let position = 0;
-  let accumulated = 0;
-  let word = 0;
-  let shift = 0;
-  return (chunk) => {
-    for (let i = 0; i < chunk.length; i++) {
-      word |= chunk[i] << shift;
-      shift += 8;
-      if (shift === 24) {
-        if (!word) throw new Error('Repeated ordinate in spectrum');
-        accumulated += word;
-        ordinates[position++] = accumulated / 524_288;
-        word = shift = 0;
-      }
-    }
-  };
-}
-
-function joinOrdinates(ordinates) {
-  // Each parallel stream decoded from its own zero. The first difference
-  // of a part is relative to the end of its predecessor. All sums are
-  // exact binary fractions, independent of network arrival order.
-  for (let start = partSize; start < zeroCount; start += partSize) {
-    const base = ordinates[start - 1];
-    for (let i = start; i < start + partSize; i++) ordinates[i] += base;
-  }
-  if (ordinates[zeroCount - 1] !== 3_112_287.1270923615) {
-    throw new Error('Unexpected spectral endpoint');
-  }
-}
 
 async function readBank(name, signal, consume, progress) {
   const response = await fetch(`/spectrum/${name}.bin`, { mode: 'same-origin', signal });
@@ -102,19 +48,21 @@ async function readBank(name, signal, consume, progress) {
 }
 
 /**
- * @param {{signal?: AbortSignal, onProgress?: (fraction: number, ready: Set<string>) => void}} [options]
+ * @param {{signal?: AbortSignal, module?: WebAssembly.Module, onProgress?: (fraction: number, ready: Set<string>) => void}} [options]
  */
-export async function loadSpectrum({ signal, onProgress } = {}) {
+export async function loadSpectrum({ signal, onProgress, module } = {}) {
   signal?.throwIfAborted();
   const group = new AbortController();
+  const affine = createAffine(module ?? (await compileAffine(signal)));
+  signal?.throwIfAborted();
+  affine.begin(parts.length, partSize);
   const abort = () => group.abort(signal.reason);
   signal?.addEventListener('abort', abort, { once: true });
-  const ordinates = new Float64Array(zeroCount);
   const spectralSamples = new Int16Array(cells);
   const scoreBytes = new Uint8Array(spectralSamples.buffer);
   const cutsByCell = new Uint8Array(cells);
   const consume = new Map([
-    ...parts.map((name, i) => [name, ordinateDecoder(ordinates.subarray(i * partSize, (i + 1) * partSize))]),
+    ...parts.map((name, i) => [name, (chunk) => affine.feed(i, chunk)]),
     ['scores', (chunk, offset) => scoreBytes.set(chunk, offset)],
     ['cuts', (chunk, offset) => cutsByCell.set(chunk, offset)],
   ]);
@@ -138,7 +86,11 @@ export async function loadSpectrum({ signal, onProgress } = {}) {
     await Promise.all(
       banks.map(async (name) => {
         await readBank(name, group.signal, consume.get(name), progress);
-        if (parts.includes(name) && --remaining === 0) joinOrdinates(ordinates);
+        if (parts.includes(name) && --remaining === 0) {
+          const z = affine.finish();
+          if (z.length !== zeroCount || z.at(-1) !== 3_112_287.1270923615)
+            throw new Error('Unexpected spectral endpoint');
+        }
         if (name === 'cuts' && cutsByCell.some((tier) => tier >= 70)) {
           throw new Error('Invalid spectral cutoff');
         }
@@ -151,8 +103,17 @@ export async function loadSpectrum({ signal, onProgress } = {}) {
       }),
     );
     group.signal.throwIfAborted();
+    const points = affine.loadScore(spectralSamples, cutsByCell);
     onProgress?.(1, spectrumDependencies.ready(available));
-    return { ordinates, spectralSamples, cutsByCell };
+    return {
+      affine,
+      points,
+      get ordinates() {
+        return affine.ordinates();
+      },
+      spectralSamples,
+      cutsByCell,
+    };
   } catch (error) {
     group.abort(error);
     throw error;

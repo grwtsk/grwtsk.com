@@ -4,8 +4,9 @@
 
 The Rust generator writes a single HTML document. Vite bundles the
 [Zero Locus components](web/src/README.md) and copies the spectral files
-into the distribution. The browser runs the chamber using Three.js and
-Web Audio. The Markdown parser and correspondence renderer support a
+into the distribution. The browser runs the [affine evaluator](affine/README.md)
+in WebAssembly and the chamber in Three.js and Web Audio.
+The Markdown parser and correspondence renderer support a
 separate offline workflow.
 
 ## Source layout
@@ -13,6 +14,7 @@ separate offline workflow.
 ```text
 source/
 ├── README.md
+├── affine/  (Rust spectral and closed-point state for the browser)
 ├── communications/  (headless service; see its README)
 ├── data/
 │   ├── README.md

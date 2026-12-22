@@ -53,9 +53,10 @@ Use a clean checkout on the intended source branch. Once the implementation
 has merged, the normal publishing branch is main. Do not discard local
 changes when switching branches.
 
-Required tools: CMake 3.20+, a C++20 compiler, cmark-gfm with its core
-extensions, yaml-cpp, nlohmann-json, Rust 1.85+ (use current stable), and
-Node.js 22.12+ with npm. Git is needed for repository operations.
+Local builds require CMake 3.20+, a C++20 compiler, cmark-gfm with its core
+extensions, yaml-cpp, nlohmann-json, Rust 1.85+ with the
+`wasm32-unknown-unknown` target and Node.js 22.12+ with npm.
+Git is needed for repository operations.
 
 For macOS with Homebrew and Xcode command-line tools:
 
@@ -75,8 +76,17 @@ sudo apt-get install cmake g++ libcmark-gfm-dev \
   libcmark-gfm-extensions-dev libyaml-cpp-dev nlohmann-json3-dev
 ```
 
-Install a supported Node.js release and Rust through their normal toolchain
-managers if absent. Confirm prerequisites before building:
+Install a supported Node.js release and Rust if absent. With rustup, add
+the WebAssembly target once for the active toolchain.
+
+```sh
+rustup target add wasm32-unknown-unknown
+```
+
+For system Rust, use the matching WebAssembly standard library and linker
+from the distribution. Generation uses the installed target directly.
+In CI, generation runs the rustup command if the target is missing.
+Confirm prerequisites before building.
 
 ```sh
 cmake --version
@@ -88,7 +98,7 @@ npm --version
 npm --prefix source/web ci
 ```
 
-The checked-in Cargo.lock and package-lock.json fix the Rust and npm
+The checked-in Cargo.lock files and package-lock.json fix the Rust and npm
 dependency resolutions. OS packages, toolchains and container base images
 remain separate build inputs.
 
@@ -100,13 +110,15 @@ From the repository root:
 npm --prefix source/web run dev
 ```
 
-This compiles C++ and Rust, generates the HTML and CSS, then starts
-Vite on the local address printed in the terminal (normally
-http://localhost:5173/). Open that address. Press Ctrl+C in the terminal to stop it.
+This compiles C++ and Rust, generates the HTML and CSS and builds
+[`source/affine`](../affine/) into `source/web/public/affine.wasm`.
+Vite serves it at `/affine.wasm` and copies it to the production build.
+Keep the generated binary out of Git. Open the address Vite prints in the
+terminal (normally http://localhost:5173/). Press Ctrl+C to stop it.
 
 Vite watches changes under `source/web/src/`. Restart this command after
-changing the Rust generator, embedded templates or generator styles so the
-native build refreshes `.generated/`.
+changing either Rust crate, embedded templates or generator styles to
+refresh `.generated/` and `public/affine.wasm`.
 
 For a production-like local preview:
 
@@ -124,9 +136,9 @@ for Vite's local build preview; do not use that preview server in production.
 | Command (from repository root) | Result |
 | --- | --- |
 | npm --prefix source/web ci | Install exactly the npm lockfile dependencies |
-| npm --prefix source/web run generate | Build native tools and refresh .generated |
+| npm --prefix source/web run generate | Build the native tools, homepage shell and affine.wasm |
 | npm --prefix source/web run dev | Generate and start local Vite |
-| npm --prefix source/web test | Build, run Rust and Node tests, including chamber and HTTP checks |
+| npm --prefix source/web test | Build, run native tests for both Rust crates and run Node tests including chamber and HTTP checks |
 | npm --prefix source/web run build | Generate and build dist |
 | npm --prefix source/web start | Serve the existing dist directory |
 | npm --prefix source/web run preview | Vite local production-build preview |
@@ -145,8 +157,9 @@ public deployment.
 ### Hosting configuration (one-time setup)
 
 The root [Dockerfile](../../Dockerfile) builds the Rust homepage generator,
-runs `--homepage`, and gives Vite the generated files, browser source and
-`public/` directory. This image build skips the offline C++ parser. The
+runs `--homepage` and compiles the WebAssembly module. The Vite stage receives
+the generated shell, browser source, public files and prebuilt `affine.wasm`
+for `npm run build:static`. This image build skips the offline C++ parser. The
 final stage runs the Node server as a non-root user with the distribution,
 runtime dependencies and traffic snapshot.
 

@@ -87,6 +87,7 @@ export function createChamber({ field, banks, points, dayTicks, onFrame }) {
   return {
     seek,
     command,
+    snapshot: chamber.affine.snapshot,
     dispose() {
       controller.abort();
       destroy();

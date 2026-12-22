@@ -62,8 +62,23 @@ the model. They do not certify this implementation.
 The [spectrum loader](domain/spectrum.js) expands the chamber request
 to select its files. It recomputes readiness during the transfer. The four
 families of loading ellipses darken as their dependencies become available.
-The orbits and zero locus share the score-derived closed points. The
+The [WebAssembly module](domain/affine.js) is a shared prerequisite for
+decoding the frequency chunks and selecting closed points. The orbits
+and zero locus share the score-derived closed points. The
 Bézier surface additionally needs the frequency chunks and aperture indices.
+
+## Browser state
+
+Each stage and worker has its own instance of the [Rust evaluator](../../affine/README.md).
+The stage selects the inspected cell or the current musical event. Its
+21 pitch bands store the strongest contributing zero per pitch. Four more
+bands hold horizontal position, vertical position, pressure and seek.
+Across aperture changes Rust resizes the packed addresses and preserves
+live input values. Worker previews cannot write those controls.
+
+Reading `document.querySelector('locus-stage').inputState` after startup
+returns a snapshot with the zero count, reserved input count, word width,
+activity mask and a copy of the packed bytes. No labels are drawn.
 
 ## Numerical score
 
@@ -85,10 +100,11 @@ The rest were numerically reconstructed by sampling a Riemann–Siegel sum,
 interpolating roots, reconciling the overlap and checking selected counts
 and ordinates with FLINT. Individual root isolation is uncertified.
 
-The [closed-point evaluator](chamber/score/closed-points.js) selects the
+The [closed-point evaluator](../../affine/src/scheme.rs) selects the
 lowest tested aperture that agrees at every larger checkpoint for the
 cells through the next event. Individual zeros between checkpoints may
-give smaller cutoffs. The [worker](chamber/score/spectral.worker.js) sums
+give smaller cutoffs. The [worker](chamber/score/spectral.worker.js) runs
+the [Rust spectral scan](../../affine/src/spectral.rs) over
 the six million terms for upcoming events in blocks of 8,192 and yields
 after 32 blocks. A late scan can fall back to sampled chord energy.
 The 3D view samples up to 640 knots. It uses the full cached integer signal

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dependencySpace } from '../src/domain/dependency-space.js';
-import { principalOpen, zeroLocus } from '../src/domain/zariski.js';
+import { readFileSync } from 'node:fs';
+import { createAffine } from '../src/domain/affine.js';
+
+const program = new WebAssembly.Module(readFileSync(new URL('../public/affine.wasm', import.meta.url)));
+const { principalOpen, zeroLocus } = createAffine(program);
 
 test('the zero locus and principal open partition the supplied window', () => {
   const points = [5, 2, 3, 7, 2];

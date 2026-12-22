@@ -91,6 +91,16 @@ export function createSpatial(chamber) {
       pair[1] += w;
       bins.set(b, pair);
     }
+    // Resolve the dominant zero in each packed source word. Its exact
+    // ordinate steers both the drawn parallel and its spatial sound source.
+    if (!chamber.windowProfile.elliptic && chamber.score.automatic) {
+      for (const [band, pair] of bins) {
+        const rank = chamber.affine.rank(band);
+        if (!rank) continue;
+        const g = chamber.ordinates[rank - 1];
+        if (chamber.windowProfile.widthAt(g) > 0) pair[0] = chamber.time.blend(pair[0], g * pair[1], 0.25);
+      }
+    }
     if (!session.space || !chamber.synth.playing) return bins;
     const now = chamber.synth.audio.currentTime;
     session.space.bands.forEach((p, i) => {

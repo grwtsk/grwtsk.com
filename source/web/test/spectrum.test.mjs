@@ -3,11 +3,16 @@ import { createWindowProfile } from '../src/chamber/score/bezier.js';
 import { createScore } from '../src/chamber/score/closed-points.js';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { readFileSync, createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import test from 'node:test';
-import { closedPoints, loadSpectrum, spectrumDependencies } from '../src/domain/spectrum.js';
+import { loadSpectrum, spectrumDependencies } from '../src/domain/spectrum.js';
 
+import { createAffine, userBands } from '../src/domain/affine.js';
+import { checkpoints } from '../src/chamber/score/apertures.js';
+import { createSynth } from '../src/chamber/audio/voices.js';
+
+const module = new WebAssembly.Module(readFileSync(new URL('../public/affine.wasm', import.meta.url)));
 const hashes = new Map([
   ['freq-00', 'f3ecc2d20a07204ee5bcd27cc3e871224eafae52abebc917a93839a2ba43df53'],
   ['freq-01', '2d5e443f8356e6af44da8cd59ad3a58d18bb70bdbecf6d6b22a273385f78d8a8'],
@@ -22,7 +27,7 @@ const hashes = new Map([
 test('shared dependencies are unique and consumers wait only for their own inputs', () => {
   assert.deepEqual(
     spectrumDependencies.expand(['zeroLocus', 'orbits']),
-    new Set(['zeroLocus', 'orbits', 'closedPoints', 'scores']),
+    new Set(['zeroLocus', 'orbits', 'closedPoints', 'scores', 'affine']),
   );
   assert.deepEqual(spectrumDependencies.adherence(['freq']), new Set(['freq', 'bezier', 'chamber']));
 });
@@ -43,7 +48,8 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
     return new Response(body);
   });
   const progress = [];
-  const { ordinates, spectralSamples, cutsByCell } = await loadSpectrum({
+  const { affine, points, ordinates, spectralSamples, cutsByCell } = await loadSpectrum({
+    module,
     onProgress: (fraction, ready) => progress.push({ fraction, ready }),
   });
   assert.equal(progress[0].fraction, 0);
@@ -59,8 +65,8 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
   assert.equal(spectralSamples.length, 830_001);
 
   // Produce all spectral decisions before constructing the verification sieve.
-  const points = closedPoints(spectralSamples);
-  const decisions = Uint8Array.from(spectralSamples, (value) => Number(value > 16_000));
+
+  const decisions = Uint8Array.from(spectralSamples, (_, n) => Number(affine.passes(n)));
   const sieve = new Uint8Array(830_001).fill(1, 2);
   for (let p = 2; p * p < sieve.length; p++) {
     if (!sieve[p]) continue;
@@ -84,8 +90,9 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
   assert.equal(longest, 114);
   assert.equal(ticks, 480_004);
   // Exercise the actual scheduler under varying musical inflection.
-  const score = scoreMap(closedPoints(spectralSamples));
+  const score = scoreMap(points);
   const chamber = {
+    affine,
     spectralSamples,
     cutsByCell,
     points: score.points,
@@ -118,12 +125,79 @@ test('all spectral decisions, nonrepeating transitions and day duration', async 
   }
   assert.equal(chamber.time.queue[0].timing.lag, 0);
   assert.ok(Math.abs(duration - 86400) < 1e-6);
+
+  // Run the emitted Wasm, including the same narrow preview and full scan
+  // paths used in the live stage and its worker.
+  assert.deepEqual(WebAssembly.Module.imports(module), []);
+  const synth = createSynth(chamber);
+  affine.initializeScan(synth.notes, chamber.windowProfile.H);
+  for (const channel of Object.values(userBands))
+    assert.equal(affine.user(channel, channel / 4), channel / 4);
+  const widths = new Set();
+  for (const [high, count] of checkpoints) {
+    const frame = affine.preview(101, count, high);
+    affine.select(frame);
+    const state = affine.snapshot();
+    const bits = Math.ceil(Math.log2(count + 4 + 1));
+    widths.add(bits);
+    assert.equal(state.zeroCount, count);
+    assert.equal(state.wordBits, bits);
+    assert.equal(state.packed.length, Math.ceil((25 * bits) / 8));
+    assert.equal(state.activeBands >>> 21, 15);
+    const packed = BigInt('0x' + Buffer.from(state.packed).reverse().toString('hex'));
+    for (let channel = 0; channel < 25; channel++) {
+      const word = Number((packed >> BigInt(bits * channel)) & ((1n << BigInt(bits)) - 1n));
+      if (channel >= 21) {
+        assert.equal(word, channel - 20);
+        assert.equal(affine.read(channel - 21), (channel - 21) / 4);
+      } else {
+        assert.ok(word === 0 || (word >= 5 && word <= count + 4));
+        assert.equal(affine.rank(channel), word ? word - 4 : 0);
+      }
+    }
+    assert.ok(affine.rank(frame.lead) > 0);
+  }
+  assert.equal(Math.min(...widths), 5);
+  assert.equal(Math.max(...widths), 23);
+  assert.equal(affine.user(userBands.x, null), null);
+  assert.equal(affine.read(userBands.x), null);
+  assert.throws(() => affine.user(4, 1), RangeError);
+  for (const x of [2, 104729, 829999]) {
+    const [high, count] = checkpoints[0];
+    affine.start(x, count, high);
+    let steps = 1;
+    while (!affine.step()) steps++;
+    assert.equal(steps, 733);
+    assert.ok(Math.abs(affine.score() - spectralSamples[x] / 24000) < 0.000023);
+    const result = affine.result();
+    assert.equal(result.count, count);
+    assert.ok(result.energy.every(Number.isFinite));
+    affine.select(result);
+    assert.ok(affine.rank(result.lead) > 0);
+    assert.equal(affine.snapshot().activeBands >>> 21, 14);
+  }
+});
+
+test('non-integer or wrapped inputs cannot alias a reserved band or clear the frame', () => {
+  const affine = createAffine(module);
+  affine.user(userBands.x, 0);
+  const before = affine.snapshot();
+  for (const bad of [NaN, Infinity, -1, 0.5, 2 ** 32]) {
+    assert.equal(affine.read(bad), null);
+    assert.throws(() => affine.user(bad, 1), RangeError);
+    assert.throws(() => affine.select({ count: bad, packed: new Uint8Array(10) }), RangeError);
+    assert.deepEqual(affine.snapshot(), before);
+  }
+  assert.equal(affine.read(userBands.x), 0);
 });
 
 test('point selection depends only on signal and preserves the input', () => {
   const scores = Int16Array.of(0, 0, 16_000, 16_001, 16_050, -1);
   const before = scores.slice();
-  assert.deepEqual(closedPoints(scores), Uint32Array.of(3, 4));
+  assert.deepEqual(
+    createAffine(module).loadScore(scores, new Uint8Array(scores.length)),
+    Uint32Array.of(3, 4),
+  );
   assert.deepEqual(scores, before);
 });
 
@@ -132,6 +206,6 @@ test('cancelled loads stop before fetch and truncated data cannot signal complet
   await assert.rejects(loadSpectrum({ signal: AbortSignal.abort() }), { name: 'AbortError' });
   assert.equal(request.mock.callCount(), 0);
   const progress = [];
-  await assert.rejects(loadSpectrum({ onProgress: (n) => progress.push(n) }), /Incomplete/);
+  await assert.rejects(loadSpectrum({ module, onProgress: (n) => progress.push(n) }), /Incomplete/);
   assert.ok(!progress.includes(1));
 });

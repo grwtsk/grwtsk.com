@@ -1,4 +1,16 @@
+import { userBands } from '../domain/affine.js';
 export function createControls(chamber) {
+  const inputs = chamber.affine;
+  function point(e, bounds) {
+    inputs.user(userBands.pressure, e.pressure);
+    return [
+      inputs.user(userBands.x, e.clientX - bounds.left),
+      inputs.user(userBands.y, e.clientY - bounds.top),
+    ];
+  }
+  function releasePointer() {
+    for (const band of [userBands.x, userBands.y, userBands.pressure]) inputs.user(band, null);
+  }
   const session = {};
   session.drag = undefined;
   function hit(x, y) {
@@ -48,6 +60,7 @@ export function createControls(chamber) {
     }
     if (!chamber.synth.chosen && (k === 'cursor' || k === 'track' || k === 'top')) chamber.synth.sound(true);
     chamber.field.setPointerCapture(e.pointerId);
+    [x, y] = point(e, bounds);
     session.drag = {
       top: k === 'top',
       k: k === 'top' ? 'cursor' : k,
@@ -76,6 +89,7 @@ export function createControls(chamber) {
       return;
     }
     if (e.pointerId !== session.drag.id) return;
+    [x, y] = point(e, bounds);
     let { k, shape: s } = session.drag,
       dx = (x - session.drag.x) / chamber.ink.scale,
       dy = (session.drag.y - y) / chamber.ink.scale / Math.cos(chamber.ink.tilt);
@@ -196,7 +210,9 @@ export function createControls(chamber) {
       chamber.view.refresh();
     }
   }
-  chamber.field.onlostpointercapture = () => {
+  chamber.field.onlostpointercapture = (e) => {
+    if (e.pointerId !== session.drag?.id) return;
+    releasePointer();
     const moved = session.drag?.k === 'cursor' || session.drag?.k === 'track';
     session.drag = null;
     if (moved && !chamber.time.running) reveal();
@@ -416,6 +432,7 @@ export function createControls(chamber) {
       };
       chamber.ink.mod = 3;
       chamber.crests.cursor = 2;
+      inputs.user(userBands.seek, null);
       chamber.crests.stepped = false;
       chamber.windowProfile.start = 2;
       chamber.windowProfile.span = 58;
@@ -451,7 +468,10 @@ export function createControls(chamber) {
     }
     chamber.score.automatic = true;
     chamber.crests.stepped = false;
-    chamber.crests.cursor = chamber.windowProfile.clamp(Math.round(x), 2, chamber.score.finishAt);
+    chamber.crests.cursor = inputs.user(
+      userBands.seek,
+      chamber.windowProfile.clamp(Math.round(x), 2, chamber.score.finishAt),
+    );
     chamber.windowProfile.start = chamber.windowProfile.clamp(
       chamber.crests.cursor - chamber.windowProfile.span * 0.28,
       2,

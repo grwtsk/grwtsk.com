@@ -245,6 +245,7 @@ export function createTransport(chamber) {
     const t = chamber.windowProfile.clamp((now - chamber.time.leg.begin) / chamber.time.leg.duration, 0, 1);
     chamber.time.leg.elapsed = t;
     position(t);
+    chamber.partials.present();
     chamber.view.draw();
     chamber.time.frame = requestAnimationFrame(advance);
   }

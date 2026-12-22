@@ -122,6 +122,7 @@ export function createWindowProfile(chamber) {
         if (chamber.ordinates[mid] < high) a = mid + 1;
         else b = mid;
       }
+      session.prefixCount = a;
       sampleKnots(Math.max(1, a));
       session.active.length = 0;
       let bin = 0;

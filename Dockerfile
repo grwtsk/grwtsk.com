@@ -1,8 +1,11 @@
 FROM rust:bookworm AS generator
 WORKDIR /app
+RUN rustup target add wasm32-unknown-unknown
 COPY source/generator source/generator
 RUN cargo build --locked --release --manifest-path source/generator/Cargo.toml
 RUN mkdir -p source/web && source/generator/target/release/site-generator --homepage source/web/.generated
+COPY source/affine source/affine
+RUN cargo build --locked --release --target wasm32-unknown-unknown --manifest-path source/affine/Cargo.toml
 
 FROM node:22-bookworm-slim AS vite
 WORKDIR /app/source/web
@@ -11,6 +14,7 @@ RUN npm ci --no-audit --no-fund
 COPY source/web/vite.config.mjs ./
 COPY source/web/src ./src
 COPY source/web/public ./public
+COPY --from=generator /app/source/affine/target/wasm32-unknown-unknown/release/affine.wasm ./public/affine.wasm
 COPY --from=generator /app/source/web/.generated .generated
 RUN npm run build:static && npm prune --omit=dev
 

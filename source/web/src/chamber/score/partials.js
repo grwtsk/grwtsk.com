@@ -3,36 +3,54 @@ export function createPartials(chamber) {
   const queueTones = new Map();
   session.spectralWorker = null;
   let waiting = 0;
+  const engine = chamber.affine;
+  engine.initializeScan(chamber.synth.notes, chamber.windowProfile.H);
+  // The LUT allocation can grow WebAssembly memory. Rebind once before drawing.
+  chamber.ordinates = engine.ordinates();
+  // A preview and a completed scan use the same packed wire format. Only
+  // the sounding leg (or the inspected cell) may replace the live frame.
+  let selected = null;
+  function present() {
+    const profile = chamber.windowProfile;
+    if (profile.elliptic || !profile.prefixCount) {
+      engine.idle();
+      selected = null;
+      return;
+    }
+    const x = chamber.resolutionStudy.cursorCell();
+    const frame =
+      chamber.time.leg?.A ??
+      (chamber.score.automatic
+        ? levelsAt(x, chamber.ink.guide)
+        : engine.preview(x, profile.prefixCount, profile.shape.high));
+    if (frame !== selected) {
+      engine.select(frame);
+      selected = frame;
+    }
+  }
   function openSpectralWorker() {
     if (session.spectralWorker || typeof Worker === 'undefined') return;
     try {
       session.spectralWorker = new Worker(new URL('./spectral.worker.js', import.meta.url), {
         type: 'module',
       });
-      const profile = chamber.windowProfile.init();
-      profile.high = 1;
-      const lut = Float64Array.from(
-        {
-          length: 65538,
-        },
-        (_, i) => chamber.windowProfile.widthAt(i / 65536, profile),
-      );
       const z = chamber.ordinates.slice();
       session.spectralWorker.postMessage(
         {
           init: true,
           z,
-          lut,
+          module: engine.module,
           notes: chamber.synth.notes,
           H: chamber.windowProfile.H,
         },
-        [z.buffer, lut.buffer],
+        [z.buffer],
       );
       session.spectralWorker.onmessage = ({ data: r }) => {
         // A disagreement must never alter the frozen score or queue the
         // same scan forever. Keep the sampled fallback for that note.
-        if (r.score > 2 / 3 === chamber.score.passes(r.x)) {
-          queueTones.set(r.x, finishChord(r.energy, r.lead));
+        const detected = r.score > 2 / 3;
+        if (detected === chamber.score.passes(r.x)) {
+          queueTones.set(r.x, finishChord(r));
         } else {
           queueTones.set(r.x, levelsAt(r.x, chamber.score.minimum(r.x)));
         }
@@ -56,7 +74,6 @@ export function createPartials(chamber) {
           x,
           count: res.count,
           high: res.required,
-          area: 0.15 * (1.19 * 1.555 + 0.845 * 1.935),
         });
         break;
       }
@@ -66,36 +83,13 @@ export function createPartials(chamber) {
   function levelsAt(x, res) {
     if (queueTones.has(x)) return queueTones.get(x);
     if (chamber.time.toneCache.has(x)) return chamber.time.toneCache.get(x);
-    const energy = new Float64Array(chamber.synth.notes.length),
-      u = Math.log(x);
-    let strongest = -1,
-      lead = 0,
-      bin = 0;
-    const size = Math.min(4096, res.count);
-    for (let i = 0; i < size; i++) {
-      const g = chamber.ordinates[Math.floor(((i + 0.5) * res.count) / size)],
-        w = chamber.windowProfile.widthAt(g, {
-          ...chamber.windowProfile.init(),
-          high: res.required,
-        });
-      const power = w * w * (0.55 - 0.45 * Math.cos(g * u)),
-        note =
-          (48 * Math.log(g / chamber.ordinates[0])) /
-          Math.log(chamber.ordinates.at(-1) / chamber.ordinates[0]);
-      while (bin < 20 && note > (chamber.synth.notes[bin] + chamber.synth.notes[bin + 1]) * 0.5) bin++;
-      energy[bin] += power;
-      if (power > strongest) {
-        strongest = power;
-        lead = bin;
-      }
-    }
-    const result = finishChord(energy, lead);
+    const result = finishChord(engine.preview(x, res.count, res.required));
     chamber.time.toneCache.set(x, result);
     if (chamber.time.toneCache.size > 48)
       chamber.time.toneCache.delete(chamber.time.toneCache.keys().next().value);
     return result;
   }
-  function finishChord(energy, lead) {
+  function finishChord({ energy, lead, count, packed }) {
     // The three strongest bands carry the chord, with the rest underneath.
     const ranks = chamber.synth.notes.map((_, i) => i).sort((i, j) => energy[j] - energy[i]);
     const chord = new Float64Array(chamber.synth.notes.length);
@@ -109,9 +103,12 @@ export function createPartials(chamber) {
     return {
       lead,
       chord,
+      count,
+      packed,
     };
   }
   return Object.assign(session, {
+    present,
     levelsAt,
     prefetch,
     openSpectralWorker,

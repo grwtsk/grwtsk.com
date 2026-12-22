@@ -12,6 +12,9 @@ export class LocusStage extends HTMLElement {
       ).join('') +
       '</svg></div>';
   }
+  get inputState() {
+    return this.engine?.snapshot() ?? null;
+  }
   progress(fraction, ready) {
     // The four sets of ellipses brighten as their prerequisites arrive.
     const layers = ['closedPoints', 'orbits', 'zeroLocus', 'bezier'];

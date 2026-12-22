@@ -1,4 +1,4 @@
-import { closedPoints, loadSpectrum } from '../domain/spectrum.js';
+import { loadSpectrum } from '../domain/spectrum.js';
 import { scoreMap } from '../domain/score-map.js';
 import { button, setIcon } from './icons.js';
 
@@ -74,7 +74,7 @@ export class ZeroLocusApp extends HTMLElement {
         onProgress: (fraction, ready) => this.stage.progress(fraction, ready),
       });
       if (signal.aborted) return;
-      this.score = scoreMap(closedPoints(banks.spectralSamples));
+      this.score = scoreMap(banks.points);
       this.transport.bind(this.score);
       this.stage.mount(banks, this.score, (state) => {
         if (!this.hasAttribute('data-ready')) {

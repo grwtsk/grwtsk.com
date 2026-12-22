@@ -1,4 +1,3 @@
-import { zeroLocus } from '../../domain/zariski.js';
 export function createCounterpoint(chamber) {
   let buses = null,
     noiseBuffer;
@@ -39,11 +38,14 @@ export function createCounterpoint(chamber) {
   }
   function sieveNodes(end) {
     const ps = [];
-    for (let p = 2; p * p <= end; p++) if (chamber.score.passes(p)) ps.push(p);
+    for (const p of chamber.points) {
+      if (p * p > end) break;
+      ps.push(p);
+    }
     return ps;
   }
   function edges(x, ps) {
-    return zeroLocus(x, ps).filter((p) => x > p);
+    return chamber.affine.zeroLocus(x, ps).filter((p) => x > p);
   }
   function scoreParts(L) {
     const beat = L.duration / L.ticks,

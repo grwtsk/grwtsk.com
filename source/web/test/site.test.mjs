@@ -287,6 +287,12 @@ test('production serves only the homepage and its assets', async t => {
   assert.equal(moduleResponse.status, 200);
   assert.match(moduleResponse.headers.get('content-type'), /(?:text|application)\/javascript/);
   await moduleResponse.body.cancel();
+  const wasm = await fetch(new URL('/affine.wasm', origin));
+  assert.equal(wasm.status, 200);
+  assert.equal(wasm.headers.get('content-type'), 'application/wasm');
+  await WebAssembly.compileStreaming(wasm.clone());
+  assert.deepEqual(Buffer.from(await wasm.arrayBuffer()),
+    readFileSync(join(source, 'affine/target/wasm32-unknown-unknown/release/affine.wasm')));
   for (const name of ['freq-00.bin', 'freq-05.bin', 'scores.bin', 'cuts.bin']) {
     const data = await fetch(new URL('/spectrum/' + name, origin), { method: 'HEAD' });
     assert.equal(data.status, 200);
@@ -299,6 +305,7 @@ test('production serves only the homepage and its assets', async t => {
   }
   assert.match(policy, /script-src [^;]*https:\/\/www\.googletagmanager\.com/);
   assert.match(policy, /script-src [^;]*'self'/);
+  assert.match(policy, /script-src [^;]*'wasm-unsafe-eval'/);
   assert.match(policy, /worker-src 'self';/);
   assert.match(policy, /connect-src [^;]*'self'/);
   assert.match(policy, /connect-src [^;]*google-analytics\.com/);

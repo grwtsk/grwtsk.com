@@ -1,5 +1,4 @@
 export const ticksForGap = (gap) => (gap === 1 ? 1 : 1 + gap / 2);
-export const detected = (sample) => sample > 16_000;
 
 // The scrubber selects a point by rank. Its waveform summarizes the
 // length of the prime gaps in each visible interval of ranks.

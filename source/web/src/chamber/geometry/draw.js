@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { principalOpen } from '../../domain/zariski.js';
+import { userBands } from '../../domain/affine.js';
 export function createView(chamber) {
   function refresh() {
     if (!chamber.windowProfile.elliptic && chamber.score.automatic) chamber.score.syncAuto();
@@ -13,6 +13,7 @@ export function createView(chamber) {
             delta: (chamber.windowProfile.tau * chamber.crests.cursor) / chamber.windowProfile.shape.high,
           };
     }
+    chamber.partials.present();
     chamber.synth.tune();
     paint();
   }
@@ -191,7 +192,7 @@ export function createView(chamber) {
           }
         }
       // V(m) is filled, its complementary principal open D(m) is hollow.
-      const open = new Set(principalOpen(answer?.m ?? Math.round(crests.cursor), ps));
+      const open = new Set(chamber.affine.principalOpen(answer?.m ?? Math.round(crests.cursor), ps));
       for (const p of ps) pen.dot(node(p), open.has(p) ? 3.1 : 3.9, !open.has(p));
     }
     if (!pressure.inspectWaves && !pen.solo)
@@ -522,7 +523,10 @@ export function createView(chamber) {
       1.6,
     );
     const tip = pen.loc(crests.cursor, 0.795, 0.44 + 0.055 * clock.motion.pulse);
-    pen.path([pen.loc(crests.cursor, 0.795, -0.15), tip], 2.2 + clock.motion.pulse);
+    pen.path(
+      [pen.loc(crests.cursor, 0.795, -0.15), tip],
+      2.2 + clock.motion.pulse + (chamber.affine.read(userBands.pressure) ?? 0),
+    );
     pen.path([pen.loc(crests.cursor, 0.53, -0.15), pen.loc(crests.cursor, 1.22, -0.15)], 1.7);
     pen.dot(tip, 5.6 + 2 * clock.motion.pulse, false, 'top');
     pen.dot(tip, 2.5);

@@ -39,6 +39,7 @@ try {
     // AudioWorklet requests are not always surfaced as Playwright page responses.
     const modules = new Map();
     function observeModule(req, res) {
+      if (req.url === '/affine.wasm') res.once('finish', () => modules.set('wasm', res.statusCode));
       const name = req.url.match(/\/(spectral\.worker|four-returns\.worklet)(?:-[\w-]+)?\.js$/)?.[1];
       if (name) res.once('finish', () => modules.set(name, res.statusCode));
     }
@@ -86,6 +87,16 @@ try {
       }
     };
     await verifyLayout(false);
+    assert.equal(modules.get('wasm'), 200, 'browser received the Rust module');
+    const inputState = () => app.locator('locus-stage').evaluate(stage => {
+      const { wordBits, zeroCount, userCount, activeBands, packed } = stage.inputState;
+      return { wordBits, zeroCount, userCount, userMask: activeBands >>> 21, bytes: packed.length };
+    });
+    const first = await inputState();
+    assert.equal(first.userMask, 0);
+    assert.equal(first.userCount, 4);
+    assert.equal(first.wordBits, Math.ceil(Math.log2(first.zeroCount + first.userCount + 1)));
+    assert.equal(first.bytes, Math.ceil(25 * first.wordBits / 8));
     assert.equal(await position.getAttribute('min'), '0');
     assert.equal(await position.getAttribute('max'), '66021');
     assert.equal(await position.inputValue(), '0');
@@ -106,8 +117,23 @@ try {
     await waitForPosition(0);
     await position.press('End');
     await waitForPosition(66021);
+    const last = await inputState();
+    assert.equal(last.userMask, 8, 'the seek band is reserved');
+    assert.equal(last.wordBits, Math.ceil(Math.log2(last.zeroCount + last.userCount + 1)));
+    assert.ok(last.wordBits > first.wordBits, 'resolution expands with the aperture');
     await position.press('Home');
     await waitForPosition(0);
+    assert.equal((await inputState()).wordBits, first.wordBits);
+    if (config.name === 'desktop') {
+      // Drag an empty margin to rotate the chamber, away from the track.
+      const bounds = await canvas.boundingBox();
+      await page.mouse.move(bounds.x + 90, bounds.y + bounds.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x + 120, bounds.y + bounds.height / 2 + 10);
+      assert.equal((await inputState()).userMask, 15, 'all four controls are concurrent');
+      await page.mouse.up();
+      await page.waitForFunction(() => (document.querySelector('locus-stage').inputState.activeBands >>> 21) === 8);
+    }
     await button('Play').click();
     await button('Pause').waitFor();
     await page.waitForFunction(() => document.querySelector('score-transport input[type=range]').valueAsNumber > 0);

@@ -1,5 +1,3 @@
-import { detected } from '../../domain/score-map.js';
-
 export function createScore(chamber) {
   const session = {};
   // Cached type-3 nonuniform Fourier transform. Each signed sample is
@@ -15,16 +13,12 @@ export function createScore(chamber) {
     high: 330,
   };
   function passes(x) {
-    return detected(chamber.spectralSamples[x]);
+    return chamber.affine.passes(x);
   }
   function minimum(n) {
-    let target = n + 1,
-      tier = chamber.windowProfile.checkpoints.length - 1;
-    while (target <= limit) {
-      tier = Math.min(tier, chamber.cutsByCell[target]);
-      if (passes(target)) break;
-      target++;
-    }
+    const selected = chamber.affine.next(n);
+    if (!selected) return { anchor: n, target: null, predicted: null, locked: false };
+    const { target, tier } = selected;
     const [required, count] = chamber.windowProfile.checkpoints[tier];
     return {
       anchor: n,

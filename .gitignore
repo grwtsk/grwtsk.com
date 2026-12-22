@@ -1,6 +1,8 @@
 /source/parser/build/
 /source/generator/target/
+/source/affine/target/
 /source/web/node_modules/
+/source/web/public/affine.wasm
 /source/web/.generated/
 /source/web/.generation-*/
 /source/web/dist/
