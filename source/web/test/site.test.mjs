@@ -95,9 +95,10 @@ function checkHomepage(doc) {
   assert.ok(graph.some(entry => entry['@type'] === 'WebSite'));
   const page = graph.find(entry => entry['@id'] === 'https://grwtsk.com/');
   assert.equal(page['@type'], 'WebPage');
-  assert.equal(page.name, 'Zero Locus · GRWTSK');
+  assert.equal(page.name, 'Unknown');
   assert.equal(page.description, 'Explore the closed points of Spec ℤ through a 24-hour audiovisual composition of prime gaps and zeros of the Riemann zeta function.');
   assert.equal(text(elements(doc, 'title')[0]), page.name);
+  assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'property') === 'og:title'), 'content'), page.name);
   assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'name') === 'description'), 'content'), page.description);
   assert.ok(!graph.some(entry => entry['@type'] === 'Article'));
   assert.equal(attr(elements(doc, 'link').find(node => attr(node, 'rel') === 'canonical'), 'href'), 'https://grwtsk.com/');

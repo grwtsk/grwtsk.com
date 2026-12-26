@@ -35,12 +35,13 @@ async function verifyFooter(page, footer, dark, playing = false) {
   });
   const sprite = await logo.evaluate((mark) => {
     const style = getComputedStyle(mark, '::before');
-    return [style.backgroundImage, style.backgroundPositionX, style.transform];
+    return [style.backgroundImage, style.backgroundPositionX, style.transform, style.clipPath];
   });
   assert.match(sprite[0], /\.webp/);
   // The pre-centered full disk uses the opposite frame during playback.
   assert.equal(sprite[1], dark !== playing ? '0%' : '100%');
   assert.equal(sprite[2], playing ? 'none' : 'matrix(1, 0, 0, 1, -5, 0)');
+  assert.equal(sprite[3], 'circle(38%)', 'clip the outer ring in both logo frames');
   const documentSize = await page.evaluate(() => [
     document.documentElement.scrollWidth,
     document.documentElement.scrollHeight,
@@ -55,6 +56,7 @@ async function verifyPlayer(page, dark, playing) {
   await app.getByRole('button', { name: action, exact: true }).waitFor();
   assert.equal(await app.innerText(), '');
   assert.equal(await app.locator('canvas').count(), 1);
+  assert.equal(await app.locator('canvas').getAttribute('aria-label'), 'Unknown');
   assert.equal(
     await page
       .locator(

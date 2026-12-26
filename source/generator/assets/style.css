@@ -247,6 +247,8 @@
   inset: 0;
   /* The visible mark is 5px right of center in each 48px sprite frame. */
   transform: translateX(-5px);
+  /* Keep the inner disk and exclude the sprite's translucent outer ring. */
+  clip-path: circle(38%);
   background: transparent url("./GRWTSK Logo Sprite.webp?no-inline") var(--logo-frame, right) center / 200% auto no-repeat;
 }
 @media (max-width: 560px) {
