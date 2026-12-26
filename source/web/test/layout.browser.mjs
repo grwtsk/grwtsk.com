@@ -36,13 +36,22 @@ function primesAt(p) {
 }
 
 function monitorChamber() {
-  // The instrument draws its labels and linework directly on the canvas.
-  // Keep only the current paint so queued frames cannot satisfy these tests.
+  // Count text and centered arcs across every paint, including loading.
+  // Only the current geometry may satisfy the pitch checks.
   const proto = CanvasRenderingContext2D.prototype;
-  const clear = proto.clearRect, stroke = proto.stroke, label = proto.fillText, arc = proto.arc;
+  const clear = proto.clearRect, stroke = proto.stroke, arc = proto.arc;
+  window.textCalls = 0;
+  window.centralArcs = 0;
+  for (const method of ['fillText', 'strokeText']) {
+    const drawText = proto[method];
+    proto[method] = function (...args) {
+      window.textCalls++;
+      return drawText.apply(this, args);
+    };
+  }
   proto.clearRect = function (...args) {
     if (this.canvas.isConnected)
-      window.paint = { labels: [], thickest: 0, strokes: 0, radius: 0, marks: [] };
+      window.paint = { thickest: 0, strokes: 0, marks: [] };
     return clear.apply(this, args);
   };
   proto.stroke = function (...args) {
@@ -54,44 +63,43 @@ function monitorChamber() {
   };
   proto.arc = function (x, y, r, ...args) {
     if (this.canvas.isConnected) {
-      if (x === 0 && y === 0) window.paint.radius = r;
-      else if (Math.abs(Math.hypot(x, y) - window.paint.radius) < 1e-6)
-        window.paint.marks.push((88 + 88 * Math.atan2(x, -y) / (2 * Math.PI)) % 88);
+      const point = this.getTransform().transformPoint({ x, y });
+      const dx = point.x - this.canvas.width / 2, dy = point.y - this.canvas.height / 2;
+      if (Math.hypot(dx, dy) < 1e-6) window.centralArcs++;
+      window.paint.marks.push({ x: dx, y: dy, r });
     }
     return arc.call(this, x, y, r, ...args);
   };
-  proto.fillText = function (text, x, y, ...args) {
-    if (this.canvas.isConnected) {
-      const transform = this.getTransform(), box = this.measureText(text);
-      const start = transform.transformPoint({ x: x - box.actualBoundingBoxLeft, y: y - box.actualBoundingBoxAscent });
-      const end = transform.transformPoint({ x: x + box.actualBoundingBoxRight, y: y + box.actualBoundingBoxDescent });
-      window.paint.labels.push({ text: String(text), left: start.x, top: start.y, right: end.x, bottom: end.y });
-    }
-    return label.call(this, text, x, y, ...args);
+  window.captureGeometry = canvas => {
+    const { width, height } = canvas.getBoundingClientRect();
+    return {
+      screen: { width: canvas.width, height: canvas.height },
+      scaleX: canvas.width / width, scaleY: canvas.height / height,
+      reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      paint: window.paint, textCalls: window.textCalls, centralArcs: window.centralArcs,
+    };
   };
 }
 
-function verifyChamber({ screen, primes, seconds, paint }) {
-  const time = new Date(Math.floor(seconds) * 1000).toISOString().slice(11, 19);
-  const { width, height } = screen;
-  const { labels, thickest, radius, strokes, marks } = paint;
-  assert.ok(labels.some(({ text }) => text === time), 'clock reads ' + time);
-  const sounding = labels.filter(({ text }) => /^\d+ · [A-G]/.test(text));
-  assert.deepEqual(sounding.map(({ text }) => parseInt(text, 10)).sort((a, b) => a - b),
-    primes, 'each sounding prime appears once');
-  const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
-  for (const prime of primes) {
-    const key = prime % 88, midi = key + 21;
-    const note = names[midi % 12] + (Math.floor(midi / 12) - 1);
-    assert.ok(sounding.some(label => label.text === prime + ' · ' + note), 'sounding note ' + note);
-    assert.ok(marks.some(mark => Math.abs(mark - key) < 1e-6), 'prime position ' + prime);
+function verifyChamber({ screen, scaleX, scaleY, prime, primes, progress, reduced, paint, textCalls, centralArcs }) {
+  const { thickest, strokes, marks } = paint;
+  assert.equal(textCalls, 0, 'the canvas stays text-free from the first paint');
+  assert.equal(centralArcs, 0, 'no centered clock rings or hub');
+  assert.equal(marks.length, primes.length, 'one mark per sounding prime');
+  assert.ok(progress >= 0 && progress <= 1);
+  const phi = (1 + Math.sqrt(5)) / 2;
+  const mean = (Math.sqrt(phi) - 1 / Math.sqrt(phi)) / Math.log(phi);
+  const radius = Math.min(screen.width / scaleX, screen.height / scaleY) / (2 * phi);
+  const travel = reduced ? 0 : 0.5 - progress;
+  for (const q of primes) {
+    const turn = (q % 88) / 88 - 0.5;
+    const angle = 2 * Math.PI * turn;
+    const distance = radius / mean * phi ** (-(turn + travel));
+    const x = distance * Math.sin(angle), y = -distance * Math.cos(angle);
+    assert.ok(marks.some(mark => mark.r === (q === prime ? 2.7 : 1.9) &&
+      Math.hypot(mark.x / scaleX - x, mark.y / scaleY - y) < 1e-5), 'helical position of prime ' + q);
   }
-  // Older turns may extend past the viewport. Keep the present readable.
-  for (const { left, right, top, bottom, text } of [...sounding, labels.find(label => label.text === time)])
-    assert.ok(left >= 0 && right <= width && top >= 0 && bottom <= height, 'offscreen label ' + text);
-  assert.ok(Math.abs(radius - Math.min(width, height) / (1 + Math.sqrt(5))) < 1e-6,
-    'the present turn fits the canvas at 1/φ');
-  assert.ok(strokes > 250, 'spectral lines extend beyond the clock ticks and prime marks');
+  assert.ok(strokes > 250, 'the spectrum extends beyond the prime marks');
   assert.ok(thickest > 0 && thickest <= 2, 'thin chamber lines, maximum ' + thickest);
 }
 
@@ -157,14 +165,14 @@ async function verifyPlayer(page, dark, playing) {
   }
   const state = await app.locator('locus-stage').evaluate((stage) => {
     const current = stage.inputState;
-    const { width, height } = stage.querySelector('canvas');
+    const geometry = window.captureGeometry(stage.querySelector('canvas'));
     const { ordinates, trace, ranks, ...view } = current;
     const coverage = trace.bins.reduce((total, count) => total + count, 0);
     const ordered = ordinates.every((value, i) => value > 0 && value < view.height &&
       (!i || ordinates[i - 1] <= value));
     return { ...view, coverage, ordered, rankCount: ordinates.length,
       levels: Array.from(view.levels), ranks: Array.from(ranks),
-      localSeconds: window.dayTime() % 86400, screen: { width, height }, paint: window.paint };
+      localSeconds: window.dayTime() % 86400, ...geometry };
   });
   assert.equal(state.inputCount, 0);
   assert.equal(state.running, playing);
@@ -185,7 +193,7 @@ async function verifyPlayer(page, dark, playing) {
   if (playing) {
     const difference = Math.abs(state.seconds - state.localSeconds);
     assert.ok(Math.min(difference, 86400 - difference) < 0.25,
-      `local clock ${state.localSeconds}s, displayed ${state.seconds}s`);
+      `local clock ${state.localSeconds}s, audio position ${state.seconds}s`);
   }
   assert.equal(state.ranks.length, state.count);
   assert.ok(state.modes > 1000, 'opening aperture must reach both outputs in full');
@@ -309,12 +317,12 @@ async function verifyMeter(page) {
   // Check that lookahead, sample offsets, key wrapping and bends agree.
   const snapshot = await page.waitForFunction(() => {
     const stage = document.querySelector('locus-stage');
-    const { when, elapsed, levels, prime, primes, seconds } = stage.inputState;
+    const { when, elapsed, levels, prime, primes, progress } = stage.inputState;
     const chord = window.scheduled.find(chord => chord.when === when);
     if (!chord || !(elapsed > 0.03 && elapsed < 0.3) || !levels.some(value => value > 0)) return;
-    const { width, height } = stage.querySelector('canvas');
+    const geometry = window.captureGeometry(stage.querySelector('canvas'));
     return { ...chord, levels: Array.from(levels), elapsed, prime, primes, meters: window.meters,
-      seconds, screen: { width, height }, paint: window.paint };
+      progress, ...geometry };
   });
   const capture = await snapshot.jsonValue();
   await snapshot.dispose();
@@ -478,7 +486,7 @@ try {
     });
     await page.waitForFunction(() => document.querySelector('locus-stage').inputState.seconds >= 90);
     const idle = await verifyPlayer(page, dark, false);
-    assert.deepEqual(idle.levels, paused.levels, 'the hand keeps time while the paused chord stays still');
+    assert.deepEqual(idle.levels, paused.levels, 'a time jump leaves the paused chord still');
     await logo.focus();
     await page.keyboard.press('Space');
     await page.waitForFunction(() => window.scheduled.length >= 5 &&
@@ -491,14 +499,14 @@ try {
     await verifyPlayer(page, dark, false);
     verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)));
     if (name === 'desktop') {
-      // Pass local midnight with the clock ticking and the chord paused.
+      // Cross local midnight with the chord paused.
       // Rejoin the first block without forcing a six-million-rank cold scan.
       await page.evaluate(() => { window.scheduled.length = 0; window.jumpTo(86_397); });
       await page.waitForFunction(() => document.querySelector('locus-stage').inputState.seconds >= 86_397);
       const last = await verifyPlayer(page, dark, false);
       await page.waitForFunction(() => document.querySelector('locus-stage').inputState.seconds < 5);
       const first = await verifyPlayer(page, dark, false);
-      assert.deepEqual(first.levels, last.levels, 'midnight changes the clock without unpausing');
+      assert.deepEqual(first.levels, last.levels, 'midnight leaves the paused chord still');
       await activate();
       await page.waitForFunction(() => window.scheduled.length >= 3 &&
         document.querySelector('locus-stage').inputState?.prime < 100);
@@ -513,6 +521,7 @@ try {
       'each recording loads once across play and resume',
     );
 
+    assert.deepEqual(await page.evaluate(() => [window.textCalls, window.centralArcs]), [0, 0]);
     assert.deepEqual(errors, [], name + ' browser errors: ' + errors.join('\n'));
     assert.equal(await page.evaluate(() => localStorage.getItem('prime-cursor.chamber.v9')), null);
     for (const id of ['wasm', 'spectral.worker', 'frame.worker'])
@@ -564,7 +573,7 @@ try {
     await page.close();
   }
   console.log(
-    'Verified the helical trace, labels, audible prime pitches, midnight wrap, resize, footer and fallbacks.',
+    'Verified the text-free helix, prime positions, audible prime pitches, midnight wrap, resize, footer and fallbacks.',
   );
 } finally {
   if (browser) await browser.close();

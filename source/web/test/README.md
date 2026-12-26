@@ -27,9 +27,9 @@ rather than raw escape spellings.
 | [Upright piano](piano.test.mjs) | Verify all 88 keys, 69 recorded strikes, pitch-adjusted resume offsets, shared bends, release boundaries and published CC0 assets |
 | [Expression](expression.test.mjs) | Check the effect of in-range frequencies on chord dynamics and outside frequencies on timing, tempo and shared bends |
 | [Frame workers](frame-pipeline.test.mjs) | Check dense lookahead, cache bounds, out-of-order replies, failure recovery and single-worker fallback |
-| [Geometry](geometry.test.mjs) | Check the full 1/φ diameter and circularity on resize, including fractional pixel ratios |
+| [Geometry](geometry.test.mjs) | Check isotropic projection on resize, fractional pixel ratios and the 0.1-pixel error bound |
 | [Clock](clock.test.mjs) | Verify local time, daylight-saving changes, regenerated block timing and all 66,022 crossing positions |
-| [Dial](polar.test.mjs) | Check the clock hand, labeled prime positions, helical scale, symmetric fading and reduced motion |
+| [Helix](polar.test.mjs) | Check projected prime and band positions, helical scale, symmetric fading, continuity and reduced motion |
 | [Convolver](convolution.test.mjs) | Compare circular sums over all 88 keys and verify the detector window, MIDI mapping by prime modulo 88, velocity, gain and shared bend across the seam |
 | [Meter](meter.test.mjs) | Verify sample window energy, bends, seek offsets, unisons, gain envelopes and silence |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
@@ -43,7 +43,7 @@ rather than raw escape spellings.
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files; response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
 | Real site | The production build has exactly one HTML page. The homepage and its assets are served, and archive routes return 404 |
-| Visual layout | Compare labeled primes and measured levels with scheduled sample playback. Verify spectral coverage, local midnight wrap, fixed footer, display modes, scriptless fallback and zero external inputs |
+| Visual layout | Compare projected prime markers and measured levels with scheduled sample playback. Verify spectral coverage, local midnight wrap, fixed footer, display modes, scriptless fallback and zero external inputs |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
 The actual-data smoke test must remain independent of which letter is
@@ -65,8 +65,8 @@ obligation: inspect actual public HTML after deployment using the
 
 [layout.browser.mjs](layout.browser.mjs) runs Chromium against the built
 distribution through the production server. Inspect the screenshots for
-viewport fit, readable prime labels and a circular dial at $1/\varphi$
-of the shorter canvas dimension. The centered logo in the fixed footer
+a text-free canvas, prime markers on the helix and equal scaling on
+both axes. The centered logo in the fixed footer
 must remain the only control even during playback. Check the page,
 canvas and scriptless fallback in both display modes. The
 [player guide](../src/README.md) describes the application behind the page.

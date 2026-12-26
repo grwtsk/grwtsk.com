@@ -1,8 +1,9 @@
 # grwtsk.com
 
-**Zero Locus** powers the 24-hour frequency clock on **Unknown**. A thin,
-labeled helix moves toward the viewer as the browser's local day unfolds.
-The clock shows the full adaptive spectrum in 2,048 logarithmic bands.
+**Zero Locus** powers the 24-hour audiovisual composition on **Unknown**.
+A single helix carries the adaptive spectrum in 2,048 logarithmic bands.
+Each turn expands toward the viewer by the golden ratio. Points mark the
+sounding primes, and rays follow the piano's measured energy.
 
 The zeta zeros select a chord of nearby primes. Each prime $q$ plays
 piano key $q\bmod 88$, counting from zero at A0. Prime gaps set the

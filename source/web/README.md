@@ -12,22 +12,22 @@ Click or tap the GRWTSK logo at bottom center to play or pause. Space
 performs the same action. The canvas takes no input. The logo stays
 in a fixed row as the page and drawing follow the display's color scheme.
 
-The hand makes one turn per local day. Play and resume join the browser's
-current time. Pause holds the chord display while the clock keeps time.
+Play and resume join the browser's current time. Pause holds the chord.
 The score runs from 2 to 827,969 and wraps at local midnight.
 
-The labeled helix advances one turn every six seconds. Future marks
-approach from the center and past marks expand toward you. Both fade
-at the same rate away from now. On resize, the present dial stays
-circular at $1/\varphi$ of the shorter dimension above the fixed footer.
+The canvas shows only the projected helix, spectral lines and prime
+markers. Each crossing moves the spectrum outward by one turn. The
+radius grows by $\varphi$ per turn, and the past and future fade at
+the same rate. The reference diameter is $1/\varphi$ of the shorter
+canvas dimension above the fixed footer.
 
 At each crossing $p$, the zeta zeros select the primes $q$ in
 $[p-44,p+44)$ within the score. Each sounds on key $q\bmod 88$,
-counting clockwise from zero at A0 through 87 at C8. Labels pair each
-prime with its note name. Red marks the current crossing.
+counting from zero at A0 through 87 at C8. A dot marks each sounding
+prime on the helix. Red marks the current crossing.
 
-Read the spectrum along the spiral. Longer lines show higher power.
-Phase shifts the start of each line, and denser bands are more opaque
+Read the spectrum along the spiral. Power sets the outward length of each line.
+Phase sets its inward length, and denser bands are more opaque
 at the same depth. Every mode in the adaptive aperture contributes to one
 of 2,048 logarithmic bands and to the circular convolution that shapes
 velocity. Frequencies outside the piano also control attack timing,

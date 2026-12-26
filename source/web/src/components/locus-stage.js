@@ -1,25 +1,21 @@
 import { createPlayer } from '../chamber/index.js';
 import { draw } from '../chamber/polar.js';
-import { localSeconds } from '../chamber/score/time.js';
 
 export class LocusStage extends HTMLElement {
   connectedCallback() {
     this.innerHTML =
-      '<canvas role="img" aria-description="A 24-hour local clock inside a spiral of zeta zeros. The spectrum selects the labeled primes. Each prime modulo 88 sounds a piano key, clockwise from A0."></canvas>';
+      '<canvas role="img" aria-description="A helix of zeta zeros. Each point marks a selected prime modulo 88. Its ray follows the corresponding piano key."></canvas>';
     const field = this.querySelector('canvas');
     field.setAttribute('aria-label', this.ownerDocument.title);
-    // The clock is usable while the spectrum downloads and before Play.
+    // Draw the helix while the spectrum loads.
     const empty = new Float64Array(88);
     const dark = matchMedia('(prefers-color-scheme: dark)');
     const redraw = () => {
       if (this.engine) this.engine.refresh();
-      else draw(field, empty, localSeconds(), dark.matches);
+      else draw(field, empty, dark.matches);
     };
     this.observer = new ResizeObserver(redraw);
     this.observer.observe(field);
-    this.ticker = setInterval(() => {
-      if (!this.engine?.running && !document.hidden) redraw();
-    }, 1000);
     redraw();
   }
   get inputState() {
@@ -35,7 +31,6 @@ export class LocusStage extends HTMLElement {
   }
   disconnectedCallback() {
     this.observer?.disconnect();
-    clearInterval(this.ticker);
     this.release();
   }
 }

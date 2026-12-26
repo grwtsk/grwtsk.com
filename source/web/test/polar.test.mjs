@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { draw } from '../src/chamber/polar.js';
-import { clock, gap, scale, opacity } from '../src/chamber/helix.js';
+import { project, scale, opacity } from '../src/chamber/helix.js';
 
 const phi = (1 + Math.sqrt(5)) / 2;
 const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-9, x + ' != ' + y);
@@ -19,21 +19,25 @@ test('one revolution grows by φ and the present turn averages the reference dia
   near(opacity(0), 1);
 });
 
-test('past and future timestamps stay adjacent and wrap at local midnight', () => {
-  assert.equal(clock(-0.01), '23:59:59');
-  assert.equal(clock(86400), '00:00:00');
-  assert.equal(clock(2 * 86400 + 3723.9), '01:02:03');
-  near(gap(1, 86399), 2);
-  near(gap(86399, 1), -2);
+test('each full turn preserves angle and divides projected radius by φ', () => {
+  for (const travel of [-0.5, 0, 0.31, 0.5]) {
+    for (let i = -400; i < 400; i++) {
+      const t = i / 88;
+      const a = project(t, travel), b = project(t + 1, travel);
+      near(a.x, phi * b.x);
+      near(a.y, phi * b.y);
+      near(Math.hypot(a.x, a.y), scale(t + travel));
+    }
+  }
 });
 
-function paint({ levels = new Float64Array(88), seconds = 0, reduced, progress, history, queue } = {}) {
-  const lines = [], labels = [], spins = [];
+function paint({ levels = new Float64Array(88), reduced, progress, history, queue } = {}) {
+  const lines = [], marks = [];
   const context = {
-    setTransform() {}, clearRect() {}, beginPath() {}, arc() {}, fill() {}, save() {}, restore() {},
-    rotate(angle) { spins.push(angle); },
-    measureText(text) { return { width: text.length * 7 }; }, fillRect() {},
-    fillText(text, x, y) { labels.push({ text, x, y }); },
+    setTransform() {}, clearRect() {}, beginPath() {}, fill() {},
+    arc(x, y, radius) { marks.push({ x, y, radius }); },
+    fillText() { assert.fail('unexpected text'); },
+    strokeText() { assert.fail('unexpected text'); },
     moveTo(x, y) { this.from = [x, y]; },
     lineTo(x, y) { this.to = [x, y]; },
     stroke() {
@@ -46,25 +50,31 @@ function paint({ levels = new Float64Array(88), seconds = 0, reduced, progress, 
   const frame = { p: 89, trace, high: 330,
     voices: [{ prime: 83, rank: 83 }, { prime: 89, rank: 1 }] };
   draw({ getBoundingClientRect: () => ({ width: 800, height: 600 }),
-    getContext: () => context }, levels, seconds, false, reduced, frame,
+    getContext: () => context }, levels, false, reduced, frame,
     history ? [trace] : [], queue ? [{ frame }, { frame }] : [], progress);
   assert.ok(lines.every(l => l.width <= 1.2));
-  return { labels, spins, trace: lines.filter(l => l.width === 0.54),
-    keys: lines.filter(l => l.width === 1.15), hand: lines.find(l => l.width === 1) };
+  return { marks, trace: lines.filter(l => l.width === 0.54),
+    keys: lines.filter(l => l.width === 1.15) };
 }
 
-test('all occupied spectral bands and exact note labels accompany the 24-hour hand', () => {
-  const noon = paint({ seconds: 43200 });
-  assert.equal(noon.trace.length, 3);
-  for (const text of ['83 · G♯7', '89 · A♯0', '12:00:00', '89 mod 88 = 1', '6 zeros', 'γ 100'])
-    assert.ok(noon.labels.some(entry => entry.text === text), text);
-  for (let i = 0; i < 24; i++) {
-    const { hand } = paint({ seconds: 3600 * i });
-    const r = Math.hypot(...hand.to);
-    near(hand.to[0] / r, Math.sin(2 * Math.PI * i / 24));
-    near(hand.to[1] / r, -Math.cos(2 * Math.PI * i / 24));
+test('only the selected primes have dots and each occupied band crosses the same spine', () => {
+  const radius = 300 / phi;
+  const { marks, keys, trace } = paint();
+  assert.equal(marks.length, 2);
+  for (const [i, rank] of [83, 1].entries()) {
+    const p = project(rank / 88 - 0.5);
+    near(marks[i].x, p.x * radius);
+    near(marks[i].y, p.y * radius);
+    assert.deepEqual(keys[i].to, [marks[i].x, marks[i].y]);
   }
-  assert.deepEqual(paint({ seconds: 86400 }), paint());
+  assert.equal(trace.length, 3);
+  for (const [i, bin] of [0, 2, 3].entries()) {
+    const p = project((bin + 0.5) / 4 - 0.5);
+    const { from, to } = trace[i];
+    for (const [x, y] of [from, to]) near(x * p.y - y * p.x, 0);
+    const r = Math.hypot(p.x, p.y) * radius;
+    assert.ok(Math.hypot(...from) <= r && r <= Math.hypot(...to));
+  }
 });
 
 test('queued and historical spectra pass through the present with no jump at an onset', () => {

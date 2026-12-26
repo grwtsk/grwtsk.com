@@ -2,7 +2,7 @@
 
 The [Rust template](../../generator/templates/homepage.html) mounts one
 `<zero-locus-app>` on the homepage. [main.js](main.js) registers native
-custom elements. The canvas labels the clock and spectrum. The [app](components/zero-locus-app.js)
+custom elements. The canvas draws the spectrum as pure geometry. The [app](components/zero-locus-app.js)
 loads the spectrum and binds the logo to a single native play/pause button.
 The [stage](components/locus-stage.js) mounts the canvas and its
 [player](chamber/index.js). Disposal aborts listeners, cancels scheduled
@@ -59,6 +59,7 @@ read-only `inputState` getter reports the following diagnostics.
 | Fields | Meaning |
 | --- | --- |
 | `inputCount`, `running` | Number of external inputs and playback state |
+| `progress` | Fraction of the current interval used for the last paint |
 | `cursor`, `prime`, `next` | Position interpolated in log space, current crossing and next crossing |
 | `height`, `count`, `bits`, `modes` | Aperture height, packed prefix length, fractional precision and count of ranks strictly inside the aperture |
 | `seconds`, `when`, `elapsed` | Local seconds since midnight, scheduled Web Audio onset and elapsed time relative to that onset |
@@ -70,7 +71,7 @@ read-only `inputState` getter reports the following diagnostics.
 For the complete data, `document.querySelector('locus-stage').inputState`
 provides `ordinates` (every contributing γ in packed order) and `trace`
 (the band counts, powers and complex sums). Both return independent
-copies on request. The canvas labels powers of ten along the γ scale.
+copies on request.
 A turn moves outward as its chord progresses. Its position stays
 continuous when a queued chord reaches the speakers.
 
@@ -137,41 +138,44 @@ payload. Large sums use local frequency bins with a direct evaluation
 near the threshold. Agreement is empirical. Neither global minimality
 nor primality follows from matching a finite comparison.
 
-### Frequency clock
+### Projected helix
 
-The [dial](chamber/polar.js) combines a 24-hour local-time hand, 88
-piano levels and the full spectral trace. Its reference diameter is
-$\min(W,H)/\varphi$ for the canvas above the fixed logo footer. Resize
-and orientation changes redraw the clock with equal horizontal and
-vertical radii.
-
-The ring places A0 at the top and the remaining keys clockwise through
-C8. Labels pair each detected prime with its note name. Red marks the
-current crossing. The center shows the local time, current residue,
-number of contributing zeros and ordinate range.
-
-The thin, labeled [helix](chamber/helix.js) advances one turn every six
-seconds. Let $d$ be the shortest signed time difference from now, wrapped
-on a day of 86,400 seconds and divided by six. Positive depth is in the
-future. The opacity factor $\varphi^{-1.6|d|}$ fades the past and future
-equally. Radius scales by
+The [renderer](chamber/polar.js) uses one [circular helix](chamber/helix.js)
+with unit radius and unit pitch. Its parameter $t$ counts turns. The camera
+advances by one turn per interval between successive crossings. For interval
+progress $u$ the relative depth is $z=t+1/2-u$. Reduced motion fixes $u=1/2$.
 
 $$
-S(d)=\frac{\varphi^{-d}}{M},\qquad
-M=\int_{-1/2}^{1/2}\varphi^{-u}\,du
-=\frac{\sqrt{\varphi}-1/\sqrt{\varphi}}{\log\varphi}.
+H(t)=(\sin(2\pi t),-\cos(2\pi t),t),\qquad
+P(t,u)=R\,\frac{\varphi^{-z}}{M}(\sin(2\pi t),-\cos(2\pi t)).
 $$
 
-This gives the present turn an arithmetic mean scale of one. Each turn
-grows by a factor of $\varphi$ as it approaches the viewer. Reduced
-motion keeps the chamber geometry still.
+The exponential projection along the axis produces a logarithmic spiral.
+A unit step in depth divides the projected radius by $\varphi$. The
+reference radius $R=\min(W,H)/(2\varphi)$ uses the canvas above the
+footer. The normalization
+
+$$
+M=\int_{-1/2}^{1/2}\varphi^{-s}\,ds
+=\frac{\sqrt{\varphi}-1/\sqrt{\varphi}}{\log\varphi}
+$$
+
+makes the mean projected radius over the central turn equal to $R$.
+The depth factor $\varphi^{-1.6|z|}$ treats past and future symmetrically.
+For a chord of parameter length $h$, the interpolation error is at most
+$h^2\max\lVert P''\rVert/8$. The renderer uses this bound to keep the
+curve approximation within 0.1 physical pixel on resize.
+
+A prime $q$ has parameter $(q\bmod88)/88-1/2$. Spectral band $k$ on
+turn $j$ uses $t=j+(k+1/2)/2048-1/2$. Both use the same projection.
+At a crossing $P(t+1,1)=P(t,0)$, so the queued spectrum becomes the
+active one in place. The red point marks the current prime.
 
 The first available chord previews relative attack levels before Play
 enables audio. During playback, the [transport](chamber/score/transport.js)
 selects the event reaching the output device using the Web Audio output
 timestamp when available. The meter follows that event even when the
-queue contains future chords. Pause holds the last levels while the
-clock keeps time.
+queue contains future chords. Pause holds the last levels and position.
 
 The [meter](chamber/meter.js) measures each decoded sample in 12.5 ms
 windows, averaging squared values over its channels. At display time it
@@ -203,9 +207,9 @@ Each stores the number of ranks, power $\sum A^2$ and the real and
 imaginary parts of $\sum A e^{i\theta}$. Coincident ranks contribute
 separately, even when their phase vectors cancel. The display therefore
 summarizes all selected ranks at a fixed resolution. Each occupied band
-has a thin line whose length and color encode logarithmic power. The
-angle of the complex sum shifts its base radially, and its opacity
-increases with the number of ranks. The center turn shows the current
+has a thin line whose outward length and color encode logarithmic power.
+The angle of the complex sum sets its inward length and the rank count
+controls opacity. The center turn shows the current
 spectrum. Up to two prior and two queued spectra flank it.
 
 Frequencies below A0 (27.5 Hz) or above C8 (about 4,186 Hz) also enter

@@ -109,15 +109,15 @@ export function createPlayer({ field, banks, onFrame, onError }) {
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const inputCount = banks.affine.snapshot().userCount;
-  let displayed, playing, lastDark, levels, elapsed, when, seconds;
+  let displayed, playing, lastDark, levels, elapsed, when, seconds, progress;
   function render(event, running, history, queue) {
     const changed = displayed !== event || running !== playing || lastDark !== dark.matches;
     displayed = event;
     playing = running;
     lastDark = dark.matches;
-    seconds = running && event?.playback ? event.seconds : localSeconds();
+    seconds = running && event?.playback ? event.seconds : undefined;
     if (event) {
-      ({ elapsed, when } = event);
+      ({ elapsed, when, progress } = event);
       if (event.playback) {
         levels = keyLevels(event.playback.notes, elapsed);
       } else if (!running && event.when == null) {
@@ -128,7 +128,7 @@ export function createPlayer({ field, banks, onFrame, onError }) {
         levels = new Float64Array(88);
       }
     } else levels = new Float64Array(88);
-    draw(field, levels, seconds, dark.matches, reduced.matches, event?.frame, history, queue, event?.progress);
+    draw(field, levels, dark.matches, reduced.matches, event?.frame, history, queue, progress);
     if (changed) onFrame({ dark: dark.matches, running, pending: !event });
   }
 
@@ -155,7 +155,7 @@ export function createPlayer({ field, banks, onFrame, onError }) {
     get running() { return playing; },
     snapshot() {
       if (!displayed) return null;
-      const { block, frame, progress } = displayed;
+      const { block, frame } = displayed;
       const { p, next, modes } = frame;
       return {
         inputCount,
@@ -167,7 +167,8 @@ export function createPlayer({ field, banks, onFrame, onError }) {
         count: block.count,
         bits: block.bits,
         modes,
-        seconds, elapsed, when,
+        seconds: seconds ?? localSeconds(),
+        elapsed, when, progress,
         levels: levels.slice(),
         voiceCount: frame.voices.length,
         primes: frame.voices.map(v => v.prime),
