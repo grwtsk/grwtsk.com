@@ -7,6 +7,12 @@ import { sampleRate } from './additive.js';
 // Reserve that overlap for large scans on multi-core desktops.
 const dense = 1_000_000;
 
+function validVoices(voices, limit) {
+  return Array.isArray(voices) && voices.every((v, i) => inRange(v.frequency) &&
+    Number.isInteger(v.rank) && v.rank > (voices[i - 1]?.rank ?? -1) && v.rank < limit &&
+    v.velocity >= 0 && v.velocity <= 1 && v.level >= 0 && v.level <= 0.8);
+}
+
 export function createFrames({ ready, onError }) {
   const device = globalThis.navigator;
   let parallel = device?.hardwareConcurrency >= 4 && (device.deviceMemory ?? 8) >= 4 &&
@@ -21,14 +27,12 @@ export function createFrames({ ready, onError }) {
     lane.pending = null;
     if (error || !frame || frame.p !== p || frame.next !== next ||
         frame.high !== block.high || frame.modes !== block.modes ||
-        frame.field?.count !== frame.modes ||
         (duration && (!(frame.pcm instanceof Float32Array) ||
           frame.pcm.length !== Math.round(duration * sampleRate) ||
           !Array.isArray(frame.voices) || !Number.isInteger(frame.outsideCount) ||
           frame.outsideCount < 0 || frame.voices.length + frame.outsideCount !== frame.modes ||
-          !frame.voices.every((v, i, all) => inRange(v.frequency) &&
-            Number.isInteger(v.rank) && v.rank > (all[i - 1]?.rank ?? -1) && v.rank < frame.modes &&
-            v.velocity >= 0 && v.velocity <= 1 && v.level >= 0 && v.level <= 0.8) ||
+          !validVoices(frame.voices, frame.modes) || !validVoices(frame.wrapped, 88) ||
+          !frame.wrapped.every(v => Math.abs(v.cents) <= 15) ||
           !(Math.abs(frame.phrasing?.tempo) <= 1) || !(Math.abs(frame.phrasing?.timing) <= 1) ||
           frame.phrasing?.cents?.length !== 5 ||
           !frame.phrasing.cents.every(c => Number.isFinite(c) && Math.abs(c) <= 22)))) {
@@ -53,7 +57,7 @@ export function createFrames({ ready, onError }) {
           primary.aperture = spectrum(unpackWindow(block.memory));
           primary.loaded = block;
         }
-        scan ??= createFrame(primary.aperture, block.points, p, next, duration);
+        scan ??= createFrame(primary.aperture, p, next, duration);
         do step = scan.next(); while (!step.done && performance.now() < until);
       } catch (error) {
         return deliver(primary, { id, error: error.message });
@@ -100,7 +104,7 @@ export function createFrames({ ready, onError }) {
       // Each worker decodes the packed block once and reuses it across legs.
       const { id, block, p, next, duration } = request;
       const memory = lane.loaded === block ? undefined : block.memory;
-      lane.worker.postMessage({ id, memory, points: block.points, p, next, duration });
+      lane.worker.postMessage({ id, memory, p, next, duration });
       lane.loaded = block;
     } catch {
       fallback(lane);

@@ -53,7 +53,7 @@ test('no voice limit or gain inflation for a dense chord', () => {
   assert.ok(notes.reduce((sum, n) => sum + n.level, 0) < 1);
 });
 
-test('opening downloads cover the roots used by the raw spectrum', async t => {
+test('opening downloads cover every root for the wrapped spectrum', async t => {
   const bytes = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url));
   const partials = [];
   let cumulative = 0;
@@ -66,8 +66,9 @@ test('opening downloads cover the roots used by the raw spectrum', async t => {
   const used = new Set(voices(partials).map(v => v.root));
   t.mock.method(globalThis, 'fetch', async () => ({ ok: false }));
   const opening = preloadOpening(new AbortController().signal);
-  assert.deepEqual(new Set(opening.keys()), used);
-  assert.equal(globalThis.fetch.mock.callCount(), used.size);
+  assert.ok([...used].every(key => opening.has(key)));
+  assert.deepEqual([...opening.keys()], roots);
+  assert.equal(globalThis.fetch.mock.callCount(), roots.length);
   await Promise.all(opening.values());
 });
 

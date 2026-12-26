@@ -63,7 +63,7 @@ test('one play schedules an uninterrupted day and loops at local midnight', asyn
         const pcm = samples.subarray(0, Math.round(sampleRate * duration));
         const phrasing = { tempo: Math.cos(p), timing: Math.sin(p), cents: [4, 1, 0, -2, 0] };
         const result = {
-          p, next, high, modes: count, field: { count }, pcm, phrasing,
+          p, next, high, modes: count, wrapped: [], pcm, phrasing,
           voices: [], outsideCount: count,
         };
         projections++;
@@ -204,6 +204,7 @@ test('one play schedules an uninterrupted day and loops at local midnight', asyn
   assert.ok(looped && running);
   assert.equal(current.frame.next, 3);
   assert.ok(Math.abs(current.progress * current.duration - wallNow()) < 1e-6);
+  assert.ok(Math.abs(current.seconds - wallNow()) < 1e-6);
   frames.dispose();
   player.dispose();
   assert.equal(timer, undefined);
@@ -227,6 +228,73 @@ function nominalPosition(sieve, wall) {
 function neutralFrame(block, p, next) {
   return { p, next, voices: [], outsideCount: block.modes, phrasing: { tempo: 0, timing: 0 } };
 }
+
+test('meter and clock follow the audible chord through preroll, lookahead and a late worker', async t => {
+  const first = fixture().block(2);
+  const plans = [];
+  let now = 0, tick, paint, displayed;
+  const wallNow = () => now + 0.06;
+  const clock = () => 100 + now;
+  const heard = () => clock() - 0.05;
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, `${a} != ${b}`);
+  install(t, {
+    setInterval(run) { tick = run; return 1; },
+    requestAnimationFrame(run) { paint = run; return 1; },
+    clearInterval: noop, cancelAnimationFrame: noop,
+  });
+  const player = createTransport({
+    wallNow,
+    score: { at: () => first, enter: noop, dispose: noop },
+    audio: {
+      clock, heard, open: noop, hush: noop, close: noop,
+      schedule({ p }, duration, when, offset) {
+        const plan = { when, notes: [{ p, remaining: duration - offset }] };
+        plans.push(plan);
+        return plan;
+      },
+    },
+    makeFrame: (block, p, next) => p < 5 ? neutralFrame(block, p, next) : null,
+    render(event) { displayed = { ...event }; },
+    onError(error) { throw error; },
+  });
+  function advance(time) {
+    now = time;
+    tick();
+    paint();
+  }
+
+  player.ready();
+  near(displayed.seconds, wallNow());
+  assert.equal(displayed.playback, undefined);
+  await player.toggle();
+  assert.equal(plans.length, 2);
+  assert.equal(displayed.playback, plans[0]);
+  near(displayed.elapsed, -0.075);
+  advance(0.13);
+  assert.ok(heard() < plans[1].when && plans[1].when < clock());
+  assert.equal(displayed.playback, plans[0]);
+  near(displayed.elapsed, heard() - plans[0].when);
+  near(displayed.seconds, wallNow() - 0.05);
+  near(displayed.progress * displayed.duration, displayed.seconds);
+  advance(0.20);
+  assert.equal(displayed.playback, plans[1]);
+  near(displayed.elapsed, heard() - plans[1].when);
+  near(displayed.seconds, wallNow() - 0.05);
+  advance(0.60);
+  assert.equal(displayed.progress, 1);
+  assert.ok(displayed.elapsed > plans[1].notes[0].remaining);
+  advance(0.62);
+  near(displayed.elapsed, heard() - plans[1].when);
+  advance(0.80);
+  assert.equal(displayed.playback, null, 'a stalled queue cannot keep its old meters lit');
+  near(displayed.seconds, wallNow());
+  player.pause();
+  const frozen = displayed.seconds;
+  now++;
+  player.refresh();
+  assert.equal(displayed.seconds, frozen);
+  player.dispose();
+});
 
 test('cold load, resume and clock changes rejoin the local crossing and its elapsed audio', async (t) => {
   const { block, sieve } = fixture();

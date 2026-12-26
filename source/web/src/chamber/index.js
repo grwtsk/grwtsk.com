@@ -1,8 +1,10 @@
+import { localSeconds } from './score/time.js';
 import { createScore } from './score/closed-points.js';
 import { createTransport } from './score/transport.js';
-import { draw } from './primitive.js';
+import { draw } from './polar.js';
+import { keyLevels, measure } from './meter.js';
 import { createFrames } from './frames.js';
-import { fallbackTone, preparePiano, strikes } from './piano.js';
+import { fallbackTone, preparePiano, roots, strikes } from './piano.js';
 
 function createAudio(signal, opening) {
   let context, suspension, piano;
@@ -13,17 +15,36 @@ function createAudio(signal, opening) {
     context ??= new AudioContext();
     const device = context.resume();
     piano ??= preparePiano(context, signal, opening);
-    return Promise.all([device, piano.ready]);
+    return Promise.all([device, piano.ready]).then(() => {
+      // Generate missing roots before reading the scheduling clock. A slow
+      // network must not stagger the onset of notes in the first chord.
+      if (signal.aborted) return;
+      for (const root of roots) {
+        if (piano.buffers.has(root) || fallback.has(root)) continue;
+        const buffer = fallbackTone(context, root);
+        measure(buffer);
+        fallback.set(root, buffer);
+      }
+    });
+  }
+
+  // currentTime is ahead of the device. Estimate the sample actually at
+  // the speakers, including the time since the latest device timestamp.
+  function heard() {
+    const now = context.currentTime;
+    const stamp = context.getOutputTimestamp?.();
+    if (stamp?.performanceTime > 0) {
+      const age = (performance.now() - stamp.performanceTime) / 1000;
+      if (age >= 0 && age < 1) return Math.min(now, stamp.contextTime + age);
+    }
+    return Math.max(0, now - (context.outputLatency || 0));
   }
 
   function schedule(frame, duration, boundary, offset) {
     const notes = strikes(frame, duration, offset);
-    for (const { root } of notes) {
-      if (!piano.buffers.has(root) && !fallback.has(root)) fallback.set(root, fallbackTone(context, root));
-    }
     // A single sample-accurate onset, even for repeated roots and unisons.
     for (const note of notes) playVoice(note, boundary);
-    return boundary;
+    return { notes, when: boundary };
   }
 
   function playVoice(note, when) {
@@ -48,7 +69,9 @@ function createAudio(signal, opening) {
       gain.disconnect();
       sources.delete(item);
     };
-    source.start(when, recording ? note.offset : note.position);
+    note.meter = measure(source.buffer);
+    note.sampleOffset = recording ? note.offset : note.position;
+    source.start(when, note.sampleOffset);
     source.stop(item.end);
   }
 
@@ -77,7 +100,7 @@ function createAudio(signal, opening) {
     clearTimeout(suspension);
     if (context && context.state !== 'closed') context.close();
   }
-  return { open, clock: () => context.currentTime, schedule, hush, close };
+  return { open, heard, clock: () => context.currentTime, schedule, hush, close };
 }
 
 export function createPlayer({ field, banks, onFrame, onError }) {
@@ -85,13 +108,26 @@ export function createPlayer({ field, banks, onFrame, onError }) {
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const inputCount = banks.affine.snapshot().userCount;
-  let displayed, playing, lastDark;
+  let displayed, playing, lastDark, levels, elapsed, when, seconds;
   function render(event, running) {
     const changed = displayed !== event || running !== playing || lastDark !== dark.matches;
     displayed = event;
     playing = running;
     lastDark = dark.matches;
-    if (event) draw(field, event.frame, reduced.matches ? 0 : event.progress, dark.matches);
+    seconds = running && event?.playback ? event.seconds : localSeconds();
+    if (event) {
+      ({ elapsed, when } = event);
+      if (event.playback) {
+        levels = keyLevels(event.playback.notes, elapsed);
+      } else if (!running && event.when == null) {
+        // Before the first gesture, preview the chord at its attack.
+        // Decoded sample envelopes are available once playback begins.
+        levels = keyLevels(strikes(event.frame, event.duration), 0.04).map(v => v * 0.01);
+      } else {
+        levels = new Float64Array(88);
+      }
+    } else levels = new Float64Array(88);
+    draw(field, levels, seconds, dark.matches, reduced.matches);
     if (changed) onFrame({ dark: dark.matches, running, pending: !event });
   }
 
@@ -102,18 +138,20 @@ export function createPlayer({ field, banks, onFrame, onError }) {
   const player = createTransport({
     score, audio, render, onError, makeFrame: frames.at, prefetch: frames.prefetch,
   });
-  const observer = new ResizeObserver(player.refresh);
-  observer.observe(field);
   const options = { signal: life.signal };
   dark.addEventListener('change', player.refresh, options);
   reduced.addEventListener('change', player.refresh, options);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) player.sync();
+    if (document.hidden) return;
+    if (playing) player.sync();
+    else player.refresh();
   }, options);
   player.ready();
 
   return {
     toggle: player.toggle,
+    refresh: player.refresh,
+    get running() { return playing; },
     snapshot() {
       if (!displayed) return null;
       const { block, frame, progress } = displayed;
@@ -128,8 +166,11 @@ export function createPlayer({ field, banks, onFrame, onError }) {
         count: block.count,
         bits: block.bits,
         modes,
-        seconds: displayed.start + progress * displayed.duration,
-        voiceCount: frame.voices.length,
+        seconds, elapsed, when,
+        levels: levels.slice(),
+        voiceCount: frame.voices.length + frame.wrapped.length,
+        directCount: frame.voices.length,
+        wrappedCount: frame.wrapped.length,
         outsideCount: frame.outsideCount,
         // Ranks are a contiguous prefix. Only materialize them for an
         // explicit diagnostic read, never for animation or scheduling.
@@ -142,7 +183,6 @@ export function createPlayer({ field, banks, onFrame, onError }) {
     },
     dispose() {
       life.abort();
-      observer.disconnect();
       frames.dispose();
       player.dispose();
       displayed = null;

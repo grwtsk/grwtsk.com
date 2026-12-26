@@ -20,7 +20,7 @@ function pipeline(t, device = {}) {
       const { id, p, next, duration } = this.messages.at(-1);
       const { high, modes } = block;
       const frame = {
-        p, next, high, modes, field: { count: modes }, voices: [], outsideCount: modes,
+        p, next, high, modes, wrapped: [], voices: [], outsideCount: modes,
         pcm: new Float32Array(Math.round(duration * sampleRate)),
         phrasing: { timing: 0, tempo: 0, cents: [0, 0, 0, 0, 0] }, ...changes,
       };

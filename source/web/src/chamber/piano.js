@@ -1,3 +1,4 @@
+import { measure } from './meter.js';
 import { hertz, roots } from './voices.js';
 export { roots };
 
@@ -5,10 +6,10 @@ export { roots };
 // strikes at 0, 4 and 8 seconds. Stop inside the silent guard before each cut.
 const slot = 4;
 
-export function strikes({ voices = [], phrasing }, duration, elapsed = 0) {
+export function strikes({ voices = [], wrapped = [], phrasing }, duration, elapsed = 0) {
   const ratios = (phrasing?.cents ?? [0, 0]).map(cents => 2 ** (cents / 1200));
   const notes = [];
-  for (const voice of voices) {
+  for (const voice of [...voices, ...wrapped]) {
     const note = strike(voice, ratios, duration, elapsed);
     if (note) notes.push(note);
   }
@@ -17,7 +18,8 @@ export function strikes({ voices = [], phrasing }, duration, elapsed = 0) {
 
 // Linear ramps in playback rate have a piecewise quadratic sample cursor.
 // Integrate each completed segment and the fraction already heard on resume.
-function strike({ root, rate: base, layer, level }, ratios, duration, elapsed) {
+function strike({ root, rate: pitch, layer, level, cents = 0 }, ratios, duration, elapsed) {
+  const base = pitch * 2 ** (cents / 1200);
   const rates = ratios.map(ratio => base * ratio);
   const length = Math.min(duration, (slot - 0.075) / Math.max(...rates));
   if (elapsed >= length) return null;
@@ -66,17 +68,15 @@ async function recording(root, signal) {
   }
 }
 
-// The first two ordinates sound at 240 and 357 Hz. They map to 57 and
-// 65, and the rest of the in-range bank fills every root above 65.
+// The circular response can reach any piano key at any local time.
 export function preloadOpening(signal) {
-  const opening = roots.filter(root => root === 57 || root >= 65);
-  return new Map(opening.map(root => [root, recording(root, signal)]));
+  return new Map(roots.map(root => [root, recording(root, signal)]));
 }
 
 export function preparePiano(context, signal, opening = new Map()) {
   const buffers = new Map();
   // Decode once at the native rate when possible, independent of the output
-  // device. Limit concurrent decodes and start near the center of the keyboard.
+  // device. Decode four recordings at a time and cache their energy curves.
   let decoder;
   try {
     decoder = new OfflineAudioContext(2, 1, 32000);
@@ -92,8 +92,10 @@ export function preparePiano(context, signal, opening = new Map()) {
         const bytes = await (opening.get(root) ?? recording(root, signal));
         if (!bytes || signal.aborted) continue;
         const buffer = await decoder.decodeAudioData(bytes);
-        if (!signal.aborted && buffer.numberOfChannels === 2 && Math.abs(buffer.duration - 12) < 0.1)
+        if (!signal.aborted && buffer.numberOfChannels === 2 && Math.abs(buffer.duration - 12) < 0.1) {
+          measure(buffer);
           buffers.set(root, buffer);
+        }
       } catch {
         // A missing or unsupported recording leaves the full spectral sum intact.
       }

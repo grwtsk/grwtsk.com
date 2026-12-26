@@ -62,7 +62,9 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
     // An already sounding chord resumes at its integrated sample positions.
     // All its voices use the same Web Audio boundary and the same bends.
     const offset = Math.max(0, audio.clock() + preroll - begin);
-    audio.schedule(event.frame, event.duration, begin + offset, offset);
+    const when = begin + offset;
+    event.playback = audio.schedule(event.frame, event.duration, when, offset);
+    event.when = event.playback?.when ?? when;
     event.begin = begin;
     event.end = begin + event.duration;
     queue.push(event);
@@ -109,9 +111,14 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
       return;
     }
     lead = 0;
-    if (!live || !current || elapsed >= 0) current = event;
-    event.progress = Math.min(1, Math.max(0, elapsed / event.duration));
-    if (live) schedule(event, now - elapsed);
+    if (live) {
+      schedule(event, now - elapsed);
+      position();
+    } else {
+      current = event;
+      event.seconds = wall;
+      event.progress = Math.min(1, Math.max(0, elapsed / event.duration));
+    }
   }
 
   function fill() {
@@ -133,15 +140,24 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
   }
 
   function position() {
-    if (!queue.length) return;
-    const now = audio.clock();
-    if (queue[0].begin > now) return;
+    if (!queue.length) {
+      if (live && current) current.seconds = wallNow();
+      return;
+    }
+    // The output device can lag well behind the scheduling clock. Promote
+    // only the interval at the speakers, never a newly prepared successor.
+    const now = audio.heard?.() ?? audio.clock();
     while (queue.length > 1 && queue[1].begin <= now) {
       queue.shift();
       score.enter(queue[0].block);
     }
     current = queue[0];
-    current.progress = Math.min(1, Math.max(0, (now - current.begin) / current.duration));
+    const phase = now - current.begin;
+    current.progress = Math.min(1, Math.max(0, phase / current.duration));
+    current.seconds = (day + current.start + phase) % day;
+    // Sample offsets were already integrated by the sampler. A late join
+    // therefore starts its meter at zero, with silence during preroll.
+    current.elapsed = now - current.when;
   }
 
   function stop() {
@@ -171,14 +187,14 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
     };
   }
 
-  let painted, phase;
+  let painted, paintedTime;
   const animate = guard(() => {
     position();
-    // Keep the CPU available for a cold detector or projection while the
-    // previous image is stationary. Resize and theme changes always repaint.
-    if (painted !== current || phase !== current?.progress) {
+    // Meter time must continue through preroll, release and silent gaps
+    // even when the score progress has reached either endpoint.
+    if (painted !== current || paintedTime !== current?.seconds) {
       painted = current;
-      phase = current?.progress;
+      paintedTime = current?.seconds;
       refresh();
     }
     if (live) animation = requestAnimationFrame(animate);
@@ -194,6 +210,8 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
       const drift = circular(wallNow() - (queue[0].start + now - queue[0].begin));
       if (Math.abs(drift) > 0.25 || now > queue.at(-1).end + 0.25) {
         queue.length = 0;
+        current.playback = null;
+        painted = null;
         audio.hush(false);
       }
     }
@@ -220,6 +238,9 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
     running = true;
     try {
       const opening = audio.open();
+      // A paused image can stay frozen until Play. Its canceled sources
+      // must not be metered while we prepare the new wall-time crossing.
+      if (current) current.playback = null;
       refresh();
       await opening;
       if (disposed || token !== generation) return;

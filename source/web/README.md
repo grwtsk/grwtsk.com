@@ -12,20 +12,21 @@ Click or tap the GRWTSK logo at bottom center to play or pause. Space
 performs the same action. The canvas takes no input. The logo stays
 in a fixed row as the page and drawing follow the display's color scheme.
 
-Play joins the score at the browser's local time. It runs from 2 to
-827,969 over a day and wraps at local midnight. Pause holds the image.
-Play again to rejoin the current time. The instrument redraws on resize,
-with a circular diameter of 61.8% of the shorter dimension above the footer.
+The red hand makes one turn per local day, with midnight at the top. Play
+joins the current time. Pause holds the bars while the hand keeps moving.
+The score runs from 2 to 827,969 and wraps at local midnight. On resize,
+the clock stays circular at 61.8% of the shorter dimension above the footer.
 
-Every frequency from A0 through C8 plays simultaneously at each crossing.
-Its contribution controls hammer velocity and gain. Violet, blue and
-turquoise show increasing contribution. Frequencies outside the piano
-range bend the timing, tempo and tuning of the entire chord.
+Read the 88 bars clockwise from A0 at the top through C8. Louder pitches
+extend farther inward and move from violet through blue to turquoise.
+Bends transfer energy between adjacent bars, including across the seam.
+Every in-range frequency sounds at its own pitch. A circular convolution
+wraps the remaining spectrum across the keyboard. These outside frequencies
+also shape timing, tempo and tuning.
 
 Playback requires JavaScript, WebAssembly, Canvas 2D and Web Audio.
-With scripts disabled the centered logo stays visible. Thirteen stereo
-piano recordings load alongside the spectrum and the rest on first play.
-A quiet tone covers an unavailable recording.
+With scripts disabled the centered logo stays visible. All 23 stereo
+recordings load alongside the spectrum. A quiet tone covers a missing sample.
 
 ## First-time setup
 

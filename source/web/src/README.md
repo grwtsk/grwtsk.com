@@ -56,8 +56,9 @@ The stage reserves zero external input slots. There is no pointer,
 pressure, microphone or seek input. The read-only `inputState` getter
 reports the cursor, current and next prime, selected height, full prefix
 count, fractional bits, number of contributing modes and input count.
-It also reports the displayed seconds since local midnight, the number
-of piano voices and the number of modes driving their expression.
+It also reports the local clock position, scheduled onset, elapsed audio
+time, direct and wrapped voice counts, number of outside modes and an
+88-element copy of the displayed key powers.
 Reading `ranks` explicitly materializes the contiguous zero-based rank
 range. Playback itself never builds this diagnostic array.
 The worker receives a copy of the ordinates and a block address. Prefetch leaves the audible selection unchanged.
@@ -114,80 +115,92 @@ payload. Large sums use local frequency bins with a direct evaluation
 near the threshold. Agreement is empirical. Neither global minimality
 nor primality follows from matching a finite comparison.
 
-### One spectral frame for both outputs
+### Frequency clock
+
+The [dial](chamber/polar.js) shows 24 hour marks, one local-time hand
+and 88 piano levels. A0 starts at the top with C8 immediately to its
+left. Its outer diameter is $\min(W,H)/\varphi$ for the canvas above the
+fixed footer. Resize and orientation changes repaint the whole clock.
+Reduced motion holds the bar lengths fixed and varies only their colors.
+
+The dial starts as an empty clock while the spectrum downloads. The first
+available chord previews the relative attack levels before Play enables
+audio. During playback, the [transport](chamber/score/transport.js)
+selects the event reaching the output device using the Web Audio output
+timestamp when available. Prefetch never lights a future chord. In silent
+tails the bars recede. Pause holds the last frame while the hand keeps time.
+
+The [meter](chamber/meter.js) measures each decoded sample in 12.5 ms
+windows, averaging squared values over its channels. At display time it
+integrates each voice's scheduled playback-rate ramps from its actual
+start offset and reads the energy at that position. It applies the squared
+gain envelope and splits the resulting power between the two neighboring
+key positions. This follows the notes' fundamentals, including fractional
+pitches and bends. The meter sums voice power per key, without cross terms
+between voices. A fixed decibel scale lets quiet tails fade naturally.
+
+### Spectral contributions
 
 The [detector worker](chamber/score/spectral.worker.js) returns the exact
-packed bytes that passed replay. The [frame worker](chamber/frame.worker.js)
-decodes them once per block. For each crossing $p$, [one loop](chamber/primitive.js)
-sends every rank with positive Bézier weight to the image and sound.
-Equal rounded positions contribute once per occurrence. An ordinate that
-rounds to or past the strict cutoff has zero weight in all three calculations.
-The aperture can include all six million source ranks.
+packed bytes that passed replay. Each [frame worker](chamber/frame.worker.js)
+decodes a block once. Every positive-weight rank contributes, including
+coincident rounded ordinates. The aperture can select six million ranks.
 
-The two outputs share $w=B(\gamma/H)$ and the initial phase $\phi=\gamma\log p+\pi$.
-The half turn accounts for the negative cosine in the detector.
+For each crossing $p$, the [frame calculation](chamber/primitive.js)
+uses $w=B(\gamma/H)$, initial phase $\theta=\gamma\log p+\pi$ and
+contribution $A=17w(1+\cos\theta)/(\gamma f)$. The physical frequency
+is $17\gamma$ Hz. The control frequency $f$ equals this until the top of
+the window exceeds 4,400 Hz. Larger windows compress the logarithmic
+range to 4,400 Hz with the first frequency fixed. The physical pitch
+determines which of the following paths each rank enters.
 
-- The rim shows prime crossings in a moving interval of 160 integer cells.
-  Positions are fixed modulo 160. Red marks the active point. The outer
-  diameter, including the active marker, is $\min(W,H)/\varphi$ for the
-  canvas above the fixed footer. Resizing redraws even a paused frame.
-- An [arc](chamber/polar.js) spans $2\pi w$ and ends at the phase measured
-  clockwise from the top. Up to 2,048 arcs, the canvas draws individual
-  paths and each tip follows the shorter turn. Above that density, the
-  worker accumulates every arc and tip in polar coordinates at both
-  crossings. Between them the renderer blends the two images using the
-  mean angular motion of each row. Overlapping marks share pixels.
-  Reduced motion holds the first image until the next crossing.
-- Each arc has a corresponding cosine partial. Its frequency is
-  $f=17\gamma$ Hz for small windows. Above 4,400 Hz the mapping compresses
-  the logarithmic range, keeping the first frequency fixed and mapping the
-  aperture height to 4,400 Hz. Radius uses the same frequency scale.
-- The initial phase is $\phi$ and the relative amplitude is
-  $A=17w(1+\cos\phi)/(\gamma f)$. This contribution sets the color
-  and supplies either a piano voice or the shared expression controls.
-- Hue expresses each amplitude relative to the current mean. For a mode
-  of amplitude $A$ and frame mean $M$, the palette coordinate is $A/(A+M)$,
-  ranging from violet through blue at the mean to turquoise at the strong end.
-  Dense fields average contributions by ramp coverage for arcs and by
-  occurrence count for tips. Empty pixels do not dilute the colors.
+- Frequencies from A0 (27.5 Hz) through C8 (about 4,186 Hz) each get
+  a distinct [voice](chamber/voices.js). The supplied spectrum has 105
+  ranks in this range. Their raw frequencies determine individual playback
+  rates, even at unisons and between piano keys.
+- Every outside rank contributes to both the circular pitch response
+  and the [shared expression](chamber/expression.js). The latter uses
+  phase, angular motion and the energy centroid of a Fourier sum to
+  shape attack timing, tempo and a five-point pitch bend for the chord.
+  The [nonuniform Fourier transform](chamber/additive.js) retains the
+  continuous control frequencies. Its signal never goes to the speakers.
 
-The [synthesizer](chamber/additive.js) sums out-of-range amplitudes at their
-continuous frequencies with a nonuniform Fourier transform. It retains
-sub-bin offsets through polynomial moments, spreads the sums with a
-Kaiser–Bessel kernel and compensates for the kernel after the inverse FFT.
-The frequency grid sets numerical precision. Its size depends on the gap
-duration and imposes no limit on the number of partials.
+### Circular convolution and piano
 
-### Upright piano
+The [pitch convolver](chamber/convolution.js) maps a frequency $F$ to
+$12\log_2(F/27.5)$ modulo 88. A semitone above C8 lands on A0 and a
+semitone below A0 lands on C8. Fractional positions split linearly across
+adjacent bins. Each outside rank deposits $A^2$ in a power array and
+$A\sin\theta$ in a signed array. Both arrays have 88 entries regardless
+of the aperture size.
 
-Each rank whose uncompressed $17\gamma$ lies between A0 (27.5 Hz)
-and C8 (about 4,186 Hz) has its own [voice](chamber/voices.js), including
-unisons. All voices share the same scheduled start. Each plays its exact
-frequency through the nearest sampled root at a fractional playback rate.
-No voice-count limit applies. The supplied spectrum has 105 ranks in range.
+At each crossing, the response kernel keeps three quarters of its weight
+at zero shift and distributes the other quarter according to the direct
+chord's normalized contributions. With no direct contribution it is an
+identity kernel. For each array $X$ it computes
 
-For each chord, velocity is $A/\max A$ over its piano frequencies.
-The three equal velocity bands select the soft, medium and strong strikes.
-Each gain is $0.8 A/\sum A$ so the combined gain stays at most 0.8.
-Zero contributions remain silent. The [sampler](chamber/piano.js) uses
-Simon Dalzell's [VSCO 2 CE upright piano](../public/piano/LICENSE.txt).
-Each of 23 stereo files holds three four-second slots. The recording fades
-inside its slot. Long gaps can include a silent tail.
+$$
+Y_j=\sum_{k=0}^{87} K_k X_{(j-k)\bmod 88}.
+$$
 
-Modes below A0 and above C8 drive [expression](chamber/expression.js).
-Their phases and angular motion shape attack timing and tempo. Their
-Fourier sum has a common attack, release and peak normalization to 0.32.
-Its energy centroid also affects the phrasing. This control signal never
-reaches the speakers. Each voice follows the same five pitch offsets in
-cents, settling onto its original frequency. Web Audio interpolates playback
-rate between these points. Joining partway through a chord integrates the
-elapsed segments to recover each sample offset and instantaneous pitch.
+Because the kernel sums to one, the total folded power is preserved.
+Each occupied key contributes one piano voice at the square root of its
+convolved power. Its signed response divided by that amplitude passes
+through a hyperbolic tangent, modulating pitch by at most 15 cents in
+addition to the shared bend. With a direct chord present the wrapped
+voices use at most a quarter of the combined gain budget of 0.8.
 
-The browser fetches the 13 roots used by the spectrum alongside the frequency
-chunks and requests the remaining 10 on first play. It decodes four files at
-a time. The 32 kHz stereo buffers occupy about 67 MiB. The transport waits
-up to two seconds for the instrument. A quiet decaying tone follows the
-same pitch curve for any missing recording until the next crossing.
+The [sampler](chamber/piano.js) normalizes velocity to the strongest
+contribution in each path. Three equal velocity bands select soft, medium
+and strong recordings, with continuous gain within each band. All voices
+share an onset. Each recording fades within its four-second slot. A
+mid-chord join integrates the pitch curve to recover the recording offset.
+
+All 23 [VSCO 2 CE upright piano](../public/piano/LICENSE.txt) roots load
+alongside the frequency chunks. Four recordings decode at a time. The
+32 kHz stereo buffers occupy about 67 MiB. On Play the transport waits up
+to two seconds for the instrument. Any missing sample uses a quiet decaying
+tone and the same pitch curve until another crossing.
 
 The [source revision and license](../public/piano/LICENSE.txt) identify
 the original recordings. To regenerate the MP3s from those WAVs, run
@@ -221,7 +234,7 @@ On capable desktops a second frame worker can prepare one dense frame in
 parallel. Without worker support the same computations run in short local
 slices. If a frame takes longer than its interval, the transport uses the
 measured delay to rejoin the clock at a reachable crossing. A slow device
-may miss elapsed crossings. Pause fades the chord and holds the picture.
+may miss elapsed crossings. Pause fades the chord and holds its final levels.
 
 ## Reproduce the checks
 

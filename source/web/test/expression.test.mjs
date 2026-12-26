@@ -4,7 +4,7 @@ import { createFrame, spectrum } from '../src/chamber/primitive.js';
 import { expression } from '../src/chamber/expression.js';
 
 function render(values) {
-  const scan = createFrame(spectrum({ z: Float64Array.from(values), high: 700 }), [11,13], 11, 13, 0.36);
+  const scan = createFrame(spectrum({ z: Float64Array.from(values), high: 700 }), 11, 13, 0.36);
   let step;
   do step = scan.next(); while (!step.done);
   return step.value;
@@ -48,5 +48,5 @@ test('a mode beyond 109 still changes the timing, tempo, bend and contribution',
   assert.notEqual(left.phrasing.timing, right.phrasing.timing);
   assert.notEqual(left.phrasing.tempo, right.phrasing.tempo);
   assert.notDeepEqual(left.phrasing.cents, right.phrasing.cents);
-  assert.notEqual(left.field.tones[139], right.field.tones[139]);
+  assert.notDeepEqual(left.wrapped, right.wrapped);
 });

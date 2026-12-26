@@ -6,9 +6,9 @@ import { createFrames } from '../src/chamber/frames.js';
 import { sampleRate } from '../src/chamber/additive.js';
 import { checkpoints } from '../src/chamber/score/apertures.js';
 import { packWindow, unpackWindow } from '../src/chamber/score/ordinate-memory.js';
-import { finishAt, span, predict } from '../src/chamber/score/predictor.js';
+import { finishAt, predict } from '../src/chamber/score/predictor.js';
 import { durationForGap } from '../src/chamber/score/transport.js';
-import { apertureWeight, sweep } from '../src/chamber/score/sweep.js';
+import { apertureWeight } from '../src/chamber/score/sweep.js';
 
 const tau = 2 * Math.PI;
 const bank = new Float64Array(checkpoints[0][1]);
@@ -27,8 +27,8 @@ function complete(scan) {
   return step.value;
 }
 
-function render(window, p, next, points = [p, next]) {
-  return complete(createFrame(window, points, p, next, p === next ? 0 : durationForGap(next - p)));
+function render(window, p, next) {
+  return complete(createFrame(window, p, next, p === next ? 0 : durationForGap(next - p)));
 }
 
 // Evaluate a few PCM samples directly, outside the fast Fourier algorithm.
@@ -47,6 +47,7 @@ function checkSound(window, frame) {
   const indices = [pcm.findIndex((x) => Math.abs(x) === peak), 337, 1921, pcm.length - 301];
   const sums = new Float64Array(indices.length);
   const partials = [];
+  let outsidePower = 0;
   for (let i = 0; i < count; i++) {
     const g = z[i], w = apertureWeight(g, high);
     const phase = g * Math.log(p) + Math.PI;
@@ -56,6 +57,7 @@ function checkSound(window, frame) {
       partials.push({ gain, rank: i, frequency: 17 * g });
       continue;
     }
+    outsidePower += gain * gain;
     for (let j = 0; j < sums.length; j++)
       sums[j] += gain * Math.cos(phase + tau * hz * indices[j] / sampleRate);
   }
@@ -70,6 +72,11 @@ function checkSound(window, frame) {
     assert.ok(Math.abs(voice.velocity - gain / maximum) < 1e-10);
     assert.ok(Math.abs(voice.rate * 440 * 2 ** ((voice.root - 69) / 12) - frequency) < 1e-8);
   }
+  const folded = frame.wrapped.reduce((sum, v) => sum + v.contribution ** 2, 0);
+  assert.ok(Math.abs(folded - outsidePower) <= 1e-9 * outsidePower, 'all folded power is conserved');
+  assert.ok(frame.wrapped.length <= 88);
+  const chord = [...frame.voices, ...frame.wrapped];
+  assert.ok(chord.reduce((sum, v) => sum + v.level, 0) <= 0.8 + 1e-12);
   if (!frame.outsideCount) {
     assert.deepEqual(frame.phrasing, { tempo: 0, timing: 0, cents: [0,0,0,0,0] });
     return;
@@ -94,26 +101,14 @@ test('every checkpoint presents the full input prefix', () => {
   }
 });
 
-test('the opening aperture reproduces both detector endpoints and direct PCM', () => {
+test('the opening aperture preserves every raw pitch and all outside control energy', () => {
   const block = complete(predict(bank, 2));
   const window = spectrum(unpackWindow(block.memory));
-  const frame = render(window, 2, 3, block.points);
+  const frame = render(window, 2, 3);
   assert.ok(block.count > 1000);
   assert.equal(frame.modes, block.count);
-  assert.equal(frame.field.count, block.count);
-  const { paths } = frame.field;
-  const scores = complete(sweep(window.z, 2, 2, window.high, block.bits));
-  const area = 0.15 * (1.19 * 1.555 + 0.845 * 1.935);
-  for (const t of [0, 1]) {
-    let sum = 0;
-    for (let k = 0; k < block.count; k++) {
-      const i = 4 * k;
-      assert.ok(Math.abs(paths[i] - (0.065 + 0.825 * window.hz[k] / window.top)) < 1e-7);
-      sum += paths[i + 3] * Math.cos(paths[i + 1] + t * paths[i + 2]);
-    }
-    const value = sum * tau * Math.sqrt(2 + t) / (window.high * area * Math.log(2 + t));
-    assert.ok(Math.abs(value - scores[t]) < 1e-6);
-  }
+  assert.equal(frame.voices.length, 105);
+  assert.equal(frame.wrapped.length, 88);
   checkSound(window, frame);
 });
 
@@ -123,9 +118,8 @@ test('all six million replayed ranks reach the image and the sound', () => {
   assert.equal(frame.modes, 6_000_000);
   assert.ok(Math.abs(frame.phrasing.tempo) < 0.99, 'wide-window tempo must retain headroom');
   assert.ok(frame.phrasing.cents.some(value => Math.abs(value) > 1));
-  assert.equal(frame.field.tones.length, frame.field.pixels.length);
-  assert.equal(frame.field.count, frame.modes);
-  assert.equal(frame.field.size.reduce((sum, n) => sum + n, 0), frame.modes);
+  assert.equal(frame.wrapped.length, 88);
+  assert.equal(frame.outsideCount + frame.voices.length, frame.modes);
   assert.ok(window.hz.every((hz, i) => hz > 0 && hz <= 4400 && (!i || hz >= window.hz[i - 1])));
   assert.ok(window.hz.some((hz, i) => i && hz === window.hz[i - 1]));
   checkSound(window, frame);
@@ -136,31 +130,29 @@ test('a rounded endpoint has zero mass and coincident interior ranks remain dist
   const frame = render(window, 2, 3);
   assert.equal(frame.modes, 3);
   assert.deepEqual(Array.from(window.hz), [238, 238, 357]);
-  assert.equal(frame.field.count, 3);
+  assert.equal(frame.voices.length, 3);
+  assert.deepEqual(frame.wrapped, []);
   checkSound(window, frame);
 });
 
-test('changing one interior ordinate changes both the raster and the PCM', () => {
+test('changing one interior ordinate changes both the wrapped chord and the control signal', () => {
   const [high, count] = checkpoints[40];
   const z = bank.slice(0, count);
   const a = render(spectrum({ z, high }), 5, 7);
   z[1737] = (z[1736] + z[1737]) / 2;
   const b = render(spectrum({ z, high }), 5, 7);
-  assert.notDeepEqual(a.field.pixels, b.field.pixels);
+  assert.notDeepEqual(a.wrapped, b.wrapped);
   assert.notDeepEqual(a.pcm, b.pcm);
 });
 
-test('the rim keeps both ends of long gaps visible, and the final crossing is silent', () => {
+test('long gaps keep the whole spectrum, and the final crossing is silent', () => {
   for (const [a, b] of [[2, 3], [492113, 492227], [finishAt - 6, finishAt], [finishAt, finishAt]]) {
-    const points = Array.from({ length: 500 }, (_, i) => a - 180 + i);
     const window = spectrum(unpackWindow(packWindow(bank, 69, 19)));
-    const frame = render(window, a, b, points);
-    assert.ok(frame.points.includes(a) && frame.points.includes(b));
-    assert.ok(frame.points[0] >= 2 && frame.points.at(-1) <= finishAt);
-    assert.equal(new Set(frame.points.map((p) => p % span)).size, frame.points.length);
+    const frame = render(window, a, b);
     if (a === b) {
       assert.equal(frame.pcm, undefined);
       assert.deepEqual(frame.voices, []);
+      assert.deepEqual(frame.wrapped, []);
     } else checkSound(window, frame);
   }
 });
@@ -181,7 +173,7 @@ test('a missing frame worker preserves the exact window and pause cache', async 
   await promise;
   const frame = request();
   assert.equal(request(), frame);
-  assert.deepEqual(frame, render(spectrum(unpackWindow(block.memory)), 2, 3, block.points));
+  assert.deepEqual(frame, render(spectrum(unpackWindow(block.memory)), 2, 3));
 });
 
 test('a truncated worker frame cannot pass as the selected aperture', (t) => {
@@ -191,7 +183,7 @@ test('a truncated worker frame cannot pass as the selected aperture', (t) => {
     postMessage({ id, p, next, duration }) {
       answer = (modes) => this.onmessage({ data: {
         id,
-        frame: { p, next, high: block.high, modes, field: { count: modes },
+        frame: { p, next, high: block.high, modes, wrapped: [],
           pcm: new Float32Array(Math.round(duration * sampleRate)) },
       } });
     }

@@ -1,12 +1,12 @@
 # grwtsk.com
 
-**Zero Locus** is a single-page musical instrument. Each prime marks a
-closed point of $\operatorname{Spec}(\mathbb Z)$. The gap to the next point
-sets the underlying rhythm. Dots on the rim show the primes and red marks the
-one sounding now. Every frequency within the piano range sounds at once.
-Its contribution sets the hammer velocity and the color of its arc, from
-violet through blue to turquoise. Frequencies beyond the keyboard bend
-the attack time, local tempo and pitch of the chord.
+**Zero Locus** is a 24-hour frequency clock. One red hand follows local
+time. Around it, 88 bars show the piano's sounding frequencies from A0
+through C8. The gaps between prime numbers set the underlying rhythm.
+
+Each in-range frequency plays at its own pitch and velocity. A circular
+convolution folds the rest of the spectrum back across the keyboard.
+Those frequencies also shape the timing, tempo and pitch bends.
 The stereo [VSCO 2 CE recordings](source/web/public/piano/LICENSE.txt)
 by Simon Dalzell of Ivy Audio are distributed by Versilian Studios under CC0.
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { draw } from '../src/chamber/primitive.js';
+import { draw } from '../src/chamber/polar.js';
 
 function close(a, b) {
   assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
@@ -8,14 +8,11 @@ function close(a, b) {
 
 test('resizing keeps the complete instrument circular, centered and 1/φ of the shorter side', (t) => {
   t.after(() => { delete globalThis.devicePixelRatio; });
-  const frame = {
-    p: 2, next: 3, points: [2, 3],
-    field: { count: 1, tones: [0], paths: [0.89, 0, 0, 1] },
-  };
+  const levels = Float64Array.from({ length: 88 }, (_, i) => i / 88);
   let bounds, transform;
   const marks = [];
   const ctx = {
-    save() {}, restore() {}, beginPath() {}, moveTo() {}, stroke() {}, fill() {},
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo(x, y) { marks.push({ x, y, r: this.lineWidth / 2 }); }, stroke() {}, fill() {},
     setTransform(...matrix) { transform = matrix; },
     clearRect() { marks.length = 0; },
     arc(x, y, r) { marks.push({ x, y, r }); },
@@ -27,7 +24,7 @@ test('resizing keeps the complete instrument circular, centered and 1/φ of the 
   ]) {
     bounds = { width, height };
     globalThis.devicePixelRatio = dpr;
-    draw(canvas, frame, progress, false);
+    draw(canvas, levels, progress * 21600, false);
 
     // Convert the rounded bitmap back to its displayed CSS dimensions.
     const [sx, xy, yx, sy, cx, cy] = transform;
@@ -39,9 +36,6 @@ test('resizing keeps the complete instrument circular, centered and 1/φ of the 
     close(cy * height / canvas.height, height / 2);
     const outer = Math.min(width, height) / (1 + Math.sqrt(5));
     for (const { x, y, r } of marks) assert.ok(Math.hypot(x, y) + r <= outer + 1e-9);
-    const [first, next] = marks.slice(-2);
-    const active = progress === 1 ? next : first;
-    close(Math.hypot(active.x, active.y) + active.r, outer);
-    assert.ok(Math.hypot(first.x - next.x, first.y - next.y) > first.r + next.r);
+    for (const { x, y, r } of marks.slice(0, 24)) close(Math.hypot(x, y) + r, outer);
   }
 });

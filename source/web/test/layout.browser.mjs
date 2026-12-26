@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
+import { keyLevels } from '../src/chamber/meter.js';
 import { checkpoints } from '../src/chamber/score/apertures.js';
 import { durationForGap } from '../src/chamber/score/transport.js';
 
@@ -85,7 +86,8 @@ async function verifyPlayer(page, dark, playing) {
   }
   const state = await app.locator('locus-stage').evaluate((stage) => {
     const current = stage.inputState;
-    return { ...current, ranks: Array.from(current.ranks), localSeconds: window.dayTime() };
+    return { ...current, levels: Array.from(current.levels), ranks: Array.from(current.ranks),
+      localSeconds: window.dayTime() };
   });
   assert.equal(state.inputCount, 0);
   assert.equal(state.running, playing);
@@ -93,8 +95,12 @@ async function verifyPlayer(page, dark, playing) {
   assert.ok([6, 9, 13, 19].includes(state.bits));
   assert.ok(state.prime >= 2 && state.prime <= state.cursor && state.cursor <= state.next);
   assert.equal(state.modes, state.count);
-  assert.ok(state.voiceCount > 1 && state.outsideCount > 0);
-  assert.equal(state.voiceCount + state.outsideCount, state.modes);
+  assert.equal(state.directCount, 105);
+  assert.ok(state.wrappedCount > 0 && state.wrappedCount <= 88);
+  assert.equal(state.voiceCount, state.directCount + state.wrappedCount);
+  assert.equal(state.directCount + state.outsideCount, state.modes);
+  assert.equal(state.levels.length, 88);
+  assert.ok(state.levels.every(value => Number.isFinite(value) && value >= 0));
   if (playing) assert.ok(Math.abs(state.seconds - state.localSeconds) < 0.25,
     `local clock ${state.localSeconds}s, displayed ${state.seconds}s`);
   assert.equal(state.ranks.length, state.count);
@@ -112,7 +118,9 @@ async function verifyResize(page, viewport, dark, paused) {
     return canvas.width === Math.round(canvas.clientWidth * dpr) &&
       canvas.height === Math.round(canvas.clientHeight * dpr);
   });
-  assert.equal((await verifyPlayer(page, dark, false)).cursor, paused);
+  const resized = await verifyPlayer(page, dark, false);
+  assert.equal(resized.cursor, paused.cursor);
+  assert.deepEqual(resized.levels, paused.levels, 'a paused redraw must hold the measured chord');
   const radius = await page.locator('locus-stage canvas').evaluate(canvas => {
     const { width, height } = canvas;
     const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
@@ -146,6 +154,22 @@ function localClock() {
 }
 
 function monitorAudio() {
+  // Follow each recording from its URL through decode, independently of the
+  // player's pitch map. Several notes may share one recorded root.
+  const roots = new WeakMap();
+  const bytes = Response.prototype.arrayBuffer;
+  Response.prototype.arrayBuffer = async function (...args) {
+    const data = await bytes.apply(this, args);
+    const piano = this.url.match(/\/piano\/(\d+)\.mp3$/);
+    if (piano) roots.set(data, Number(piano[1]));
+    return data;
+  };
+  const decode = BaseAudioContext.prototype.decodeAudioData;
+  BaseAudioContext.prototype.decodeAudioData = async function (data, ...rest) {
+    const result = await decode.call(this, data, ...rest);
+    if (roots.has(data)) roots.set(result, roots.get(data));
+    return result;
+  };
   const start = AudioBufferSourceNode.prototype.start;
   const connect = AudioBufferSourceNode.prototype.connect;
   const gains = new WeakMap(), curves = new WeakMap(), records = new WeakMap();
@@ -161,22 +185,31 @@ function monitorAudio() {
       return schedule.call(this, value, time);
     };
   }
-  // Many simultaneous voices reuse each recording. Scan its channels once,
-  // retaining just the maximum absolute sample of each four-second dynamic.
+  // Read each recording once. Retain the four-second dynamic peaks for the
+  // headroom check and the 12.5 ms energy windows for the live dial check.
+  window.meters = {};
   function peaks(buffer) {
     if (!records.has(buffer)) {
       const slot = 4 * buffer.sampleRate;
       const levels = Array(Math.round(buffer.length / slot)).fill(0);
+      const width = Math.round(buffer.sampleRate / 80);
+      const power = Array(Math.ceil(buffer.length / width)).fill(0);
       const samples = new Float32Array(buffer.length);
       for (let c = 0; c < buffer.numberOfChannels; c++) {
         buffer.copyFromChannel(samples, c);
-        for (let i = 0; i < levels.length; i++) {
-          let peak = 0;
-          const end = Math.min(samples.length, (i + 1) * slot);
-          for (let j = i * slot; j < end; j++) peak = Math.max(peak, Math.abs(samples[j]));
-          levels[i] = Math.max(levels[i], peak);
+        for (let i = 0; i < power.length; i++) {
+          const start = i * width, end = Math.min(samples.length, start + width);
+          let peak = 0, sum = 0;
+          for (let j = start; j < end; j++) {
+            peak = Math.max(peak, Math.abs(samples[j]));
+            sum += samples[j] ** 2;
+          }
+          const index = Math.floor(start / slot);
+          levels[index] = Math.max(levels[index], peak);
+          power[i] += sum / ((end - start) * buffer.numberOfChannels);
         }
       }
+      window.meters[roots.get(buffer)] = { power, duration: buffer.duration, rate: buffer.sampleRate / width };
       records.set(buffer, levels);
     }
     return records.get(buffer);
@@ -188,22 +221,46 @@ function monitorAudio() {
     const gain = curves.get(gains.get(this));
     if (window.scheduled.at(-1)?.when !== when) window.scheduled.push({ when, notes: [] });
     window.scheduled.at(-1).notes.push({
-      offset, channels, duration, peak: peaks(this.buffer)[Math.floor(offset / 4)],
+      root: roots.get(this.buffer), offset, channels, duration, peak: peaks(this.buffer)[Math.floor(offset / 4)],
       curve: curves.get(this.playbackRate), level: Math.max(...gain.map(point => point.value)),
-      end: gain.at(-1).time,
+      attack: gain[1].time - when, release: gain.at(-1).time - gain.at(-2).time, end: gain.at(-1).time,
     });
     return result;
   };
 }
 
-function verifyAudio(chords, voiceCount, piano = true) {
+async function verifyMeter(page) {
+  // Rebuild the sounding chord from the nodes that reached the browser.
+  // Check that lookahead, sample offsets, key wrapping and bends agree.
+  const snapshot = await page.waitForFunction(() => {
+    const { when, elapsed, levels, voiceCount } = document.querySelector('locus-stage').inputState;
+    const chord = window.scheduled.find(chord => chord.when === when);
+    if (!chord || !(elapsed > 0.03 && elapsed < 0.3) || !levels.some(value => value > 0)) return;
+    return { ...chord, levels: Array.from(levels), elapsed, voiceCount, meters: window.meters };
+  });
+  const { notes, when, elapsed, levels, voiceCount, meters } = await snapshot.jsonValue();
+  await snapshot.dispose();
+  assert.equal(notes.length, voiceCount, 'the dial follows every sounding voice');
+  const expected = keyLevels(notes.map(({ curve, root, end, ...note }) => {
+    assert.ok(meters[root] && Number.isInteger(root));
+    return { ...note, root, meter: meters[root], remaining: end - when, rate: curve[0].value,
+      bends: curve.slice(1).map(point => ({ rate: point.value, time: point.time - when })) };
+  }), elapsed);
+  const peak = Math.max(...expected);
+  assert.ok(peak > 0);
+  levels.forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < peak * 1e-5,
+    'displayed energy must match the scheduled piano at key ' + i));
+}
+
+function verifyAudio(chords, directCount, piano = true) {
   assert.ok(chords.length >= 3, 'scheduled successive crossings');
   const tick = durationForGap(1);
   let bent = false, shifted = false;
   for (const [i, { when, notes }] of chords.entries()) {
     const previous = chords[i - 1];
     const onTime = previous && Math.abs(when - previous.notes[0].end) < 1e-6;
-    assert.equal(notes.length, voiceCount, 'all in-range frequencies start simultaneously');
+    assert.ok(notes.length > directCount && notes.length <= directCount + 88,
+      'the direct and convolved notes start simultaneously');
     assert.ok(new Set(notes.map(note => note.level)).size > 1, 'independent dynamics');
     if (piano) assert.ok(new Set(notes.map(note => Math.floor(note.offset / 4))).size > 1);
     let peak = 0;
@@ -280,30 +337,46 @@ try {
       const stage = document.querySelector('locus-stage');
       return stage.getAttribute('aria-busy') !== 'true' && stage.inputState?.modes > 0;
     });
+    await page.waitForFunction(() => performance.getEntriesByType('resource')
+      .filter(entry => entry.name.includes('/piano/')).length >= 23);
+    assert.equal(piano.length, 23, 'preload every root before playing the wrapped spectrum');
     for (const dark of [startsDark, !startsDark]) {
       await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
-      await page.waitForFunction((expected) => {
-        const host = document.querySelector('zero-locus-app');
-        if (host.hasAttribute('data-dark') !== expected) return false;
-        const canvas = host.querySelector('canvas');
-        const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-        // The canvas inherits the paper below it through transparency.
-        let active = 0, arcs = 0, dots = 0;
-        let violet = 0, blue = 0, turquoise = 0;
+      await page.waitForFunction(expected =>
+        document.querySelector('zero-locus-app').hasAttribute('data-dark') === expected, dark);
+      const dial = await app.locator('canvas').evaluate(canvas => {
+        const { width, height } = canvas;
+        const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+        const radius = Math.min(width, height) / (1 + Math.sqrt(5));
+        // Sample each key and its gap. A solid disk cannot pass this check.
+        function mark(index) {
+          const angle = index * 2 * Math.PI / 88;
+          for (let r = radius * 0.8; r <= radius * 0.85; r++) {
+            const x = Math.floor(width / 2 + r * Math.sin(angle));
+            const y = Math.floor(height / 2 - r * Math.cos(angle));
+            if (data[4 * (y * width + x) + 3] > 12) return true;
+          }
+          return false;
+        }
+        let marks = 0, gaps = 0, hand = 0, violet = 0, blue = 0, turquoise = 0;
+        for (let k = 0; k < 88; k++) {
+          if (mark(k)) marks++;
+          if (!mark(k + 0.5)) gaps++;
+        }
         for (let i = 0; i < data.length; i += 4) {
           if (data[i + 3] < 64) continue;
           const r = data[i], g = data[i + 1], b = data[i + 2];
-          if (r - b > 80) active++;
-          else if (b - r > 50) arcs++;
-          else if (Math.abs(r - b) < 8 && (expected ? r > 220 : r < 50)) dots++;
+          if (r - b > 80) hand++;
           if (r > g + 5 && b > r + 10) violet++;
           if (g > r + 10 && b > g + 10) blue++;
           if (g > b + 4 && b > r + 10) turquoise++;
-          if (active >= 5 && arcs >= 100 && dots >= 25 && violet >= 5 && blue >= 5 && turquoise >= 5)
-            return true;
         }
-        return false;
-      }, dark);
+        return { marks, gaps, hand, violet, blue, turquoise };
+      });
+      assert.equal(dial.marks, 88, JSON.stringify(dial));
+      assert.ok(dial.gaps >= 85 && dial.hand >= 5, JSON.stringify(dial));
+      // The fixed level scale can leave the strongest hue unused on quiet chords.
+      assert.ok(dial.violet && (dial.blue || dial.turquoise), JSON.stringify(dial));
       assert.equal((await verifyPlayer(page, dark, false)).cursor, 2);
       await page.screenshot({ path: join(output, name + (dark ? '-dark.png' : '-home.png')) });
     }
@@ -336,27 +409,32 @@ try {
     await page.waitForFunction(() => window.scheduled.length >= 5);
     const playing = await verifyPlayer(page, dark, true);
     assert.ok(before !== (await canvas.evaluate((el) => el.toDataURL())), 'playback must move the drawing');
-    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), playing.voiceCount);
+    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), playing.directCount);
+    await verifyMeter(page);
     await page.mouse.move(2, 2);
     await page.screenshot({ path: join(output, name + '-playing.png') });
     await activate();
-    const { cursor: paused } = await verifyPlayer(page, dark, false);
+    const paused = await verifyPlayer(page, dark, false);
     await verifyResize(page, { width: height, height: width }, dark, paused);
     await verifyResize(page, config.viewport, dark, paused);
     await page.evaluate(() => {
       window.scheduled.length = 0;
       window.jumpTo(90);
     });
+    await page.waitForFunction(() => document.querySelector('locus-stage').inputState.seconds >= 90);
+    const idle = await verifyPlayer(page, dark, false);
+    assert.deepEqual(idle.levels, paused.levels, 'the hand keeps time while the paused chord stays still');
     await logo.focus();
     await page.keyboard.press('Space');
     await page.waitForFunction(() => window.scheduled.length >= 5 &&
       document.querySelector('locus-stage').inputState?.seconds >= 90);
     const resumed = await verifyPlayer(page, dark, true);
-    assert.ok(resumed.cursor > paused, 'resume at local time after a clock jump');
+    assert.ok(resumed.cursor > paused.cursor, 'resume at local time after a clock jump');
+    await verifyMeter(page);
     await logo.blur();
     await page.keyboard.press('Space');
     await verifyPlayer(page, dark, false);
-    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), resumed.voiceCount);
+    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), resumed.directCount);
     assert.deepEqual(
       piano.sort(),
       Array.from({ length: 23 }, (_, i) => '/piano/' + Math.min(108, 21 + 4 * i) + '.mp3').sort(),
@@ -393,7 +471,7 @@ try {
     await page.waitForFunction(() => window.scheduled.length >= 5);
     const playing = await verifyPlayer(page, false, true);
     assert.ok(attempts > 0);
-    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), playing.voiceCount, false);
+    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), playing.directCount, false);
     assert.deepEqual(errors, []);
     await page.close();
   }
@@ -413,7 +491,7 @@ try {
     await page.close();
   }
   console.log(
-    'Verified 1/φ resize, fixed footer, contribution colors, simultaneous voices, bends, local time and fallbacks.',
+    'Verified 88 clock marks, audible key energy, wrapped voices, 1/φ resize, fixed footer, local time and fallbacks.',
   );
 } finally {
   if (browser) await browser.close();
