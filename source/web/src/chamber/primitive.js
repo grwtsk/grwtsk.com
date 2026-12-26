@@ -27,6 +27,7 @@ export function* createFrame(window, points, p, next, duration) {
   const logGap = Math.log(next) - logP;
   const field = createField(count);
   const sound = duration ? createSum(duration) : null;
+  let quadrature = 0, energy = 0;
   for (let start = 0; start < count; start += 16384) {
     const end = Math.min(start + 16384, count);
     for (let k = start; k < end; k++) {
@@ -41,14 +42,21 @@ export function* createFrame(window, points, p, next, duration) {
       if (sound) {
         const cosine = Math.cos(phase);
         const amplitude = (17 * w * (1 + cosine)) / (g * f);
-        sound.add(f, amplitude * cosine, amplitude * Math.sin(phase));
+        const imaginary = amplitude * Math.sin(phase);
+        sound.add(f, amplitude * cosine, imaginary);
+        quadrature += imaginary;
+        energy += amplitude * amplitude;
       }
     }
     if (end < count) yield;
   }
   const first = Math.max(2, Math.min(finishAt - span + 1, Math.floor((p + next - span) / 2)));
   const visible = points.filter((q) => q >= first && q < first + span);
-  return { p, next, high, modes: count, points: visible, field: field.finish(), pcm: sound?.finish() };
+  // The normalized sine component of the full sum moves the hammer about
+  // the keyboard center. Only the acoustic strike is quantized to semitones.
+  const displacement = energy ? quadrature / Math.sqrt(energy) : 0;
+  const pianoKey = sound ? Math.round(64.5 + 43.5 * Math.tanh(displacement / 2)) : undefined;
+  return { p, next, high, modes: count, points: visible, field: field.finish(), pcm: sound?.finish(), pianoKey };
 }
 
 function dot(ctx, r, angle, size, color) {

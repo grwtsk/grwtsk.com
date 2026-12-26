@@ -1,0 +1,15 @@
+VSCO 2 Community Edition · Upright Piano
+
+Sampled by Simon Dalzell of Ivy Audio in winter 2015–16.
+Distributed by Versilian Studios LLC under CC0 1.0 Universal.
+https://creativecommons.org/publicdomain/zero/1.0/
+https://versilian-studios.com/vsco-community/
+
+Original WAVs, redistribution notice (Info.txt) and key map (MappingChart.txt)
+https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e/Keys/Upright%20Piano
+
+The 23 stereo MP3s are derived from the 69 Player_dyn{1,2,3}_rr1 WAVs.
+Each file is named for its MIDI root. Three four-second slots contain the
+soft, medium and strong strikes. The conversion removes subsonic offsets,
+balances levels, fades tails and resamples to 32 kHz. See the source script
+https://github.com/grwtsk/grwtsk.com/blob/main/source/web/scripts/prepare-piano.py

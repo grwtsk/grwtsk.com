@@ -99,6 +99,43 @@ async function verifyPlayer(page, dark, playing) {
   return state.cursor;
 }
 
+// Inspect the actual scheduled audio without replacing the clock or decoder.
+function monitorAudio() {
+  const start = AudioBufferSourceNode.prototype.start;
+  window.scheduled = [];
+  AudioBufferSourceNode.prototype.start = function (when, offset = 0, ...rest) {
+    const result = start.call(this, when, offset, ...rest);
+    const { numberOfChannels: channels, sampleRate, duration } = this.buffer;
+    const rate = this.playbackRate.value;
+    // Check the chosen strike, not the loudest of all three in the recording.
+    const first = channels === 2 ? Math.floor(offset / 4) * 4 * sampleRate : 0;
+    const last = channels === 2 ? first + Math.round(0.15 * sampleRate) : this.buffer.length;
+    const peaks = [];
+    for (let i = 0; i < channels; i++) {
+      let peak = 0;
+      for (const x of this.buffer.getChannelData(i).subarray(first, last)) peak = Math.max(peak, Math.abs(x));
+      peaks.push(peak);
+    }
+    window.scheduled.push({ when, offset, channels, sampleRate, duration, rate, peaks });
+    return result;
+  };
+}
+
+function verifyAudio(events, piano = true) {
+  const mono = events.filter((e) => e.channels === 1);
+  const stereo = events.filter((e) => e.channels === 2);
+  assert.ok(mono.length >= 2 && mono.every((e) => e.sampleRate === 16000), 'continuous spectral score');
+  assert.ok(events.every((e) => e.peaks.every((x) => x > 0 && x < 1)), 'bounded audible events');
+  assert.equal(stereo.length, piano ? mono.length : 0);
+  for (const [i, strike] of stereo.entries()) {
+    assert.equal(strike.when, mono[i].when, 'both sources share the same crossing');
+    assert.ok(Math.abs(strike.duration - 12) < 0.1);
+    assert.ok(Math.abs(12 * Math.log2(strike.rate)) <= 2.001, 'use the nearest sampled key');
+    const base = strike.offset - mono[i].offset * strike.rate;
+    assert.ok([0, 4, 8].some((t) => Math.abs(t - base) < 0.001), 'resume within the same velocity layer');
+  }
+}
+
 let browser;
 try {
   browser = await chromium.launch({ headless: true });
@@ -115,23 +152,14 @@ try {
       route.fulfill({ contentType: 'application/javascript', body: '' }),
     );
 
-    // Inspect actual buffers handed to Web Audio, leaving scheduling and playback intact.
-    await page.addInitScript(() => {
-      const start = AudioBufferSourceNode.prototype.start;
-      window.scheduledPeaks = [];
-      AudioBufferSourceNode.prototype.start = function (...args) {
-        const result = start.apply(this, args);
-        let peak = 0;
-        for (const value of this.buffer.getChannelData(0)) peak = Math.max(peak, Math.abs(value));
-        window.scheduledPeaks.push(peak);
-        return result;
-      };
-    });
+    await page.addInitScript(monitorAudio);
     const modules = new Map();
     const spectrum = [];
+    const piano = [];
     function observe(req, res) {
       const path = new URL(req.url, origin).pathname;
       if (path.startsWith('/spectrum/')) spectrum.push(path);
+      if (path.startsWith('/piano/') && path.endsWith('.mp3')) piano.push(path);
       if (path === '/affine.wasm') res.once('finish', () => modules.set('wasm', res.statusCode));
       if (/\/frame\.worker(?:-[\w-]+)?\.js$/.test(path))
         res.once('finish', () => modules.set('frame.worker', res.statusCode));
@@ -200,8 +228,7 @@ try {
     await advanced(3);
     await verifyPlayer(page, dark, true);
     assert.ok(before !== (await canvas.evaluate((el) => el.toDataURL())), 'playback must move the drawing');
-    const peaks = await page.evaluate(() => window.scheduledPeaks);
-    assert.ok(peaks.length >= 2 && peaks.every((peak) => peak > 0 && peak < 1), 'bounded audible events');
+    verifyAudio(await page.evaluate(() => window.scheduled));
     await page.mouse.move(2, 2);
     await page.screenshot({ path: join(output, name + '-playing.png') });
     await activate();
@@ -210,6 +237,7 @@ try {
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
     assert.equal(await verifyPlayer(page, dark, false), paused);
+    const prior = await page.evaluate(() => window.scheduled.length);
     await logo.focus();
     await page.keyboard.press('Space');
     await advanced(paused);
@@ -217,6 +245,13 @@ try {
     await logo.blur();
     await page.keyboard.press('Space');
     await verifyPlayer(page, dark, false);
+    const resumed = await page.evaluate((n) => window.scheduled.slice(n), prior);
+    verifyAudio(resumed);
+    assert.deepEqual(
+      piano.sort(),
+      Array.from({ length: 23 }, (_, i) => '/piano/' + Math.min(108, 21 + 4 * i) + '.mp3').sort(),
+      'each recording loads once across play and resume',
+    );
 
     assert.deepEqual(errors, [], name + ' browser errors: ' + errors.join('\n'));
     assert.equal(await page.evaluate(() => localStorage.getItem('prime-cursor.chamber.v9')), null);
@@ -227,6 +262,27 @@ try {
       Array.from({ length: 6 }, (_, i) => '/spectrum/freq-0' + i + '.bin'),
     );
     server.off('request', observe);
+    await page.close();
+  }
+  // Bad sample data must not block the first play or silence the underlying score.
+  {
+    const page = await browser.newPage({ viewport: screens[0].viewport });
+    const errors = [];
+    let attempts = 0;
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.addInitScript(monitorAudio);
+    await page.route('https://**/*', (route) => route.fulfill({ contentType: 'application/javascript', body: '' }));
+    await page.route('**/piano/*.mp3', (route) => {
+      attempts++;
+      return route.fulfill({ contentType: 'audio/mpeg', body: 'broken sample' });
+    });
+    await page.goto(origin);
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('locus-stage').inputState?.cursor > 3);
+    await verifyPlayer(page, false, true);
+    assert.ok(attempts > 0);
+    verifyAudio(await page.evaluate(() => window.scheduled), false);
+    assert.deepEqual(errors, []);
     await page.close();
   }
   for (const { viewport } of screens.slice(0, 2)) {

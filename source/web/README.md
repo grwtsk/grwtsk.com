@@ -1,8 +1,9 @@
 # Build, preview, publish and recover
 
 Zero Locus runs as one page at `/`. Vite combines the Rust-generated HTML
-with the [component library](src/README.md) and copies only the six frequency chunks from `public/spectrum/`
-into `dist/spectrum/`. The Node server serves this distribution along with
+with the [component library](src/README.md), the six frequency chunks from `public/spectrum/`
+and the [CC0 upright piano](public/piano/LICENSE.txt) from `public/piano/`.
+The Node server serves this distribution along with
 `/healthz` and the daily traffic report at `/traffic.json`.
 
 ## Controls
@@ -15,7 +16,10 @@ The score runs from 2 to 827,969 and stops. Play again to begin at 2.
 It contains 24 hours of musical time. Hiding the page pauses playback.
 Pauses, device suspension and a late computation can extend elapsed
 time. Playback requires JavaScript, WebAssembly, Canvas 2D and Web Audio.
-With scripts disabled the centered logo stays visible.
+With scripts disabled the centered logo stays visible. The first play
+loads the stereo piano recordings from this site. Each prime gap sets
+the strength of the strike. The full spectral audio continues if a
+recording is unavailable.
 
 ## First-time setup
 

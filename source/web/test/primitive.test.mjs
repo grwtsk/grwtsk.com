@@ -46,14 +46,19 @@ function checkSound(window, frame) {
   assert.ok(peak > 0.31 && peak <= 0.32);
   const indices = [pcm.findIndex((x) => Math.abs(x) === peak), 337, 1921, pcm.length - 301];
   const sums = new Float64Array(indices.length);
+  let quadrature = 0, energy = 0;
   for (let i = 0; i < count; i++) {
     const g = z[i], w = apertureWeight(g, high);
     const phase = g * Math.log(p) + Math.PI;
     const hz = first * (g / z[0]) ** power;
     const gain = (17 * w * (1 + Math.cos(phase))) / (g * hz);
+    quadrature += gain * Math.sin(phase);
+    energy += gain * gain;
     for (let j = 0; j < sums.length; j++)
       sums[j] += gain * Math.cos(phase + tau * hz * indices[j] / sampleRate);
   }
+  const displacement = quadrature / Math.sqrt(energy);
+  assert.equal(frame.pianoKey, Math.round(64.5 + 43.5 * Math.tanh(displacement / 2)));
   const raw = sums.map((sum, j) => {
     const t = indices[j] / sampleRate;
     return sum * (1 - Math.exp(-25 * t)) * Math.exp(-3.6 * t / duration)
@@ -135,8 +140,10 @@ test('the rim keeps both ends of long gaps visible, and the final crossing is si
     assert.ok(frame.points.includes(a) && frame.points.includes(b));
     assert.ok(frame.points[0] >= 2 && frame.points.at(-1) <= finishAt);
     assert.equal(new Set(frame.points.map((p) => p % span)).size, frame.points.length);
-    if (a === b) assert.equal(frame.pcm, undefined);
-    else checkSound(window, frame);
+    if (a === b) {
+      assert.equal(frame.pcm, undefined);
+      assert.equal(frame.pianoKey, undefined);
+    } else checkSound(window, frame);
   }
 });
 

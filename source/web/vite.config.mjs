@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { roots } from './src/chamber/piano.js';
 
 const root = fileURLToPath(new URL('./.generated/', import.meta.url));
 const src = fileURLToPath(new URL('./src', import.meta.url));
@@ -15,6 +16,7 @@ export default defineConfig({
     generateBundle() {
       // The offline verification fixtures must never enter the published site.
       const inputs = ['affine.wasm', ...Array.from({ length: 6 }, (_, i) => `spectrum/freq-0${i}.bin`)];
+      inputs.push('piano/LICENSE.txt', ...roots.map(note => `piano/${note}.mp3`));
       for (const fileName of inputs)
         this.emitFile({ type: 'asset', fileName, source: readFileSync(new URL('./public/' + fileName, import.meta.url)) });
     }

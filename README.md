@@ -5,7 +5,10 @@ closed point of $\operatorname{Spec}(\mathbb Z)$. The gap to the next point
 sets the rhythm. Dots on the rim show the primes and red marks the one
 sounding now. Every weighted ordinate in the adaptive aperture contributes
 both a blue arc and a tone. They share a Bézier weight and an initial
-phase. Dense arcs combine at the resolution of the display.
+phase. Dense arcs combine at the resolution of the display. At each
+crossing the phase sum also strikes a key on a sampled upright piano.
+The stereo [VSCO 2 CE recordings](source/web/public/piano/LICENSE.txt)
+by Simon Dalzell of Ivy Audio are distributed by Versilian Studios under CC0.
 
 The [component guide](source/web/src/README.md) covers the geometry, Web Audio,
 spectral data and dependency space derived from [grwtsk/math](https://github.com/grwtsk/math).

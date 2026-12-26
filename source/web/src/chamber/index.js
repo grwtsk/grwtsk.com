@@ -3,37 +3,51 @@ import { createTransport } from './score/transport.js';
 import { draw } from './primitive.js';
 import { sampleRate } from './additive.js';
 import { createFrames } from './frames.js';
+import { preparePiano, strike } from './piano.js';
 
-function createAudio() {
-  let context, suspension;
+function createAudio(signal) {
+  let context, suspension, piano;
   const sources = new Set();
   function open() {
     clearTimeout(suspension);
     context ??= new AudioContext();
-    return context.resume();
+    const device = context.resume();
+    piano ??= preparePiano(context, signal);
+    return Promise.all([device, piano.ready]);
   }
 
-  function schedule({ pcm }, duration, boundary, offset) {
-    const buffer = context.createBuffer(1, pcm.length, sampleRate);
-    buffer.copyToChannel(pcm, 0);
+  function play(buffer, when, { offset, remaining, rate = 1, level = 1, attack = 0, release = 0 }) {
     const source = context.createBufferSource();
     const gain = context.createGain();
     source.buffer = buffer;
+    source.playbackRate.value = rate;
     source.connect(gain).connect(context.destination);
-    const now = context.currentTime;
-    const when = boundary == null ? now + 0.05 : boundary < now ? now + 0.004 : boundary;
-    if (offset) {
-      gain.gain.setValueAtTime(0, when);
-      gain.gain.linearRampToValueAtTime(1, when + 0.015);
+    gain.gain.setValueAtTime(attack ? 0 : level, when);
+    const rise = Math.min(attack, remaining / 3);
+    if (rise) gain.gain.linearRampToValueAtTime(level, when + rise);
+    if (release) {
+      gain.gain.setValueAtTime(level, when + Math.max(rise, remaining - release));
+      gain.gain.linearRampToValueAtTime(0, when + remaining);
     }
-    const item = { source, gain };
+    const item = { source, gain, when };
     sources.add(item);
     source.onended = () => {
       source.disconnect();
       gain.disconnect();
       sources.delete(item);
     };
-    source.start(when, offset, duration - offset);
+    source.start(when, offset, remaining * rate);
+  }
+
+  function schedule(frame, duration, boundary, offset) {
+    const buffer = context.createBuffer(1, frame.pcm.length, sampleRate);
+    buffer.copyToChannel(frame.pcm, 0);
+    const now = context.currentTime;
+    const when = boundary == null ? now + 0.05 : boundary < now ? now + 0.004 : boundary;
+    play(buffer, when, { offset, remaining: duration - offset, attack: offset ? 0.015 : 0 });
+    const note = strike(frame, duration, offset);
+    const sample = note && piano.buffers.get(note.root);
+    if (sample) play(sample, when, note);
     return when;
   }
 
@@ -41,8 +55,13 @@ function createAudio() {
     if (!context || context.state === 'closed') return;
     clearTimeout(suspension);
     const now = context.currentTime;
-    for (const { source, gain } of sources) {
-      gain.gain.cancelScheduledValues(now);
+    for (const { source, gain, when } of sources) {
+      if (when >= now) {
+        source.stop(now);
+        continue;
+      }
+      if (gain.gain.cancelAndHoldAtTime) gain.gain.cancelAndHoldAtTime(now);
+      else gain.gain.cancelScheduledValues(now);
       gain.gain.setTargetAtTime(0, now, 0.004);
       source.stop(now + 0.025);
     }
@@ -77,7 +96,7 @@ export function createPlayer({ field, banks, onFrame, onError }) {
   const ready = () => player.ready();
   const score = createScore({ ordinates: banks.ordinates, ready, onError });
   const frames = createFrames({ ready, onError });
-  const player = createTransport({ score, audio: createAudio(), render, onError, makeFrame: frames.at });
+  const player = createTransport({ score, audio: createAudio(life.signal), render, onError, makeFrame: frames.at });
   const observer = new ResizeObserver(player.refresh);
   observer.observe(field);
   const options = { signal: life.signal };

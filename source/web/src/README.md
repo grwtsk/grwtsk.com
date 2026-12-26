@@ -139,8 +139,8 @@ The half turn accounts for the negative cosine in the detector.
   aperture height to 4,400 Hz. Radius uses the same frequency scale.
 - The initial phase is $\phi$ and the relative amplitude is
   $17w(1+\cos\phi)/(\gamma f)$. The player applies a common attack and
-  release, then normalizes each event to a peak of 0.32. There are no
-  extra voices, return paths or changes to stored browser memory.
+  release, then normalizes each event to a peak of 0.32. This signal
+  reaches the output directly, alongside the stereo piano.
 
 The [synthesizer](chamber/additive.js) sums complex amplitudes at their
 continuous frequencies with a nonuniform Fourier transform. It retains
@@ -148,6 +148,36 @@ sub-bin offsets through polynomial moments, spreads the sums with a
 Kaiser–Bessel kernel and compensates for the kernel after the inverse FFT.
 The frequency grid sets numerical precision. Its size depends on the gap
 duration and imposes no limit on the number of partials.
+
+### Upright piano
+
+Every partial with amplitude $A$ also contributes to the piano pitch.
+In the same pass, the worker sums $A\sin\phi$ and $A^2$. Dividing
+the first sum by the square root of the second gives a signed displacement
+$d$ relative to the energy of the aperture. Zero energy gives zero displacement.
+The strike is on the nearest MIDI key to $64.5 + 43.5\tanh(d/2)$.
+Only this acoustic layer uses the keyboard grid. The full continuous
+frequency sum and the polar image retain every contributing rank.
+
+The [sampler](chamber/piano.js) uses Simon Dalzell's [VSCO 2 CE upright
+piano](../public/piano/LICENSE.txt). Gaps up to 4 select the soft strike,
+6 through 12 the medium strike and larger gaps the strong strike. Each
+of the 23 stereo files holds three four-second slots. Playback shifts the
+nearest root by at most two semitones and releases it within the gap.
+The spectral signal continues through long gaps after the piano decays.
+
+On first play the browser requests the 23 same-origin MP3s once and
+decodes four at a time. The 32 kHz stereo buffers occupy about 67 MiB.
+The transport waits up to two seconds for the instrument, then uses
+available recordings at future boundaries. If a recording is missing,
+the full spectral signal still plays. The two sources share a start time,
+and resuming scales the piano's elapsed offset by its playback rate.
+
+The [source revision and license](../public/piano/LICENSE.txt) identify
+the original recordings. To regenerate the MP3s from those WAVs, run
+`python3 scripts/prepare-piano.py "/path/to/VSCO-2-CE/Keys/Upright Piano"`
+from `source/web` with FFmpeg and libmp3lame installed. Deployment uses
+the checked-in files.
 
 ### Timing and memory
 

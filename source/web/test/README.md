@@ -23,6 +23,7 @@ rather than raw escape spellings.
 | [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and optional kernel inputs during a resize |
 | [Primitive player](primitive.test.mjs) | Check the full prefix, both endpoints, coincident ranks, a change to one interior mode and direct PCM samples for all six million ranks |
 | [Additive sum](additive.test.mjs) | Compare the Fourier synthesis with direct sums, including closely spaced tones and cancellation |
+| [Upright piano](piano.test.mjs) | Verify all 88 keys, 69 strikes, pitch-adjusted resume offsets, release boundaries and published CC0 assets. The primitive tests check the key against a direct sum. Chromium checks synchronized sources, sample reuse and playback with damaged recordings |
 | [Polar field](polar.test.mjs) | Check accumulated angular coverage and multiplicity |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
 | [Day scheduler](day-transport.test.mjs) | Drive the real transport with simulated time and fixture worker replies through every block, the last crossing, restart and pause offsets. Exercise fallback and invalid replies |
