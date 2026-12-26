@@ -59,23 +59,7 @@ function matches(scores, reference) {
   return true;
 }
 
-// The detector uses the complete decoded prefix. Only its presentation is
-// bounded. For long prefixes, i^exponent increases by at least one per step
-// and includes both ends without losing the low ordinates to a large stride.
-export function samplePrefix(z, high) {
-  let count = z.length;
-  while (count && z[count - 1] >= high) count--;
-  if (!count || !(z[0] > 0)) throw new RangeError('Empty aperture');
-  const size = Math.min(count, 109);
-  const exponent = count > size ? Math.log(count - 1) / Math.log(size - 1) : 1;
-
-  return Array.from({ length: size }, (_, i) => {
-    const rank = i === size - 1 ? count - 1 : Math.floor(i ** exponent);
-    return { rank, g: z[rank] };
-  });
-}
-
-export function* predict(z, x, { live = false } = {}) {
+export function* predict(z, x) {
   const { base, first, last, end } = playbackRange(x);
   if (z.length !== checkpoints[0][1]) throw new RangeError('Incomplete spectrum');
   const length = end - first + 1;
@@ -95,10 +79,11 @@ export function* predict(z, x, { live = false } = {}) {
     const points = [];
     for (let i = 0; i < length; i++) if (scores[i] > threshold) points.push(first + i);
     if (points.at(-1) <= last || !points.length) throw new Error('No crossing beyond score block');
-    // Reduce only after the entire decoded prefix has passed the replay.
-    // This keeps two 48 MB prefixes off the display thread at full height.
-    const payload = live ? { sample: samplePrefix(stored.z, stored.high) } : { memory };
-    return { ...option, base, first, last, end, ...payload, scores, points, comparisonTier: tier };
+    // Send the exact replayed window. Both outputs consume its complete
+    // multiplicity and precision, including coalesced ordinate positions.
+    let modes = stored.count;
+    while (modes && stored.z[modes - 1] >= stored.high) modes--;
+    return { ...option, base, first, last, end, memory, modes, scores, points, comparisonTier: tier };
   }
   throw new Error('No agreeing spectral window');
 }

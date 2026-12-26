@@ -3,8 +3,9 @@
 **Zero Locus** is a single-page musical instrument. Each prime marks a
 closed point of $\operatorname{Spec}(\mathbb Z)$. The gap to the next point
 sets the rhythm. Dots on the rim show the primes and red marks the one
-sounding now. Each blue arc and its tone share a zeta ordinate, a Bézier
-weight and an initial phase.
+sounding now. Every weighted ordinate in the adaptive aperture contributes
+both a blue arc and a tone. They share a Bézier weight and an initial
+phase. Dense arcs combine at the resolution of the display.
 
 The [component guide](source/web/src/README.md) covers the geometry, Web Audio,
 spectral data and dependency space derived from [grwtsk/math](https://github.com/grwtsk/math).

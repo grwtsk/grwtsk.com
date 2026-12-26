@@ -91,9 +91,10 @@ async function verifyPlayer(page, dark, playing) {
   assert.ok(checkpoints.some(([height, count]) => height === state.height && count === state.count));
   assert.ok([6, 9, 13, 19].includes(state.bits));
   assert.ok(state.prime >= 2 && state.prime <= state.cursor && state.cursor <= state.next);
-  assert.ok(state.modes > 0 && state.modes === state.ranks.length);
-  assert.equal(new Set(state.ranks).size, state.modes);
-  assert.ok(state.ranks.every((rank) => Number.isInteger(rank) && rank >= 0 && rank < state.count));
+  assert.equal(state.modes, state.count);
+  assert.equal(state.ranks.length, state.count);
+  assert.ok(state.modes > 1000, 'opening aperture must reach both outputs in full');
+  assert.ok(state.ranks.every((rank, i) => rank === i));
   if (state.cursor === 2) assert.deepEqual([state.prime, state.next], [2, 3]);
   return state.cursor;
 }
@@ -132,6 +133,8 @@ try {
       const path = new URL(req.url, origin).pathname;
       if (path.startsWith('/spectrum/')) spectrum.push(path);
       if (path === '/affine.wasm') res.once('finish', () => modules.set('wasm', res.statusCode));
+      if (/\/frame\.worker(?:-[\w-]+)?\.js$/.test(path))
+        res.once('finish', () => modules.set('frame.worker', res.statusCode));
       if (/\/spectral\.worker(?:-[\w-]+)?\.js$/.test(path))
         res.once('finish', () => modules.set('spectral.worker', res.statusCode));
     }
@@ -217,7 +220,7 @@ try {
 
     assert.deepEqual(errors, [], name + ' browser errors: ' + errors.join('\n'));
     assert.equal(await page.evaluate(() => localStorage.getItem('prime-cursor.chamber.v9')), null);
-    for (const id of ['wasm', 'spectral.worker'])
+    for (const id of ['wasm', 'spectral.worker', 'frame.worker'])
       assert.equal(modules.get(id), 200, id);
     assert.deepEqual(
       spectrum.sort(),

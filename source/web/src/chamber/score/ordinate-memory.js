@@ -45,7 +45,7 @@ export function packWindow(z, tier, bits) {
   return bytes;
 }
 
-export function unpackWindow(bytes) {
+export function windowHeader(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 2)
     throw new RangeError('Missing spectral header');
   const tier = bytes[0] & 127;
@@ -55,6 +55,11 @@ export function unpackWindow(bytes) {
   const size = payloadBits(count, bits);
   if (bytes.length !== Math.ceil(size / 8)) throw new RangeError('Wrong spectral payload length');
   if (size % 8 && bytes.at(-1) >>> (size % 8)) throw new RangeError('Nonzero spectral padding');
+  return { tier, high, count, bits };
+}
+
+export function unpackWindow(bytes) {
+  const { tier, high, count, bits } = windowHeader(bytes);
   const grid = 2 ** bits, width = 5 + bits, mask = (1 << width) - 1;
   // The unrounded source lies strictly below the endpoint. Its nearest
   // grid value may fall on or just above it, in which case its weight is zero.

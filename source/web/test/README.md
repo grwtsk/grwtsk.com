@@ -21,7 +21,9 @@ rather than raw escape spellings.
 | Homepage | Both generator modes produce the same shell with one Zero Locus host, module entry and fallback logo |
 | [Dependency space](dependency-space.test.mjs) | Verify zero loci and principal opens, dependency closure, readiness and cycles |
 | [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and optional kernel inputs during a resize |
-| [Primitive player](primitive.test.mjs) | Check distinct ranks at every aperture, endpoint phases, the longest gap and direct additive synthesis with bounded peaks |
+| [Primitive player](primitive.test.mjs) | Check the full prefix, both endpoints, coincident ranks, a change to one interior mode and direct PCM samples for all six million ranks |
+| [Additive sum](additive.test.mjs) | Compare the Fourier synthesis with direct sums, including closely spaced tones and cancellation |
+| [Polar field](polar.test.mjs) | Check accumulated angular coverage and multiplicity |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
 | [Day scheduler](day-transport.test.mjs) | Drive the real transport with simulated time and fixture worker replies through every block, the last crossing, restart and pause offsets. Exercise fallback and invalid replies |
 | [Sweep](sweep.test.mjs) | Compare the fast sums with direct evaluation near the threshold and at large ordinates |

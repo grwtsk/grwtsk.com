@@ -1,4 +1,5 @@
 import { finishAt, playbackRange, predict } from './predictor.js';
+import { windowHeader } from './ordinate-memory.js';
 
 // One audible block and one successor. The lookahead may read the
 // successor, but only a change of audible anchor promotes it.
@@ -15,16 +16,23 @@ export function createScore({ ordinates, ready, onError }) {
   }
 
   function deliver({ id, result, error }) {
-    if (disposed || request?.id !== id) return;
+    if (disposed || !request || request.id !== id) return;
     const { x } = request;
     request = null;
     const range = playbackRange(x);
+    let header;
+    try {
+      header = windowHeader(result?.memory);
+    } catch {
+      return onError(new Error(error || 'Invalid spectral block'));
+    }
     if (
       error || !result ||
       Object.keys(range).some((key) => result[key] !== range[key]) ||
       result.scores?.length !== range.end - range.first + 1 ||
       !Array.isArray(result.points) || !(result.points.at(-1) > range.last) ||
-      !Array.isArray(result.sample) || !result.sample.length
+      !Number.isInteger(result.modes) || result.modes < 1 || result.modes > result.count ||
+      Object.keys(header).some((key) => header[key] !== result[key])
     ) return onError(new Error(error || 'Invalid spectral block'));
     if (x === 2) {
       active = result;
@@ -42,9 +50,9 @@ export function createScore({ ordinates, ready, onError }) {
 
   // A worker failure must not change the detector or install an old result.
   function local({ id, x }) {
-    const scan = predict(ordinates, x, { live: true });
+    const scan = predict(ordinates, x);
     function advance() {
-      if (disposed || request?.id !== id) return;
+      if (disposed || !request || request.id !== id) return;
       const until = performance.now() + 8;
       let step;
       try {

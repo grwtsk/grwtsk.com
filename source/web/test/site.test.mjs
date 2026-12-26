@@ -290,12 +290,14 @@ test('production serves only the homepage and its assets', async t => {
   assert.match(moduleResponse.headers.get('content-type'), /(?:text|application)\/javascript/);
   assert.doesNotMatch(await moduleResponse.text(), /prime-cursor\.chamber|four-returns|AudioWorkletNode/);
   assert.ok(!files.some(file => file.includes('.worklet')), 'the public score has no feedback worklet');
-  const workers = files.filter(file => /spectral\.worker(?:-[\w-]+)?\.js$/.test(file));
-  assert.equal(workers.length, 1, 'the adaptive predictor ships as one same-origin worker');
-  const worker = await fetch(new URL(workers[0], origin));
-  assert.equal(worker.status, 200);
-  assert.match(worker.headers.get('content-type'), /(?:text|application)\/javascript/);
-  await worker.body.cancel();
+  for (const kind of ['spectral', 'frame']) {
+    const workers = files.filter(file => file.includes(kind + '.worker') && file.endsWith('.js'));
+    assert.equal(workers.length, 1, 'expected one same-origin ' + kind + ' worker');
+    const worker = await fetch(new URL(workers[0], origin));
+    assert.equal(worker.status, 200);
+    assert.match(worker.headers.get('content-type'), /(?:text|application)\/javascript/);
+    await worker.body.cancel();
+  }
   const wasm = await fetch(new URL('/affine.wasm', origin));
   assert.equal(wasm.status, 200);
   assert.equal(wasm.headers.get('content-type'), 'application/wasm');

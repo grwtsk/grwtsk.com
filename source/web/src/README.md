@@ -6,7 +6,7 @@ custom elements. The artwork has no visible copy. The [app](components/zero-locu
 loads the spectrum and binds the logo to a single native play/pause button.
 The [stage](components/locus-stage.js) mounts the canvas and its
 [player](chamber/index.js). Disposal aborts listeners, cancels scheduled
-work, terminates the spectral worker and closes the audio context.
+work, terminates both workers and closes the audio context.
 
 ## Two topologies
 
@@ -55,7 +55,9 @@ state. The [WebAssembly module](domain/affine.js) decodes the six streams.
 The stage reserves zero external input slots. There is no pointer,
 pressure, microphone or seek input. The read-only `inputState` getter
 reports the cursor, current and next prime, selected height, full prefix
-count, fractional bits, zero-based presentation ranks and input count.
+count, fractional bits, number of contributing modes and input count.
+Reading `ranks` explicitly materializes the contiguous zero-based rank
+range. Playback itself never builds this diagnostic array.
 The worker receives a copy of the ordinates and a block address. Prefetch leaves the audible selection unchanged.
 The [Rust evaluator](../../affine/README.md) also supports optional input
 slots for independent uses outside this player.
@@ -111,26 +113,26 @@ nor primality follows from matching a finite comparison.
 
 ### One spectral frame for both outputs
 
-The [worker](chamber/score/spectral.worker.js) replays the entire selected
-prefix. When a worker is unavailable, [the same generator](chamber/score/closed-points.js)
-runs in short slices on the main thread. Only after replay does the player
-reduce the prefix to at most 109 distinct ranks. It omits any rounded
-upper endpoint with zero weight. For a larger prefix of size $N$, the
-interior ranks are $\lfloor i^{\log(N-1)/\log 108}\rfloor$, with ranks
-zero and $N-1$ included explicitly. This keeps low ordinates while covering
-the aperture. Only the small sample, block metadata, decisions and scores
-travel back to the main thread.
+The [detector worker](chamber/score/spectral.worker.js) returns the exact
+packed bytes that passed replay. The [frame worker](chamber/frame.worker.js)
+decodes them once per block. For each crossing $p$, [one loop](chamber/primitive.js)
+sends every rank with positive Bézier weight to the image and sound.
+Equal rounded positions contribute once per occurrence. An ordinate that
+rounds to or past the strict cutoff has zero weight in all three calculations.
+The aperture can include all six million source ranks.
 
-At a crossing $p$, [the player](chamber/primitive.js) builds a single
-immutable frame. For each sampled ordinate $\gamma$, it uses the detector's
-Bézier weight $w=B(\gamma/H)$ and phase $\phi=\gamma\log p+\pi$.
+The two outputs share $w=B(\gamma/H)$ and the initial phase $\phi=\gamma\log p+\pi$.
 The half turn accounts for the negative cosine in the detector.
 
 - The rim shows prime crossings in a moving interval of 160 integer cells.
   Positions are fixed modulo 160. Red marks the active point.
-- An arc spans $2\pi w$ and ends at the phase measured clockwise from the
-  top. During a gap, the tip takes the shorter arc to its next phase.
-  Reduced motion keeps it still between crossings.
+- An [arc](chamber/polar.js) spans $2\pi w$ and ends at the phase measured
+  clockwise from the top. Up to 2,048 arcs, the canvas draws individual
+  paths and each tip follows the shorter turn. Above that density, the
+  worker accumulates every arc and tip in polar coordinates at both
+  crossings. Between them the renderer blends the two images using the
+  mean angular motion of each row. Overlapping marks share pixels.
+  Reduced motion holds the first image until the next crossing.
 - Each arc has a corresponding cosine partial. Its frequency is
   $f=17\gamma$ Hz for small windows. Above 4,400 Hz the mapping compresses
   the logarithmic range, keeping the first frequency fixed and mapping the
@@ -139,6 +141,13 @@ The half turn accounts for the negative cosine in the detector.
   $17w(1+\cos\phi)/(\gamma f)$. The player applies a common attack and
   release, then normalizes each event to a peak of 0.32. There are no
   extra voices, return paths or changes to stored browser memory.
+
+The [synthesizer](chamber/additive.js) sums complex amplitudes at their
+continuous frequencies with a nonuniform Fourier transform. It retains
+sub-bin offsets through polynomial moments, spreads the sums with a
+Kaiser–Bessel kernel and compensates for the kernel after the inverse FFT.
+The frequency grid sets numerical precision. Its size depends on the gap
+duration and imposes no limit on the number of partials.
 
 ### Timing and memory
 
@@ -150,10 +159,12 @@ last crossing. The next explicit play starts at 2.
 
 The player prepares one successor block while its predecessor plays.
 It checks the complete overlap before accepting a successor and changes
-the displayed aperture when that block becomes audible. Only a short
-queue of event buffers is scheduled. Pausing preserves the current
+the displayed aperture when that block becomes audible. A second worker
+prepares the image and PCM for up to eight queued events, requesting a
+successor when the queue has at most six seconds left. If either worker
+is unavailable, the same computation runs locally in chunks. Pausing preserves the current
 offset, fading the output before the audio device goes idle. Hiding the
-page pauses it. If a block is late, the player waits at the boundary.
+page pauses it. If a block or frame is late, the player waits at the boundary.
 
 ## Reproduce the checks
 

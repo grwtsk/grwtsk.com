@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { createFrames } from '../src/chamber/frames.js';
+import { sampleRate } from '../src/chamber/additive.js';
 import { createAffine } from '../src/domain/affine.js';
+import { packWindow, unpackWindow, windowHeader } from '../src/chamber/score/ordinate-memory.js';
 import { createScore } from '../src/chamber/score/closed-points.js';
 import { playbackRange, limit, finishAt } from '../src/chamber/score/predictor.js';
 import { createTransport } from '../src/chamber/score/transport.js';
@@ -13,12 +16,13 @@ function fixture() {
   for (let p = 2; p * p <= limit; p++) {
     if (sieve[p]) for (let k = p * p; k <= limit; k += p) sieve[k] = 0;
   }
+  const memory = packWindow(Float64Array.from({ length: 14 }, (_, i) => 14 + i), 69, 6);
   function block(x) {
     const range = playbackRange(x);
     const scores = sieve.slice(range.first, range.end + 1);
     const points = [];
     for (let i = 0; i < scores.length; i++) if (scores[i]) points.push(range.first + i);
-    return { ...range, scores, points, count: 1, sample: [{ rank: 0, g: 14 }], high: 1e6, bits: 19 };
+    return { ...range, scores, points, ...windowHeader(memory), modes: 14, memory };
   }
   return { sieve, block };
 }
@@ -30,10 +34,29 @@ test('one play schedules the entire day without gaps and stops at the final cros
   let now = 0,
     frame,
     timer,
-    reply;
+    reply,
+    projection;
+  const samples = new Float32Array(11 * sampleRate);
+  let projections = 0;
+  let windows = 0;
   const requests = [];
   class FixtureWorker {
-    postMessage({ z, id, x }) {
+    postMessage({ z, id, x, memory, p, next, duration }) {
+      if (p !== undefined) {
+        assert.equal(projection, undefined);
+        if (memory) {
+          this.window = windowHeader(memory);
+          windows++;
+        }
+        const { high, count } = this.window;
+        const pcm = samples.subarray(0, Math.round(sampleRate * duration));
+        const result = { p, next, high, modes: count, field: { count }, pcm };
+        projections++;
+        // Include preparation times longer than individual twin-prime gaps.
+        const at = now + (p < 1000 ? 15 : 450);
+        projection = { at, run: () => this.onmessage({ data: { id, frame: result } }) };
+        return;
+      }
       if (z) return;
       assert.equal(reply, undefined, 'a pending block was replaced');
       requests.push(x);
@@ -105,7 +128,7 @@ test('one play schedules the entire day without gaps and stops at the final cros
     close: noop,
   };
 
-  // Stub only the physical outputs and worker's measurements. The real
+  // Stub the physical outputs and asynchronous worker replies. The real
   // transport still prefetches, checks overlaps, promotes blocks and stops.
   const onError = (error) => { throw error; };
   const score = createScore({
@@ -113,11 +136,12 @@ test('one play schedules the entire day without gaps and stops at the final cros
     ready: () => player.ready(),
     onError,
   });
+  const frames = createFrames({ ready: () => player.ready(), onError });
   const player = createTransport({
     score, audio, onError,
-    makeFrame(block, p, next) {
+    makeFrame(block, p, next, duration) {
       assert.ok(block.base <= p && p <= block.last);
-      return { p, next };
+      return frames.at(block, p, next, duration);
     },
     render(event, playing) {
       current = event;
@@ -127,18 +151,25 @@ test('one play schedules the entire day without gaps and stops at the final cros
   player.ready();
   await player.toggle();
   while (running) {
-    now = Math.min(timer.at, frame.at, reply?.at ?? Infinity);
+    now = Math.min(timer.at, frame.at, reply?.at ?? Infinity, projection?.at ?? Infinity);
     assert.ok(now < 86_401_000, 'the day failed to finish');
     if (reply?.at === now) deliver();
-    if (timer.at === now) {
+    if (projection?.at === now) {
+      const { run } = projection;
+      projection = undefined;
+      run();
+    }
+    if (timer?.at === now) {
       timer.at += timer.ms;
       timer.run();
     }
-    if (frame.at === now) frame.run();
+    if (frame?.at === now) frame.run();
   }
   assert.equal(requests.length, 3235);
   requests.forEach((x, i) => assert.equal(x, 2 + i * 256));
   assert.equal(scheduled, 66021);
+  assert.equal(projections, 66022);
+  assert.equal(windows, requests.length);
   assert.equal(ticks, 480004);
   assert.ok(Math.abs(end - beginning - 86400) < 1e-6);
   assert.equal(previous, 827969);
@@ -155,6 +186,10 @@ test('one play schedules the entire day without gaps and stops at the final cros
   assert.equal(requests.at(-1), 2);
   now = reply.at;
   deliver();
+  now = projection.at;
+  const { run } = projection;
+  projection = undefined;
+  run();
   assert.equal(current.frame.p, 2);
   assert.equal(current.frame.next, 3);
   now += 100;
@@ -171,6 +206,7 @@ test('one play schedules the entire day without gaps and stops at the final cros
   now += 50;
   frame.run();
   assert.ok(current.progress > paused);
+  frames.dispose();
   player.dispose();
   assert.equal(timer, undefined);
   assert.equal(frame, undefined);
@@ -194,9 +230,12 @@ test('worker fallback replays the selected precision before any presentation', a
   await promise;
   const block = score.at(97);
   assert.equal(block.points.find((q) => q > 97), 101);
-  assert.equal(block.sample.length, 109);
+  const { z } = unpackWindow(block.memory);
+  assert.equal(z.length, block.count);
+  assert.equal(block.modes, block.count);
+  assert.ok(block.modes > 1000);
   assert.equal(block.scores.length, block.end - block.first + 1);
-  assert.ok(block.sample.every(({ g }) => Number.isInteger(g * 2 ** block.bits)));
+  assert.ok(z.every((g) => Number.isInteger(g * 2 ** block.bits)));
   assert.equal(affine.snapshot().userCount, 0);
 });
 

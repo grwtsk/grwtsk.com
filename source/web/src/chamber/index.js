@@ -1,6 +1,8 @@
 import { createScore } from './score/closed-points.js';
 import { createTransport } from './score/transport.js';
-import { draw, sampleRate, synth } from './primitive.js';
+import { draw } from './primitive.js';
+import { sampleRate } from './additive.js';
+import { createFrames } from './frames.js';
 
 function createAudio() {
   let context, suspension;
@@ -11,8 +13,7 @@ function createAudio() {
     return context.resume();
   }
 
-  function schedule(frame, duration, boundary, offset) {
-    const pcm = synth(frame, duration);
+  function schedule({ pcm }, duration, boundary, offset) {
     const buffer = context.createBuffer(1, pcm.length, sampleRate);
     buffer.copyToChannel(pcm, 0);
     const source = context.createBufferSource();
@@ -73,8 +74,10 @@ export function createPlayer({ field, banks, onFrame, onError }) {
     if (changed) onFrame({ dark: dark.matches, running, pending: !event });
   }
 
-  const score = createScore({ ordinates: banks.ordinates, ready: () => player.ready(), onError });
-  const player = createTransport({ score, audio: createAudio(), render, onError });
+  const ready = () => player.ready();
+  const score = createScore({ ordinates: banks.ordinates, ready, onError });
+  const frames = createFrames({ ready, onError });
+  const player = createTransport({ score, audio: createAudio(), render, onError, makeFrame: frames.at });
   const observer = new ResizeObserver(player.refresh);
   observer.observe(field);
   const options = { signal: life.signal };
@@ -100,13 +103,20 @@ export function createPlayer({ field, banks, onFrame, onError }) {
         height: block.high,
         count: block.count,
         bits: block.bits,
-        ranks: modes.map((mode) => mode.rank),
-        modes: modes.length,
+        modes,
+        // Ranks are a contiguous prefix. Only materialize them for an
+        // explicit diagnostic read, never for animation or scheduling.
+        get ranks() {
+          const ranks = new Uint32Array(modes);
+          for (let i = 0; i < modes; i++) ranks[i] = i;
+          return ranks;
+        },
       };
     },
     dispose() {
       life.abort();
       observer.disconnect();
+      frames.dispose();
       player.dispose();
       displayed = null;
     },

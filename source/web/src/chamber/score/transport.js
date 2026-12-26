@@ -1,12 +1,11 @@
 import { ticksForGap } from '../../domain/score-map.js';
 import { dayTicks, finishAt } from './predictor.js';
-import { createFrame } from '../primitive.js';
 
 export const durationForGap = (gap) => (86400 * ticksForGap(gap)) / dayTicks;
 
 // The audio clock owns the score. Preparing a successor never moves the
 // displayed aperture. A late worker stalls at the crossing, never skips it.
-export function createTransport({ score, audio, render, onError, makeFrame = createFrame }) {
+export function createTransport({ score, audio, render, onError, makeFrame }) {
   let current, timer, animation;
   let running = false, live = false, disposed = false, generation = 0;
   const queue = [];
@@ -17,12 +16,9 @@ export function createTransport({ score, audio, render, onError, makeFrame = cre
     const next = p === finishAt ? p : block.points.find((q) => q > p);
     if (!block.points.includes(p) || !next || next > finishAt)
       throw new Error('Missing spectral crossing at ' + p);
-    return {
-      block,
-      frame: makeFrame(block, p, next),
-      duration: next === p ? 0 : durationForGap(next - p),
-      progress: 0,
-    };
+    const duration = next === p ? 0 : durationForGap(next - p);
+    const frame = makeFrame(block, p, next, duration);
+    return frame ? { block, frame, duration, progress: 0 } : null;
   }
 
   function schedule(event, boundary) {
@@ -41,7 +37,13 @@ export function createTransport({ score, audio, render, onError, makeFrame = cre
     }
     while (queue.length < 8) {
       const last = queue.at(-1);
-      if (last.end > audio.clock() + 0.65 || last.frame.next === finishAt) break;
+      // Compute well ahead of short gaps. No event advances the picture
+      // until its own audio boundary, even if the next aperture is ready.
+      if (last.end > audio.clock() + 6) break;
+      if (last.frame.next === finishAt) {
+        leg(finishAt); // Prepare the final, silent image as well.
+        break;
+      }
       const next = leg(last.frame.next);
       if (!next) break;
       schedule(next, last.end);
@@ -60,8 +62,11 @@ export function createTransport({ score, audio, render, onError, makeFrame = cre
     const t = (now - current.begin) / current.duration;
     current.progress = Math.min(1, Math.max(current.progress, t));
     if (now >= current.end && current.frame.next === finishAt) {
-      current = leg(finishAt);
-      stop();
+      const final = leg(finishAt);
+      if (final) {
+        current = final;
+        stop();
+      }
     }
   }
 
@@ -97,9 +102,12 @@ export function createTransport({ score, audio, render, onError, makeFrame = cre
   });
 
   const ready = guard(() => {
-    if (!current) current = leg(2);
+    const starting = !current;
+    if (starting) current = leg(2);
     fill();
-    refresh();
+    // During playback the animation callback already owns painting. A
+    // lookahead reply should not redraw the same frame a second time.
+    if (starting || !live) refresh();
   });
 
   const pause = guard(() => {

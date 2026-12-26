@@ -75,16 +75,16 @@ produces silence. Each eligible occurrence contributes once when there
 are at most 640. Larger windows use 640 distinct ranks with at least one
 per nonempty pitch bin. A knot carries its global rank, ordinate, weight
 and pitch. This API remains available for independent kernel tests.
-The [player](../web/src/chamber/primitive.js) takes up to 109 ranks
-directly from the replayed prefix for both its arcs and tones.
+The [player](../web/src/chamber/primitive.js) uses every positive-weight
+rank of the replayed prefix for both its arcs and tones. The independent
+kernel sampler does not participate in playback.
 
 The [live predictor](../web/src/chamber/score/predictor.js) selects a
 window and fractional precision. The Rust sampler applies the strict
 cut to source ranks before rounding their ordinates for weights and
 phases. The [direct probe](src/spectral.rs) provides an independent
 check and yields after 8,192 terms. The [table detector](src/scheme.rs)
-remains available for offline fixture checks. Neither the rendering
-sample nor the tables select live events.
+remains available for offline fixture checks. The tables do not select live events.
 
 ## Scope of the mathematical results
 
