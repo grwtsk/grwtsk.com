@@ -8,8 +8,8 @@ separate stylesheet for the offline article renderer.
 ## Homepage and fallback
 
 The [Zero Locus components](../../web/src/README.md) supply the active
-chamber's styling. Edit the browser source for geometry, controls and
-time colors. The generator stylesheet supplies the shared
+player's styling. Edit the browser source for the arcs, prime points and
+playback state. The generator stylesheet supplies the shared
 paper and ink colors from first paint. The 48 CSS pixel logo sits at bottom
 center in a fixed 80px toolbar, or 62px at widths up to 560px. The bottom
 safe area sits below the toolbar. The logo toggles playback and stays

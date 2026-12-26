@@ -14,8 +14,8 @@ in a fixed row as the page and drawing follow the display's color scheme.
 The score runs from 2 to 827,969 and stops. Play again to begin at 2.
 It contains 24 hours of musical time. Hiding the page pauses playback.
 Pauses, device suspension and a late computation can extend elapsed
-time. Playback requires JavaScript and localhost or HTTPS for the audio
-worklet. With scripts disabled the centered logo stays visible.
+time. Playback requires JavaScript, WebAssembly, Canvas 2D and Web Audio.
+With scripts disabled the centered logo stays visible.
 
 ## First-time setup
 
@@ -116,7 +116,7 @@ for Vite's local build preview; do not use that preview server in production.
 | npm --prefix source/web ci | Install exactly the npm lockfile dependencies |
 | npm --prefix source/web run generate | Build the native tools, homepage shell and affine.wasm |
 | npm --prefix source/web run dev | Generate and start local Vite |
-| npm --prefix source/web test | Build, run native tests for both Rust crates and run Node tests including chamber and HTTP checks |
+| npm --prefix source/web test | Build, run native tests for both Rust crates and run Node tests including player and HTTP checks |
 | npm --prefix source/web run build | Generate and build dist |
 | npm --prefix source/web start | Serve the existing dist directory |
 | npm --prefix source/web run preview | Vite local production-build preview |
@@ -188,7 +188,7 @@ the service, including repeat and automated requests.
 The server starts with the bundled snapshot. A request to `/traffic.json`
 can refresh it from the public repository. The endpoint returns the last
 verified count with its original Pacific date. If no snapshot is available,
-the response gives the latest completed date and a null count. The chamber
+the response gives the latest completed date and a null count. The player
 does not display or request this report.
 
 ### Confirm the public website after every publication
@@ -223,7 +223,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://grwtsk.com/unpublished-page/
 | Cargo or npm dependency mismatch | Installed versions and checked-in lockfiles; do not regenerate locks casually |
 | Local preview shows old content | Stop dev, regenerate with run dev, verify the correct local port |
 | Only the background and logo appear | Check JavaScript, the deployed module URL and browser console |
-| Playback fails | Check device audio, the HTTPS or localhost origin, and network requests for the audio worklet and `/spectrum/` files |
+| Playback fails | Check device audio, the HTTPS or localhost origin, and network requests for the spectral worker, `/affine.wasm` and `/spectrum/` files |
 | Vite missing HTML entry | Check .generated and the generator error; build before preview |
 | Public page shows old content | Compare host source commit and actual served HTML, then request a fresh build of the intended source |
 | Traffic is unavailable or shows an older date | Check the snapshot on `main`, the Mac agent’s last run and its Railway and GitHub logins, then compare the public `/traffic.json` response |
@@ -264,7 +264,7 @@ that container; the container ID alone does not establish that Google
 Analytics is receiving events.
 
 The server’s Content Security Policy allows same-origin scripts, workers,
-audio worklets and spectral requests, the hashed analytics bootstrap and
+spectral requests, the hashed analytics bootstrap and
 the configured Google origins. It excludes arbitrary inline code, eval and
 blob scripts or workers. The no-referrer policy remains in place. If you edit the analytics
 bootstrap, compute its SHA-256 CSP hash over the exact script text, including

@@ -14,7 +14,7 @@ function advance() {
       const { value, done } = scan.next();
       if (done) {
         job = null;
-        self.postMessage({ id, result: value }, value ? [value.scores.buffer, value.memory.buffer] : []);
+        self.postMessage({ id, result: value }, [value.scores.buffer]);
         return;
       }
     } while (performance.now() < until);
@@ -31,6 +31,6 @@ self.onmessage = ({ data }) => {
     return;
   }
   const active = !!job;
-  job = { id: data.id, scan: predict(z, data.x) };
+  job = { id: data.id, scan: predict(z, data.x, { live: true }) };
   if (!active) advance();
 };

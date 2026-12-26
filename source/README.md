@@ -5,7 +5,7 @@
 The Rust generator writes a single HTML document. Vite bundles the
 [Zero Locus components](web/src/README.md) and copies the spectral files
 into the distribution. The browser runs the [affine evaluator](affine/README.md)
-in WebAssembly and the chamber in Three.js and Web Audio.
+in WebAssembly. Canvas and Web Audio share one spectral frame.
 The Markdown parser and correspondence renderer support a
 separate offline workflow.
 
@@ -75,6 +75,11 @@ source/
         ├── README.md
         ├── layout.browser.mjs
         ├── dependency-space.test.mjs
+        ├── day-transport.test.mjs
+        ├── live-predictor.test.mjs
+        ├── ordinate-memory.test.mjs
+        ├── primitive.test.mjs
+        ├── sweep.test.mjs
         ├── spectrum.test.mjs
         ├── daily-traffic.test.mjs
         ├── traffic-http.test.mjs
@@ -100,7 +105,7 @@ flowchart TD
 The only public HTML entry point is `/`. The server exposes daily traffic
 as JSON and health at `/healthz`. Unpublished paths return HTTP 404.
 The [traffic publisher](web/README.md#daily-traffic) updates the snapshot
-independently of the chamber.
+independently of the player.
 
 | Component | Owns | Does not own |
 | --- | --- | --- |
@@ -108,7 +113,7 @@ independently of the chamber.
 | [data](data/README.md) | Authored text, actual dates, status, sends, responses, addressee data | Layout or application logic |
 | [parser](parser/README.md) | YAML conversion, Markdown AST, extraction and safe renderer output | Article ordering, publication state, templates |
 | [generator](generator/README.md) | Typed model, timestamp ordering, path validation, templates, JSON-LD | Reimplementing Markdown or serving HTTP |
-| [Zero Locus](web/src/README.md) | Components, spectrum, chamber simulation and playback | Rendering correspondence or collecting traffic |
+| [Zero Locus](web/src/README.md) | Components, spectrum, polar geometry and playback | Rendering correspondence or collecting traffic |
 | [web](web/README.md) | Build orchestration, Vite, static delivery, HTTP checks | Editing correspondence or interpreting its meaning |
 
 The parser emits protocol version 1. Rust fails closed if the version or
@@ -131,7 +136,7 @@ an output directory and renders the homepage.
 | Change Markdown handling | [parser/src/README.md](parser/src/README.md) |
 | Change offline article chronology | [generator/src/main.rs](generator/src/main.rs) |
 | Change HTML semantics | [generator/templates/README.md](generator/templates/README.md) |
-| Change the chamber, controls or audio | [web/src/README.md](web/src/README.md) |
+| Change the player, controls or audio | [web/src/README.md](web/src/README.md) |
 | Change fallback or article styles | [generator/assets/README.md](generator/assets/README.md) |
 | Change generation or delivery | [web/scripts/README.md](web/scripts/README.md) and [web/README.md](web/README.md) |
 | Verify behavior | [web/test/README.md](web/test/README.md) |

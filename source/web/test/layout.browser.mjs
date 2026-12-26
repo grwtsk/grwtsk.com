@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
+import { checkpoints } from '../src/chamber/score/apertures.js';
 
 // The workflow installs this verification tool outside the application.
 const modulePath = process.env.PLAYWRIGHT_MODULE;
@@ -80,25 +81,18 @@ async function verifyPlayer(page, dark, playing) {
     );
   }
   const state = await app.locator('locus-stage').evaluate((stage) => {
-    const { cursor, userCount, userValues, activeBands, zeroCount, wordBits, packedBits, packed } =
-      stage.inputState;
-    return {
-      cursor,
-      userCount,
-      userValues,
-      userMask: activeBands >>> 21,
-      zeroCount,
-      wordBits,
-      packedBits,
-      bytes: packed.length,
-    };
+    const current = stage.inputState;
+    return { ...current, ranks: Array.from(current.ranks) };
   });
-  assert.equal(state.userCount, 0);
-  assert.deepEqual(state.userValues, []);
-  assert.equal(state.userMask, 0);
-  assert.ok(state.zeroCount > 0);
-  assert.equal(state.wordBits, Math.ceil(Math.log2(state.zeroCount + 1)));
-  assert.equal(state.bytes, Math.ceil(state.packedBits / 8));
+  assert.equal(state.inputCount, 0);
+  assert.equal(state.running, playing);
+  assert.ok(checkpoints.some(([height, count]) => height === state.height && count === state.count));
+  assert.ok([6, 9, 13, 19].includes(state.bits));
+  assert.ok(state.prime >= 2 && state.prime <= state.cursor && state.cursor <= state.next);
+  assert.ok(state.modes > 0 && state.modes === state.ranks.length);
+  assert.equal(new Set(state.ranks).size, state.modes);
+  assert.ok(state.ranks.every((rank) => Number.isInteger(rank) && rank >= 0 && rank < state.count));
+  if (state.cursor === 2) assert.deepEqual([state.prime, state.next], [2, 3]);
   return state.cursor;
 }
 
@@ -118,15 +112,26 @@ try {
       route.fulfill({ contentType: 'application/javascript', body: '' }),
     );
 
-    // AudioWorklet requests are not always surfaced as Playwright page responses.
+    // Inspect actual buffers handed to Web Audio, leaving scheduling and playback intact.
+    await page.addInitScript(() => {
+      const start = AudioBufferSourceNode.prototype.start;
+      window.scheduledPeaks = [];
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        const result = start.apply(this, args);
+        let peak = 0;
+        for (const value of this.buffer.getChannelData(0)) peak = Math.max(peak, Math.abs(value));
+        window.scheduledPeaks.push(peak);
+        return result;
+      };
+    });
     const modules = new Map();
     const spectrum = [];
     function observe(req, res) {
       const path = new URL(req.url, origin).pathname;
       if (path.startsWith('/spectrum/')) spectrum.push(path);
       if (path === '/affine.wasm') res.once('finish', () => modules.set('wasm', res.statusCode));
-      const id = path.match(/\/(spectral\.worker|four-returns\.worklet)(?:-[\w-]+)?\.js$/)?.[1];
-      if (id) res.once('finish', () => modules.set(id, res.statusCode));
+      if (/\/spectral\.worker(?:-[\w-]+)?\.js$/.test(path))
+        res.once('finish', () => modules.set('spectral.worker', res.statusCode));
     }
     server.on('request', observe);
     await page.goto(origin);
@@ -134,11 +139,11 @@ try {
     const logo = app.locator('button[data-action=play]');
     const activate = () => (config.hasTouch ? logo.tap() : logo.click());
     const advanced = (from) =>
-      page.waitForFunction((x) => document.querySelector('locus-stage').inputState.cursor > x, from);
+      page.waitForFunction((x) => document.querySelector('locus-stage').inputState?.cursor > x, from);
     await app.getByRole('button', { name: 'Play', exact: true }).waitFor();
     await page.waitForFunction(() => {
       const stage = document.querySelector('locus-stage');
-      return stage.getAttribute('aria-busy') !== 'true' && stage.inputState?.zeroCount > 0;
+      return stage.getAttribute('aria-busy') !== 'true' && stage.inputState?.modes > 0;
     });
     for (const dark of [startsDark, !startsDark]) {
       await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
@@ -147,9 +152,15 @@ try {
         if (host.hasAttribute('data-dark') !== expected) return false;
         const canvas = host.querySelector('canvas');
         const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-        if (data[0] !== (expected ? 30 : 255)) return false;
-        for (let i = 0; i < data.length; i += 4 * 101) {
-          if (Math.abs(data[i] - data[0]) > 64) return true;
+        // The canvas inherits the paper below it through transparency.
+        let active = 0, arcs = 0, dots = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] < 64) continue;
+          const r = data[i], b = data[i + 2];
+          if (r - b > 80) active++;
+          else if (b - r > 50) arcs++;
+          else if (Math.abs(r - b) < 8 && (expected ? r > 220 : r < 50)) dots++;
+          if (active >= 5 && arcs >= 100 && dots >= 25) return true;
         }
         return false;
       }, dark);
@@ -183,6 +194,9 @@ try {
     await activate();
     await advanced(3);
     await verifyPlayer(page, dark, true);
+    assert.ok(before !== (await canvas.evaluate((el) => el.toDataURL())), 'playback must move the drawing');
+    const peaks = await page.evaluate(() => window.scheduledPeaks);
+    assert.ok(peaks.length >= 2 && peaks.every((peak) => peak > 0 && peak < 1), 'bounded audible events');
     await page.mouse.move(2, 2);
     await page.screenshot({ path: join(output, name + '-playing.png') });
     await activate();
@@ -200,7 +214,8 @@ try {
     await verifyPlayer(page, dark, false);
 
     assert.deepEqual(errors, [], name + ' browser errors: ' + errors.join('\n'));
-    for (const id of ['wasm', 'spectral.worker', 'four-returns.worklet'])
+    assert.equal(await page.evaluate(() => localStorage.getItem('prime-cursor.chamber.v9')), null);
+    for (const id of ['wasm', 'spectral.worker'])
       assert.equal(modules.get(id), 200, id);
     assert.deepEqual(
       spectrum.sort(),

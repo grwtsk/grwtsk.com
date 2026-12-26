@@ -1,153 +1,107 @@
-import { timeGap } from './timing.js';
-import { dayTicks, finishAt, limit, playbackRange, predict } from './predictor.js';
+import { finishAt, playbackRange, predict } from './predictor.js';
 
-// Keep the playing block and one successor. Context cells may appear in
-// both, but only the block owning an anchor can start a leg there.
-export function createScore(chamber) {
-  const profile = chamber.windowProfile;
-  const session = {
-    automatic: true,
-    finishAt: chamber.finishAt ?? finishAt,
-    limit,
-    xmax: finishAt,
-    pending: false,
-  };
-  const nominal = 86400 / (chamber.dayTicks ?? dayTicks);
-  let worker, request, active, upcoming;
+// One audible block and one successor. The lookahead may read the
+// successor, but only a change of audible anchor promotes it.
+export function createScore({ ordinates, ready, onError }) {
+  let worker, request, active, upcoming, timeout;
   let serial = 0;
-  function cancel() {
-    serial++;
-    request = null;
-    session.pending = false;
-  }
+  let disposed = false;
+
   function dispose() {
-    cancel();
+    disposed = true;
+    clearTimeout(timeout);
     worker?.terminate();
-    worker = null;
-    active = upcoming = null;
+    active = upcoming = request = worker = null;
   }
+
   function deliver({ id, result, error }) {
-    if (id !== serial || !request || chamber.lifetime.aborted) return;
+    if (disposed || request?.id !== id) return;
     const { x } = request;
     request = null;
-    session.pending = false;
-    if (error || !result || result.base !== x)
-      return chamber.onError(new Error(error || 'Invalid spectral block'));
-    if (!active || x === 2) {
+    const range = playbackRange(x);
+    if (
+      error || !result ||
+      Object.keys(range).some((key) => result[key] !== range[key]) ||
+      result.scores?.length !== range.end - range.first + 1 ||
+      !Array.isArray(result.points) || !(result.points.at(-1) > range.last) ||
+      !Array.isArray(result.sample) || !result.sample.length
+    ) return onError(new Error(error || 'Invalid spectral block'));
+    if (x === 2) {
       active = result;
       upcoming = null;
-      if (!chamber.time.running) chamber.view.refresh();
     } else {
-      if (x !== active.last + 1) return chamber.onError(new Error('Discontinuous score'));
+      if (x !== active.last + 1) return onError(new Error('Discontinuous score'));
       for (let n = result.first; n <= active.end; n++) {
         if (active.scores[n - active.first] > 2 / 3 !== result.scores[n - result.first] > 2 / 3)
-          return chamber.onError(new Error('Conflicting spectral overlap'));
+          return onError(new Error('Conflicting spectral overlap'));
       }
       upcoming = result;
     }
-    if (chamber.time.running) chamber.transport.ready();
+    ready();
   }
-  // Identical computation in short time slices if a module worker is unavailable.
+
+  // A worker failure must not change the detector or install an old result.
   function local({ id, x }) {
-    const scan = predict(chamber.ordinates, x);
-    function run() {
-      if (id !== serial || chamber.lifetime.aborted) return;
+    const scan = predict(ordinates, x, { live: true });
+    function advance() {
+      if (disposed || request?.id !== id) return;
       const until = performance.now() + 8;
+      let step;
       try {
         do {
-          const next = scan.next();
-          if (next.done) return deliver({ id, result: next.value });
-        } while (performance.now() < until);
-        setTimeout(run, 0);
+          step = scan.next();
+        } while (!step.done && performance.now() < until);
       } catch (error) {
-        deliver({ id, error: error.message });
+        return deliver({ id, error: error.message });
       }
+      if (step.done) deliver({ id, result: step.value });
+      else timeout = setTimeout(advance, 0);
     }
-    setTimeout(run, 0);
+    timeout = setTimeout(advance, 0);
   }
+
+  function fallback() {
+    worker?.terminate();
+    worker = null;
+    if (request) local(request);
+  }
+
   function ask(x) {
-    if (request?.x === x) return;
+    if (disposed || request?.x === x) return;
     request = { id: ++serial, x };
-    session.pending = true;
-    if (worker === undefined) {
-      try {
+    if (worker === null) return local(request);
+    try {
+      if (!worker) {
         worker = new Worker(new URL('./spectral.worker.js', import.meta.url), { type: 'module' });
-        const z = chamber.ordinates.slice();
-        worker.postMessage({ z }, [z.buffer]);
         worker.onmessage = ({ data }) => deliver(data);
         worker.onerror = (e) => {
           e.preventDefault();
-          worker?.terminate();
-          worker = null;
-          if (request) local(request);
+          fallback();
         };
-      } catch {
-        worker?.terminate();
-        worker = null;
+        const z = ordinates.slice();
+        worker.postMessage({ z }, [z.buffer]);
       }
+      worker.postMessage(request);
+    } catch {
+      fallback();
     }
-    if (worker) worker.postMessage(request);
-    else local(request);
   }
-  function forPlayback(x) {
+
+  function at(x) {
     const { base } = playbackRange(x);
-    const block = active?.base === base ? active : upcoming?.base === base ? upcoming : null;
-    if (!block) {
-      ask(base);
-      return null;
-    }
-    const predicted = block.points.find((p) => p > x);
-    return {
-      anchor: x,
-      predicted,
-      target: predicted,
-      required: block.high,
-      bits: block.bits,
-      count: block.count,
-      tier: block.tier,
-      locked: true,
-      block,
-    };
+    if (active?.base === base) return active;
+    if (upcoming?.base === base) return upcoming;
+    ask(base);
+    return null;
   }
-  function dayTiming(L) {
-    const incoming = L.timing?.incoming ?? chamber.time.queue.at(-1)?.timing?.lag ?? 0;
-    return (L.timing = timeGap(
-      {
-        basis: L.timing?.basis ?? L.feel,
-        secondsPerTick: nominal * ((chamber.time.period ?? 180) / 180),
-        ticks: L.ticks,
-        final: L.y === session.finishAt,
-      },
-      incoming,
-      L.sequence,
-    ));
-  }
-  function show(res) {
-    const { required: high, bits, block } = res;
-    if (block && block === upcoming) {
-      active = block;
+
+  function enter(block) {
+    if (block === upcoming) {
+      active = upcoming;
       upcoming = null;
     }
-    // Start preparing the next window as soon as this one becomes audible.
-    if (block && chamber.time.running && !upcoming && block.last < finishAt) ask(block.last + 1);
-    Object.assign(profile.shape, { high, bits });
-    chamber.ink.guide = {
-      ...res,
-      delta: (profile.tau * chamber.crests.cursor) / high,
-      visible: res.locked && res.target >= profile.start && res.target <= profile.start + profile.span,
-    };
-    profile.spectrum();
+    if (!upcoming && active.last < finishAt) ask(active.last + 1);
   }
-  function syncAuto() {
-    const x = chamber.resolutionStudy.cursorCell();
-    const res = forPlayback(x);
-    show(res ?? { anchor: x, required: profile.shape.high, bits: 19, locked: false });
-  }
-  function neighbor(d) {
-    const guide = chamber.ink.guide;
-    if (!guide?.block) return null;
-    const x = d > 0 ? guide.predicted : guide.block.points.findLast((p) => p < guide.anchor);
-    return x ? { x } : null;
-  }
-  return Object.assign(session, { cancel, dispose, forPlayback, dayTiming, syncAuto, show, neighbor });
+
+  return { at, enter, dispose };
 }

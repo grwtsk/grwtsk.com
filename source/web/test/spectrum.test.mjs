@@ -1,20 +1,18 @@
 import { scoreMap, ticksForGap } from '../src/domain/score-map.js';
-import { createWindowProfile } from '../src/chamber/score/bezier.js';
-import { createScore } from '../src/chamber/score/closed-points.js';
-import { comparisonTier, finishAt, playbackRange } from '../src/chamber/score/predictor.js';
+import { durationForGap } from '../src/chamber/score/transport.js';
+import { comparisonTier, finishAt, playbackRange, predict } from '../src/chamber/score/predictor.js';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFileSync, createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { loadSpectrum, spectrumDependencies } from '../src/domain/spectrum.js';
-
-import { createInputs } from '../src/chamber/inputs.js';
-import { createCrests } from '../src/chamber/score/crests.js';
-import { createPartials } from '../src/chamber/score/partials.js';
-import { createAffine, userBands } from '../src/domain/affine.js';
+import { createAffine, handleNames, userBands } from '../src/domain/affine.js';
 import { checkpoints } from '../src/chamber/score/apertures.js';
-import { createSynth } from '../src/chamber/audio/voices.js';
+
+// These fixed labels exercise the WASM packing API independently of the player's audio.
+const labels = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31, 33, 36, 38, 40, 43, 45, 48];
+const shape = { low: 0, high: checkpoints[0][0], r1: 1.19, h1: 0.065, r2: 0.845, h2: 0.555 };
 
 const module = new WebAssembly.Module(readFileSync(new URL('../public/affine.wasm', import.meta.url)));
 const hashes = new Map([
@@ -39,17 +37,17 @@ function fixture(name) {
 }
 
 test('shared dependencies are unique and consumers wait only for their own inputs', () => {
-  assert.deepEqual(
-    spectrumDependencies.expand(['zeroLocus', 'orbits']),
-    new Set(['zeroLocus', 'orbits', 'closedPoints', 'freq', ...hashes.keys(), 'affine']),
-  );
+  const shared = ['closedPoints', 'bezier', 'freq', ...hashes.keys(), 'affine'];
+  for (const output of ['visual', 'audio'])
+    assert.deepEqual(spectrumDependencies.expand([output]), new Set([output, ...shared]));
+  assert.deepEqual(spectrumDependencies.expand(['player']), new Set(['player', 'visual', 'audio', ...shared]));
   assert.deepEqual(
     spectrumDependencies.adherence(['freq']),
-    new Set(['freq', 'closedPoints', 'zeroLocus', 'orbits', 'bezier', 'chamber']),
+    new Set(['freq', 'bezier', 'closedPoints', 'visual', 'audio', 'player']),
   );
 });
 
-test('live loading, probing and rendering use only the six frequency chunks', async (t) => {
+test('live loading and kernel probes use only the six frequency chunks', async (t) => {
   const digests = new Map();
   t.mock.method(globalThis, 'fetch', async (path, { mode }) => {
     assert.equal(mode, 'same-origin');
@@ -65,21 +63,21 @@ test('live loading, probing and rendering use only the six frequency chunks', as
     return new Response(body);
   });
   const progress = [];
-  const chamber = await loadSpectrum({
+  const bank = await loadSpectrum({
     module,
     onProgress: (fraction, ready) => progress.push({ fraction, ready }),
   });
-  assert.deepEqual(Object.keys(chamber).sort(), ['affine', 'ordinates']);
-  const { affine, ordinates } = chamber;
+  assert.deepEqual(Object.keys(bank).sort(), ['affine', 'ordinates']);
+  const { affine, ordinates } = bank;
   assert.equal(affine.snapshot().userCount, 0);
   assert.equal(digests.size, hashes.size);
   assert.equal(progress[0].fraction, 0);
   assert.equal(progress.at(-1).fraction, 1);
-  assert.ok(progress.at(-1).ready.has('chamber'));
+  assert.ok(progress.at(-1).ready.has('player'));
   for (const { ready } of progress) {
     for (const name of fixtureHashes.keys()) assert.ok(!ready.has(name));
     if (ready.has('closedPoints')) {
-      for (const name of ['affine', 'freq', ...hashes.keys()]) assert.ok(ready.has(name));
+      for (const name of ['bezier', 'freq', 'affine', ...hashes.keys()]) assert.ok(ready.has(name));
     }
   }
   for (let i = 1; i < progress.length; i++) assert.ok(progress[i].fraction > progress[i - 1].fraction);
@@ -88,15 +86,27 @@ test('live loading, probing and rendering use only the six frequency chunks', as
   assert.equal(ordinates[0], 14.134725570678711);
   assert.equal(ordinates.at(-1), 3_112_287.1270923615);
   for (let i = 1; i < 6; i++) assert.ok(ordinates[i * 1_000_000] > ordinates[i * 1_000_000 - 1]);
-  chamber.windowProfile = createWindowProfile(chamber);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
-  chamber.synth = createSynth(chamber);
+  affine.initializeScan(labels, shape.high);
+  // Independently probe the actual packed opening aperture using the zero-input kernel.
+  const scan = predict(affine.ordinates(), 97);
+  let step;
+  do step = scan.next();
+  while (!step.done);
+  const opening = step.value;
+  assert.equal(opening.points.find((p) => p > 97), 101);
+  assert.equal(affine.probe(97, opening.end, opening.high, opening.bits), 101);
+  affine.select(affine.preview(97, opening.count, opening.high, opening.bits));
+  const initial = affine.snapshot();
+  assert.equal(initial.userCount, 0);
+  assert.deepEqual(initial.userValues, []);
+  assert.equal(initial.activeBands >>> 21, 0);
+  assert.equal(initial.zeroCount, opening.count);
+  assert.equal(initial.wordBits, Math.ceil(Math.log2(opening.count + 1)));
+  assert.equal(initial.packed.length, Math.ceil(initial.packedBits / 8));
+
   // Exercise the optional adapter API only in this kernel test.
   affine.reserveInputs(Object.keys(userBands).length);
-  chamber.inputs = createInputs(affine);
-  chamber.score = createScore(chamber);
-  chamber.crests = createCrests(chamber);
-  chamber.partials = createPartials(chamber);
   // The Wasm search can first hit, miss and recover as the window narrows.
   // No score, target or checkpoint selection has been loaded.
   assert.equal(affine.next(97), null);
@@ -109,7 +119,7 @@ test('live loading, probing and rendering use only the six frequency chunks', as
   for (const bits of [5, 6.5, 20, 2 ** 32 + 6, NaN]) {
     assert.throws(() => affine.probe(97, 109, smallHeight, bits), RangeError);
     assert.throws(() => affine.preview(97, 14, smallHeight, bits), RangeError);
-    assert.throws(() => affine.sample(97, { ...chamber.windowProfile.init(), bits }), RangeError);
+    assert.throws(() => affine.sample(97, { ...shape, bits }), RangeError);
   }
   let probe = affine.probe(827969, 830000, checkpoints[22][0]);
   assert.equal(probe, null);
@@ -149,48 +159,60 @@ test('live loading, probing and rendering use only the six frequency chunks', as
   }
   assert.equal(Math.min(...widths), 5);
   assert.equal(Math.max(...widths), 23);
-  const profile = chamber.windowProfile;
-  chamber.score.automatic = false;
-  chamber.crests.cursor = 17;
-  const change = (shape) => {
-    Object.assign(profile.shape, shape);
-    profile.spectrum();
-    chamber.partials.present();
-    return chamber.inputs.snapshot();
-  };
-  change({ low: 58, high: 61.4123 });
-  assert.ok(Math.abs(chamber.crests.channel(17).re - 0.2160264275987553) < 1e-9);
-  const clipped = change({ high: smallHeight });
-  assert.equal(clipped.zeroCount, 2);
-  assert.equal(clipped.zeroOffset, 12);
-  assert.equal(clipped.userCount, 10);
-  assert.equal(clipped.wordBits, 4);
-  assert.deepEqual(clipped.userValues.slice(4), [58, smallHeight, 1.19, 0.065, 0.845, 0.555]);
-  assert.equal(profile.Z.length, 2);
-  assert.equal(new Set(profile.Z).size, 2);
-  assert.equal(profile.active.length, 2);
-  assert.ok(Math.abs(chamber.crests.channel(17).re - 0.21601938579232738) < 1e-9);
-  const selected = Array.from({ length: 21 }, (_, i) => affine.rank(i)).filter(Boolean);
+
+  // Sample the strict interval using the real kernel. Records in frame.samples
+  // contain [one-based global rank, ordinate, Bézier weight, bin].
+  function sample(window, slots) {
+    if (slots !== undefined) {
+      affine.reserveInputs(slots + handleNames.length);
+      handleNames.forEach((name, i) => affine.user(slots + i, window[name]));
+    }
+    const frame = affine.sample(17, window);
+    affine.select(frame);
+    const ranks = [], zeros = [];
+    let real = 0;
+    for (let i = 0; i < frame.samples.length; i += 4) {
+      const rank = frame.samples[i], g = frame.samples[i + 1], w = frame.samples[i + 2];
+      assert.ok(w > 0 && g > window.low && g < window.high);
+      ranks.push(rank);
+      zeros.push(g);
+      real -= w * Math.cos(g * Math.log(17));
+    }
+    return { state: affine.snapshot(), energy: frame.energy, ranks, zeros, real };
+  }
+  const window = { ...shape, low: 58, high: smallHeight };
+  const wider = sample({ ...window, high: 61.4123 }, 4);
+  assert.ok(Math.abs(wider.real - 0.2160264275987553) < 1e-9);
+  const clipped = sample(window, 4);
+  assert.equal(clipped.state.zeroCount, 2);
+  assert.equal(clipped.state.zeroOffset, 12);
+  assert.equal(clipped.state.userCount, 10);
+  assert.equal(clipped.state.wordBits, 4);
+  assert.deepEqual(clipped.state.userValues.slice(4), [58, smallHeight, 1.19, 0.065, 0.845, 0.555]);
+  assert.deepEqual(clipped.ranks, [13, 14]);
+  assert.equal(new Set(clipped.zeros).size, 2);
+  assert.ok(Math.abs(clipped.real - 0.21601938579232738) < 1e-9);
+  const selected = labels.map((_, i) => affine.rank(i)).filter(Boolean);
   assert.ok(selected.length && selected.every((r) => r === 13 || r === 14));
-  assert.ok(profile.Z.every((g) => g > 58 && g < 61.4123));
-  const levels = profile.frame.energy.slice();
-  chamber.inputs.reserveInputs(64);
-  chamber.inputs.setInput(63, 0);
-  const edited = change({ r1: 0.4, r2: 0.6, h1: 0.1, h2: 0.8 });
-  assert.equal(edited.userCount, 70);
-  assert.equal(edited.userValues[63], 0);
-  assert.notDeepEqual(profile.frame.energy, levels);
-  assert.deepEqual(edited.userValues.slice(64), [58, smallHeight, 0.4, 0.1, 0.6, 0.8]);
-  const empty = change({ low: profile.Z[0], high: profile.Z[1] });
-  assert.equal(empty.zeroCount, 0);
-  assert.equal(empty.activeBands & ((1 << 21) - 1), 0);
-  assert.equal(profile.Z.length, 0);
-  assert.equal(chamber.crests.channel(17).re, 0);
-  chamber.inputs.reserveInputs(4);
-  chamber.score.automatic = true;
-  assert.equal(change({ ...profile.init(), high: smallHeight }).userCount, 4);
-  assert.equal(profile.Z.length, 14);
-  assert.equal(new Set(profile.Z).size, 14);
+  affine.reserveInputs(4);
+  affine.reserveInputs(64);
+  affine.user(63, 0);
+  const resized = { ...window, r1: 0.4, r2: 0.6, h1: 0.1, h2: 0.8 };
+  const edited = sample(resized, 64);
+  assert.equal(edited.state.userCount, 70);
+  assert.equal(edited.state.userValues[63], 0);
+  assert.notDeepEqual(edited.energy, clipped.energy);
+  assert.deepEqual(edited.state.userValues.slice(64), [58, smallHeight, 0.4, 0.1, 0.6, 0.8]);
+  const empty = sample({ ...resized, low: clipped.zeros[0], high: clipped.zeros[1] }, 64);
+  assert.equal(empty.state.zeroCount, 0);
+  assert.equal(empty.state.activeBands & ((1 << 21) - 1), 0);
+  assert.deepEqual(empty.zeros, []);
+  assert.equal(empty.real, 0);
+  affine.reserveInputs(4);
+  const prefix = sample({ ...shape, high: smallHeight });
+  assert.equal(prefix.state.userCount, 4);
+  assert.equal(prefix.zeros.length, 14);
+  assert.equal(new Set(prefix.zeros).size, 14);
 
   assert.equal(affine.user(userBands.x, null), null);
   assert.equal(affine.read(userBands.x), null);
@@ -210,29 +232,6 @@ test('live loading, probing and rendering use only the six frequency chunks', as
     assert.ok(affine.rank(result.lead) > 0);
     assert.equal(affine.snapshot().activeBands >>> 21, 14);
   }
-  // Without a Worker, the asynchronous fallback must publish only a fresh
-  // measurement. The WASM search sees the chosen window and an open bound.
-  chamber.lifetime = new AbortController().signal;
-  chamber.crests.cursor = 97;
-  chamber.ink = {};
-  chamber.time = { queue: [] };
-  chamber.resolutionStudy = { cursorCell: () => chamber.crests.cursor };
-  const { promise, resolve, reject } = Promise.withResolvers();
-  chamber.view = { refresh: resolve, paint: () => reject(new Error('Spectral measurement failed')) };
-  chamber.score.syncAuto();
-  assert.equal(chamber.ink.guide.locked, false);
-  assert.equal(chamber.score.neighbor(1), null);
-  await promise;
-  chamber.score.syncAuto();
-  const guide = chamber.ink.guide;
-  assert.equal(guide.locked, true);
-  assert.equal(guide.predicted, 101);
-  assert.equal(guide.block.scores.length, guide.block.end - guide.block.first + 1);
-  assert.equal(profile.shape.bits, guide.bits);
-  assert.equal(profile.frame.count, guide.count);
-  assert.equal(chamber.score.neighbor(1).x, guide.predicted);
-  assert.equal(affine.probe(97, 830000, guide.required, guide.bits), guide.predicted);
-  chamber.score.dispose();
   // Open the independent full-score reference only after every scan finishes.
   const reference = fixture('scores');
   for (const [x, score] of measured)
@@ -282,11 +281,8 @@ test('offline reference decisions, nonrepeating transitions and day duration', (
   }
   assert.equal(longest, 114);
   assert.equal(ticks, 480_004);
-  // Exercise the actual scheduler under varying musical inflection.
+  // Check the production duration of every gap against the reference tick total.
   const score = scoreMap(points);
-  const chamber = { time: { queue: [] } };
-  chamber.windowProfile = createWindowProfile(chamber);
-  const { dayTiming } = createScore(chamber);
   assert.equal(score.ticks, 480004);
   assert.equal(score.rank(2), 0);
   assert.equal(score.rank(4.99), 1);
@@ -313,16 +309,12 @@ test('offline reference decisions, nonrepeating transitions and day duration', (
     if (count < stableCount) smaller++;
     if (2 * count < stableCount) moreThanTwice++;
     assert.ok(count > 0 && count <= 6_000_000);
-    const leg = { x, y, ticks: ticksForGap(y - x), feel: { ratio: 1 + 0.2 * Math.cos(i) } };
-    const timing = dayTiming(leg);
-    assert.ok(timing.duration > 0);
-    assert.ok(Math.abs(timing.lag) <= 0.43);
-    duration += timing.duration;
-    chamber.time.queue[0] = leg;
+    const seconds = durationForGap(y - x);
+    assert.ok(Math.abs(seconds - (ticksForGap(y - x) * 86400) / ticks) < 1e-12);
+    duration += seconds;
   }
   assert.equal(smaller, 22_948);
   assert.equal(moreThanTwice, 18_226);
-  assert.equal(chamber.time.queue[0].timing.lag, 0);
   assert.ok(Math.abs(duration - 86400) < 1e-6);
 });
 
@@ -386,7 +378,7 @@ test('cancelled loads stop before fetch and truncated data cannot signal complet
   assert.ok(!progress.includes(1));
 });
 
-test('an invalid frequency delta blocks the entire chamber', async (t) => {
+test('an invalid frequency delta blocks both outputs', async (t) => {
   const readiness = [];
   t.mock.method(globalThis, 'fetch', async (path) => {
     assert.match(path, /^\/spectrum\/freq-0[0-5]\.bin$/);
@@ -400,6 +392,6 @@ test('an invalid frequency delta blocks the entire chamber', async (t) => {
   );
   assert.ok(readiness.length > 1);
   for (const ready of readiness)
-    for (const name of ['freq', 'closedPoints', 'orbits', 'zeroLocus', 'bezier', 'chamber'])
+    for (const name of ['freq', 'bezier', 'closedPoints', 'visual', 'audio', 'player'])
       assert.ok(!ready.has(name));
 });

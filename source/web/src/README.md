@@ -5,7 +5,7 @@ The [Rust template](../../generator/templates/homepage.html) mounts one
 custom elements. The artwork has no visible copy. The [app](components/zero-locus-app.js)
 loads the spectrum and binds the logo to a single native play/pause button.
 The [stage](components/locus-stage.js) mounts the canvas and its
-[chamber](chamber/index.js). Disposal aborts listeners, cancels scheduled
+[player](chamber/index.js). Disposal aborts listeners, cancels scheduled
 work, terminates the spectral worker and closes the audio context.
 
 ## Two topologies
@@ -24,9 +24,7 @@ For nonzero $n$ the first set is finite. Every finite set of closed points
 occurs by taking the product of its labels, with the empty product giving
 $V(1)=\varnothing$. Also $V(0)\cap C=C$. Thus the Zariski topology on $C$
 is cofinite. A finite viewport has the discrete subspace topology.
-For example, on the labels 2, 3, 5, 7 the zero locus of 12 fills the nodes
-2 and 3 and leaves 5 and 7 hollow. The counterpoint uses proper incidences
-between the displayed sieve nodes and the intervening integer cells.
+For example, among 2, 3, 5 and 7 the zero locus of 12 contains 2 and 3.
 
 A different space organizes computation. [dependency-space.js](domain/dependency-space.js)
 takes edges from consumers to prerequisites and follows the finite construction
@@ -47,19 +45,18 @@ are the Alexandrov opens. These JavaScript operations have [finite tests](../tes
 including every directed relation on three nodes. The Lean theorems describe
 the model. They do not certify this implementation.
 
-The [spectrum loader](domain/spectrum.js) expands the chamber request
+The [spectrum loader](domain/spectrum.js) expands the player request
 to select its files. It recomputes readiness during the transfer and
 signals loading through the logo opacity and the host's accessible busy
-state. The [WebAssembly module](domain/affine.js) decodes the six streams
-and samples the selected ordinates.
+state. The [WebAssembly module](domain/affine.js) decodes the six streams.
 
 ## Browser state
 
 The stage reserves zero external input slots. There is no pointer,
 pressure, microphone or seek input. The read-only `inputState` getter
-returns a snapshot of the cursor, curve, rank interval, address width
-and packed pitch selection. The worker receives a copy of the ordinates
-and a block address. Prefetch leaves the audible selection unchanged.
+reports the cursor, current and next prime, selected height, full prefix
+count, fractional bits, zero-based presentation ranks and input count.
+The worker receives a copy of the ordinates and a block address. Prefetch leaves the audible selection unchanged.
 The [Rust evaluator](../../affine/README.md) also supports optional input
 slots for independent uses outside this player.
 
@@ -69,7 +66,6 @@ The analytic zeros of the Riemann zeta function supply frequencies. The
 closed points above index musical events. The detector computes a signed
 Bézier-weighted cosine sum at $\log n$ and accepts values above $2/3$
 after normalization. Reference primes enter only the independent checks.
-The sieve chords and elliptic-curve comparison marks do not select the next event.
 
 Only the frequency chunks ship with the site. The remaining three files serve as offline verification fixtures.
 
@@ -80,7 +76,7 @@ Only the frequency chunks ship with the site. The remaining three files serve as
 | `cuts.bin` | Stable index per cell into [70 decreasing aperture heights](chamber/score/apertures.js) |
 | `apertures.bin` | Two bytes per anchor, the narrowest successful tier and the first crossing distance measured there. A zero distance marks no crossing |
 
-The prototype uses the first 2,001,052 ordinates from [Andrew Odlyzko's
+The bank uses the first 2,001,052 ordinates from [Andrew Odlyzko's
 zeros6 table](https://www-users.cse.umn.edu/~odlyzko/zeta_tables/zeros6.gz).
 The rest were numerically reconstructed by sampling a Riemann–Siegel sum,
 interpolating roots, reconciling the overlap and checking selected counts
@@ -113,52 +109,51 @@ payload. Large sums use local frequency bins with a direct evaluation
 near the threshold. Agreement is empirical. Neither global minimality
 nor primality follows from matching a finite comparison.
 
-### Computation and rendering
+### One spectral frame for both outputs
 
-The [worker](chamber/score/spectral.worker.js) yields between blocks.
-When unavailable, the same generator runs on the main thread. The
-cursor interpolates in log time. Each displayed phase is $\gamma\log x$
-modulo $2\pi$, with ordinate as height and Bézier weight setting radius.
-The precision marks count fractional bits. Integer markers use the
-replayed scores. The continuous surface uses a sample of the same window.
+The [worker](chamber/score/spectral.worker.js) replays the entire selected
+prefix. When a worker is unavailable, [the same generator](chamber/score/closed-points.js)
+runs in short slices on the main thread. Only after replay does the player
+reduce the prefix to at most 109 distinct ranks. It omits any rounded
+upper endpoint with zero weight. For a larger prefix of size $N$, the
+interior ranks are $\lfloor i^{\log(N-1)/\log 108}\rfloor$, with ranks
+zero and $N-1$ included explicitly. This keeps low ordinates while covering
+the aperture. Only the small sample, block metadata, decisions and scores
+travel back to the main thread.
 
-The stage uses the [same Rust knots](../../affine/src/spectral.rs)
-for the visible wave, sampled pitch energy and live ranks. At each
-musical endpoint the scheduler uses the same knot selection, then
-crossfades the voices while the surface moves between endpoints.
-Windows of at most 640 ordinates are enumerated exactly once. Larger
-ones use distinct pitch-stratified samples. In the interval from 58
-to the final checkpoint at 61.41227936669114, ranks 13 and 14 are
-the only inputs and the real component at 17 is approximately +0.216019.
+At a crossing $p$, [the player](chamber/primitive.js) builds a single
+immutable frame. For each sampled ordinate $\gamma$, it uses the detector's
+Bézier weight $w=B(\gamma/H)$ and phase $\phi=\gamma\log p+\pi$.
+The half turn accounts for the negative cosine in the detector.
 
-The first gap takes one tick. Later gaps $g$ take $1+g/2$ ticks. Each
-tick is $86{,}400/480{,}004$ seconds. Successive timing offsets cancel
-and the last returns to zero. The scheduler prepares the following
-block while the current one plays. Playback reaches 827,969 from 2 in
-66,021 transitions and stops. Pauses and audio underruns extend wall time.
+- The rim shows prime crossings in a moving interval of 160 integer cells.
+  Positions are fixed modulo 160. Red marks the active point.
+- An arc spans $2\pi w$ and ends at the phase measured clockwise from the
+  top. During a gap, the tip takes the shorter arc to its next phase.
+  Reduced motion keeps it still between crossings.
+- Each arc has a corresponding cosine partial. Its frequency is
+  $f=17\gamma$ Hz for small windows. Above 4,400 Hz the mapping compresses
+  the logarithmic range, keeping the first frequency fixed and mapping the
+  aperture height to 4,400 Hz. Radius uses the same frequency scale.
+- The initial phase is $\phi$ and the relative amplitude is
+  $17w(1+\cos\phi)/(\gamma f)$. The player applies a common attack and
+  release, then normalizes each event to a peak of 0.32. There are no
+  extra voices, return paths or changes to stored browser memory.
 
-## Feedback and memory
+### Timing and memory
 
-Three.js constructs the Bézier surface, vectors, camera and lathe.
-[Projection](chamber/geometry/projection.js) emits canvas strokes and SVG.
-The [pressure field](chamber/geometry/pressure.js) drives the surface and three hoops,
-which in turn change the spatial paths. This is a discrete acoustic model.
-[Time shift](chamber/score/time-shift.js) colors the ring by signed logarithmic distance in units of the active period. Past voices move toward red and lower pitches.
-Future voices move toward blue and higher pitches.
+The [transport](chamber/score/transport.js) uses the Web Audio clock.
+The first gap takes one tick and later gaps $g$ take $1+g/2$ ticks.
+Each tick is $86{,}400/480{,}004$ seconds. The 66,021 gaps from 2 to
+827,969 therefore occupy 24 hours of score time. Playback stops on the
+last crossing. The next explicit play starts at 2.
 
-The [audio worklet](chamber/audio/four-returns.worklet.js) scatters energy
-across four delay lines and regulates each return. Its silent copies compare
-candidate changes under the same excitation. [Motifs](chamber/memory/motifs.js)
-learn from completed events. [Horizon](chamber/memory/horizon.js) compares
-rehearsal forecasts with observed performance. The [archive](chamber/memory/archive.js)
-uses version 10 records under the existing storage key `prime-cursor.chamber.v9`.
-Records from versions 1–9 remain readable. The archive includes unfinished
-echoes, recent motifs, the cooldown, a pending merge and the current and
-target rest shapes. It resumes learned memory at a completed gap boundary.
-Playback and silent rehearsal share the [tick and phase transition](chamber/score/timing.js),
-including the final phase release. Live audio buffers and scheduler
-reservations are recreated locally.
-Learned memory stays in the browser profile for the current origin.
+The player prepares one successor block while its predecessor plays.
+It checks the complete overlap before accepting a successor and changes
+the displayed aperture when that block becomes audible. Only a short
+queue of event buffers is scheduled. Pausing preserves the current
+offset, fading the output before the audio device goes idle. Hiding the
+page pauses it. If a block is late, the player waits at the boundary.
 
 ## Reproduce the checks
 

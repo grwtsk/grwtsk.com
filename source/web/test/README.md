@@ -20,11 +20,10 @@ rather than raw escape spellings.
 | --- | --- |
 | Homepage | Both generator modes produce the same shell with one Zero Locus host, module entry and fallback logo |
 | [Dependency space](dependency-space.test.mjs) | Verify zero loci and principal opens, dependency closure, readiness and cycles |
-| [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and live controls during a resize |
-| [Recovery](recovery.test.mjs) | Check pending echoes, archive migration and shared timing over twelve gaps |
-| [Chamber](chamber.test.mjs) | Run a 12-second four-return feedback test with moving delay paths, then check decay |
+| [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and optional kernel inputs during a resize |
+| [Primitive player](primitive.test.mjs) | Check distinct ranks at every aperture, endpoint phases, the longest gap and direct additive synthesis with bounded peaks |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
-| [Day scheduler](day-transport.test.mjs) | Drive the real transport with simulated time and fixture worker replies through every block, the last crossing and restart |
+| [Day scheduler](day-transport.test.mjs) | Drive the real transport with simulated time and fixture worker replies through every block, the last crossing, restart and pause offsets. Exercise fallback and invalid replies |
 | [Sweep](sweep.test.mjs) | Compare the fast sums with direct evaluation near the threshold and at large ordinates |
 | [Ordinate memory](ordinate-memory.test.mjs) | Check encoding, precision and corrupt data |
 | [Spectrum](spectrum.test.mjs) | Check both aperture policies, manual knot multiplicity and sign, direct and cached crossings, word and control round trips, loading readiness and the day schedule |
@@ -59,7 +58,7 @@ distribution through the production server. Inspect the screenshots for
 viewport fit and geometry. The centered logo must remain the only
 control even during playback. Check the page, canvas and scriptless
 fallback in both display modes. The
-[chamber guide](../src/README.md) describes the application behind the page.
+[player guide](../src/README.md) describes the application behind the page.
 
 CI installs the explicitly pinned playwright-core test tool in an isolated
 temporary directory and provisions its Chromium version. It is not a
@@ -83,7 +82,7 @@ evidence that the public host has deployed the build.
 
 The HTML5/HTTP suite requires exactly one analytics bootstrap, the approved
 asynchronous GTM container loader and the inert JSON-LD block in each
-generated page. Only the homepage loads the chamber module. The tests hash
+generated page. Only the homepage loads the player module. The tests hash
 the analytics bootstrap and verify the server CSP authorizes its exact text
 and same-origin scripts and workers. The browser checks block external
 requests. Check live collection separately with the configured analytics account.

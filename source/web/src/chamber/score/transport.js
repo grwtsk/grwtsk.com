@@ -1,290 +1,143 @@
 import { ticksForGap } from '../../domain/score-map.js';
+import { dayTicks, finishAt } from './predictor.js';
+import { createFrame } from '../primitive.js';
 
-export function createTransport(chamber) {
-  let startAt = 2;
-  function nextLeg(x, viewStart) {
-    if (x >= chamber.score.finishAt) return null;
-    const a = chamber.score.forPlayback(x);
-    if (!a || a.predicted > chamber.score.finishAt) return null;
-    const y = a.predicted;
-    const dest = chamber.windowProfile.clamp(
-      y - chamber.windowProfile.span / 2,
-      2,
-      chamber.score.limit - chamber.windowProfile.span,
-    );
-    const gap = y - x,
-      ticks = ticksForGap(gap);
+export const durationForGap = (gap) => (86400 * ticksForGap(gap)) / dayTicks;
+
+// The audio clock owns the score. Preparing a successor never moves the
+// displayed aperture. A late worker stalls at the crossing, never skips it.
+export function createTransport({ score, audio, render, onError, makeFrame = createFrame }) {
+  let current, timer, animation;
+  let running = false, live = false, disposed = false, generation = 0;
+  const queue = [];
+
+  function leg(p) {
+    const block = score.at(p);
+    if (!block) return null;
+    const next = p === finishAt ? p : block.points.find((q) => q > p);
+    if (!block.points.includes(p) || !next || next > finishAt)
+      throw new Error('Missing spectral crossing at ' + p);
     return {
-      x,
-      y,
-      a,
-      from: viewStart,
-      dest,
-      A: chamber.partials.levelsAt(x, a),
-      B: chamber.partials.levelsAt(y, a),
-      gap,
-      ticks,
+      block,
+      frame: makeFrame(block, p, next),
+      duration: next === p ? 0 : durationForGap(next - p),
+      progress: 0,
     };
   }
-  const morphAt = (t) => chamber.windowProfile.clamp(t, 0, 1);
-  function amplitude(t, L) {
-    const s = t * L.duration;
-    if (s <= 0 || s >= L.gate) return 0;
-    if (s < L.attack) return s / L.attack;
-    const p = (s - L.attack) / (L.gate - L.attack);
-    return (
-      (0.28 + 0.72 * Math.exp(-5 * p)) *
-      (1 - chamber.time.ease(chamber.windowProfile.clamp((p - 0.72) / 0.28, 0, 1)))
-    );
-  }
-  function schedule(L, when, offset = 0) {
-    L.feel ??= chamber.interplay.phrase();
-    if (!L.prepared) {
-      chamber.echoes.prepare(L);
-      chamber.duets.schedule(L);
-    }
-    chamber.anticipation.predict(L);
-    if (!L.adjusted && L.forecast) {
-      L.adjusted = true;
-      chamber.horizon.schedule(L);
-    }
-    const timing = chamber.score.dayTiming(L);
-    L.feel = timing.feel;
-    L.duration = timing.duration;
-    L.gate = L.duration * (1 - L.feel.gate / L.ticks);
-    L.attack = Math.min(0.036, L.gate * 0.25);
-    L.begin = when - offset * L.duration;
-    L.end = L.begin + L.duration;
-    chamber.counterpoint.scoreParts(L);
-    chamber.echoes.arrange(L);
-    chamber.duets.arrange(L);
-    const joint = L.sequence?.v;
-    if (joint) {
-      for (const e of L.answers) e.index = chamber.windowProfile.clamp(e.index + joint.reply, 0, 20);
-      for (const h of L.hits) h.amp = chamber.windowProfile.clamp(h.amp * joint.gain, 0.1, 1.15);
-    }
-    if (!chamber.synth.audio) return;
-    chamber.counterpoint.mixParts();
-    chamber.spatial.routes(L, when);
-    chamber.temporal.timeVoices(L, when);
-    for (const e of L.hits) chamber.counterpoint.partEvent(L, e, true, when);
-    for (const e of L.answers) chamber.counterpoint.partEvent(L, e, false, when);
-    // Use the same progression for the harmony and the mesh.
-    for (let k = 0; k <= 16; k++) {
-      const t = chamber.time.blend(offset, 1, k / 16),
-        f = morphAt(t);
-      const at = when + ((L.end - when) * k) / 16;
-      chamber.interplay.shiftHarmony(L, t, at, k === 0);
-      chamber.synth.voices.forEach((g, i) => {
-        const gain = 0.44 * Math.sqrt(chamber.time.blend(L.A.chord[i] ** 2, L.B.chord[i] ** 2, f));
-        if (!k) g.setValueAtTime(gain, at);
-        else g.linearRampToValueAtTime(gain, at);
-      });
-    }
-    const end = L.begin + L.gate;
-    if (end <= when + 0.006) return;
-    const hz = 110 * 2 ** (chamber.synth.notes[L.A.lead] / 12);
-    const env = chamber.synth.audio.createGain();
-    env.connect(chamber.interplay.returns[3]);
-    env.connect(chamber.beats.lead);
-    env.gain.setValueAtTime(0, when);
-    const attack = Math.min(end - 0.001, Math.max(when + 0.005, L.begin + L.attack));
-    for (let k = 0; k <= 32; k++) {
-      const time = chamber.time.blend(attack, end, k / 32);
-      env.gain.linearRampToValueAtTime(
-        amplitude((time - L.begin) / L.duration, L) *
-          (joint?.gain ?? 1) *
-          (L.duet ? L.duet.pair.phrase[L.duet.step % 4].accent : 1),
-        time,
-      );
-    }
-    const item = {
-      env,
-      nodes: [],
-      kind: 'lead',
-      L,
-    };
-    chamber.time.strikes.push(item);
-    for (const [ratio, volume] of [
-      [1, 0.96],
-      [2, 0.18],
-      [3, 0.06],
-    ]) {
-      const o = chamber.synth.audio.createOscillator(),
-        g = chamber.synth.audio.createGain();
-      chamber.interplay.tuneNode(o, 3);
-      chamber.temporal.temporalRamp(
-        o.frequency,
-        when,
-        end,
-        L,
-        (t) => -t,
-        () => hz * ratio,
-      );
-      g.gain.value = volume;
-      o.connect(g).connect(env);
-      o.start(when);
-      o.stop(end + 0.004);
-      item.nodes.push(o);
-    }
-    item.nodes[0].onended = () => {
-      env.disconnect();
-      chamber.time.strikes = chamber.time.strikes.filter((s) => s !== item);
-    };
-  }
-  function hush() {
-    if (!chamber.synth.audio) return;
-    const t = chamber.synth.audio.currentTime;
-    chamber.interplay.clearTime(t);
-    for (const g of chamber.synth.voices) {
-      g.cancelScheduledValues(t);
-      g.setTargetAtTime(0, t, 0.012);
-    }
-    for (const { env, nodes } of chamber.time.strikes) {
-      env.gain.cancelScheduledValues(t);
-      env.gain.setTargetAtTime(0, t, 0.012);
-      for (const o of nodes) o.stop(t + 0.06);
-    }
-    chamber.time.strikes = [];
-  }
-  function position(t) {
-    const { x, y, a, from, dest, A, B } = chamber.time.leg;
-    const f = morphAt(t);
-    // The window is held over the entire measured interval. Linear log-time
-    // gives each ordinate the exact phase increment γ log(y/x) per leg.
-    chamber.crests.cursor = f === 1 ? y : x * Math.exp(f * Math.log(y / x));
-    chamber.windowProfile.start = chamber.time.blend(from, dest, f);
-    chamber.score.show(a);
-    // A continuous reference angle for the camera. Each root separately
-    // advances by its own ordinate times this change in log time.
-    chamber.time.motion.turn = Math.log(chamber.crests.cursor / 2);
-    chamber.time.motion.pulse = amplitude(t, chamber.time.leg) * chamber.interplay.layers[3].gain;
-    chamber.time.motion.hit = chamber.counterpoint.partState(
-      chamber.time.leg.hits,
-      t * chamber.time.leg.duration,
-      true,
-    );
-    chamber.time.motion.answer = chamber.counterpoint.partState(
-      chamber.time.leg.answers,
-      t * chamber.time.leg.duration,
-      false,
-    );
-    chamber.time.motion.bands = A.chord.map((v, i) =>
-      Math.sqrt(chamber.time.blend(v * v, B.chord[i] ** 2, f)),
-    );
-    chamber.time.motion.lead = A.lead;
-    chamber.time.motion.tilt = 0;
-    chamber.time.motion.lift = 0;
-  }
-  // Schedule ahead so audio timing does not depend on the display frame rate.
-  function fillQueue() {
-    if (!chamber.time.running) return;
-    let last = chamber.time.queue.at(-1);
-    while (last && last.end < chamber.time.clock() + 0.36 && chamber.time.queue.length < 8) {
-      const next = nextLeg(last.y, last.dest);
-      if (!next) break;
-      // Absolute audio-clock boundaries prevent frame jitter accumulating
-      // across the day. A genuine buffer underrun must not skip events.
-      const now = chamber.time.clock();
-      if (now > last.end) console.warn('Zero Locus audio underrun', now - last.end);
-      schedule(next, now > last.end ? now + 0.004 : last.end);
-      chamber.time.queue.push(next);
-      last = next;
-    }
-  }
-  function advance() {
-    if (!chamber.time.running) return;
-    if (!chamber.time.leg) {
-      chamber.view.draw();
-      chamber.time.frame = requestAnimationFrame(advance);
-      return;
-    }
-    const now = chamber.time.clock();
-    while (chamber.time.queue.length > 1 && chamber.time.queue[1].begin <= now)
-      chamber.echoes.complete(chamber.time.queue.shift());
-    chamber.time.leg = chamber.time.queue[0];
-    if (now >= chamber.time.leg.end && chamber.time.leg.y === chamber.score.finishAt) {
-      chamber.time.leg.elapsed = 1;
-      position(1);
-      chamber.echoes.complete(chamber.time.leg);
-      pause(true);
-      chamber.crests.cursor = chamber.score.finishAt;
-      chamber.view.refresh();
-      return;
-    }
 
-    // Hold the paused phase while the audio context buffers the resumed leg.
-    const leg = chamber.time.leg;
-    const t = chamber.windowProfile.clamp((now - leg.begin) / leg.duration, leg.elapsed ?? 0, 1);
-    leg.elapsed = t;
-    position(t);
-    chamber.partials.present();
-    chamber.view.draw();
-    chamber.time.frame = requestAnimationFrame(advance);
+  function schedule(event, boundary) {
+    const offset = event.progress * event.duration;
+    const when = audio.schedule(event.frame, event.duration, boundary, offset);
+    event.begin = when - offset;
+    event.end = event.begin + event.duration;
+    queue.push(event);
   }
-  function pause(clear = false) {
-    chamber.foresight.reset();
-    chamber.time.running = false;
-    cancelAnimationFrame(chamber.time.frame);
-    clearInterval(chamber.time.timer);
-    chamber.echoes.rewind(clear);
-    chamber.time.queue = [];
-    chamber.spatial.resetRoutes();
-    hush();
-    if (clear) {
-      chamber.time.leg = null;
-      Object.assign(chamber.time.motion, {
-        hit: null,
-        answer: null,
-        bands: null,
-        turn: Math.log(chamber.crests.cursor / 2),
-        tilt: 0,
-        pulse: 0,
-        lift: 0,
-      });
+
+  function fill() {
+    if (!live || !current) return;
+    if (!queue.length) {
+      score.enter(current.block);
+      schedule(current);
     }
-    if (chamber.synth.playing) chamber.synth.sound(false);
-    chamber.view.paint();
+    while (queue.length < 8) {
+      const last = queue.at(-1);
+      if (last.end > audio.clock() + 0.65 || last.frame.next === finishAt) break;
+      const next = leg(last.frame.next);
+      if (!next) break;
+      schedule(next, last.end);
+    }
   }
-  function ready() {
-    const clock = chamber.time;
-    if (!clock.running) return;
-    if (clock.queue.length) {
-      fillQueue();
-      return;
+
+  function position() {
+    if (!queue.length) return;
+    const now = audio.clock();
+    while (queue.length > 1 && queue[1].begin <= now) {
+      queue.shift();
+      current = queue[0];
+      score.enter(current.block);
     }
-    if (!clock.leg) {
-      clock.leg = nextLeg(startAt, chamber.windowProfile.start);
-      if (!clock.leg) return;
+    // During resume preroll the last drawn position is a lower bound.
+    const t = (now - current.begin) / current.duration;
+    current.progress = Math.min(1, Math.max(current.progress, t));
+    if (now >= current.end && current.frame.next === finishAt) {
+      current = leg(finishAt);
+      stop();
     }
-    schedule(clock.leg, clock.clock() + 0.05, clock.leg.elapsed || 0);
-    clock.queue = [clock.leg];
-    fillQueue();
   }
-  function toggle() {
-    if (chamber.time.running) {
-      pause();
-      return;
-    }
-    if (!chamber.time.leg) {
-      startAt = chamber.resolutionStudy.cursorCell();
-      if (startAt >= chamber.score.finishAt) {
-        startAt = chamber.crests.cursor = chamber.windowProfile.start = 2;
-        chamber.time.motion.turn = 0;
-        chamber.view.refresh();
+
+  function stop() {
+    generation++;
+    running = live = false;
+    clearInterval(timer);
+    cancelAnimationFrame(animation);
+    queue.length = 0;
+    audio.hush();
+  }
+
+  function refresh() {
+    if (!disposed) render(current, running);
+  }
+
+  function guard(run) {
+    return () => {
+      if (disposed) return;
+      try {
+        run();
+      } catch (error) {
+        stop();
+        onError(error);
       }
-    }
-    chamber.time.running = true;
-    chamber.synth.sound(true);
-    if (chamber.synth.audio)
-      for (const g of chamber.synth.voices) {
-        g.cancelScheduledValues(chamber.synth.audio.currentTime);
-        g.setValueAtTime(0, chamber.synth.audio.currentTime);
-      }
-    ready();
-    if (!chamber.time.running) return;
-    chamber.time.timer = setInterval(fillQueue, 45);
-    chamber.time.frame = requestAnimationFrame(advance);
+    };
   }
-  return { amplitude, morphAt, pause, toggle, ready };
+
+  const animate = guard(() => {
+    position();
+    refresh();
+    if (live) animation = requestAnimationFrame(animate);
+  });
+
+  const ready = guard(() => {
+    if (!current) current = leg(2);
+    fill();
+    refresh();
+  });
+
+  const pause = guard(() => {
+    if (!running) return;
+    position();
+    if (running) stop();
+    refresh();
+  });
+
+  async function toggle() {
+    if (disposed) return;
+    if (running) return pause();
+    const token = ++generation;
+    running = true;
+    if (current?.frame.p === finishAt) current = null;
+    try {
+      const opening = audio.open();
+      ready();
+      await opening;
+      if (disposed || token !== generation) return;
+      live = true;
+      fill();
+      timer = setInterval(guard(fill), 45);
+      animate();
+    } catch (error) {
+      if (token !== generation) return;
+      stop();
+      onError(error);
+    }
+  }
+
+  function dispose() {
+    disposed = true;
+    stop();
+    score.dispose();
+    audio.close();
+    current = null;
+  }
+
+  return { ready, toggle, pause, refresh, dispose };
 }

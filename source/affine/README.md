@@ -1,7 +1,7 @@
 # Affine state in the browser
 
 The [stage](../web/src/components/locus-stage.js) owns a Rust WebAssembly
-instance for decoding and weighted selection. The JavaScript prediction
+instance for decoding. The JavaScript prediction
 worker receives a copy of the ordinates. The player registers zero user
 inputs. The kernel supports additional slots for independent callers.
 
@@ -47,7 +47,7 @@ There are exactly $2^U\prod_i(n_i+1)$ combinations in this model.
 Successive divisions by the radices recover the unique tuple. Fewer
 fixed-length bits cannot distinguish all those tuples. The implementation
 computes the bit length of the largest index without rounding a logarithm.
-For six million ordinates and the shipped pitch boundaries, the spectral
+For six million ordinates and the test pitch boundaries, the spectral
 digits take 247 bits or 31 bytes when no user slots are reserved.
 
 This bound assumes the decoder has the same bank, pitch boundaries,
@@ -74,8 +74,9 @@ both handle pairs and the cursor. The interval is strict. A flat profile
 produces silence. Each eligible occurrence contributes once when there
 are at most 640. Larger windows use 640 distinct ranks with at least one
 per nonempty pitch bin. A knot carries its global rank, ordinate, weight
-and pitch. The pitch power, source ranks and visible wave all consume
-that sample. Sampling gives a bounded rendering cost.
+and pitch. This API remains available for independent kernel tests.
+The [player](../web/src/chamber/primitive.js) takes up to 109 ranks
+directly from the replayed prefix for both its arcs and tones.
 
 The [live predictor](../web/src/chamber/score/predictor.js) selects a
 window and fractional precision. The Rust sampler applies the strict

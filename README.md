@@ -2,8 +2,9 @@
 
 **Zero Locus** is a single-page musical instrument. Each prime marks a
 closed point of $\operatorname{Spec}(\mathbb Z)$. The gap to the next point
-sets the rhythm. A Three.js chamber turns the resulting sound into moving
-lines and lattices, with red for the past and blue for the future.
+sets the rhythm. Dots on the rim show the primes and red marks the one
+sounding now. Each blue arc and its tone share a zeta ordinate, a Bézier
+weight and an initial phase.
 
 The [component guide](source/web/src/README.md) covers the geometry, Web Audio,
 spectral data and dependency space derived from [grwtsk/math](https://github.com/grwtsk/math).
@@ -20,13 +21,13 @@ The offline writing tools and communications service have separate workflows.
 | Add a public-record link to a response | [Attach a public record](source/data/README.md#4-attach-a-public-record) |
 | Preview the site | [Preview and verify](source/web/README.md#preview-locally) |
 | Publish or check what is live | [Deployment and recovery](source/web/README.md#publish-and-verify) |
-| Change the chamber | [Components and spectral data](source/web/src/README.md) |
+| Change the player | [Components and spectral data](source/web/src/README.md) |
 | Change the HTML shell | [Templates](source/generator/templates/README.md) and [base styles](source/generator/assets/README.md) |
 | Understand how it works | [Architecture](source/README.md) |
 
 ## The four rules to remember
 
-1. Edit the chamber in `source/web/src/`. Record offline correspondence in `source/data/`.
+1. Edit the player in `source/web/src/`. Record offline correspondence in `source/data/`.
 2. Writing, publication, sending and receiving a response are distinct events.
    Record only events that actually occurred, with their actual timestamps.
 3. Keep the original letter and its slug stable. Append sends and add response
@@ -55,7 +56,7 @@ score. Space performs the same action. The six million zeta ordinates
 supply the score, and the display sets the color scheme. See the
 [playback guide](source/web/README.md#controls).
 
-The chamber runs in the browser. With JavaScript disabled, the page and
+The player runs in the browser. With JavaScript disabled, the page and
 footer logo follow the display's color scheme. The daily traffic report is available
 separately at [traffic.json](https://grwtsk.com/traffic.json).
 
@@ -71,7 +72,7 @@ npm --prefix source/web run dev
 ```
 
 Open the local address printed by Vite. Press Ctrl+C to stop. Vite watches
-the chamber source. Restart the dev command after editing Rust code,
+the player source. Restart the dev command after editing Rust code,
 embedded templates or generator styles.
 
 ```sh

@@ -13,11 +13,11 @@ export const spectrumDependencies = dependencySpace(
     ...parts.map((name) => [name, []]),
     ['affine', []],
     ['freq', [...parts, 'affine']],
-    ['closedPoints', ['freq']],
-    ['zeroLocus', ['closedPoints']],
-    ['orbits', ['closedPoints']],
-    ['bezier', ['freq', 'closedPoints']],
-    ['chamber', ['bezier', 'zeroLocus', 'orbits']],
+    ['bezier', ['freq']],
+    ['closedPoints', ['bezier']],
+    ['visual', ['closedPoints']],
+    ['audio', ['closedPoints']],
+    ['player', ['visual', 'audio']],
   ]),
 );
 
@@ -77,7 +77,7 @@ export async function loadSpectrum({ signal, onProgress, module } = {}) {
     const z = affine.finish();
     if (z.length !== zeroCount || z.at(-1) !== 3_112_287.1270923615)
       throw new Error('Unexpected spectral endpoint');
-    onProgress?.(1, spectrumDependencies.ready(spectrumDependencies.expand(['chamber'])));
+    onProgress?.(1, spectrumDependencies.ready(spectrumDependencies.expand(['player'])));
     return {
       affine,
       get ordinates() {

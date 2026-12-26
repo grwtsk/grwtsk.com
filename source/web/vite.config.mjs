@@ -28,6 +28,6 @@ export default defineConfig({
   appType: 'mpa',
   server: { host: '127.0.0.1', fs: { strict: true, allow: [root, src] } },
   preview: { host: '127.0.0.1' },
-  // Even small worklets must be external files under the same-origin CSP.
+  // Keep assets external under the same-origin Content Security Policy.
   build: { outDir, copyPublicDir: false, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: join(root, 'index.html') } }
 });

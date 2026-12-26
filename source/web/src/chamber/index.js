@@ -1,103 +1,114 @@
-import { createWindowProfile } from './score/bezier.js';
-import { createCrests } from './score/crests.js';
-import { createResolutionStudy } from './score/resolution.js';
 import { createScore } from './score/closed-points.js';
-import { createOutcomes } from './memory/outcomes.js';
-import { createRehearsal } from './memory/rehearsal.js';
-import { createJourneys } from './memory/journeys.js';
-import { createDuets } from './memory/duets.js';
-import { createEvolution } from './memory/evolution.js';
-import { createCouncil } from './memory/council.js';
-import { createForesight } from './memory/foresight.js';
-import { createArchive } from './memory/archive.js';
-import { createBeats } from './audio/interference.js';
-import { createRecurring } from './memory/recurring.js';
-import { createAnticipation } from './memory/anticipation.js';
-import { createHorizon } from './memory/horizon.js';
-import { createAdaptation } from './memory/adaptation.js';
-import { createSkin } from './geometry/elastic-surface.js';
-import { createFrameBody } from './geometry/elastic-rings.js';
-import { createExchange } from './geometry/exchange.js';
-import { createAcoustics } from './audio/chamber.js';
-import { createSpatial } from './audio/spatial.js';
-import { createSynth } from './audio/voices.js';
-import { createInterplay } from './audio/interplay.js';
-import { createCounterpoint } from './audio/zero-locus.js';
-import { createEchoes } from './memory/motifs.js';
-import { createTime } from './score/clock.js';
-import { createPartials } from './score/partials.js';
 import { createTransport } from './score/transport.js';
-import { createPressure } from './geometry/pressure.js';
-import { createCutaway } from './geometry/cutaway.js';
-import { createTemporal } from './score/time-shift.js';
-import { createReturns } from './geometry/returns.js';
-import { createInk } from './geometry/projection.js';
-import { createView } from './geometry/draw.js';
-import { createControls } from './controls.js';
+import { draw, sampleRate, synth } from './primitive.js';
 
-// A session owns the cyclic paths between the clock, geometry and audio.
-// Factories keep their own histories. No frame or listener outlives the host.
-export function createChamber({ field, banks, onFrame, onError }) {
-  const controller = new AbortController();
-  const chamber = {
-    field,
-    ...banks,
-    // Read the current view after any WebAssembly memory growth.
-    get ordinates() {
-      return banks.affine.ordinates();
-    },
-    onFrame,
-    onError,
-    lifetime: controller.signal,
-  };
-  chamber.windowProfile = createWindowProfile(chamber);
-  chamber.crests = createCrests(chamber);
-  chamber.resolutionStudy = createResolutionStudy(chamber);
-  chamber.score = createScore(chamber);
-  chamber.outcomes = createOutcomes(chamber);
-  chamber.rehearsal = createRehearsal(chamber);
-  chamber.journeys = createJourneys(chamber);
-  chamber.duets = createDuets(chamber);
-  chamber.evolution = createEvolution(chamber);
-  chamber.council = createCouncil(chamber);
-  chamber.foresight = createForesight(chamber);
-  chamber.archive = createArchive(chamber);
-  chamber.beats = createBeats(chamber);
-  chamber.recurring = createRecurring(chamber);
-  chamber.anticipation = createAnticipation(chamber);
-  chamber.horizon = createHorizon(chamber);
-  chamber.adaptation = createAdaptation(chamber);
-  chamber.skin = createSkin(chamber);
-  chamber.frameBody = createFrameBody(chamber);
-  chamber.exchange = createExchange(chamber);
-  chamber.acoustics = createAcoustics(chamber);
-  chamber.spatial = createSpatial(chamber);
-  chamber.synth = createSynth(chamber);
-  chamber.interplay = createInterplay(chamber);
-  chamber.counterpoint = createCounterpoint(chamber);
-  chamber.echoes = createEchoes(chamber);
-  chamber.time = createTime(chamber);
-  chamber.partials = createPartials(chamber);
-  chamber.transport = createTransport(chamber);
-  chamber.pressure = createPressure(chamber);
-  chamber.cutaway = createCutaway(chamber);
-  chamber.temporal = createTemporal(chamber);
-  chamber.returns = createReturns(chamber);
-  chamber.ink = createInk(chamber);
-  chamber.view = createView(chamber);
-  chamber.controls = createControls(chamber);
+function createAudio() {
+  let context, suspension;
+  const sources = new Set();
+  function open() {
+    clearTimeout(suspension);
+    context ??= new AudioContext();
+    return context.resume();
+  }
+
+  function schedule(frame, duration, boundary, offset) {
+    const pcm = synth(frame, duration);
+    const buffer = context.createBuffer(1, pcm.length, sampleRate);
+    buffer.copyToChannel(pcm, 0);
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    source.buffer = buffer;
+    source.connect(gain).connect(context.destination);
+    const now = context.currentTime;
+    const when = boundary == null ? now + 0.05 : boundary < now ? now + 0.004 : boundary;
+    if (offset) {
+      gain.gain.setValueAtTime(0, when);
+      gain.gain.linearRampToValueAtTime(1, when + 0.015);
+    }
+    const item = { source, gain };
+    sources.add(item);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      sources.delete(item);
+    };
+    source.start(when, offset, duration - offset);
+    return when;
+  }
+
+  function hush() {
+    if (!context || context.state === 'closed') return;
+    clearTimeout(suspension);
+    const now = context.currentTime;
+    for (const { source, gain } of sources) {
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setTargetAtTime(0, now, 0.004);
+      source.stop(now + 0.025);
+    }
+    sources.clear();
+    // Let the short release finish before idling the audio device.
+    suspension = setTimeout(() => {
+      if (context.state === 'running') context.suspend().catch(() => {});
+    }, 35);
+  }
+  function close() {
+    clearTimeout(suspension);
+    if (context && context.state !== 'closed') context.close();
+  }
+  return { open, clock: () => context.currentTime, schedule, hush, close };
+}
+
+export function createPlayer({ field, banks, onFrame, onError }) {
+  const life = new AbortController();
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const inputCount = banks.affine.snapshot().userCount;
+  let displayed, playing, lastDark;
+  function render(event, running) {
+    const changed = displayed !== event || running !== playing || lastDark !== dark.matches;
+    displayed = event;
+    playing = running;
+    lastDark = dark.matches;
+    if (event) draw(field, event.frame, reduced.matches ? 0 : event.progress, dark.matches);
+    if (changed) onFrame({ dark: dark.matches, running, pending: !event });
+  }
+
+  const score = createScore({ ordinates: banks.ordinates, ready: () => player.ready(), onError });
+  const player = createTransport({ score, audio: createAudio(), render, onError });
+  const observer = new ResizeObserver(player.refresh);
+  observer.observe(field);
+  const options = { signal: life.signal };
+  dark.addEventListener('change', player.refresh, options);
+  reduced.addEventListener('change', player.refresh, options);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) player.pause();
+  }, options);
+  player.ready();
+
   return {
-    toggle: chamber.transport.toggle,
+    toggle: player.toggle,
     snapshot() {
+      if (!displayed) return null;
+      const { block, frame, progress } = displayed;
+      const { p, next, modes } = frame;
       return {
-        ...chamber.affine.snapshot(),
-        cursor: chamber.crests.cursor,
-        shape: { ...chamber.windowProfile.shape },
+        inputCount,
+        running: playing,
+        prime: p,
+        next,
+        cursor: progress === 1 ? next : p * Math.exp(progress * Math.log(next / p)),
+        height: block.high,
+        count: block.count,
+        bits: block.bits,
+        ranks: modes.map((mode) => mode.rank),
+        modes: modes.length,
       };
     },
     dispose() {
-      controller.abort();
-      chamber.controls.destroy();
+      life.abort();
+      observer.disconnect();
+      player.dispose();
+      displayed = null;
     },
   };
 }

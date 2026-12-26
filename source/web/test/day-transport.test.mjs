@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createTime } from '../src/chamber/score/clock.js';
+import { readFileSync } from 'node:fs';
+import { createAffine } from '../src/domain/affine.js';
 import { createScore } from '../src/chamber/score/closed-points.js';
-import { playbackRange, limit, span } from '../src/chamber/score/predictor.js';
+import { playbackRange, limit, finishAt } from '../src/chamber/score/predictor.js';
 import { createTransport } from '../src/chamber/score/transport.js';
 
 // Scheduler fixture only. The real predictor is tested separately. Simulate
@@ -17,14 +18,14 @@ function fixture() {
     const scores = sieve.slice(range.first, range.end + 1);
     const points = [];
     for (let i = 0; i < scores.length; i++) if (scores[i]) points.push(range.first + i);
-    return { ...range, scores, points, high: 1e6, bits: 19 };
+    return { ...range, scores, points, count: 1, sample: [{ rank: 0, g: 14 }], high: 1e6, bits: 19 };
   }
   return { sieve, block };
 }
 
 const noop = () => {};
 
-test('one play schedules the entire day without gaps and stops at the final crossing', (t) => {
+test('one play schedules the entire day without gaps and stops at the final crossing', async (t) => {
   const { sieve, block } = fixture();
   let now = 0,
     frame,
@@ -74,73 +75,58 @@ test('one play schedules the entire day without gaps and stops at the final cros
     });
     globalThis[name] = value;
   }
-  t.mock.method(console, 'warn', (...args) => assert.fail(args.join(' ')));
 
-  let completed = 0,
-    ticks = 0,
-    previous = 2,
-    beginning,
-    end;
-  function complete(leg) {
-    assert.equal(leg.x, previous);
-    assert.equal(leg.y, sieve.indexOf(1, previous + 1));
-    assert.ok(leg.a.block.base <= leg.x && leg.x <= leg.a.block.last);
-    assert.ok(leg.duration > 0);
-    if (completed === 0) beginning = leg.begin;
-    else assert.equal(leg.begin, end, 'discontinuity between scheduled events');
-    ticks += leg.gap === 1 ? 1 : 1 + leg.gap / 2;
-    end = leg.end;
-    // Expressive timing carries a bounded offset into the next leg.
-    const expected = beginning + ((ticks + leg.timing.lag) * 86400) / 480004;
-    assert.ok(Math.abs(end - expected) < 1e-6, 'score drift exceeded one microsecond');
-    previous = leg.y;
-    completed++;
-  }
-
-  // Stub rendering and sound generation, retaining the transport, queue,
-  // timing offsets, worker message handling, overlap checks and prefetch.
-  const chamber = {
-    lifetime: new AbortController().signal,
-    ordinates: new Float64Array(0),
-    onError(error) {
-      throw error;
+  let scheduled = 0, ticks = 0, previous = 2, beginning, end;
+  let current, running, offset, finished = false;
+  const audio = {
+    clock: () => now / 1000,
+    open: noop,
+    schedule({ p, next }, duration, boundary, elapsed) {
+      const when = boundary ?? now / 1000 + 0.05;
+      if (boundary === undefined) offset = elapsed;
+      if (!finished) {
+        assert.equal(elapsed, 0);
+        assert.equal(p, previous);
+        assert.equal(next, sieve.indexOf(1, p + 1));
+        assert.ok(duration > 0);
+        if (!scheduled) beginning = when;
+        else assert.equal(when, end, 'discontinuity between scheduled events');
+        assert.ok(when >= now / 1000, 'missed audio deadline');
+        const gap = next - p;
+        ticks += gap === 1 ? 1 : 1 + gap / 2;
+        end = when + duration;
+        assert.ok(Math.abs(end - beginning - (ticks * 86400) / 480004) < 1e-6);
+        previous = next;
+        scheduled++;
+      }
+      return when;
     },
-    crests: { cursor: 2 },
-    windowProfile: {
-      start: 2,
-      span,
-      tau: 2 * Math.PI,
-      shape: {},
-      spectrum: noop,
-      clamp: (x, lo, hi) => Math.max(lo, Math.min(x, hi)),
-    },
-    ink: {},
-    resolutionStudy: { cursorCell: () => Math.floor(chamber.crests.cursor) },
-    view: { draw: noop, paint: noop, refresh: () => chamber.score.syncAuto() },
-    partials: { levelsAt: () => ({ chord: [], lead: 0 }), present: noop },
-    synth: {
-      sound(playing) {
-        this.playing = playing;
-      },
-    },
-    interplay: {
-      layers: [{}, {}, {}, { gain: 1 }],
-      phrase: () => ({ ratio: 1 + 0.2 * Math.sin(now), gate: 0.2 }),
-    },
-    counterpoint: { scoreParts: noop, partState: noop },
-    echoes: { prepare: noop, arrange: noop, rewind: noop, complete },
-    duets: { schedule: noop, arrange: noop },
-    anticipation: { predict: noop },
-    foresight: { reset: noop },
-    spatial: { resetRoutes: noop },
+    hush: noop,
+    close: noop,
   };
-  chamber.time = createTime(chamber);
-  chamber.time.clock = () => now / 1000;
-  chamber.score = createScore(chamber);
-  chamber.transport = createTransport(chamber);
-  chamber.view.refresh();
-  chamber.transport.toggle();
-  while (chamber.time.running) {
+
+  // Stub only the physical outputs and worker's measurements. The real
+  // transport still prefetches, checks overlaps, promotes blocks and stops.
+  const onError = (error) => { throw error; };
+  const score = createScore({
+    ordinates: new Float64Array(),
+    ready: () => player.ready(),
+    onError,
+  });
+  const player = createTransport({
+    score, audio, onError,
+    makeFrame(block, p, next) {
+      assert.ok(block.base <= p && p <= block.last);
+      return { p, next };
+    },
+    render(event, playing) {
+      current = event;
+      running = playing;
+    },
+  });
+  player.ready();
+  await player.toggle();
+  while (running) {
     now = Math.min(timer.at, frame.at, reply?.at ?? Infinity);
     assert.ok(now < 86_401_000, 'the day failed to finish');
     if (reply?.at === now) deliver();
@@ -152,40 +138,104 @@ test('one play schedules the entire day without gaps and stops at the final cros
   }
   assert.equal(requests.length, 3235);
   requests.forEach((x, i) => assert.equal(x, 2 + i * 256));
-  assert.equal(completed, 66021);
+  assert.equal(scheduled, 66021);
   assert.equal(ticks, 480004);
   assert.ok(Math.abs(end - beginning - 86400) < 1e-6);
   assert.equal(previous, 827969);
-  assert.equal(chamber.crests.cursor, previous);
-  assert.equal(chamber.time.leg, null);
-  assert.equal(chamber.time.queue.length, 0);
-  assert.equal(chamber.synth.playing, false);
-  assert.equal(chamber.score.pending, false);
+  assert.equal(current.frame.p, finishAt);
+  assert.equal(current.frame.next, finishAt);
   assert.equal(timer, undefined);
   assert.equal(frame, undefined);
   assert.equal(reply, undefined);
 
-  // A second explicit play starts over. The endpoint does not auto-loop.
-  chamber.transport.toggle();
-  assert.equal(chamber.crests.cursor, 2);
+  // A second explicit play starts over. A pause during a leg preserves
+  // both the visual phase and the exact offset passed to the audio source.
+  finished = true;
+  await player.toggle();
   assert.equal(requests.at(-1), 2);
   now = reply.at;
   deliver();
-  assert.equal(chamber.time.leg.x, 2);
-  assert.equal(chamber.time.leg.y, 3);
+  assert.equal(current.frame.p, 2);
+  assert.equal(current.frame.next, 3);
   now += 100;
   frame.run();
-  const paused = chamber.crests.cursor;
-  assert.ok(paused > 2 && paused < 3);
-  chamber.transport.pause();
+  const paused = current.progress;
+  assert.ok(paused > 0 && paused < 1);
+  player.pause();
   now += 1000;
-  chamber.transport.toggle();
+  await player.toggle();
+  assert.equal(offset, paused * current.duration);
   now += 10;
   frame.run();
-  assert.equal(chamber.crests.cursor, paused, 'resume must hold the cursor during audio preroll');
+  assert.equal(current.progress, paused, 'resume must hold the cursor during audio preroll');
   now += 50;
   frame.run();
-  assert.ok(chamber.crests.cursor > paused);
-  chamber.transport.pause();
-  chamber.score.dispose();
+  assert.ok(current.progress > paused);
+  player.dispose();
+  assert.equal(timer, undefined);
+  assert.equal(frame, undefined);
+});
+
+test('worker fallback replays the selected precision before any presentation', async (t) => {
+  const file = (name) => readFileSync(new URL('../public/' + name, import.meta.url));
+  const affine = createAffine(new WebAssembly.Module(file('affine.wasm')), { userCount: 0 });
+  affine.begin(6, 1_000_000);
+  for (let i = 0; i < 6; i++) affine.feed(i, file('spectrum/freq-0' + i + '.bin'));
+  const worker = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  globalThis.Worker = class { constructor() { throw new Error('No worker available'); } };
+  t.after(() => {
+    if (worker) Object.defineProperty(globalThis, 'Worker', worker);
+    else delete globalThis.Worker;
+  });
+  const { promise, resolve, reject } = Promise.withResolvers();
+  const score = createScore({ ordinates: affine.finish(), ready: resolve, onError: reject });
+  t.after(score.dispose);
+  assert.equal(score.at(2), null);
+  await promise;
+  const block = score.at(97);
+  assert.equal(block.points.find((q) => q > 97), 101);
+  assert.equal(block.sample.length, 109);
+  assert.equal(block.scores.length, block.end - block.first + 1);
+  assert.ok(block.sample.every(({ g }) => Number.isInteger(g * 2 ** block.bits)));
+  assert.equal(affine.snapshot().userCount, 0);
+});
+
+test('bad worker output fails explicitly and late messages cannot replace a block', (t) => {
+  const { block } = fixture();
+  const worker = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  let receive;
+  globalThis.Worker = class {
+    postMessage({ id }) {
+      if (id) receive = (result) => this.onmessage({ data: { id, result } });
+    }
+    terminate() {}
+  };
+  t.after(() => {
+    if (worker) Object.defineProperty(globalThis, 'Worker', worker);
+    else delete globalThis.Worker;
+  });
+  let count = 0;
+  const errors = [];
+  const score = createScore({
+    ordinates: new Float64Array(),
+    ready: () => count++,
+    onError: (error) => errors.push(error.message),
+  });
+  score.at(2);
+  receive({ ...block(2), scores: null });
+  assert.deepEqual(errors, ['Invalid spectral block']);
+  assert.equal(count, 0);
+  score.at(2);
+  receive(block(2));
+  const active = score.at(2);
+  score.enter(active);
+  const incoming = block(active.last + 1);
+  incoming.scores[0] = 1 - incoming.scores[0];
+  receive(incoming);
+  assert.deepEqual(errors, ['Invalid spectral block', 'Conflicting spectral overlap']);
+  assert.equal(score.at(2), active);
+  assert.equal(count, 1);
+  score.dispose();
+  receive(block(2));
+  assert.equal(count, 1);
 });

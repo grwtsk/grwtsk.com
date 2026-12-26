@@ -102,7 +102,7 @@ After template changes, run the full test suite and preview the homepage in each
 ## Identity and data signals
 
 The homepage uses the browser title “Zero Locus · GRWTSK” and a self-canonical URL.
-The description and shared previews describe the chamber. Its JSON-LD
+The description and shared previews describe the player. Its JSON-LD
 graph identifies the WebSite and WebPage.
 
 Each offline article fixture has its own self-canonical permalink and a stable `#article`

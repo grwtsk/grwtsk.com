@@ -29,6 +29,12 @@ function width(table, x) {
   return table[i] + (table[i + 1] - table[i]) * (x - i);
 }
 
+// Render the same interpolated aperture as the detector, including its
+// strict cutoff when the final packed ordinate rounds up to the endpoint.
+export function apertureWeight(g, high) {
+  return g >= high ? 0 : width(windowTable(), g * (GRID / high));
+}
+
 function normalize(sum, x, high) {
   return (sum * 2 * Math.PI * Math.sqrt(x)) / (high * AREA * Math.log(x));
 }
