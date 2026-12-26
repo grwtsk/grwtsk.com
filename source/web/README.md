@@ -17,9 +17,10 @@ It contains 24 hours of musical time. Hiding the page pauses playback.
 Pauses, device suspension and a late computation can extend elapsed
 time. Playback requires JavaScript, WebAssembly, Canvas 2D and Web Audio.
 With scripts disabled the centered logo stays visible. Four stereo piano
-recordings load alongside the spectrum and the rest on first play. Each prime gap sets
-the strength of the strike. The full spectral audio continues if a
-recording is unavailable.
+recordings load alongside the spectrum and the rest on first play.
+The prime gap sets the hammer strength. The full spectrum shapes
+piano timing, tempo and pitch. A quiet tone covers an unavailable recording.
+Violet, blue and turquoise show increasing contribution to the current frame.
 
 ## First-time setup
 

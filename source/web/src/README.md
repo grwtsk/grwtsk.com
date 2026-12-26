@@ -139,12 +139,13 @@ The half turn accounts for the negative cosine in the detector.
   aperture height to 4,400 Hz. Radius uses the same frequency scale.
 - The initial phase is $\phi$ and the relative amplitude is
   $17w(1+\cos\phi)/(\gamma f)$. The player applies a common attack and
-  release, then normalizes each event to a peak of 0.32. In the final
-  mix the spectral layer has a gain of 0.08 and a 15 ms fade-in.
-  A two-pole low-pass filter at 1,500 Hz softens the dense treble
-  while retaining a nonzero response across the full 240–4,400 Hz range.
-  The piano bypasses this filter. A missing sample never raises the
-  level of the spectral layer.
+  release and normalizes the result to a peak of 0.32. This waveform
+  is used only to control the piano. It never goes to the speakers.
+- Hue expresses each amplitude relative to the current mean. For a mode
+  of amplitude $A$ and frame mean $M$, the palette coordinate is $A/(A+M)$,
+  ranging from violet through blue at the mean to turquoise at the strong end.
+  Dense fields average contributions by ramp coverage for arcs and by
+  occurrence count for tips. Empty pixels do not dilute the colors.
 
 The [synthesizer](chamber/additive.js) sums complex amplitudes at their
 continuous frequencies with a nonuniform Fourier transform. It retains
@@ -167,16 +168,27 @@ The [sampler](chamber/piano.js) uses Simon Dalzell's [VSCO 2 CE upright
 piano](../public/piano/LICENSE.txt). Gaps up to 4 select the soft strike,
 6 through 12 the medium strike and larger gaps the strong strike. Each
 of the 23 stereo files holds three four-second slots. Playback shifts the
-nearest root by at most two semitones and releases it within the gap.
-The spectral signal continues through long gaps after the piano decays.
+nearest root by at most two semitones before applying a pitch bend.
+The recording fades within its slot. Long gaps can include a silent tail.
+
+[Expression](chamber/expression.js) uses the phase and angular motion
+of each frequency the keyboard cannot reproduce exactly. Before frequency
+compression, modes outside A0–C8 contribute their full amplitude to that
+calculation. Inside, the scale runs from zero at an exact semitone to one
+halfway between keys. The whole aperture also determines the continuous
+strike pitch and the time centroid of the spectral energy. Every note
+has five pitch targets, from an initial bend of up to 22 cents to the
+unbent key. Web Audio interpolates playback rate between these points.
+Resuming integrates the elapsed segments of this curve to recover both
+the recording offset and the instantaneous pitch.
 
 The browser fetches four opening recordings alongside the spectrum and
 requests the other 19 on first play. It decodes four files at a time.
 The 32 kHz stereo buffers occupy about 67 MiB.
 The transport waits up to two seconds for the instrument, then uses
 available recordings at future boundaries. If a recording is missing,
-the full spectral signal still plays. The two sources share a start time,
-and resuming scales the piano's elapsed offset by its playback rate.
+a quiet decaying tone follows the same pitch curve until the next
+crossing. Each crossing schedules only one source.
 
 The [source revision and license](../public/piano/LICENSE.txt) identify
 the original recordings. To regenerate the MP3s from those WAVs, run
@@ -189,8 +201,13 @@ the checked-in files.
 The [transport](chamber/score/transport.js) uses the Web Audio clock.
 The first gap takes one tick and later gaps $g$ take $1+g/2$ ticks.
 Each tick is $86{,}400/480{,}004$ seconds. The 66,021 gaps from 2 to
-827,969 therefore occupy 24 hours of score time. Playback stops on the
-last crossing. The next explicit play starts at 2.
+827,969 therefore occupy 24 hours of score time. A smoothed tempo change
+moves each interior boundary by at most 15% of the shorter adjacent gap,
+capped at 200 ms. The individual attack adds at most 18 ms either way.
+A shift lengthens one interval and shortens the next by the same amount.
+The first and final times stay fixed. Animation follows the same displaced
+boundaries. Playback stops on the last crossing. The next explicit play
+starts at 2.
 
 The player prepares one successor block while its predecessor plays.
 It checks the complete overlap before accepting a successor and changes

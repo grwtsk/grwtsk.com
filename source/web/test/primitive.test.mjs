@@ -106,6 +106,9 @@ test('all six million replayed ranks reach the image and the sound', () => {
   const window = spectrum(unpackWindow(packWindow(bank, 0, 6)));
   const frame = render(window, 719893, 719903);
   assert.equal(frame.modes, 6_000_000);
+  assert.ok(Math.abs(frame.phrasing.tempo) < 0.99, 'wide-window tempo must retain headroom');
+  assert.ok(frame.phrasing.cents.some(value => Math.abs(value) > 1));
+  assert.equal(frame.field.tones.length, frame.field.pixels.length);
   assert.equal(frame.field.count, frame.modes);
   assert.equal(frame.field.size.reduce((sum, n) => sum + n, 0), frame.modes);
   assert.ok(window.hz.every((hz, i) => hz > 0 && hz <= 4400 && (!i || hz >= window.hz[i - 1])));

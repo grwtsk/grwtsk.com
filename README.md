@@ -2,11 +2,11 @@
 
 **Zero Locus** is a single-page musical instrument. Each prime marks a
 closed point of $\operatorname{Spec}(\mathbb Z)$. The gap to the next point
-sets the rhythm. Dots on the rim show the primes and red marks the one
-sounding now. Every weighted ordinate in the adaptive aperture contributes
-both a blue arc and a tone. They share a Bézier weight and an initial
-phase. Dense arcs combine at the resolution of the display. At each
-crossing the phase sum also strikes a key on a sampled upright piano.
+sets the underlying rhythm. Dots on the rim show the primes and red marks the
+one sounding now. Each weighted ordinate in the adaptive aperture contributes
+to the color of its arc and the phrasing of the upright piano. Contributions
+run from violet through blue to turquoise. Frequencies between keys and beyond
+the keyboard bend the attack time, local tempo and pitch of each strike.
 The stereo [VSCO 2 CE recordings](source/web/public/piano/LICENSE.txt)
 by Simon Dalzell of Ivy Audio are distributed by Versilian Studios under CC0.
 

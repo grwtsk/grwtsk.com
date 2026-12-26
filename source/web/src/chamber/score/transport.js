@@ -10,15 +10,28 @@ export function createTransport({ score, audio, render, onError, makeFrame }) {
   let running = false, live = false, disposed = false, generation = 0;
   const queue = [];
 
-  function leg(p) {
+  function leg(p, previous) {
     const block = score.at(p);
     if (!block) return null;
     const next = p === finishAt ? p : block.points.find((q) => q > p);
     if (!block.points.includes(p) || !next || next > finishAt)
       throw new Error('Missing spectral crossing at ' + p);
-    const duration = next === p ? 0 : durationForGap(next - p);
-    const frame = makeFrame(block, p, next, duration);
-    return frame ? { block, frame, duration, progress: 0 } : null;
+    const nominal = next === p ? 0 : durationForGap(next - p);
+    const frame = makeFrame(block, p, next, nominal);
+    if (!frame) return null;
+    // Let tempo move over several strikes and timing over a single strike.
+    // Displace shared boundaries, never the first or last one. The differences
+    // telescope, so even the most expressive performance lasts one day.
+    const tempo = 0.6 * (previous?.tempo ?? 0) + 0.4 * (frame.phrasing?.tempo ?? 0);
+    let shift = 0;
+    if (next !== finishAt) {
+      const following = block.points.find(q => q > next);
+      const adjacent = durationForGap(following ? following - next : 1);
+      const room = Math.min(nominal, adjacent);
+      shift = Math.min(0.2, 0.15 * room) * tempo + 0.018 * (frame.phrasing?.timing ?? 0);
+    }
+    const duration = nominal + shift - (previous?.shift ?? 0);
+    return { block, frame, duration, shift, tempo, progress: 0 };
   }
 
   function schedule(event, boundary) {
@@ -44,7 +57,7 @@ export function createTransport({ score, audio, render, onError, makeFrame }) {
         leg(finishAt); // Prepare the final, silent image as well.
         break;
       }
-      const next = leg(last.frame.next);
+      const next = leg(last.frame.next, last);
       if (!next) break;
       schedule(next, last.end);
     }

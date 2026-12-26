@@ -4,23 +4,51 @@ export const roots = Array.from({ length: 23 }, (_, i) => Math.min(108, 21 + i *
 const slot = 4;
 const levels = [0.30, 0.42, 0.55];
 
-export function strike({ pianoKey, p, next }, duration, elapsed) {
+// Linear ramps in playback rate have a piecewise quadratic sample cursor.
+// Integrate each completed segment and the fraction already heard on resume.
+export function strike({ pianoKey, p, next, phrasing }, duration, elapsed) {
   if (!Number.isInteger(pianoKey) || pianoKey < 21 || pianoKey > 108) return null;
   const root = roots.reduce((a, b) => Math.abs(b - pianoKey) < Math.abs(a - pianoKey) ? b : a);
-  const rate = 2 ** ((pianoKey - root) / 12);
+  const base = 2 ** ((pianoKey - root) / 12);
+  const rates = (phrasing?.cents ?? [0, 0]).map(cents => base * 2 ** (cents / 1200));
   const gap = next - p;
   const layer = gap <= 4 ? 0 : gap <= 12 ? 1 : 2;
-  const length = Math.min(duration, (slot - 0.075) / rate);
+  const length = Math.min(duration, (slot - 0.075) / Math.max(...rates));
   if (elapsed >= length) return null;
-  // AudioBuffer offsets are in recording time, the transport is in score time.
+  const step = length / (rates.length - 1);
+  const bends = [];
+  let position = 0, rate = rates[0];
+  for (let i = 1; i < rates.length; i++) {
+    const start = (i - 1) * step;
+    const end = i * step;
+    const heard = Math.max(0, Math.min(step, elapsed - start));
+    if (heard > 0) {
+      rate = rates[i - 1] + (rates[i] - rates[i - 1]) * (heard / step);
+      position += heard * (rates[i - 1] + rate) / 2;
+    }
+    if (end > elapsed) bends.push({ time: end - elapsed, rate: rates[i] });
+  }
   const remaining = length - elapsed;
   const release = Math.min(0.14, length / 3);
   return {
-    root, rate, remaining, release: Math.min(remaining, release),
+    root, rate, bends, position, offset: slot * layer + position,
+    remaining, release: Math.min(remaining, release),
     attack: elapsed ? 0.015 : 0.002,
-    offset: slot * layer + elapsed * rate,
     level: levels[layer] * Math.min(1, remaining / release),
   };
+}
+
+// A failed recording should neither interrupt the day nor expose the
+// broadband control signal. Cache a quiet decaying tone at the same root.
+export function fallbackTone(context, root) {
+  const buffer = context.createBuffer(1, slot * 24000, 24000);
+  const samples = buffer.getChannelData(0);
+  const omega = 2 * Math.PI * 440 * 2 ** ((root - 69) / 12);
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / buffer.sampleRate;
+    samples[i] = 0.2 * Math.sin(omega * t) * Math.exp(-2 * t);
+  }
+  return buffer;
 }
 
 async function recording(root, signal) {

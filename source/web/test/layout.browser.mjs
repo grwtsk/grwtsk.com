@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
 import { checkpoints } from '../src/chamber/score/apertures.js';
+import { durationForGap } from '../src/chamber/score/transport.js';
 
 // The workflow installs this verification tool outside the application.
 const modulePath = process.env.PLAYWRIGHT_MODULE;
@@ -102,69 +103,73 @@ async function verifyPlayer(page, dark, playing) {
 // Inspect the actual scheduled audio without replacing the clock or decoder.
 function monitorAudio() {
   const start = AudioBufferSourceNode.prototype.start;
-  const connect = AudioNode.prototype.connect;
-  const ramp = AudioParam.prototype.linearRampToValueAtTime;
-  const routes = new WeakMap(), firstRamp = new WeakMap();
-  AudioNode.prototype.connect = function (dest, ...rest) {
-    routes.set(this, dest);
-    return connect.call(this, dest, ...rest);
-  };
-  AudioParam.prototype.linearRampToValueAtTime = function (level, time) {
-    if (!firstRamp.has(this)) firstRamp.set(this, { level, time });
-    return ramp.call(this, level, time);
-  };
+  const records = new WeakMap(), curves = new WeakMap();
+  let serial = 0;
+  for (const method of ['setValueAtTime', 'linearRampToValueAtTime']) {
+    const schedule = AudioParam.prototype[method];
+    AudioParam.prototype[method] = function (value, time) {
+      if (!curves.has(this)) curves.set(this, []);
+      curves.get(this).push({ value, time, ramp: method === 'linearRampToValueAtTime' });
+      return schedule.call(this, value, time);
+    };
+  }
   window.scheduled = [];
   AudioBufferSourceNode.prototype.start = function (when, offset = 0, ...rest) {
     const result = start.call(this, when, offset, ...rest);
     const { numberOfChannels: channels, sampleRate, duration } = this.buffer;
-    const rate = this.playbackRate.value;
+    if (!records.has(this.buffer)) records.set(this.buffer, ++serial);
     // Check the chosen strike, not the loudest of all three in the recording.
-    const first = channels === 2 ? Math.floor(offset / 4) * 4 * sampleRate : 0;
-    const last = channels === 2 ? first + Math.round(0.15 * sampleRate) : this.buffer.length;
+    const first = Math.floor(offset / 4) * 4 * sampleRate;
+    const last = first + Math.round(0.15 * sampleRate);
     const peaks = [];
     for (let i = 0; i < channels; i++) {
       let peak = 0;
       for (const x of this.buffer.getChannelData(i).subarray(first, last)) peak = Math.max(peak, Math.abs(x));
       peaks.push(peak);
     }
-    const envelope = routes.get(this);
-    const output = routes.get(envelope);
-    let response;
-    if (output instanceof BiquadFilterNode) {
-      const frequencies = Float32Array.of(250, 1500, 4400, 11600);
-      const magnitudes = new Float32Array(frequencies.length);
-      output.getFrequencyResponse(frequencies, magnitudes, new Float32Array(frequencies.length));
-      response = Array.from(magnitudes);
-    }
     window.scheduled.push({
-      when, offset, channels, sampleRate, duration, rate, peaks,
-      rise: firstRamp.get(envelope.gain), response,
+      when, offset, channels, duration, peaks,
+      recording: records.get(this.buffer), curve: curves.get(this.playbackRate) ?? [],
     });
     return result;
   };
 }
 
-function verifyAudio(events, piano = true) {
-  const mono = events.filter((e) => e.channels === 1);
-  const stereo = events.filter((e) => e.channels === 2);
-  assert.ok(mono.length >= 2 && mono.every((e) => e.sampleRate === 16000), 'continuous spectral score');
-  assert.ok(events.every((e) => e.peaks.every((x) => x > 0 && x < 1)), 'bounded audible events');
-  for (const event of mono) {
-    assert.ok(event.rise.level > 0 && event.rise.level <= 0.1, 'quiet spectral accompaniment');
-    const attack = event.rise.time - event.when;
-    assert.ok(attack > 0 && (event.offset > 0 || attack >= 0.01), 'smooth spectral onset');
-    const [low, mid, high, image] = event.response;
-    assert.ok(low > 0.95 && mid > 0.6 && mid < 0.8 && high > 0.05 && high < 0.2 && image < 0.03,
-      'retain the aperture through 4400 Hz and suppress resampling images');
+function verifyAudio(events, piano = true, previous = null) {
+  assert.ok(events.length >= 2, 'scheduled successive crossings');
+  assert.ok(events.every(e => e.channels === (piano ? 2 : 1)), 'one instrument without the raw spectrum');
+  assert.ok(events.every(e => e.peaks.every(x => x > 0 && x < 1)), 'bounded audible strikes');
+  const tick = durationForGap(1);
+  let bent = false, shifted = false;
+  for (const [i, event] of events.entries()) {
+    assert.ok(Math.abs(event.duration - (piano ? 12 : 4)) < 0.1, 'instrument recording length');
+    assert.ok(event.offset >= 0 && event.offset < event.duration);
+    if (!previous || i) assert.equal(event.offset % 4, 0, 'start at a dynamic boundary');
+    const { curve } = event;
+    assert.ok(curve.length && !curve[0].ramp, 'initial pitch');
+    for (const [k, point] of curve.entries()) {
+      assert.ok(Number.isFinite(point.value) && point.value > 0);
+      if (piano) assert.ok(Math.abs(12 * Math.log2(point.value)) <= 2.501, 'bounded pitch bend');
+      if (k && point.ramp) {
+        assert.ok(point.time >= curve[k - 1].time);
+        if (Math.abs(point.value - curve[0].value) > 1e-5) bent = true;
+      }
+    }
+    if (i) {
+      const spacing = event.when - events[i - 1].when;
+      assert.ok(spacing > 0, 'a single strike per crossing');
+      // Skip the partial gap after resuming when comparing with the unbent clock.
+      if ((!previous || i > 1) && Math.abs(spacing - Math.round(spacing / tick) * tick) > 1e-4)
+        shifted = true;
+    }
   }
-  assert.ok(stereo.every(e => !e.response && e.rise.level > 0), 'piano keeps its own unfiltered attack');
-  assert.equal(stereo.length, piano ? mono.length : 0);
-  for (const [i, strike] of stereo.entries()) {
-    assert.equal(strike.when, mono[i].when, 'both sources share the same crossing');
-    assert.ok(Math.abs(strike.duration - 12) < 0.1);
-    assert.ok(Math.abs(12 * Math.log2(strike.rate)) <= 2.001, 'use the nearest sampled key');
-    const base = strike.offset - mono[i].offset * strike.rate;
-    assert.ok([0, 4, 8].some((t) => Math.abs(t - base) < 0.001), 'resume within the same velocity layer');
+  assert.ok(bent, 'the aperture moves the pitch during a strike');
+  if (!previous) assert.ok(shifted, 'crossings move off the uniform tick grid');
+  else {
+    const first = events[0];
+    assert.ok(previous.some(e => e.recording === first.recording &&
+      Math.floor(e.offset / 4) === Math.floor(first.offset / 4)), 'resume the same recording and dynamic');
+    assert.ok(first.offset % 4 > 0, 'resume inside the strike instead of replaying its attack');
   }
 }
 
@@ -219,13 +224,18 @@ try {
         const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
         // The canvas inherits the paper below it through transparency.
         let active = 0, arcs = 0, dots = 0;
+        let violet = 0, blue = 0, turquoise = 0;
         for (let i = 0; i < data.length; i += 4) {
           if (data[i + 3] < 64) continue;
-          const r = data[i], b = data[i + 2];
+          const r = data[i], g = data[i + 1], b = data[i + 2];
           if (r - b > 80) active++;
           else if (b - r > 50) arcs++;
           else if (Math.abs(r - b) < 8 && (expected ? r > 220 : r < 50)) dots++;
-          if (active >= 5 && arcs >= 100 && dots >= 25) return true;
+          if (r > g + 5 && b > r + 10) violet++;
+          if (g > r + 10 && b > g + 10) blue++;
+          if (g > b + 4 && b > r + 10) turquoise++;
+          if (active >= 5 && arcs >= 100 && dots >= 25 && violet >= 5 && blue >= 5 && turquoise >= 5)
+            return true;
         }
         return false;
       }, dark);
@@ -258,6 +268,7 @@ try {
 
     await activate();
     await advanced(3);
+    await page.waitForFunction(() => window.scheduled.length >= 5);
     await verifyPlayer(page, dark, true);
     assert.ok(before !== (await canvas.evaluate((el) => el.toDataURL())), 'playback must move the drawing');
     verifyAudio(await page.evaluate(() => window.scheduled));
@@ -269,7 +280,7 @@ try {
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
     assert.equal(await verifyPlayer(page, dark, false), paused);
-    const prior = await page.evaluate(() => window.scheduled.length);
+    const prior = await page.evaluate(() => window.scheduled);
     await logo.focus();
     await page.keyboard.press('Space');
     await advanced(paused);
@@ -277,8 +288,8 @@ try {
     await logo.blur();
     await page.keyboard.press('Space');
     await verifyPlayer(page, dark, false);
-    const resumed = await page.evaluate((n) => window.scheduled.slice(n), prior);
-    verifyAudio(resumed);
+    const resumed = await page.evaluate((n) => window.scheduled.slice(n), prior.length);
+    verifyAudio(resumed, true, prior);
     assert.deepEqual(
       piano.sort(),
       Array.from({ length: 23 }, (_, i) => '/piano/' + Math.min(108, 21 + 4 * i) + '.mp3').sort(),
@@ -311,6 +322,7 @@ try {
     await page.goto(origin);
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('locus-stage').inputState?.cursor > 3);
+    await page.waitForFunction(() => window.scheduled.length >= 5);
     await verifyPlayer(page, false, true);
     assert.ok(attempts > 0);
     verifyAudio(await page.evaluate(() => window.scheduled), false);
@@ -333,7 +345,7 @@ try {
     await page.close();
   }
   console.log(
-    'Verified the fixed footer, single play/pause logo, autonomous playback, audio and scriptless fallback.',
+    'Verified the fixed footer, one control, contribution colors, pitch and tempo bends, resume and fallbacks.',
   );
 } finally {
   if (browser) await browser.close();

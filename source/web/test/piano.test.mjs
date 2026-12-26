@@ -44,3 +44,27 @@ test('88 piano keys, three dynamics and rate-adjusted offsets stay within one re
   assert.equal(used.size, 69);
   assert.equal(strike({ p: 827969, next: 827969 }, 0, 0), null);
 });
+
+test('mid-bend resume integrates the pitch curve without replaying the strike', () => {
+  for (const key of [21, 43, 63, 84, 108]) {
+    const frame = { p: 7, next: 29, pianoKey: key, phrasing: { cents: [22, -16, 8, -3, 0] } };
+    const note = strike(frame, 8, 0);
+    const knots = [{ rate: note.rate, time: 0 }, ...note.bends];
+    const total = note.remaining;
+    assert.equal(knots.length, 5);
+    const step = total / 1000;
+    let cursor = 0;
+    for (let i = 0; i < 1000; i++) {
+      const elapsed = step * i;
+      const resumed = strike(frame, 8, elapsed);
+      assert.ok(Math.abs(resumed.offset - 8 - cursor) < 1e-10);
+      const segment = Math.floor(i / 250);
+      const a = knots[segment].rate, b = knots[segment + 1].rate;
+      const fraction = (i % 250) / 250;
+      assert.ok(Math.abs(resumed.rate - (a + fraction * (b - a))) < 1e-10);
+      cursor += (a + (fraction + 0.002) * (b - a)) * step;
+      assert.ok(cursor <= 3.925001);
+    }
+    assert.equal(strike(frame, 8, total), null);
+  }
+});

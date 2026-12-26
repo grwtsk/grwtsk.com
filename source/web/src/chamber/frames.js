@@ -17,7 +17,11 @@ export function createFrames({ ready, onError }) {
         frame.high !== block.high || frame.modes !== block.modes ||
         frame.field?.count !== frame.modes ||
         (duration && (!(frame.pcm instanceof Float32Array) ||
-          frame.pcm.length !== Math.round(duration * sampleRate)))) {
+          frame.pcm.length !== Math.round(duration * sampleRate) ||
+          !Number.isInteger(frame.pianoKey) || frame.pianoKey < 21 || frame.pianoKey > 108 ||
+          !(Math.abs(frame.phrasing?.tempo) <= 1) || !(Math.abs(frame.phrasing?.timing) <= 1) ||
+          frame.phrasing?.cents?.length !== 5 ||
+          !frame.phrasing.cents.every(c => Number.isFinite(c) && Math.abs(c) <= 22)))) {
       return onError(new Error(error || 'Invalid spectral frame'));
     }
     // Keep the short scheduled queue available for pause and resume.

@@ -50,7 +50,8 @@ test('one play schedules the entire day without gaps and stops at the final cros
         }
         const { high, count } = this.window;
         const pcm = samples.subarray(0, Math.round(sampleRate * duration));
-        const result = { p, next, high, modes: count, field: { count }, pcm };
+        const phrasing = { tempo: Math.cos(p), timing: Math.sin(p), cents: [4, 1, 0, -2, 0] };
+        const result = { p, next, high, modes: count, field: { count }, pcm, pianoKey: 60, phrasing };
         projections++;
         // Include preparation times longer than individual twin-prime gaps.
         const at = now + (p < 1000 ? 15 : 450);
@@ -100,6 +101,7 @@ test('one play schedules the entire day without gaps and stops at the final cros
   }
 
   let scheduled = 0, ticks = 0, previous = 2, beginning, end;
+  let early = 0, late = 0, drift = 0;
   let current, running, offset, finished = false;
   const audio = {
     clock: () => now / 1000,
@@ -118,7 +120,12 @@ test('one play schedules the entire day without gaps and stops at the final cros
         const gap = next - p;
         ticks += gap === 1 ? 1 : 1 + gap / 2;
         end = when + duration;
-        assert.ok(Math.abs(end - beginning - (ticks * 86400) / 480004) < 1e-6);
+        const nominal = (gap === 1 ? 1 : 1 + gap / 2) * 86400 / 480004;
+        assert.ok(duration > 0.5 * nominal && duration < 1.5 * nominal);
+        drift = end - beginning - (ticks * 86400) / 480004;
+        assert.ok(Math.abs(drift) <= 0.218001, 'boundary displacement must never accumulate');
+        if (drift < -0.01) early++;
+        if (drift > 0.01) late++;
         previous = next;
         scheduled++;
       }
@@ -171,6 +178,8 @@ test('one play schedules the entire day without gaps and stops at the final cros
   assert.equal(projections, 66022);
   assert.equal(windows, requests.length);
   assert.equal(ticks, 480004);
+  assert.ok(early > 1000 && late > 1000);
+  assert.ok(Math.abs(drift) < 1e-6);
   assert.ok(Math.abs(end - beginning - 86400) < 1e-6);
   assert.equal(previous, 827969);
   assert.equal(current.frame.p, finishAt);

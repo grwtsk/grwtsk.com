@@ -2,9 +2,11 @@ import { finishAt, span } from './score/predictor.js';
 import { apertureWeight } from './score/sweep.js';
 import { createSum } from './additive.js';
 import { createField, drawField } from './polar.js';
+import { expression } from './expression.js';
 
 const tau = 2 * Math.PI;
 const maxHz = 4400;
+const c8 = 440 * 2 ** ((108 - 69) / 12);
 
 // Cache only quantities invariant across crossings in this decoded block.
 // Coalesced positions still occupy separate ranks. A rounded endpoint on or
@@ -28,6 +30,7 @@ export function* createFrame(window, points, p, next, duration) {
   const field = createField(count);
   const sound = duration ? createSum(duration) : null;
   let quadrature = 0, energy = 0;
+  let spill = 0, motion = 0, powerOffKey = 0;
   for (let start = 0; start < count; start += 16384) {
     const end = Math.min(start + 16384, count);
     for (let k = start; k < end; k++) {
@@ -38,14 +41,30 @@ export function* createFrame(window, points, p, next, duration) {
       const step = g * logGap;
       const delta = step - tau * Math.round(step / tau);
       const f = hz[k] || (hz[k] = power === 1 ? 17 * g : firstHz * (g / z[0]) ** power);
-      field.add(0.065 + 0.825 * (f / top), phase, delta, w);
+      const cosine = Math.cos(phase);
+      const amplitude = (17 * w * (1 + cosine)) / (g * f);
+      field.add(0.065 + 0.825 * (f / top), phase, delta, w, amplitude);
       if (sound) {
-        const cosine = Math.cos(phase);
-        const amplitude = (17 * w * (1 + cosine)) / (g * f);
-        const imaginary = amplitude * Math.sin(phase);
+        const sine = Math.sin(phase);
+        const imaginary = amplitude * sine;
         sound.add(f, amplitude * cosine, imaginary);
         quadrature += imaginary;
         energy += amplitude * amplitude;
+        // Measure the part the keyboard cannot place, before compression.
+        // All out-of-range tones participate fully. Between adjacent keys,
+        // the residual grows from zero at unison to one at half a semitone.
+        const raw = 17 * g;
+        let residual = amplitude;
+        if (raw >= 27.5 && raw <= c8) {
+          const key = 69 + 12 * Math.log2(raw / 440);
+          residual *= 2 * Math.abs(key - Math.round(key));
+        }
+        const signed = residual * sine;
+        spill += signed;
+        // Opposing phases cancel. An unsigned weight here would saturate
+        // the tempo control when millions of arcs move in one direction.
+        motion += signed * (delta / Math.PI);
+        powerOffKey += residual * residual;
       }
     }
     if (end < count) yield;
@@ -55,8 +74,11 @@ export function* createFrame(window, points, p, next, duration) {
   // The normalized sine component of the full sum moves the hammer about
   // the keyboard center. Only the acoustic strike is quantized to semitones.
   const displacement = energy ? quadrature / Math.sqrt(energy) : 0;
-  const pianoKey = sound ? Math.round(64.5 + 43.5 * Math.tanh(displacement / 2)) : undefined;
-  return { p, next, high, modes: count, points: visible, field: field.finish(), pcm: sound?.finish(), pianoKey };
+  const pitch = 64.5 + 43.5 * Math.tanh(displacement / 2);
+  const pianoKey = sound ? Math.round(pitch) : undefined;
+  const pcm = sound?.finish();
+  const phrasing = pcm && expression(pcm, spill, motion, powerOffKey, pitch - pianoKey);
+  return { p, next, high, modes: count, points: visible, field: field.finish(), pcm, pianoKey, phrasing };
 }
 
 function dot(ctx, r, angle, size, color) {
