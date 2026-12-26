@@ -5,23 +5,32 @@ import { sampleRate } from './additive.js';
 import { createFrames } from './frames.js';
 import { preparePiano, strike } from './piano.js';
 
-function createAudio(signal) {
-  let context, suspension, piano;
+function createAudio(signal, opening) {
+  let context, suspension, piano, resonance;
   const sources = new Set();
   function open() {
     clearTimeout(suspension);
     context ??= new AudioContext();
     const device = context.resume();
-    piano ??= preparePiano(context, signal);
+    if (!resonance) {
+      // The inharmonic sum gets dense in the upper registers. Give it a
+      // smooth rolloff without removing any ranks or filtering the piano.
+      resonance = context.createBiquadFilter();
+      resonance.type = 'lowpass';
+      resonance.frequency.value = 1500;
+      resonance.Q.value = -3;
+      resonance.connect(context.destination);
+    }
+    piano ??= preparePiano(context, signal, opening);
     return Promise.all([device, piano.ready]);
   }
 
-  function play(buffer, when, { offset, remaining, rate = 1, level = 1, attack = 0, release = 0 }) {
+  function play(buffer, when, { offset, remaining, rate = 1, level, attack, release = 0 }, output) {
     const source = context.createBufferSource();
     const gain = context.createGain();
     source.buffer = buffer;
     source.playbackRate.value = rate;
-    source.connect(gain).connect(context.destination);
+    source.connect(gain).connect(output);
     gain.gain.setValueAtTime(attack ? 0 : level, when);
     const rise = Math.min(attack, remaining / 3);
     if (rise) gain.gain.linearRampToValueAtTime(level, when + rise);
@@ -44,10 +53,12 @@ function createAudio(signal) {
     buffer.copyToChannel(frame.pcm, 0);
     const now = context.currentTime;
     const when = boundary == null ? now + 0.05 : boundary < now ? now + 0.004 : boundary;
-    play(buffer, when, { offset, remaining: duration - offset, attack: offset ? 0.015 : 0 });
+    // Aligned phases can peak in the first millisecond of a wide window.
+    // Ramp every crossing, even on a cold start or a missing sample.
+    play(buffer, when, { offset, remaining: duration - offset, level: 0.08, attack: 0.015 }, resonance);
     const note = strike(frame, duration, offset);
     const sample = note && piano.buffers.get(note.root);
-    if (sample) play(sample, when, note);
+    if (sample) play(sample, when, note, context.destination);
     return when;
   }
 
@@ -96,7 +107,8 @@ export function createPlayer({ field, banks, onFrame, onError }) {
   const ready = () => player.ready();
   const score = createScore({ ordinates: banks.ordinates, ready, onError });
   const frames = createFrames({ ready, onError });
-  const player = createTransport({ score, audio: createAudio(life.signal), render, onError, makeFrame: frames.at });
+  const audio = createAudio(life.signal, banks.opening);
+  const player = createTransport({ score, audio, render, onError, makeFrame: frames.at });
   const observer = new ResizeObserver(player.refresh);
   observer.observe(field);
   const options = { signal: life.signal };

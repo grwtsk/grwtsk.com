@@ -102,6 +102,17 @@ async function verifyPlayer(page, dark, playing) {
 // Inspect the actual scheduled audio without replacing the clock or decoder.
 function monitorAudio() {
   const start = AudioBufferSourceNode.prototype.start;
+  const connect = AudioNode.prototype.connect;
+  const ramp = AudioParam.prototype.linearRampToValueAtTime;
+  const routes = new WeakMap(), firstRamp = new WeakMap();
+  AudioNode.prototype.connect = function (dest, ...rest) {
+    routes.set(this, dest);
+    return connect.call(this, dest, ...rest);
+  };
+  AudioParam.prototype.linearRampToValueAtTime = function (level, time) {
+    if (!firstRamp.has(this)) firstRamp.set(this, { level, time });
+    return ramp.call(this, level, time);
+  };
   window.scheduled = [];
   AudioBufferSourceNode.prototype.start = function (when, offset = 0, ...rest) {
     const result = start.call(this, when, offset, ...rest);
@@ -116,7 +127,19 @@ function monitorAudio() {
       for (const x of this.buffer.getChannelData(i).subarray(first, last)) peak = Math.max(peak, Math.abs(x));
       peaks.push(peak);
     }
-    window.scheduled.push({ when, offset, channels, sampleRate, duration, rate, peaks });
+    const envelope = routes.get(this);
+    const output = routes.get(envelope);
+    let response;
+    if (output instanceof BiquadFilterNode) {
+      const frequencies = Float32Array.of(250, 1500, 4400, 11600);
+      const magnitudes = new Float32Array(frequencies.length);
+      output.getFrequencyResponse(frequencies, magnitudes, new Float32Array(frequencies.length));
+      response = Array.from(magnitudes);
+    }
+    window.scheduled.push({
+      when, offset, channels, sampleRate, duration, rate, peaks,
+      rise: firstRamp.get(envelope.gain), response,
+    });
     return result;
   };
 }
@@ -126,6 +149,15 @@ function verifyAudio(events, piano = true) {
   const stereo = events.filter((e) => e.channels === 2);
   assert.ok(mono.length >= 2 && mono.every((e) => e.sampleRate === 16000), 'continuous spectral score');
   assert.ok(events.every((e) => e.peaks.every((x) => x > 0 && x < 1)), 'bounded audible events');
+  for (const event of mono) {
+    assert.ok(event.rise.level > 0 && event.rise.level <= 0.1, 'quiet spectral accompaniment');
+    const attack = event.rise.time - event.when;
+    assert.ok(attack > 0 && (event.offset > 0 || attack >= 0.01), 'smooth spectral onset');
+    const [low, mid, high, image] = event.response;
+    assert.ok(low > 0.95 && mid > 0.6 && mid < 0.8 && high > 0.05 && high < 0.2 && image < 0.03,
+      'retain the aperture through 4400 Hz and suppress resampling images');
+  }
+  assert.ok(stereo.every(e => !e.response && e.rise.level > 0), 'piano keeps its own unfiltered attack');
   assert.equal(stereo.length, piano ? mono.length : 0);
   for (const [i, strike] of stereo.entries()) {
     assert.equal(strike.when, mono[i].when, 'both sources share the same crossing');

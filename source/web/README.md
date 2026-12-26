@@ -16,8 +16,8 @@ The score runs from 2 to 827,969 and stops. Play again to begin at 2.
 It contains 24 hours of musical time. Hiding the page pauses playback.
 Pauses, device suspension and a late computation can extend elapsed
 time. Playback requires JavaScript, WebAssembly, Canvas 2D and Web Audio.
-With scripts disabled the centered logo stays visible. The first play
-loads the stereo piano recordings from this site. Each prime gap sets
+With scripts disabled the centered logo stays visible. Four stereo piano
+recordings load alongside the spectrum and the rest on first play. Each prime gap sets
 the strength of the strike. The full spectral audio continues if a
 recording is unavailable.
 

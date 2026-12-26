@@ -23,7 +23,22 @@ export function strike({ pianoKey, p, next }, duration, elapsed) {
   };
 }
 
-export function preparePiano(context, signal) {
+async function recording(root, signal) {
+  try {
+    const response = await fetch('/piano/' + root + '.mp3', { mode: 'same-origin', signal });
+    return response.ok ? await response.arrayBuffer() : null;
+  } catch {
+    return null;
+  }
+}
+
+// Warm the four most immediate roots while the spectral bank is loading.
+// These are download priorities only. The worker still determines each pitch.
+export function preloadOpening(signal) {
+  return new Map([65, 57, 53, 69].map(root => [root, recording(root, signal)]));
+}
+
+export function preparePiano(context, signal, opening = new Map()) {
   const buffers = new Map();
   // Decode once at the native rate when possible, independent of the output
   // device. Limit concurrent decodes and start near the center of the keyboard.
@@ -33,14 +48,15 @@ export function preparePiano(context, signal) {
   } catch {
     decoder = context;
   }
-  const queue = [...roots].sort((a, b) => Math.abs(a - 65) - Math.abs(b - 65));
+  const later = roots.filter(root => !opening.has(root)).sort((a, b) => Math.abs(a - 65) - Math.abs(b - 65));
+  const queue = [...opening.keys(), ...later];
   async function load() {
     while (queue.length && !signal.aborted) {
       const root = queue.shift();
       try {
-        const response = await fetch('/piano/' + root + '.mp3', { mode: 'same-origin', signal });
-        if (!response.ok) continue;
-        const buffer = await decoder.decodeAudioData(await response.arrayBuffer());
+        const bytes = await (opening.get(root) ?? recording(root, signal));
+        if (!bytes || signal.aborted) continue;
+        const buffer = await decoder.decodeAudioData(bytes);
         if (!signal.aborted && buffer.numberOfChannels === 2 && Math.abs(buffer.duration - 12) < 0.1)
           buffers.set(root, buffer);
       } catch {

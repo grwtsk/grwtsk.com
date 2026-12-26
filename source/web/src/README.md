@@ -139,8 +139,12 @@ The half turn accounts for the negative cosine in the detector.
   aperture height to 4,400 Hz. Radius uses the same frequency scale.
 - The initial phase is $\phi$ and the relative amplitude is
   $17w(1+\cos\phi)/(\gamma f)$. The player applies a common attack and
-  release, then normalizes each event to a peak of 0.32. This signal
-  reaches the output directly, alongside the stereo piano.
+  release, then normalizes each event to a peak of 0.32. In the final
+  mix the spectral layer has a gain of 0.08 and a 15 ms fade-in.
+  A two-pole low-pass filter at 1,500 Hz softens the dense treble
+  while retaining a nonzero response across the full 240–4,400 Hz range.
+  The piano bypasses this filter. A missing sample never raises the
+  level of the spectral layer.
 
 The [synthesizer](chamber/additive.js) sums complex amplitudes at their
 continuous frequencies with a nonuniform Fourier transform. It retains
@@ -166,8 +170,9 @@ of the 23 stereo files holds three four-second slots. Playback shifts the
 nearest root by at most two semitones and releases it within the gap.
 The spectral signal continues through long gaps after the piano decays.
 
-On first play the browser requests the 23 same-origin MP3s once and
-decodes four at a time. The 32 kHz stereo buffers occupy about 67 MiB.
+The browser fetches four opening recordings alongside the spectrum and
+requests the other 19 on first play. It decodes four files at a time.
+The 32 kHz stereo buffers occupy about 67 MiB.
 The transport waits up to two seconds for the instrument, then uses
 available recordings at future boundaries. If a recording is missing,
 the full spectral signal still plays. The two sources share a start time,

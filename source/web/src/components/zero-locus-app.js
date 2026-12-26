@@ -1,4 +1,5 @@
 import { loadSpectrum } from '../domain/spectrum.js';
+import { preloadOpening } from '../chamber/piano.js';
 
 export class ZeroLocusApp extends HTMLElement {
   connectedCallback() {
@@ -44,6 +45,7 @@ export class ZeroLocusApp extends HTMLElement {
     this.logo.disabled = true;
     this.logo.setAttribute('aria-label', 'Loading');
     try {
+      const opening = preloadOpening(signal);
       const banks = await loadSpectrum({
         signal,
         onProgress: (fraction) => {
@@ -52,7 +54,7 @@ export class ZeroLocusApp extends HTMLElement {
       });
       if (signal.aborted) return;
       this.stage.mount(
-        banks,
+        { ...banks, opening },
         ({ dark, running, pending }) => {
           this.toggleAttribute('data-dark', dark);
           if (pending && this.logo.disabled) return;
