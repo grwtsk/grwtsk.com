@@ -1,18 +1,24 @@
+import { hertz, roots } from './voices.js';
+export { roots };
+
 // VSCO 2 CE Upright Piano. Each stereo file holds soft, medium and strong
 // strikes at 0, 4 and 8 seconds. Stop inside the silent guard before each cut.
-export const roots = Array.from({ length: 23 }, (_, i) => Math.min(108, 21 + i * 4));
 const slot = 4;
-const levels = [0.30, 0.42, 0.55];
+
+export function strikes({ voices = [], phrasing }, duration, elapsed = 0) {
+  const ratios = (phrasing?.cents ?? [0, 0]).map(cents => 2 ** (cents / 1200));
+  const notes = [];
+  for (const voice of voices) {
+    const note = strike(voice, ratios, duration, elapsed);
+    if (note) notes.push(note);
+  }
+  return notes;
+}
 
 // Linear ramps in playback rate have a piecewise quadratic sample cursor.
 // Integrate each completed segment and the fraction already heard on resume.
-export function strike({ pianoKey, p, next, phrasing }, duration, elapsed) {
-  if (!Number.isInteger(pianoKey) || pianoKey < 21 || pianoKey > 108) return null;
-  const root = roots.reduce((a, b) => Math.abs(b - pianoKey) < Math.abs(a - pianoKey) ? b : a);
-  const base = 2 ** ((pianoKey - root) / 12);
-  const rates = (phrasing?.cents ?? [0, 0]).map(cents => base * 2 ** (cents / 1200));
-  const gap = next - p;
-  const layer = gap <= 4 ? 0 : gap <= 12 ? 1 : 2;
+function strike({ root, rate: base, layer, level }, ratios, duration, elapsed) {
+  const rates = ratios.map(ratio => base * ratio);
   const length = Math.min(duration, (slot - 0.075) / Math.max(...rates));
   if (elapsed >= length) return null;
   const step = length / (rates.length - 1);
@@ -34,7 +40,7 @@ export function strike({ pianoKey, p, next, phrasing }, duration, elapsed) {
     root, rate, bends, position, offset: slot * layer + position,
     remaining, release: Math.min(remaining, release),
     attack: elapsed ? 0.015 : 0.002,
-    level: levels[layer] * Math.min(1, remaining / release),
+    level: level * Math.min(1, remaining / release),
   };
 }
 
@@ -43,7 +49,7 @@ export function strike({ pianoKey, p, next, phrasing }, duration, elapsed) {
 export function fallbackTone(context, root) {
   const buffer = context.createBuffer(1, slot * 24000, 24000);
   const samples = buffer.getChannelData(0);
-  const omega = 2 * Math.PI * 440 * 2 ** ((root - 69) / 12);
+  const omega = 2 * Math.PI * hertz(root);
   for (let i = 0; i < samples.length; i++) {
     const t = i / buffer.sampleRate;
     samples[i] = 0.2 * Math.sin(omega * t) * Math.exp(-2 * t);
@@ -60,10 +66,11 @@ async function recording(root, signal) {
   }
 }
 
-// Warm the four most immediate roots while the spectral bank is loading.
-// These are download priorities only. The worker still determines each pitch.
+// The first two ordinates sound at 240 and 357 Hz. They map to 57 and
+// 65, and the rest of the in-range bank fills every root above 65.
 export function preloadOpening(signal) {
-  return new Map([65, 57, 53, 69].map(root => [root, recording(root, signal)]));
+  const opening = roots.filter(root => root === 57 || root >= 65);
+  return new Map(opening.map(root => [root, recording(root, signal)]));
 }
 
 export function preparePiano(context, signal, opening = new Map()) {

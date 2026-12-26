@@ -7,6 +7,7 @@ export function createScore({ ordinates, ready, onError }) {
   let worker, request, active, upcoming, timeout;
   let serial = 0;
   let disposed = false;
+  const successor = block => block.last === finishAt ? 2 : block.last + 1;
 
   function dispose() {
     disposed = true;
@@ -34,12 +35,13 @@ export function createScore({ ordinates, ready, onError }) {
       !Number.isInteger(result.modes) || result.modes < 1 || result.modes > result.count ||
       Object.keys(header).some((key) => header[key] !== result[key])
     ) return onError(new Error(error || 'Invalid spectral block'));
-    if (x === 2) {
+    // A clock seek can enter any block. Consecutive live blocks must
+    // still agree across their overlap, including after a fresh seek.
+    if (!active || x !== successor(active)) {
       active = result;
       upcoming = null;
     } else {
-      if (x !== active.last + 1) return onError(new Error('Discontinuous score'));
-      for (let n = result.first; n <= active.end; n++) {
+      for (let n = result.first; x !== 2 && n <= active.end; n++) {
         if (active.scores[n - active.first] > 2 / 3 !== result.scores[n - result.first] > 2 / 3)
           return onError(new Error('Conflicting spectral overlap'));
       }
@@ -97,8 +99,12 @@ export function createScore({ ordinates, ready, onError }) {
 
   function at(x) {
     const { base } = playbackRange(x);
-    if (active?.base === base) return active;
-    if (upcoming?.base === base) return upcoming;
+    const cached = active?.base === base ? active : upcoming?.base === base ? upcoming : null;
+    if (cached) {
+      // Returning to the cached pair cancels an unrelated clock seek.
+      if (request && request.x !== successor(active)) request = null;
+      return cached;
+    }
     ask(base);
     return null;
   }
@@ -108,7 +114,7 @@ export function createScore({ ordinates, ready, onError }) {
       active = upcoming;
       upcoming = null;
     }
-    if (!upcoming && active.last < finishAt) ask(active.last + 1);
+    if (!upcoming) ask(successor(active));
   }
 
   return { at, enter, dispose };

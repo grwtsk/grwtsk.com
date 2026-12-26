@@ -85,7 +85,7 @@ async function verifyPlayer(page, dark, playing) {
   }
   const state = await app.locator('locus-stage').evaluate((stage) => {
     const current = stage.inputState;
-    return { ...current, ranks: Array.from(current.ranks) };
+    return { ...current, ranks: Array.from(current.ranks), localSeconds: window.dayTime() };
   });
   assert.equal(state.inputCount, 0);
   assert.equal(state.running, playing);
@@ -93,18 +93,66 @@ async function verifyPlayer(page, dark, playing) {
   assert.ok([6, 9, 13, 19].includes(state.bits));
   assert.ok(state.prime >= 2 && state.prime <= state.cursor && state.cursor <= state.next);
   assert.equal(state.modes, state.count);
+  assert.ok(state.voiceCount > 1 && state.outsideCount > 0);
+  assert.equal(state.voiceCount + state.outsideCount, state.modes);
+  if (playing) assert.ok(Math.abs(state.seconds - state.localSeconds) < 0.25,
+    `local clock ${state.localSeconds}s, displayed ${state.seconds}s`);
   assert.equal(state.ranks.length, state.count);
   assert.ok(state.modes > 1000, 'opening aperture must reach both outputs in full');
   assert.ok(state.ranks.every((rank, i) => rank === i));
   if (state.cursor === 2) assert.deepEqual([state.prime, state.next], [2, 3]);
-  return state.cursor;
+  return state;
 }
 
-// Inspect the actual scheduled audio without replacing the clock or decoder.
+async function verifyResize(page, viewport, dark, paused) {
+  await page.setViewportSize(viewport);
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('locus-stage canvas');
+    const dpr = Math.min(devicePixelRatio, 3);
+    return canvas.width === Math.round(canvas.clientWidth * dpr) &&
+      canvas.height === Math.round(canvas.clientHeight * dpr);
+  });
+  assert.equal((await verifyPlayer(page, dark, false)).cursor, paused);
+  const radius = await page.locator('locus-stage canvas').evaluate(canvas => {
+    const { width, height } = canvas;
+    const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+    let outer = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (data[4 * (y * width + x) + 3] < 32) continue;
+        outer = Math.max(outer, Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2));
+      }
+    }
+    return { outer, expected: Math.min(width, height) / (1 + Math.sqrt(5)) };
+  });
+  assert.ok(Math.abs(radius.outer - radius.expected) < 1.5, 'redraw the full 1/φ circle while paused');
+}
+
+// Hold local midnight until the user presses Play. Leave Web Audio and the
+// monotonic clock alone so decoding and scheduling still run in real time.
+function localClock() {
+  const NativeDate = Date;
+  const midnight = +new NativeDate(2026, 0, 8);
+  let origin;
+  window.dayTime = () => origin == null ? 0 : (performance.now() - origin) / 1000;
+  window.jumpTo = seconds => { origin = performance.now() - 1000 * seconds; };
+  window.Date = class extends NativeDate {
+    constructor(...args) { super(...(args.length ? args : [Date.now()])); }
+    static now() { return midnight + Math.floor(1000 * window.dayTime()); }
+  };
+  window.addEventListener('click', event => {
+    if (origin == null && event.target.closest('button[data-action=play]')) window.jumpTo(0);
+  }, true);
+}
+
 function monitorAudio() {
   const start = AudioBufferSourceNode.prototype.start;
-  const records = new WeakMap(), curves = new WeakMap();
-  let serial = 0;
+  const connect = AudioBufferSourceNode.prototype.connect;
+  const gains = new WeakMap(), curves = new WeakMap(), records = new WeakMap();
+  AudioBufferSourceNode.prototype.connect = function (target, ...args) {
+    if (target instanceof GainNode) gains.set(this, target.gain);
+    return connect.call(this, target, ...args);
+  };
   for (const method of ['setValueAtTime', 'linearRampToValueAtTime']) {
     const schedule = AudioParam.prototype[method];
     AudioParam.prototype[method] = function (value, time) {
@@ -113,64 +161,80 @@ function monitorAudio() {
       return schedule.call(this, value, time);
     };
   }
+  // Many simultaneous voices reuse each recording. Scan its channels once,
+  // retaining just the maximum absolute sample of each four-second dynamic.
+  function peaks(buffer) {
+    if (!records.has(buffer)) {
+      const slot = 4 * buffer.sampleRate;
+      const levels = Array(Math.round(buffer.length / slot)).fill(0);
+      const samples = new Float32Array(buffer.length);
+      for (let c = 0; c < buffer.numberOfChannels; c++) {
+        buffer.copyFromChannel(samples, c);
+        for (let i = 0; i < levels.length; i++) {
+          let peak = 0;
+          const end = Math.min(samples.length, (i + 1) * slot);
+          for (let j = i * slot; j < end; j++) peak = Math.max(peak, Math.abs(samples[j]));
+          levels[i] = Math.max(levels[i], peak);
+        }
+      }
+      records.set(buffer, levels);
+    }
+    return records.get(buffer);
+  }
   window.scheduled = [];
   AudioBufferSourceNode.prototype.start = function (when, offset = 0, ...rest) {
     const result = start.call(this, when, offset, ...rest);
-    const { numberOfChannels: channels, sampleRate, duration } = this.buffer;
-    if (!records.has(this.buffer)) records.set(this.buffer, ++serial);
-    // Check the chosen strike, not the loudest of all three in the recording.
-    const first = Math.floor(offset / 4) * 4 * sampleRate;
-    const last = first + Math.round(0.15 * sampleRate);
-    const peaks = [];
-    for (let i = 0; i < channels; i++) {
-      let peak = 0;
-      for (const x of this.buffer.getChannelData(i).subarray(first, last)) peak = Math.max(peak, Math.abs(x));
-      peaks.push(peak);
-    }
-    window.scheduled.push({
-      when, offset, channels, duration, peaks,
-      recording: records.get(this.buffer), curve: curves.get(this.playbackRate) ?? [],
+    const { numberOfChannels: channels, duration } = this.buffer;
+    const gain = curves.get(gains.get(this));
+    if (window.scheduled.at(-1)?.when !== when) window.scheduled.push({ when, notes: [] });
+    window.scheduled.at(-1).notes.push({
+      offset, channels, duration, peak: peaks(this.buffer)[Math.floor(offset / 4)],
+      curve: curves.get(this.playbackRate), level: Math.max(...gain.map(point => point.value)),
+      end: gain.at(-1).time,
     });
     return result;
   };
 }
 
-function verifyAudio(events, piano = true, previous = null) {
-  assert.ok(events.length >= 2, 'scheduled successive crossings');
-  assert.ok(events.every(e => e.channels === (piano ? 2 : 1)), 'one instrument without the raw spectrum');
-  assert.ok(events.every(e => e.peaks.every(x => x > 0 && x < 1)), 'bounded audible strikes');
+function verifyAudio(chords, voiceCount, piano = true) {
+  assert.ok(chords.length >= 3, 'scheduled successive crossings');
   const tick = durationForGap(1);
   let bent = false, shifted = false;
-  for (const [i, event] of events.entries()) {
-    assert.ok(Math.abs(event.duration - (piano ? 12 : 4)) < 0.1, 'instrument recording length');
-    assert.ok(event.offset >= 0 && event.offset < event.duration);
-    if (!previous || i) assert.equal(event.offset % 4, 0, 'start at a dynamic boundary');
-    const { curve } = event;
-    assert.ok(curve.length && !curve[0].ramp, 'initial pitch');
-    for (const [k, point] of curve.entries()) {
-      assert.ok(Number.isFinite(point.value) && point.value > 0);
-      if (piano) assert.ok(Math.abs(12 * Math.log2(point.value)) <= 2.501, 'bounded pitch bend');
-      if (k && point.ramp) {
-        assert.ok(point.time >= curve[k - 1].time);
-        if (Math.abs(point.value - curve[0].value) > 1e-5) bent = true;
+  for (const [i, { when, notes }] of chords.entries()) {
+    const previous = chords[i - 1];
+    const onTime = previous && Math.abs(when - previous.notes[0].end) < 1e-6;
+    assert.equal(notes.length, voiceCount, 'all in-range frequencies start simultaneously');
+    assert.ok(new Set(notes.map(note => note.level)).size > 1, 'independent dynamics');
+    if (piano) assert.ok(new Set(notes.map(note => Math.floor(note.offset / 4))).size > 1);
+    let peak = 0;
+    for (const event of notes) {
+      assert.equal(event.channels, piano ? 2 : 1);
+      assert.ok(event.peak > 0 && event.level >= 0);
+      peak += event.peak * event.level;
+      assert.ok(Math.abs(event.duration - (piano ? 12 : 4)) < 0.1, 'instrument recording length');
+      assert.ok(event.offset >= 0 && event.offset < event.duration);
+      // A cold worker can join a chord partway through its sample.
+      if (onTime) assert.equal(event.offset % 4, 0, 'begin on a dynamic boundary');
+      const { curve } = event;
+      assert.ok(curve.length && !curve[0].ramp && curve[0].time === when, 'initial pitch');
+      for (const [k, point] of curve.entries()) {
+        assert.ok(Number.isFinite(point.value) && point.value > 0);
+        assert.ok(Math.abs(12 * Math.log2(point.value)) <= 2.501, 'bounded pitch bend');
+        if (k && point.ramp) {
+          assert.ok(point.time >= curve[k - 1].time);
+          if (Math.abs(point.value - curve[0].value) > 1e-5) bent = true;
+        }
       }
     }
-    if (i) {
-      const spacing = event.when - events[i - 1].when;
-      assert.ok(spacing > 0, 'a single strike per crossing');
-      // Skip the partial gap after resuming when comparing with the unbent clock.
-      if ((!previous || i > 1) && Math.abs(spacing - Math.round(spacing / tick) * tick) > 1e-4)
-        shifted = true;
+    assert.ok(peak > 0 && peak < 1, 'even fully aligned sample peaks leave headroom');
+    if (previous) {
+      assert.ok(previous.notes.every(note => note.end <= when + 1e-6), 'no overlapping chords');
+      const spacing = when - previous.when;
+      if (i > 1 && Math.abs(spacing - Math.round(spacing / tick) * tick) > 1e-4) shifted = true;
     }
   }
   assert.ok(bent, 'the aperture moves the pitch during a strike');
-  if (!previous) assert.ok(shifted, 'crossings move off the uniform tick grid');
-  else {
-    const first = events[0];
-    assert.ok(previous.some(e => e.recording === first.recording &&
-      Math.floor(e.offset / 4) === Math.floor(first.offset / 4)), 'resume the same recording and dynamic');
-    assert.ok(first.offset % 4 > 0, 'resume inside the strike instead of replaying its attack');
-  }
+  assert.ok(shifted, 'crossings move off the uniform tick grid');
 }
 
 let browser;
@@ -178,7 +242,7 @@ try {
   browser = await chromium.launch({ headless: true });
   for (const { name, ...config } of screens) {
     const startsDark = name === 'mobile';
-    const page = await browser.newPage({ ...config, colorScheme: startsDark ? 'dark' : 'light' });
+    const page = await browser.newPage({ ...config, timezoneId: 'Asia/Kathmandu', colorScheme: startsDark ? 'dark' : 'light' });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {
@@ -189,6 +253,7 @@ try {
       route.fulfill({ contentType: 'application/javascript', body: '' }),
     );
 
+    await page.addInitScript(localClock);
     await page.addInitScript(monitorAudio);
     const modules = new Map();
     const spectrum = [];
@@ -239,7 +304,7 @@ try {
         }
         return false;
       }, dark);
-      assert.equal(await verifyPlayer(page, dark, false), 2);
+      assert.equal((await verifyPlayer(page, dark, false)).cursor, 2);
       await page.screenshot({ path: join(output, name + (dark ? '-dark.png' : '-home.png')) });
     }
 
@@ -260,7 +325,7 @@ try {
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
-    assert.equal(await verifyPlayer(page, dark, false), 2);
+    assert.equal((await verifyPlayer(page, dark, false)).cursor, 2);
     assert.ok(
       before === (await canvas.evaluate((el) => el.toDataURL())),
       'pointer, wheel and shortcuts must not steer the player',
@@ -269,27 +334,29 @@ try {
     await activate();
     await advanced(3);
     await page.waitForFunction(() => window.scheduled.length >= 5);
-    await verifyPlayer(page, dark, true);
+    const playing = await verifyPlayer(page, dark, true);
     assert.ok(before !== (await canvas.evaluate((el) => el.toDataURL())), 'playback must move the drawing');
-    verifyAudio(await page.evaluate(() => window.scheduled));
+    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), playing.voiceCount);
     await page.mouse.move(2, 2);
     await page.screenshot({ path: join(output, name + '-playing.png') });
     await activate();
-    const paused = await verifyPlayer(page, dark, false);
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
-    assert.equal(await verifyPlayer(page, dark, false), paused);
-    const prior = await page.evaluate(() => window.scheduled);
+    const { cursor: paused } = await verifyPlayer(page, dark, false);
+    await verifyResize(page, { width: height, height: width }, dark, paused);
+    await verifyResize(page, config.viewport, dark, paused);
+    await page.evaluate(() => {
+      window.scheduled.length = 0;
+      window.jumpTo(90);
+    });
     await logo.focus();
     await page.keyboard.press('Space');
-    await advanced(paused);
-    await verifyPlayer(page, dark, true);
+    await page.waitForFunction(() => window.scheduled.length >= 5 &&
+      document.querySelector('locus-stage').inputState?.seconds >= 90);
+    const resumed = await verifyPlayer(page, dark, true);
+    assert.ok(resumed.cursor > paused, 'resume at local time after a clock jump');
     await logo.blur();
     await page.keyboard.press('Space');
     await verifyPlayer(page, dark, false);
-    const resumed = await page.evaluate((n) => window.scheduled.slice(n), prior.length);
-    verifyAudio(resumed, true, prior);
+    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), resumed.voiceCount);
     assert.deepEqual(
       piano.sort(),
       Array.from({ length: 23 }, (_, i) => '/piano/' + Math.min(108, 21 + 4 * i) + '.mp3').sort(),
@@ -313,6 +380,7 @@ try {
     const errors = [];
     let attempts = 0;
     page.on('pageerror', (error) => errors.push(error.message));
+    await page.addInitScript(localClock);
     await page.addInitScript(monitorAudio);
     await page.route('https://**/*', (route) => route.fulfill({ contentType: 'application/javascript', body: '' }));
     await page.route('**/piano/*.mp3', (route) => {
@@ -323,9 +391,9 @@ try {
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('locus-stage').inputState?.cursor > 3);
     await page.waitForFunction(() => window.scheduled.length >= 5);
-    await verifyPlayer(page, false, true);
+    const playing = await verifyPlayer(page, false, true);
     assert.ok(attempts > 0);
-    verifyAudio(await page.evaluate(() => window.scheduled), false);
+    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), playing.voiceCount, false);
     assert.deepEqual(errors, []);
     await page.close();
   }
@@ -345,7 +413,7 @@ try {
     await page.close();
   }
   console.log(
-    'Verified the fixed footer, one control, contribution colors, pitch and tempo bends, resume and fallbacks.',
+    'Verified 1/φ resize, fixed footer, contribution colors, simultaneous voices, bends, local time and fallbacks.',
   );
 } finally {
   if (browser) await browser.close();

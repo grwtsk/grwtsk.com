@@ -6,7 +6,7 @@ custom elements. The artwork has no visible copy. The [app](components/zero-locu
 loads the spectrum and binds the logo to a single native play/pause button.
 The [stage](components/locus-stage.js) mounts the canvas and its
 [player](chamber/index.js). Disposal aborts listeners, cancels scheduled
-work, terminates both workers and closes the audio context.
+work, terminates the workers and closes the audio context.
 
 ## Two topologies
 
@@ -56,6 +56,8 @@ The stage reserves zero external input slots. There is no pointer,
 pressure, microphone or seek input. The read-only `inputState` getter
 reports the cursor, current and next prime, selected height, full prefix
 count, fractional bits, number of contributing modes and input count.
+It also reports the displayed seconds since local midnight, the number
+of piano voices and the number of modes driving their expression.
 Reading `ranks` explicitly materializes the contiguous zero-based rank
 range. Playback itself never builds this diagnostic array.
 The worker receives a copy of the ordinates and a block address. Prefetch leaves the audible selection unchanged.
@@ -69,7 +71,8 @@ closed points above index musical events. The detector computes a signed
 Bézier-weighted cosine sum at $\log n$ and accepts values above $2/3$
 after normalization. Reference primes enter only the independent checks.
 
-Only the frequency chunks ship with the site. The remaining three files serve as offline verification fixtures.
+Only the six frequency chunks ship from this directory. The other files
+provide offline verification and timing data for the build.
 
 | Files in [public/spectrum](../public/spectrum/) | Encoding |
 | --- | --- |
@@ -125,7 +128,9 @@ The two outputs share $w=B(\gamma/H)$ and the initial phase $\phi=\gamma\log p+\
 The half turn accounts for the negative cosine in the detector.
 
 - The rim shows prime crossings in a moving interval of 160 integer cells.
-  Positions are fixed modulo 160. Red marks the active point.
+  Positions are fixed modulo 160. Red marks the active point. The outer
+  diameter, including the active marker, is $\min(W,H)/\varphi$ for the
+  canvas above the fixed footer. Resizing redraws even a paused frame.
 - An [arc](chamber/polar.js) spans $2\pi w$ and ends at the phase measured
   clockwise from the top. Up to 2,048 arcs, the canvas draws individual
   paths and each tip follows the shorter turn. Above that density, the
@@ -138,16 +143,15 @@ The half turn accounts for the negative cosine in the detector.
   the logarithmic range, keeping the first frequency fixed and mapping the
   aperture height to 4,400 Hz. Radius uses the same frequency scale.
 - The initial phase is $\phi$ and the relative amplitude is
-  $17w(1+\cos\phi)/(\gamma f)$. The player applies a common attack and
-  release and normalizes the result to a peak of 0.32. This waveform
-  is used only to control the piano. It never goes to the speakers.
+  $A=17w(1+\cos\phi)/(\gamma f)$. This contribution sets the color
+  and supplies either a piano voice or the shared expression controls.
 - Hue expresses each amplitude relative to the current mean. For a mode
   of amplitude $A$ and frame mean $M$, the palette coordinate is $A/(A+M)$,
   ranging from violet through blue at the mean to turquoise at the strong end.
   Dense fields average contributions by ramp coverage for arcs and by
   occurrence count for tips. Empty pixels do not dilute the colors.
 
-The [synthesizer](chamber/additive.js) sums complex amplitudes at their
+The [synthesizer](chamber/additive.js) sums out-of-range amplitudes at their
 continuous frequencies with a nonuniform Fourier transform. It retains
 sub-bin offsets through polynomial moments, spreads the sums with a
 Kaiser–Bessel kernel and compensates for the kernel after the inverse FFT.
@@ -156,39 +160,34 @@ duration and imposes no limit on the number of partials.
 
 ### Upright piano
 
-Every partial with amplitude $A$ also contributes to the piano pitch.
-In the same pass, the worker sums $A\sin\phi$ and $A^2$. Dividing
-the first sum by the square root of the second gives a signed displacement
-$d$ relative to the energy of the aperture. Zero energy gives zero displacement.
-The strike is on the nearest MIDI key to $64.5 + 43.5\tanh(d/2)$.
-Only this acoustic layer uses the keyboard grid. The full continuous
-frequency sum and the polar image retain every contributing rank.
+Each rank whose uncompressed $17\gamma$ lies between A0 (27.5 Hz)
+and C8 (about 4,186 Hz) has its own [voice](chamber/voices.js), including
+unisons. All voices share the same scheduled start. Each plays its exact
+frequency through the nearest sampled root at a fractional playback rate.
+No voice-count limit applies. The supplied spectrum has 105 ranks in range.
 
-The [sampler](chamber/piano.js) uses Simon Dalzell's [VSCO 2 CE upright
-piano](../public/piano/LICENSE.txt). Gaps up to 4 select the soft strike,
-6 through 12 the medium strike and larger gaps the strong strike. Each
-of the 23 stereo files holds three four-second slots. Playback shifts the
-nearest root by at most two semitones before applying a pitch bend.
-The recording fades within its slot. Long gaps can include a silent tail.
+For each chord, velocity is $A/\max A$ over its piano frequencies.
+The three equal velocity bands select the soft, medium and strong strikes.
+Each gain is $0.8 A/\sum A$ so the combined gain stays at most 0.8.
+Zero contributions remain silent. The [sampler](chamber/piano.js) uses
+Simon Dalzell's [VSCO 2 CE upright piano](../public/piano/LICENSE.txt).
+Each of 23 stereo files holds three four-second slots. The recording fades
+inside its slot. Long gaps can include a silent tail.
 
-[Expression](chamber/expression.js) uses the phase and angular motion
-of each frequency the keyboard cannot reproduce exactly. Before frequency
-compression, modes outside A0–C8 contribute their full amplitude to that
-calculation. Inside, the scale runs from zero at an exact semitone to one
-halfway between keys. The whole aperture also determines the continuous
-strike pitch and the time centroid of the spectral energy. Every note
-has five pitch targets, from an initial bend of up to 22 cents to the
-unbent key. Web Audio interpolates playback rate between these points.
-Resuming integrates the elapsed segments of this curve to recover both
-the recording offset and the instantaneous pitch.
+Modes below A0 and above C8 drive [expression](chamber/expression.js).
+Their phases and angular motion shape attack timing and tempo. Their
+Fourier sum has a common attack, release and peak normalization to 0.32.
+Its energy centroid also affects the phrasing. This control signal never
+reaches the speakers. Each voice follows the same five pitch offsets in
+cents, settling onto its original frequency. Web Audio interpolates playback
+rate between these points. Joining partway through a chord integrates the
+elapsed segments to recover each sample offset and instantaneous pitch.
 
-The browser fetches four opening recordings alongside the spectrum and
-requests the other 19 on first play. It decodes four files at a time.
-The 32 kHz stereo buffers occupy about 67 MiB.
-The transport waits up to two seconds for the instrument, then uses
-available recordings at future boundaries. If a recording is missing,
-a quiet decaying tone follows the same pitch curve until the next
-crossing. Each crossing schedules only one source.
+The browser fetches the 13 roots used by the spectrum alongside the frequency
+chunks and requests the remaining 10 on first play. It decodes four files at
+a time. The 32 kHz stereo buffers occupy about 67 MiB. The transport waits
+up to two seconds for the instrument. A quiet decaying tone follows the
+same pitch curve for any missing recording until the next crossing.
 
 The [source revision and license](../public/piano/LICENSE.txt) identify
 the original recordings. To regenerate the MP3s from those WAVs, run
@@ -198,7 +197,13 @@ the checked-in files.
 
 ### Timing and memory
 
-The [transport](chamber/score/transport.js) uses the Web Audio clock.
+The [transport](chamber/score/transport.js) anchors Web Audio to the
+[browser's local time](chamber/score/time.js) on play and resume. Local
+hours, minutes, seconds and milliseconds select a nominal block. Run
+`node scripts/generate-clock.mjs` from `source/web` after a score change.
+It derives one tick delta per block from the offline spectral reference.
+The live detector still chooses the aperture and finds every crossing.
+
 The first gap takes one tick and later gaps $g$ take $1+g/2$ ticks.
 Each tick is $86{,}400/480{,}004$ seconds. The 66,021 gaps from 2 to
 827,969 therefore occupy 24 hours of score time. A smoothed tempo change
@@ -206,17 +211,17 @@ moves each interior boundary by at most 15% of the shorter adjacent gap,
 capped at 200 ms. The individual attack adds at most 18 ms either way.
 A shift lengthens one interval and shortens the next by the same amount.
 The first and final times stay fixed. Animation follows the same displaced
-boundaries. Playback stops on the last crossing. The next explicit play
-starts at 2.
+boundaries. The final interval ends at local midnight, when playback
+continues at 2. A clock jump such as a daylight-saving transition, or a
+device waking after sleep, causes the player to rejoin the local time.
 
-The player prepares one successor block while its predecessor plays.
-It checks the complete overlap before accepting a successor and changes
-the displayed aperture when that block becomes audible. A second worker
-prepares the image and PCM for up to eight queued events, requesting a
-successor when the queue has at most six seconds left. If either worker
-is unavailable, the same computation runs locally in chunks. Pausing preserves the current
-offset, fading the output before the audio device goes idle. Hiding the
-page pauses it. If a block or frame is late, the player waits at the boundary.
+The player checks the overlap of adjacent blocks before promoting the
+prefetched successor. Up to eight frames queue within a six-second horizon.
+On capable desktops a second frame worker can prepare one dense frame in
+parallel. Without worker support the same computations run in short local
+slices. If a frame takes longer than its interval, the transport uses the
+measured delay to rejoin the clock at a reachable crossing. A slow device
+may miss elapsed crossings. Pause fades the chord and holds the picture.
 
 ## Reproduce the checks
 

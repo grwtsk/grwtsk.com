@@ -3,10 +3,10 @@
 **Zero Locus** is a single-page musical instrument. Each prime marks a
 closed point of $\operatorname{Spec}(\mathbb Z)$. The gap to the next point
 sets the underlying rhythm. Dots on the rim show the primes and red marks the
-one sounding now. Each weighted ordinate in the adaptive aperture contributes
-to the color of its arc and the phrasing of the upright piano. Contributions
-run from violet through blue to turquoise. Frequencies between keys and beyond
-the keyboard bend the attack time, local tempo and pitch of each strike.
+one sounding now. Every frequency within the piano range sounds at once.
+Its contribution sets the hammer velocity and the color of its arc, from
+violet through blue to turquoise. Frequencies beyond the keyboard bend
+the attack time, local tempo and pitch of the chord.
 The stereo [VSCO 2 CE recordings](source/web/public/piano/LICENSE.txt)
 by Simon Dalzell of Ivy Audio are distributed by Versilian Studios under CC0.
 
@@ -56,7 +56,8 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 ## Play Zero Locus
 
 Click or tap the centered GRWTSK logo to play or pause the 24-hour
-score. Space performs the same action. The six million zeta ordinates
+score. Play joins the browser’s local time, including after a pause. The
+score repeats at local midnight. Space also toggles playback. Six million zeta ordinates
 supply the score, and the display sets the color scheme. See the
 [playback guide](source/web/README.md#controls).
 

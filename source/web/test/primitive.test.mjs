@@ -32,7 +32,7 @@ function render(window, p, next, points = [p, next]) {
 }
 
 // Evaluate a few PCM samples directly, outside the fast Fourier algorithm.
-// Include every rank, even when many rounded positions coincide.
+// Verify every rank independently, either as a voice or in the control sum.
 function checkSound(window, frame) {
   const { high, z, count } = window;
   const { p, next, pcm } = frame;
@@ -43,22 +43,37 @@ function checkSound(window, frame) {
   assert.equal(Math.abs(pcm[0]), 0);
   assert.equal(Math.abs(pcm.at(-1)), 0);
   const peak = pcm.reduce((x, y) => Math.max(x, Math.abs(y)), 0);
-  assert.ok(peak > 0.31 && peak <= 0.32);
+  assert.ok(frame.outsideCount ? peak > 0.31 && peak <= 0.32 : peak === 0);
   const indices = [pcm.findIndex((x) => Math.abs(x) === peak), 337, 1921, pcm.length - 301];
   const sums = new Float64Array(indices.length);
-  let quadrature = 0, energy = 0;
+  const partials = [];
   for (let i = 0; i < count; i++) {
     const g = z[i], w = apertureWeight(g, high);
     const phase = g * Math.log(p) + Math.PI;
     const hz = first * (g / z[0]) ** power;
     const gain = (17 * w * (1 + Math.cos(phase))) / (g * hz);
-    quadrature += gain * Math.sin(phase);
-    energy += gain * gain;
+    if (17 * g >= 27.5 && 17 * g <= 440 * 2 ** (39 / 12)) {
+      partials.push({ gain, rank: i, frequency: 17 * g });
+      continue;
+    }
     for (let j = 0; j < sums.length; j++)
       sums[j] += gain * Math.cos(phase + tau * hz * indices[j] / sampleRate);
   }
-  const displacement = quadrature / Math.sqrt(energy);
-  assert.equal(frame.pianoKey, Math.round(64.5 + 43.5 * Math.tanh(displacement / 2)));
+  assert.equal(frame.voices.length, partials.length);
+  assert.equal(frame.outsideCount, count - partials.length);
+  const maximum = Math.max(...partials.map(v => v.gain));
+  for (const [i, { gain, rank, frequency }] of partials.entries()) {
+    const voice = frame.voices[i];
+    assert.equal(voice.rank, rank);
+    assert.equal(voice.frequency, frequency);
+    assert.ok(Math.abs(voice.contribution - gain) < 1e-12);
+    assert.ok(Math.abs(voice.velocity - gain / maximum) < 1e-10);
+    assert.ok(Math.abs(voice.rate * 440 * 2 ** ((voice.root - 69) / 12) - frequency) < 1e-8);
+  }
+  if (!frame.outsideCount) {
+    assert.deepEqual(frame.phrasing, { tempo: 0, timing: 0, cents: [0,0,0,0,0] });
+    return;
+  }
   const raw = sums.map((sum, j) => {
     const t = indices[j] / sampleRate;
     return sum * (1 - Math.exp(-25 * t)) * Math.exp(-3.6 * t / duration)
@@ -145,7 +160,7 @@ test('the rim keeps both ends of long gaps visible, and the final crossing is si
     assert.equal(new Set(frame.points.map((p) => p % span)).size, frame.points.length);
     if (a === b) {
       assert.equal(frame.pcm, undefined);
-      assert.equal(frame.pianoKey, undefined);
+      assert.deepEqual(frame.voices, []);
     } else checkSound(window, frame);
   }
 });

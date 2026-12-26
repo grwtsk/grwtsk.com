@@ -1,63 +1,132 @@
 import { ticksForGap } from '../../domain/score-map.js';
 import { dayTicks, finishAt } from './predictor.js';
+import { anchors, localSeconds, locate } from './time.js';
 
-export const durationForGap = (gap) => (86400 * ticksForGap(gap)) / dayTicks;
+const day = 86_400;
+const preroll = 0.025;
+const circular = seconds => seconds - day * Math.round(seconds / day);
+export const durationForGap = gap => day * ticksForGap(gap) / dayTicks;
 
-// The audio clock owns the score. Preparing a successor never moves the
-// displayed aperture. A late worker stalls at the crossing, never skips it.
-export function createTransport({ score, audio, render, onError, makeFrame }) {
-  let current, timer, animation;
+// Read local civil time on entry. Within a block, the live detector's
+// crossings alone determine the gaps. No list of pitches or points is stored.
+function findLeg(block, seconds) {
+  const { base, points, last } = block;
+  const { start } = anchors(base);
+  let startAt = start;
+  for (let i = points.findIndex(p => p >= base); i >= 0 && points[i] <= last; i++) {
+    const p = points[i], next = points[i + 1];
+    if (!next || next > finishAt) break;
+    const end = startAt + durationForGap(next - p);
+    if (seconds < end || next > last || next === finishAt)
+      return { p, startAt, block };
+    startAt = end;
+  }
+  throw new Error('Missing local time crossing at ' + base);
+}
+
+export function createTransport({ score, audio, render, onError, makeFrame, prefetch, wallNow = localSeconds }) {
+  let current, target, timer, animation;
+  let lead = 0;
   let running = false, live = false, disposed = false, generation = 0;
   const queue = [];
 
-  function leg(p, previous) {
-    const block = score.at(p);
-    if (!block) return null;
-    const next = p === finishAt ? p : block.points.find((q) => q > p);
-    if (!block.points.includes(p) || !next || next > finishAt)
+  function leg(block, p, startAt, previous) {
+    const i = block.points.indexOf(p);
+    const next = block.points[i + 1];
+    if (i < 0 || !next || next > finishAt)
       throw new Error('Missing spectral crossing at ' + p);
-    const nominal = next === p ? 0 : durationForGap(next - p);
+    const nominal = durationForGap(next - p);
     const frame = makeFrame(block, p, next, nominal);
-    if (!frame) return null;
-    // Let tempo move over several strikes and timing over a single strike.
-    // Displace shared boundaries, never the first or last one. The differences
-    // telescope, so even the most expressive performance lasts one day.
-    const tempo = 0.6 * (previous?.tempo ?? 0) + 0.4 * (frame.phrasing?.tempo ?? 0);
+    if (!frame) {
+      const following = block.points[i + 2];
+      if (next <= block.last && next < finishAt && following)
+        prefetch?.(block, next, following, durationForGap(following - next));
+      return null;
+    }
+    // Timing and tempo displace shared boundaries. Adjacent changes cancel
+    // and both midnights stay pinned to the browser's clock.
+    const tempo = 0.6 * (previous?.tempo ?? 0) + 0.4 * frame.phrasing.tempo;
     let shift = 0;
     if (next !== finishAt) {
-      const following = block.points.find(q => q > next);
+      const following = block.points[i + 2];
       const adjacent = durationForGap(following ? following - next : 1);
-      const room = Math.min(nominal, adjacent);
-      shift = Math.min(0.2, 0.15 * room) * tempo + 0.018 * (frame.phrasing?.timing ?? 0);
+      shift = Math.min(0.2, 0.15 * nominal, 0.15 * adjacent) * tempo + 0.018 * frame.phrasing.timing;
     }
-    const duration = nominal + shift - (previous?.shift ?? 0);
-    return { block, frame, duration, shift, tempo, progress: 0 };
+    const start = startAt + (previous?.shift ?? 0);
+    const endAt = next === finishAt ? day : startAt + nominal;
+    const duration = endAt + shift - start;
+    return { block, frame, start, endAt, duration, shift, tempo, progress: 0 };
   }
 
-  function schedule(event, boundary) {
-    const offset = event.progress * event.duration;
-    const when = audio.schedule(event.frame, event.duration, boundary, offset);
-    event.begin = when - offset;
-    event.end = event.begin + event.duration;
+  function schedule(event, begin) {
+    // An already sounding chord resumes at its integrated sample positions.
+    // All its voices use the same Web Audio boundary and the same bends.
+    const offset = Math.max(0, audio.clock() + preroll - begin);
+    audio.schedule(event.frame, event.duration, begin + offset, offset);
+    event.begin = begin;
+    event.end = begin + event.duration;
     queue.push(event);
   }
 
-  function fill() {
-    if (!live || !current) return;
-    if (!queue.length) {
-      score.enter(current.block);
-      schedule(current);
+  function join() {
+    // Keep the selected block stable while the detector runs. A jump in
+    // civil time invalidates it, but a slow worker must be allowed to finish.
+    const wall = wallNow();
+    const now = live ? audio.clock() : performance.now() / 1000;
+    if (target && Math.abs(circular(wall - target.wall - (now - target.now))) > 0.25) {
+      target = null;
+      lead = 0;
     }
-    while (queue.length < 8) {
-      const last = queue.at(-1);
-      // Compute well ahead of short gaps. No event advances the picture
-      // until its own audio boundary, even if the next aperture is ready.
-      if (last.end > audio.clock() + 6) break;
-      if (last.frame.next === finishAt) {
-        leg(finishAt); // Prepare the final, silent image as well.
-        break;
+    const seconds = wall + (live ? preroll : 0);
+    target ??= { base: locate(seconds + lead).base, now, wall };
+    if (!target.event) {
+      const block = score.at(target.base);
+      if (!block) return;
+      const { start, end } = anchors(block.base);
+      const scanTime = now - target.now;
+      const forecast = (seconds + Math.max(0, lead - scanTime)) % day;
+      if (circular(forecast - end) >= 0) {
+        // The scan spanned a block boundary. Allow for its measured cost
+        // if another full scan is needed, especially on slower devices.
+        lead = Math.min(60, scanTime);
+        target = null;
+        return join();
       }
-      const next = leg(last.frame.next, last);
+      if (live) score.enter(block);
+      target.event = findLeg(block, circular(forecast - start) < 0 ? start : forecast);
+      target.requested = now;
+    }
+    const { block, p, startAt } = target.event;
+    const event = leg(block, p, startAt);
+    if (!event) return;
+    const cost = now - target.requested;
+    target = null;
+    const elapsed = circular(wall - event.start);
+    if (live && elapsed + preroll >= event.duration) {
+      // On a cold start, a slow frame can outlive its crossing. Aim the
+      // retry far enough ahead to finish it, including the boundary bend.
+      lead = Math.min(30, Math.max(0.22, 1.25 * cost));
+      return;
+    }
+    lead = 0;
+    if (!live || !current || elapsed >= 0) current = event;
+    event.progress = Math.min(1, Math.max(0, elapsed / event.duration));
+    if (live) schedule(event, now - elapsed);
+  }
+
+  function fill() {
+    if (!live) return;
+    if (!queue.length) join();
+    while (queue.length && queue.length < 8) {
+      const last = queue.at(-1);
+      if (last.end > audio.clock() + 6) break;
+      const midnight = last.frame.next === finishAt;
+      const p = midnight ? 2 : last.frame.next;
+      // The score retains the audible block and one successor at a time.
+      if (last.block !== queue[0].block && (midnight || p > last.block.last)) break;
+      const block = score.at(p);
+      if (!block) break;
+      const next = leg(block, p, midnight ? 0 : last.endAt, midnight ? null : last);
       if (!next) break;
       schedule(next, last.end);
     }
@@ -66,21 +135,13 @@ export function createTransport({ score, audio, render, onError, makeFrame }) {
   function position() {
     if (!queue.length) return;
     const now = audio.clock();
+    if (queue[0].begin > now) return;
     while (queue.length > 1 && queue[1].begin <= now) {
       queue.shift();
-      current = queue[0];
-      score.enter(current.block);
+      score.enter(queue[0].block);
     }
-    // During resume preroll the last drawn position is a lower bound.
-    const t = (now - current.begin) / current.duration;
-    current.progress = Math.min(1, Math.max(current.progress, t));
-    if (now >= current.end && current.frame.next === finishAt) {
-      const final = leg(finishAt);
-      if (final) {
-        current = final;
-        stop();
-      }
-    }
+    current = queue[0];
+    current.progress = Math.min(1, Math.max(0, (now - current.begin) / current.duration));
   }
 
   function stop() {
@@ -89,6 +150,8 @@ export function createTransport({ score, audio, render, onError, makeFrame }) {
     clearInterval(timer);
     cancelAnimationFrame(animation);
     queue.length = 0;
+    target = painted = null;
+    lead = 0;
     audio.hush();
   }
 
@@ -108,25 +171,45 @@ export function createTransport({ score, audio, render, onError, makeFrame }) {
     };
   }
 
+  let painted, phase;
   const animate = guard(() => {
     position();
-    refresh();
+    // Keep the CPU available for a cold detector or projection while the
+    // previous image is stationary. Resize and theme changes always repaint.
+    if (painted !== current || phase !== current?.progress) {
+      painted = current;
+      phase = current?.progress;
+      refresh();
+    }
     if (live) animation = requestAnimationFrame(animate);
   });
 
-  const ready = guard(() => {
-    const starting = !current;
-    if (starting) current = leg(2);
+  const sync = guard(() => {
+    if (!live) return;
+    position();
+    if (queue.length) {
+      // Compare circularly across midnight. Rejoin after a clock change,
+      // DST transition, suspended tab or worker that fell behind.
+      const now = audio.clock();
+      const drift = circular(wallNow() - (queue[0].start + now - queue[0].begin));
+      if (Math.abs(drift) > 0.25 || now > queue.at(-1).end + 0.25) {
+        queue.length = 0;
+        audio.hush(false);
+      }
+    }
     fill();
-    // During playback the animation callback already owns painting. A
-    // lookahead reply should not redraw the same frame a second time.
-    if (starting || !live) refresh();
+  });
+
+  const ready = guard(() => {
+    if (live) return sync();
+    if (!current) join();
+    refresh();
   });
 
   const pause = guard(() => {
     if (!running) return;
     position();
-    if (running) stop();
+    stop();
     refresh();
   });
 
@@ -135,15 +218,16 @@ export function createTransport({ score, audio, render, onError, makeFrame }) {
     if (running) return pause();
     const token = ++generation;
     running = true;
-    if (current?.frame.p === finishAt) current = null;
     try {
       const opening = audio.open();
-      ready();
+      refresh();
       await opening;
       if (disposed || token !== generation) return;
       live = true;
-      fill();
-      timer = setInterval(guard(fill), 45);
+      lead = 0;
+      target = null;
+      timer = setInterval(sync, 45);
+      sync();
       animate();
     } catch (error) {
       if (token !== generation) return;
@@ -160,5 +244,5 @@ export function createTransport({ score, audio, render, onError, makeFrame }) {
     current = null;
   }
 
-  return { ready, toggle, pause, refresh, dispose };
+  return { ready, toggle, pause, refresh, sync, dispose };
 }

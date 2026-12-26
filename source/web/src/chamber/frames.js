@@ -1,97 +1,138 @@
 import { unpackWindow } from './score/ordinate-memory.js';
 import { createFrame, spectrum } from './primitive.js';
+import { inRange } from './voices.js';
 import { sampleRate } from './additive.js';
 
-// The detector can work on the following block in parallel. Send the packed
-// window once per block and keep a copy available for a worker failure.
+// A second six-million-rank window costs about 96 MB just for z and hz.
+// Reserve that overlap for large scans on multi-core desktops.
+const dense = 1_000_000;
+
 export function createFrames({ ready, onError }) {
-  let worker, loaded, aperture, pending, timer;
-  let serial = 0;
+  const device = globalThis.navigator;
+  let parallel = device?.hardwareConcurrency >= 4 && (device.deviceMemory ?? 8) >= 4 &&
+    !device.userAgentData?.mobile && !globalThis.matchMedia?.('(pointer: coarse)')?.matches;
+  const primary = {}, secondary = {};
+  let serial = 0, wanted, disposed = false;
   const recent = new Map();
 
-  function deliver({ id, frame, error }) {
-    if (!pending || id !== pending.id) return;
-    const { block, p, next, duration } = pending;
-    pending = null;
+  function deliver(lane, { id, frame, error }) {
+    if (!lane.pending || id !== lane.pending.id) return;
+    const { block, p, next, duration } = lane.pending;
+    lane.pending = null;
     if (error || !frame || frame.p !== p || frame.next !== next ||
         frame.high !== block.high || frame.modes !== block.modes ||
         frame.field?.count !== frame.modes ||
         (duration && (!(frame.pcm instanceof Float32Array) ||
           frame.pcm.length !== Math.round(duration * sampleRate) ||
-          !Number.isInteger(frame.pianoKey) || frame.pianoKey < 21 || frame.pianoKey > 108 ||
+          !Array.isArray(frame.voices) || !Number.isInteger(frame.outsideCount) ||
+          frame.outsideCount < 0 || frame.voices.length + frame.outsideCount !== frame.modes ||
+          !frame.voices.every((v, i, all) => inRange(v.frequency) &&
+            Number.isInteger(v.rank) && v.rank > (all[i - 1]?.rank ?? -1) && v.rank < frame.modes &&
+            v.velocity >= 0 && v.velocity <= 1 && v.level >= 0 && v.level <= 0.8) ||
           !(Math.abs(frame.phrasing?.tempo) <= 1) || !(Math.abs(frame.phrasing?.timing) <= 1) ||
           frame.phrasing?.cents?.length !== 5 ||
           !frame.phrasing.cents.every(c => Number.isFinite(c) && Math.abs(c) <= 22)))) {
       return onError(new Error(error || 'Invalid spectral frame'));
     }
     // Keep the short scheduled queue available for pause and resume.
+    if (recent.size === 8) recent.delete(recent.keys().next().value);
     recent.set(p, frame);
-    if (recent.size > 8) recent.delete(recent.keys().next().value);
     ready();
   }
 
+  // The main-thread fallback always runs alone, in interruptible slices.
   function local() {
-    const { id, block, p, next, duration } = pending;
+    const { id, block, p, next, duration } = primary.pending;
     let scan;
     function advance() {
-      if (pending?.id !== id) return;
+      if (primary.pending?.id !== id) return;
       const until = performance.now() + 8;
       let step;
       try {
-        if (loaded !== block) {
-          aperture = spectrum(unpackWindow(block.memory));
-          loaded = block;
+        if (primary.loaded !== block) {
+          primary.aperture = spectrum(unpackWindow(block.memory));
+          primary.loaded = block;
         }
-        scan ??= createFrame(aperture, block.points, p, next, duration);
+        scan ??= createFrame(primary.aperture, block.points, p, next, duration);
         do step = scan.next(); while (!step.done && performance.now() < until);
       } catch (error) {
-        return deliver({ id, error: error.message });
+        return deliver(primary, { id, error: error.message });
       }
-      if (step.done) deliver({ id, frame: step.value });
-      else timer = setTimeout(advance, 0);
+      if (step.done) deliver(primary, { id, frame: step.value });
+      else primary.timer = setTimeout(advance, 0);
     }
-    timer = setTimeout(advance, 0);
+    primary.timer = setTimeout(advance, 0);
   }
 
-  function fallback() {
-    worker?.terminate();
-    worker = null;
-    loaded = null;
-    if (pending) local();
+  function clear(lane) {
+    clearTimeout(lane.timer);
+    lane.worker?.terminate();
+    lane.worker = lane.loaded = lane.aperture = lane.pending = undefined;
+  }
+
+  function fallback(lane) {
+    const request = lane.pending;
+    clear(lane);
+    parallel = false;
+    if (lane === primary) primary.worker = null;
+    // A speculative failure must never cancel the requested crossing.
+    if (!request || request.p !== wanted) return;
+    if (lane === primary) clear(secondary);
+    else if (primary.pending) clear(primary);
+    start(primary, request);
+  }
+
+  function start(lane, request) {
+    lane.pending = request;
+    if (lane.worker === null) return local();
+    try {
+      if (!lane.worker) {
+        const worker = new Worker(new URL('./frame.worker.js', import.meta.url), { type: 'module' });
+        lane.worker = worker;
+        worker.onmessage = ({ data }) => {
+          if (lane.worker === worker) deliver(lane, data);
+        };
+        worker.onerror = (event) => {
+          event.preventDefault();
+          if (lane.worker === worker) fallback(lane);
+        };
+      }
+      // Each worker decodes the packed block once and reuses it across legs.
+      const { id, block, p, next, duration } = request;
+      const memory = lane.loaded === block ? undefined : block.memory;
+      lane.worker.postMessage({ id, memory, points: block.points, p, next, duration });
+      lane.loaded = block;
+    } catch {
+      fallback(lane);
+    }
   }
 
   function at(block, p, next, duration) {
+    if (disposed) return null;
+    wanted = p;
     if (recent.has(p)) return recent.get(p);
-    if (pending) return null;
-    const id = ++serial;
-    pending = { id, block, p, next, duration };
-    if (worker === null) local();
-    else {
-      try {
-        if (!worker) {
-          worker = new Worker(new URL('./frame.worker.js', import.meta.url), { type: 'module' });
-          worker.onmessage = ({ data }) => deliver(data);
-          worker.onerror = (event) => {
-            event.preventDefault();
-            fallback();
-          };
-        }
-        const memory = loaded === block ? undefined : block.memory;
-        worker.postMessage({ id, memory, points: block.points, p, next, duration });
-        loaded = block;
-      } catch {
-        fallback();
-      }
-    }
+    if (primary.pending || secondary.pending) return null;
+    if (!parallel || block.modes < dense) clear(secondary);
+    start(primary, { id: ++serial, block, p, next, duration });
     return null;
   }
 
-  function dispose() {
-    clearTimeout(timer);
-    worker?.terminate();
-    recent.clear();
-    pending = worker = loaded = aperture = null;
+  function prefetch(block, p, next, duration) {
+    if (disposed || !parallel || block.modes < dense || recent.has(p)) return;
+    // As soon as a prefetched crossing becomes the requested one, the
+    // previous worker can prepare its successor. Never speculate past it.
+    const current = primary.pending ?? secondary.pending;
+    const free = primary.pending ? secondary : primary;
+    if (free.pending || current?.block !== block || current.p !== wanted || current.next !== p) return;
+    start(free, { id: ++serial, block, p, next, duration });
   }
 
-  return { at, dispose };
+  function dispose() {
+    disposed = true;
+    clear(primary);
+    clear(secondary);
+    recent.clear();
+  }
+
+  return { at, prefetch, dispose };
 }

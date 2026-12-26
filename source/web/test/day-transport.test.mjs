@@ -29,7 +29,18 @@ function fixture() {
 
 const noop = () => {};
 
-test('one play schedules the entire day without gaps and stops at the final crossing', async (t) => {
+function install(t, globals) {
+  for (const [name, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, name);
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, name, old);
+      else delete globalThis[name];
+    });
+    globalThis[name] = value;
+  }
+}
+
+test('one play schedules an uninterrupted day and loops at local midnight', async (t) => {
   const { sieve, block } = fixture();
   let now = 0,
     frame,
@@ -51,7 +62,10 @@ test('one play schedules the entire day without gaps and stops at the final cros
         const { high, count } = this.window;
         const pcm = samples.subarray(0, Math.round(sampleRate * duration));
         const phrasing = { tempo: Math.cos(p), timing: Math.sin(p), cents: [4, 1, 0, -2, 0] };
-        const result = { p, next, high, modes: count, field: { count }, pcm, pianoKey: 60, phrasing };
+        const result = {
+          p, next, high, modes: count, field: { count }, pcm, phrasing,
+          voices: [], outsideCount: count,
+        };
         projections++;
         // Include preparation times longer than individual twin-prime gaps.
         const at = now + (p < 1000 ? 15 : 450);
@@ -91,42 +105,47 @@ test('one play schedules the entire day without gaps and stops at the final cros
       frame = undefined;
     },
   };
-  for (const [name, value] of Object.entries(globals)) {
-    const old = Object.getOwnPropertyDescriptor(globalThis, name);
-    t.after(() => {
-      if (old) Object.defineProperty(globalThis, name, old);
-      else delete globalThis[name];
-    });
-    globalThis[name] = value;
-  }
+  install(t, globals);
 
   let scheduled = 0, ticks = 0, previous = 2, beginning, end;
   let early = 0, late = 0, drift = 0;
-  let current, running, offset, finished = false;
+  let current, running, looped = false;
+  // The first block and frame take 120 + 15 ms to load.
+  const wallNow = () => Math.max(0, now - 135) / 1000 % 86400;
   const audio = {
     clock: () => now / 1000,
     open: noop,
     schedule({ p, next }, duration, boundary, elapsed) {
-      const when = boundary ?? now / 1000 + 0.05;
-      if (boundary === undefined) offset = elapsed;
-      if (!finished) {
+      const when = boundary ?? now / 1000 + 0.025;
+      assert.ok(when >= now / 1000, 'missed audio deadline');
+      assert.equal(next, sieve.indexOf(1, p + 1));
+      assert.ok(duration > 0);
+      if (scheduled) {
         assert.equal(elapsed, 0);
+        assert.equal(when, end, 'discontinuity between scheduled events');
+      } else {
+        assert.ok(Math.abs(elapsed - 0.025) < 1e-8);
+        beginning = when - elapsed;
+        assert.ok(Math.abs(beginning - 0.135) < 1e-8);
+      }
+      if (previous === finishAt) {
+        assert.equal(p, 2);
+        assert.ok(Math.abs(when - beginning - 86400) < 1e-6);
+        looped = true;
+      } else {
         assert.equal(p, previous);
-        assert.equal(next, sieve.indexOf(1, p + 1));
-        assert.ok(duration > 0);
-        if (!scheduled) beginning = when;
-        else assert.equal(when, end, 'discontinuity between scheduled events');
-        assert.ok(when >= now / 1000, 'missed audio deadline');
+      }
+      end = when - elapsed + duration;
+      previous = next;
+      if (!looped) {
         const gap = next - p;
         ticks += gap === 1 ? 1 : 1 + gap / 2;
-        end = when + duration;
         const nominal = (gap === 1 ? 1 : 1 + gap / 2) * 86400 / 480004;
         assert.ok(duration > 0.5 * nominal && duration < 1.5 * nominal);
         drift = end - beginning - (ticks * 86400) / 480004;
         assert.ok(Math.abs(drift) <= 0.218001, 'boundary displacement must never accumulate');
         if (drift < -0.01) early++;
         if (drift > 0.01) late++;
-        previous = next;
         scheduled++;
       }
       return when;
@@ -136,7 +155,7 @@ test('one play schedules the entire day without gaps and stops at the final cros
   };
 
   // Stub the physical outputs and asynchronous worker replies. The real
-  // transport still prefetches, checks overlaps, promotes blocks and stops.
+  // transport still prefetches, checks overlaps, promotes blocks and loops.
   const onError = (error) => { throw error; };
   const score = createScore({
     ordinates: new Float64Array(),
@@ -145,7 +164,7 @@ test('one play schedules the entire day without gaps and stops at the final cros
   });
   const frames = createFrames({ ready: () => player.ready(), onError });
   const player = createTransport({
-    score, audio, onError,
+    score, audio, onError, wallNow,
     makeFrame(block, p, next, duration) {
       assert.ok(block.base <= p && p <= block.last);
       return frames.at(block, p, next, duration);
@@ -157,9 +176,10 @@ test('one play schedules the entire day without gaps and stops at the final cros
   });
   player.ready();
   await player.toggle();
-  while (running) {
+  while (now < 86_400_135 || current?.frame.p !== 2) {
+    assert.ok(running, 'playback stopped before midnight rollover');
     now = Math.min(timer.at, frame.at, reply?.at ?? Infinity, projection?.at ?? Infinity);
-    assert.ok(now < 86_401_000, 'the day failed to finish');
+    assert.ok(now < 86_401_000, 'the day failed to loop');
     if (reply?.at === now) deliver();
     if (projection?.at === now) {
       const { run } = projection;
@@ -172,53 +192,213 @@ test('one play schedules the entire day without gaps and stops at the final cros
     }
     if (frame?.at === now) frame.run();
   }
-  assert.equal(requests.length, 3235);
-  requests.forEach((x, i) => assert.equal(x, 2 + i * 256));
+  assert.ok(requests.length >= 3236);
+  requests.slice(0, 3235).forEach((x, i) => assert.equal(x, 2 + i * 256));
+  assert.equal(requests[3235], 2, 'prepare the first block for midnight');
   assert.equal(scheduled, 66021);
-  assert.equal(projections, 66022);
-  assert.equal(windows, requests.length);
+  assert.ok(projections >= scheduled + 1 && projections <= scheduled + 10);
+  assert.equal(windows, 3236);
   assert.equal(ticks, 480004);
   assert.ok(early > 1000 && late > 1000);
   assert.ok(Math.abs(drift) < 1e-6);
-  assert.ok(Math.abs(end - beginning - 86400) < 1e-6);
-  assert.equal(previous, 827969);
-  assert.equal(current.frame.p, finishAt);
-  assert.equal(current.frame.next, finishAt);
-  assert.equal(timer, undefined);
-  assert.equal(frame, undefined);
-  assert.equal(reply, undefined);
-
-  // A second explicit play starts over. A pause during a leg preserves
-  // both the visual phase and the exact offset passed to the audio source.
-  finished = true;
-  await player.toggle();
-  assert.equal(requests.at(-1), 2);
-  now = reply.at;
-  deliver();
-  now = projection.at;
-  const { run } = projection;
-  projection = undefined;
-  run();
-  assert.equal(current.frame.p, 2);
+  assert.ok(looped && running);
   assert.equal(current.frame.next, 3);
-  now += 100;
-  frame.run();
-  const paused = current.progress;
-  assert.ok(paused > 0 && paused < 1);
-  player.pause();
-  now += 1000;
-  await player.toggle();
-  assert.equal(offset, paused * current.duration);
-  now += 10;
-  frame.run();
-  assert.equal(current.progress, paused, 'resume must hold the cursor during audio preroll');
-  now += 50;
-  frame.run();
-  assert.ok(current.progress > paused);
+  assert.ok(Math.abs(current.progress * current.duration - wallNow()) < 1e-6);
   frames.dispose();
   player.dispose();
   assert.equal(timer, undefined);
   assert.equal(frame, undefined);
+});
+
+// With zero phrasing, replaying from midnight gives an independent check
+// on the chosen crossing and elapsed time, even for a late worker.
+function nominalPosition(sieve, wall) {
+  let p = 2, ticks = 0;
+  for (let q = 3; q <= finishAt; q++) {
+    if (!sieve[q]) continue;
+    const nextTicks = ticks + (q - p === 1 ? 1 : 1 + (q - p) / 2);
+    if (nextTicks * 86400 / 480004 > wall) break;
+    ticks = nextTicks;
+    p = q;
+  }
+  return { p, elapsed: wall - ticks * 86400 / 480004 };
+}
+
+function neutralFrame(block, p, next) {
+  return { p, next, voices: [], outsideCount: block.modes, phrasing: { tempo: 0, timing: 0 } };
+}
+
+test('cold load, resume and clock changes rejoin the local crossing and its elapsed audio', async (t) => {
+  const { block, sieve } = fixture();
+  const requests = [], replies = [], attacks = [];
+  let tick, paint, current, playing, now = 0, wall = 43_200.125;
+  install(t, {
+    Worker: class {
+      postMessage({ id, x }) {
+        if (x === undefined) return;
+        requests.push(x);
+        replies.push(() => this.onmessage({ data: { id, result: block(x) } }));
+      }
+      terminate() {}
+    },
+    setInterval(run) { tick = run; return 1; },
+    clearInterval() { tick = undefined; },
+    requestAnimationFrame(run) { paint = run; return 1; },
+    cancelAnimationFrame() { paint = undefined; },
+  });
+  const audio = {
+    clock: () => now,
+    open: noop, close: noop, hush: noop,
+    schedule({ p }, duration, boundary, elapsed) {
+      const when = boundary ?? now + 0.025;
+      attacks.push({ p, when, elapsed });
+      return when;
+    },
+  };
+  const onError = error => { throw error; };
+  const score = createScore({ ordinates: new Float64Array(), ready: () => player.ready(), onError });
+  const player = createTransport({
+    score, audio, onError, wallNow: () => wall,
+    makeFrame: neutralFrame,
+    render(event, running) { current = event; playing = running; },
+  });
+  function checkPosition() {
+    tick();
+    for (let i = 0; replies.length; i++) {
+      assert.ok(i < 3, 'seeking should only load the local block and its lookahead');
+      replies.shift()();
+    }
+    now += 0.05;
+    wall += 0.05;
+    paint();
+    assert.ok(playing);
+    const { p, elapsed } = nominalPosition(sieve, wall);
+    assert.equal(current.frame.p, p);
+    assert.ok(Math.abs(current.progress * current.duration - elapsed) < 1e-6);
+    const first = attacks[0];
+    assert.equal(first.p, p);
+    assert.ok(Math.abs(first.elapsed + now - first.when - elapsed) < 1e-6);
+    attacks.length = 0;
+  }
+
+  player.ready();
+  await player.toggle();
+  checkPosition();
+  assert.equal(requests[0], 410_626, 'noon should request its own score block directly');
+  assert.ok(requests.length <= 2);
+  player.pause();
+  assert.ok(!playing && !tick && !paint);
+  wall += 3600;
+  await player.toggle();
+  checkPosition();
+  wall += 0.5;
+  checkPosition();
+  wall -= 3600;
+  checkPosition();
+  player.dispose();
+});
+
+// Keep score scans instantaneous to isolate frame latency. A single worker
+// can only project one frame at a time, and finished projections are cached.
+async function simulateJoin(t, start, latency, length) {
+  const { block, sieve } = fixture();
+  const blocks = new Map(), frames = new Map(), attacks = [];
+  let now = 0, tick, pending;
+  install(t, {
+    setInterval(run, ms) { tick = { run, ms }; return 1; },
+    clearInterval: noop, requestAnimationFrame: noop, cancelAnimationFrame: noop,
+  });
+  const player = createTransport({
+    wallNow: () => (start + now / 1000) % 86400,
+    render: noop,
+    onError(error) { throw error; },
+    score: {
+      at(x) {
+        const { base } = playbackRange(x);
+        if (!blocks.has(base)) blocks.set(base, block(x));
+        return blocks.get(base);
+      },
+      enter: noop, dispose: noop,
+    },
+    audio: {
+      clock: () => now / 1000,
+      open: noop, close: noop, hush: noop,
+      schedule({ p }, duration, when, elapsed) {
+        if (elapsed < duration) attacks.push({ p, when, elapsed });
+        return when;
+      },
+    },
+    makeFrame(block, p, next) {
+      if (!latency) return neutralFrame(block, p, next);
+      if (frames.has(p)) return frames.get(p);
+      pending ??= { at: now + latency, frame: neutralFrame(block, p, next) };
+      return null;
+    },
+  });
+  player.ready();
+  await player.toggle();
+  for (let time = tick.ms; time <= length; time += tick.ms) {
+    if (pending && pending.at <= time) {
+      now = pending.at;
+      frames.set(pending.frame.p, pending.frame);
+      pending = null;
+      player.ready();
+    }
+    now = time;
+    tick.run();
+  }
+  player.dispose();
+  return { attacks, sieve };
+}
+
+test('starting 20 ms before midnight joins the first chord inside the audio preroll', async t => {
+  const { attacks } = await simulateJoin(t, 86_399.98, 0, 1000);
+  const first = attacks[0];
+  assert.equal(first.p, 2);
+  assert.ok(Math.abs(first.when - first.elapsed - 0.02) < 1e-6);
+});
+
+test('three-second frame projections recover from expired notes without starving playback', async t => {
+  const { attacks, sieve } = await simulateJoin(t, 43_200, 3000, 30_000);
+  assert.ok(attacks.length >= 2, 'a slow projection should not cause an endless chain of expired frames');
+  for (const attack of attacks) {
+    // Sample one microsecond inside the event. Adding durations and
+    // converting cumulative ticks can round to opposite sides of its onset.
+    const probe = 1e-6;
+    const { p, elapsed } = nominalPosition(sieve, 43_200 + attack.when + probe);
+    assert.equal(attack.p, p);
+    assert.ok(Math.abs(attack.elapsed + probe - elapsed) < 1e-6);
+  }
+});
+
+test('a superseded seek cannot evict the re-entered block or its lookahead', t => {
+  const { block } = fixture();
+  let reply;
+  install(t, {
+    Worker: class {
+      postMessage({ x, id }) {
+        if (id) reply = () => this.onmessage({ data: { id, result: block(x) } });
+      }
+      terminate() {}
+    },
+  });
+  const score = createScore({
+    ordinates: new Float64Array(), ready: noop, onError(error) { throw error; },
+  });
+  t.after(score.dispose);
+  score.at(2);
+  reply();
+  const first = score.at(2);
+  score.enter(first);
+  reply();
+  const second = score.at(first.last + 1);
+  assert.ok(second);
+  assert.equal(score.at(410_626), null);
+  const late = reply;
+  score.enter(score.at(2));
+  late();
+  assert.ok(score.at(2) === first, 'stale seek displaced the active block');
+  assert.ok(score.at(first.last + 1) === second, 'stale seek discarded its lookahead');
 });
 
 test('worker fallback replays the selected precision before any presentation', async (t) => {

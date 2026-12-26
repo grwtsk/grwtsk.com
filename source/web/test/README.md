@@ -21,13 +21,16 @@ rather than raw escape spellings.
 | Homepage | Both generator modes produce the same shell with one Zero Locus host, module entry and fallback logo |
 | [Dependency space](dependency-space.test.mjs) | Verify zero loci and principal opens, dependency closure, readiness and cycles |
 | [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and optional kernel inputs during a resize |
-| [Primitive player](primitive.test.mjs) | Check the full prefix, both endpoints, coincident ranks, a change to one interior mode and direct PCM samples for all six million ranks |
+| [Primitive player](primitive.test.mjs) | Check the full prefix, both endpoints, coincident ranks, a change to one interior mode and the partition of all six million ranks into piano voices and the independently checked Fourier control sum |
 | [Additive sum](additive.test.mjs) | Compare the Fourier synthesis with direct sums, including closely spaced tones and cancellation |
-| [Upright piano](piano.test.mjs) | Verify all 88 keys, 69 strikes, pitch-adjusted resume offsets, release boundaries and published CC0 assets. The primitive tests check the key against a direct sum. Chromium checks single-source playback, pitch ramps, displaced crossings, contribution colors and damaged recordings |
-| [Expression](expression.test.mjs) | Check the effect of out-of-range and between-key modes, spectral energy and ranks past 109 on timing, tempo and frequency bends |
+| [Upright piano](piano.test.mjs) | Verify all 88 keys, 69 strikes, pitch-adjusted resume offsets, release boundaries and published CC0 assets. The primitive tests check each voice against its contribution. Chromium checks simultaneous onsets, chord headroom, pitch ramps, displaced crossings, contribution colors and damaged recordings |
+| [Expression](expression.test.mjs) | Check exact fractional pitches inside the keyboard and the effect of outside frequencies on timing, tempo and shared bends |
+| [Frame workers](frame-pipeline.test.mjs) | Check dense lookahead, cache bounds, out-of-order replies, failure recovery and single-worker fallback |
+| [Geometry](geometry.test.mjs) | Check the full 1/φ diameter and circularity on resize, including fractional pixel ratios |
+| [Clock](clock.test.mjs) | Verify local time, daylight-saving changes, regenerated block timing and all 66,022 crossing positions |
 | [Polar field](polar.test.mjs) | Check accumulated angular coverage and multiplicity |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
-| [Day scheduler](day-transport.test.mjs) | Drive the real transport with simulated time and fixture worker replies through every block, the last crossing, restart and pause offsets. Exercise fallback and invalid replies |
+| [Day scheduler](day-transport.test.mjs) | Drive the real transport with simulated time and fixture worker replies through every block, midnight rollover, local-time reentry, clock jumps and delayed projections. Exercise fallback, stale seeks and invalid replies |
 | [Sweep](sweep.test.mjs) | Compare the fast sums with direct evaluation near the threshold and at large ordinates |
 | [Ordinate memory](ordinate-memory.test.mjs) | Check encoding, precision and corrupt data |
 | [Spectrum](spectrum.test.mjs) | Check both aperture policies, manual knot multiplicity and sign, direct and cached crossings, word and control round trips, loading readiness and the day schedule |

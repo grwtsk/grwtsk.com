@@ -2,7 +2,7 @@ import { createScore } from './score/closed-points.js';
 import { createTransport } from './score/transport.js';
 import { draw } from './primitive.js';
 import { createFrames } from './frames.js';
-import { fallbackTone, preparePiano, strike } from './piano.js';
+import { fallbackTone, preparePiano, strikes } from './piano.js';
 
 function createAudio(signal, opening) {
   let context, suspension, piano;
@@ -17,13 +17,18 @@ function createAudio(signal, opening) {
   }
 
   function schedule(frame, duration, boundary, offset) {
-    const now = context.currentTime;
-    const when = boundary == null ? now + 0.05 : boundary < now ? now + 0.004 : boundary;
-    const note = strike(frame, duration, offset);
-    if (!note) return when; // A resumed long gap may already be in its silent tail.
+    const notes = strikes(frame, duration, offset);
+    for (const { root } of notes) {
+      if (!piano.buffers.has(root) && !fallback.has(root)) fallback.set(root, fallbackTone(context, root));
+    }
+    // A single sample-accurate onset, even for repeated roots and unisons.
+    for (const note of notes) playVoice(note, boundary);
+    return boundary;
+  }
+
+  function playVoice(note, when) {
     const { root, attack, release, remaining, level } = note;
     const recording = piano.buffers.get(root);
-    if (!recording && !fallback.has(root)) fallback.set(root, fallbackTone(context, root));
     const source = context.createBufferSource();
     const gain = context.createGain();
     source.buffer = recording ?? fallback.get(root);
@@ -45,10 +50,9 @@ function createAudio(signal, opening) {
     };
     source.start(when, recording ? note.offset : note.position);
     source.stop(item.end);
-    return when;
   }
 
-  function hush() {
+  function hush(suspend = true) {
     if (!context || context.state === 'closed') return;
     clearTimeout(suspension);
     const now = context.currentTime;
@@ -63,6 +67,7 @@ function createAudio(signal, opening) {
       source.stop(Math.min(end, now + 0.025));
     }
     sources.clear();
+    if (!suspend) return;
     // Let the short release finish before idling the audio device.
     suspension = setTimeout(() => {
       if (context.state === 'running') context.suspend().catch(() => {});
@@ -94,14 +99,16 @@ export function createPlayer({ field, banks, onFrame, onError }) {
   const score = createScore({ ordinates: banks.ordinates, ready, onError });
   const frames = createFrames({ ready, onError });
   const audio = createAudio(life.signal, banks.opening);
-  const player = createTransport({ score, audio, render, onError, makeFrame: frames.at });
+  const player = createTransport({
+    score, audio, render, onError, makeFrame: frames.at, prefetch: frames.prefetch,
+  });
   const observer = new ResizeObserver(player.refresh);
   observer.observe(field);
   const options = { signal: life.signal };
   dark.addEventListener('change', player.refresh, options);
   reduced.addEventListener('change', player.refresh, options);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) player.pause();
+    if (!document.hidden) player.sync();
   }, options);
   player.ready();
 
@@ -121,6 +128,9 @@ export function createPlayer({ field, banks, onFrame, onError }) {
         count: block.count,
         bits: block.bits,
         modes,
+        seconds: displayed.start + progress * displayed.duration,
+        voiceCount: frame.voices.length,
+        outsideCount: frame.outsideCount,
         // Ranks are a contiguous prefix. Only materialize them for an
         // explicit diagnostic read, never for animation or scheduling.
         get ranks() {

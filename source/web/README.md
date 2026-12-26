@@ -12,15 +12,20 @@ Click or tap the GRWTSK logo at bottom center to play or pause. Space
 performs the same action. The canvas takes no input. The logo stays
 in a fixed row as the page and drawing follow the display's color scheme.
 
-The score runs from 2 to 827,969 and stops. Play again to begin at 2.
-It contains 24 hours of musical time. Hiding the page pauses playback.
-Pauses, device suspension and a late computation can extend elapsed
-time. Playback requires JavaScript, WebAssembly, Canvas 2D and Web Audio.
-With scripts disabled the centered logo stays visible. Four stereo piano
-recordings load alongside the spectrum and the rest on first play.
-The prime gap sets the hammer strength. The full spectrum shapes
-piano timing, tempo and pitch. A quiet tone covers an unavailable recording.
-Violet, blue and turquoise show increasing contribution to the current frame.
+Play joins the score at the browser's local time. It runs from 2 to
+827,969 over a day and wraps at local midnight. Pause holds the image.
+Play again to rejoin the current time. The instrument redraws on resize,
+with a circular diameter of 61.8% of the shorter dimension above the footer.
+
+Every frequency from A0 through C8 plays simultaneously at each crossing.
+Its contribution controls hammer velocity and gain. Violet, blue and
+turquoise show increasing contribution. Frequencies outside the piano
+range bend the timing, tempo and tuning of the entire chord.
+
+Playback requires JavaScript, WebAssembly, Canvas 2D and Web Audio.
+With scripts disabled the centered logo stays visible. Thirteen stereo
+piano recordings load alongside the spectrum and the rest on first play.
+A quiet tone covers an unavailable recording.
 
 ## First-time setup
 

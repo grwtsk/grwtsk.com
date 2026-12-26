@@ -10,19 +10,30 @@ function render(values) {
   return step.value;
 }
 
-test('an exact key has no off-key residual, a half-step offset and pitches above C8 do', () => {
-  const key = render([440 / 17]).phrasing;
-  assert.ok(Math.abs(key.timing) < 1e-12);
-  const between = render([440 * 2 ** (0.5 / 12) / 17]).phrasing;
-  const above = render([440 / 17, 300, 502]).phrasing;
-  assert.ok(Math.abs(between.timing) > 0.01 && Math.abs(above.timing) > 0.01);
-  assert.notDeepEqual(above.cents, between.cents);
-  assert.notEqual(above.tempo, key.tempo);
+test('in-range fractions change the chord without adding to the out-of-range controls', () => {
+  const key = render([440 / 17]);
+  const half = 440 * 2 ** (0.5 / 12) / 17;
+  const between = render([half]);
+  assert.equal(between.voices[0].frequency, 17 * half);
+  assert.deepEqual(key.phrasing, { timing: 0, tempo: 0, cents: [0,0,0,0,0] });
+  assert.deepEqual(key.phrasing, between.phrasing);
+  const above = render([440 / 17, 300, 502]);
+  const chord = render([440 / 17, half, 300, 502]);
+  assert.equal(above.outsideCount, 2);
+  assert.deepEqual(chord.phrasing, above.phrasing);
+  assert.deepEqual(chord.pcm, above.pcm);
+  assert.ok(Math.abs(above.phrasing.timing) > 0.01);
+  assert.notDeepEqual(above.phrasing.cents, between.phrasing.cents);
+  assert.notEqual(above.phrasing.tempo, key.phrasing.tempo);
+  const below = render([1, 440 / 17]);
+  assert.equal(below.outsideCount, 1);
+  assert.equal(below.voices[0].rank, 1);
+  assert.notDeepEqual(below.phrasing, key.phrasing);
 });
 
 test('moving spectral energy through a gap bends the tempo and tuning', () => {
-  const early = expression([1,0,0,0], 0, 0, 0, 0);
-  const late = expression([0,0,0,1], 0, 0, 0, 0);
+  const early = expression([1,0,0,0], 0, 0, 0);
+  const late = expression([0,0,0,1], 0, 0, 0);
   assert.ok(early.tempo < late.tempo);
   assert.notDeepEqual(early.cents, late.cents);
   assert.equal(late.cents.at(-1), 0);
