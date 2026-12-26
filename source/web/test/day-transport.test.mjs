@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createFrames } from '../src/chamber/frames.js';
+import { createConvolver } from '../src/chamber/convolution.js';
+import { traceBands } from '../src/chamber/trace.js';
 import { sampleRate } from '../src/chamber/additive.js';
 import { createAffine } from '../src/domain/affine.js';
 import { packWindow, unpackWindow, windowHeader } from '../src/chamber/score/ordinate-memory.js';
 import { createScore } from '../src/chamber/score/closed-points.js';
 import { playbackRange, limit, finishAt } from '../src/chamber/score/predictor.js';
 import { createTransport } from '../src/chamber/score/transport.js';
+import { anchors } from '../src/chamber/score/time.js';
 
 // Scheduler fixture only. The real predictor is tested separately. Simulate
 // asynchronous worker replies with a sieve built here, never a runtime bank.
@@ -48,11 +51,16 @@ test('one play schedules an uninterrupted day and loops at local midnight', asyn
     reply,
     projection;
   const samples = new Float32Array(11 * sampleRate);
+  const convolver = createConvolver();
+  const bins = new Uint32Array(traceBands);
+  bins[0] = 14;
+  const data = new Float64Array(traceBands);
+  const trace = { count: 14, bins, power: data, real: data, imag: data };
   let projections = 0;
   let windows = 0;
   const requests = [];
   class FixtureWorker {
-    postMessage({ z, id, x, memory, p, next, duration }) {
+    postMessage({ z, id, x, memory, p, next, duration, selected }) {
       if (p !== undefined) {
         assert.equal(projection, undefined);
         if (memory) {
@@ -63,8 +71,8 @@ test('one play schedules an uninterrupted day and loops at local midnight', asyn
         const pcm = samples.subarray(0, Math.round(sampleRate * duration));
         const phrasing = { tempo: Math.cos(p), timing: Math.sin(p), cents: [4, 1, 0, -2, 0] };
         const result = {
-          p, next, high, modes: count, wrapped: [], pcm, phrasing,
-          voices: [], outsideCount: count,
+          p, next, high, modes: count, trace, pcm, phrasing,
+          voices: convolver.finish(selected, p), outsideCount: count,
         };
         projections++;
         // Include preparation times longer than individual twin-prime gaps.
@@ -534,4 +542,50 @@ test('bad worker output fails explicitly and late messages cannot replace a bloc
   score.dispose();
   receive(block(2));
   assert.equal(count, 1);
+});
+
+test('a late block can hand over inside its measured overlap without skipping a chord', async t => {
+  const { block, sieve } = fixture();
+  const first = block(2), second = block(258);
+  const { start } = anchors(258);
+  const played = [], windows = [];
+  let now = 0, tick, paint;
+  install(t, {
+    setInterval(run) { tick = run; return 1; },
+    requestAnimationFrame(run) { paint = run; return 1; },
+    clearInterval: noop, cancelAnimationFrame: noop,
+  });
+  const player = createTransport({
+    wallNow: () => start - 0.3 + now,
+    score: {
+      at(x) { return x <= first.last ? first : now < 5 ? null : second; },
+      enter: noop, dispose: noop,
+    },
+    audio: {
+      clock: () => now, open: noop, close: noop, hush: noop,
+      schedule({ p }, duration, when, offset) {
+        played.push({ p, when, end: when + duration - offset });
+        return { when };
+      },
+    },
+    makeFrame(window, p, next) {
+      windows.push([p, window.base]);
+      if (p > first.last && window === first) {
+        assert.ok(p + 44 < window.end && next <= window.end);
+        if (now < 0.1) return null;
+      }
+      return neutralFrame(window, p, next);
+    },
+    render: noop, onError(error) { throw error; },
+  });
+  player.ready();
+  await player.toggle();
+  for (now = 0.05; now < 9; now += 0.05) { tick(); paint(); }
+  assert.ok(windows.some(([p, base]) => p > first.last && base === first.base));
+  assert.ok(windows.some(([, base]) => base === second.base));
+  for (let i = 1; i < played.length; i++) {
+    assert.equal(played[i].p, sieve.indexOf(1, played[i - 1].p + 1));
+    assert.ok(Math.abs(played[i].when - played[i - 1].end) < 1e-8);
+  }
+  player.dispose();
 });

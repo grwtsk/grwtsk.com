@@ -2,7 +2,7 @@
 
 The [Rust template](../../generator/templates/homepage.html) mounts one
 `<zero-locus-app>` on the homepage. [main.js](main.js) registers native
-custom elements. The artwork has no visible copy. The [app](components/zero-locus-app.js)
+custom elements. The canvas labels the clock and spectrum. The [app](components/zero-locus-app.js)
 loads the spectrum and binds the logo to a single native play/pause button.
 The [stage](components/locus-stage.js) mounts the canvas and its
 [player](chamber/index.js). Disposal aborts listeners, cancels scheduled
@@ -53,14 +53,31 @@ state. The [WebAssembly module](domain/affine.js) decodes the six streams.
 ## Browser state
 
 The stage reserves zero external input slots. There is no pointer,
-pressure, microphone or seek input. The read-only `inputState` getter
-reports the cursor, current and next prime, selected height, full prefix
-count, fractional bits, number of contributing modes and input count.
-It also reports the local clock position, scheduled onset, elapsed audio
-time, direct and wrapped voice counts, number of outside modes and an
-88-element copy of the displayed key powers.
+pressure, microphone or seek input. Once a frame is available, the
+read-only `inputState` getter reports the following diagnostics.
+
+| Fields | Meaning |
+| --- | --- |
+| `inputCount`, `running` | Number of external inputs and playback state |
+| `cursor`, `prime`, `next` | Position interpolated in log space, current crossing and next crossing |
+| `height`, `count`, `bits`, `modes` | Aperture height, packed prefix length, fractional precision and count of ranks strictly inside the aperture |
+| `seconds`, `when`, `elapsed` | Local seconds since midnight, scheduled Web Audio onset and elapsed time relative to that onset |
+| `primes`, `voiceCount` | Ordered detections for the current chord and number of piano voices |
+| `levels` | Copy of the 88 measured key powers, starting with A0 |
+| `traceCount`, `traceBins` | Number of ranks included in the display (equal to `modes`) and number of logarithmic bands (2,048) |
+| `outsideCount` | Number of ranks beyond the keyboard used for timing, tempo and pitch bends |
+
+For the complete data, `document.querySelector('locus-stage').inputState`
+provides `ordinates` (every contributing γ in packed order) and `trace`
+(the band counts, powers and complex sums). Both return independent
+copies on request. The canvas labels powers of ten along the γ scale.
+A turn moves outward as its chord progresses. Its position stays
+continuous when a queued chord reaches the speakers.
+
 Reading `ranks` explicitly materializes the contiguous zero-based rank
-range. Playback itself never builds this diagnostic array.
+range of the contributing ordinates. Each voice separately carries its
+own `prime` and keyboard `rank` (the residue modulo 88). Playback itself
+never builds the diagnostic array.
 The worker receives a copy of the ordinates and a block address. Prefetch leaves the audible selection unchanged.
 The [Rust evaluator](../../affine/README.md) also supports optional input
 slots for independent uses outside this player.
@@ -98,7 +115,12 @@ endpoint. The worker measures another 160 cells on the left and 320 on
 the right, within the bank's domain. This covers the moving 160-cell
 view and the next crossing even across the longest observed gap of 114.
 The player checks every classification shared by consecutive blocks
-and switches windows when the first new anchor becomes audible.
+and switches windows when the first chord from the new scan becomes
+audible. If a scan is late and the queue has 2.5 seconds or less left,
+the previous replay can supply up to 160 additional cells. Its remaining
+160 cells still cover the chord and the next crossing. An onset always
+uses a single aperture for both the display and the audio. The opening
+block supplies the first chord after midnight.
 
 Candidates use 6, 9, 13 or 19 fractional bits. Up to 8,192 ranks the
 search tests all available heights through the comparison height. Above
@@ -117,27 +139,48 @@ nor primality follows from matching a finite comparison.
 
 ### Frequency clock
 
-The [dial](chamber/polar.js) shows 24 hour marks, one local-time hand
-and 88 piano levels. A0 starts at the top with C8 immediately to its
-left. Its outer diameter is $\min(W,H)/\varphi$ for the canvas above the
-fixed footer. Resize and orientation changes repaint the whole clock.
-Reduced motion holds the bar lengths fixed and varies only their colors.
+The [dial](chamber/polar.js) combines a 24-hour local-time hand, 88
+piano levels and the full spectral trace. Its reference diameter is
+$\min(W,H)/\varphi$ for the canvas above the fixed logo footer. Resize
+and orientation changes redraw the clock with equal horizontal and
+vertical radii.
 
-The dial starts as an empty clock while the spectrum downloads. The first
-available chord previews the relative attack levels before Play enables
-audio. During playback, the [transport](chamber/score/transport.js)
+The ring places A0 at the top and the remaining keys clockwise through
+C8. Labels pair each detected prime with its note name. Red marks the
+current crossing. The center shows the local time, current residue,
+number of contributing zeros and ordinate range.
+
+The thin, labeled [helix](chamber/helix.js) advances one turn every six
+seconds. Let $d$ be the shortest signed time difference from now, wrapped
+on a day of 86,400 seconds and divided by six. Positive depth is in the
+future. The opacity factor $\varphi^{-1.6|d|}$ fades the past and future
+equally. Radius scales by
+
+$$
+S(d)=\frac{\varphi^{-d}}{M},\qquad
+M=\int_{-1/2}^{1/2}\varphi^{-u}\,du
+=\frac{\sqrt{\varphi}-1/\sqrt{\varphi}}{\log\varphi}.
+$$
+
+This gives the present turn an arithmetic mean scale of one. Each turn
+grows by a factor of $\varphi$ as it approaches the viewer. Reduced
+motion keeps the chamber geometry still.
+
+The first available chord previews relative attack levels before Play
+enables audio. During playback, the [transport](chamber/score/transport.js)
 selects the event reaching the output device using the Web Audio output
-timestamp when available. Prefetch never lights a future chord. In silent
-tails the bars recede. Pause holds the last frame while the hand keeps time.
+timestamp when available. The meter follows that event even when the
+queue contains future chords. Pause holds the last levels while the
+clock keeps time.
 
 The [meter](chamber/meter.js) measures each decoded sample in 12.5 ms
 windows, averaging squared values over its channels. At display time it
 integrates each voice's scheduled playback-rate ramps from its actual
 start offset and reads the energy at that position. It applies the squared
-gain envelope and splits the resulting power between the two neighboring
-key positions. This follows the notes' fundamentals, including fractional
-pitches and bends. The meter sums voice power per key, without cross terms
-between voices. A fixed decibel scale lets quiet tails fade naturally.
+gain envelope to the key selected by each prime. A bend changes the
+sample cursor without lighting an unselected key. The meter sums power
+per key without cross terms between voices. A fixed decibel scale lets
+quiet tails fade naturally.
 
 ### Spectral contributions
 
@@ -151,50 +194,71 @@ uses $w=B(\gamma/H)$, initial phase $\theta=\gamma\log p+\pi$ and
 contribution $A=17w(1+\cos\theta)/(\gamma f)$. The physical frequency
 is $17\gamma$ Hz. The control frequency $f$ equals this until the top of
 the window exceeds 4,400 Hz. Larger windows compress the logarithmic
-range to 4,400 Hz with the first frequency fixed. The physical pitch
-determines which of the following paths each rank enters.
+range to 4,400 Hz with the first frequency fixed.
 
-- Frequencies from A0 (27.5 Hz) through C8 (about 4,186 Hz) each get
-  a distinct [voice](chamber/voices.js). The supplied spectrum has 105
-  ranks in this range. Their raw frequencies determine individual playback
-  rates, even at unisons and between piano keys.
-- Every outside rank contributes to both the circular pitch response
-  and the [shared expression](chamber/expression.js). The latter uses
-  phase, angular motion and the energy centroid of a Fourier sum to
-  shape attack timing, tempo and a five-point pitch bend for the chord.
-  The [nonuniform Fourier transform](chamber/additive.js) retains the
-  continuous control frequencies. Its signal never goes to the speakers.
+Every rank enters both the [trace](chamber/trace.js) and the circular
+convolution at its physical frequency. The trace divides the interval
+from the first frequency up to $17H$ into 2,048 equal logarithmic bands.
+Each stores the number of ranks, power $\sum A^2$ and the real and
+imaginary parts of $\sum A e^{i\theta}$. Coincident ranks contribute
+separately, even when their phase vectors cancel. The display therefore
+summarizes all selected ranks at a fixed resolution. Each occupied band
+has a thin line whose length and color encode logarithmic power. The
+angle of the complex sum shifts its base radially, and its opacity
+increases with the number of ranks. The center turn shows the current
+spectrum. Up to two prior and two queued spectra flank it.
 
-### Circular convolution and piano
+Frequencies below A0 (27.5 Hz) or above C8 (about 4,186 Hz) also enter
+the [shared expression](chamber/expression.js). It uses phase, angular
+motion and the energy centroid of a Fourier sum to shape attack timing,
+tempo and a five-point pitch bend for the chord. The
+[nonuniform Fourier transform](chamber/additive.js) retains continuous
+control frequencies. Its signal never goes to the speakers.
+
+### Prime selection, circular convolution and piano
+
+At a crossing $p$, [primeSet](chamber/convolution.js) takes the detected
+points $q$ in $[p-44,p+44)$ within the score from 2 through 827,969.
+Each must have a replayed score $s_q>2/3$. This includes $p$ and gives
+distinct residues $j=q\bmod 88$ even across the keyboard seam. Each
+detection supplies a [voice](chamber/voices.js) at MIDI $21+j$, from A0
+at residue 0 to C8 at residue 87. Its initial contribution is
+$c_q=s_q\varphi^{-|q-p|/11}$.
 
 The [pitch convolver](chamber/convolution.js) maps a frequency $F$ to
 $12\log_2(F/27.5)$ modulo 88. A semitone above C8 lands on A0 and a
 semitone below A0 lands on C8. Fractional positions split linearly across
-adjacent bins. Each outside rank deposits $A^2$ in a power array and
+adjacent bins. Every rank deposits $A^2$ in a power array and
 $A\sin\theta$ in a signed array. Both arrays have 88 entries regardless
 of the aperture size.
 
 At each crossing, the response kernel keeps three quarters of its weight
-at zero shift and distributes the other quarter according to the direct
-chord's normalized contributions. With no direct contribution it is an
-identity kernel. For each array $X$ it computes
+at zero shift and distributes the other quarter among selected residues
+in proportion to $c_q$. For each array $X$ it computes
 
 $$
 Y_j=\sum_{k=0}^{87} K_k X_{(j-k)\bmod 88}.
 $$
 
-Because the kernel sums to one, the total folded power is preserved.
-Each occupied key contributes one piano voice at the square root of its
-convolved power. Its signed response divided by that amplitude passes
-through a hyperbolic tangent, modulating pitch by at most 15 cents in
-addition to the shared bend. With a direct chord present the wrapped
-voices use at most a quarter of the combined gain budget of 0.8.
+The kernel sums to one, preserving total folded power. Only the selected
+residues sound. At each one, let $a$ be the square root of the convolved
+power, $m$ the signed response and $r$ the square root of the mean power
+across the 88 bins. Multiply $c_q$ by
 
-The [sampler](chamber/piano.js) normalizes velocity to the strongest
-contribution in each path. Three equal velocity bands select soft, medium
-and strong recordings, with continuous gain within each band. All voices
-share an onset. Each recording fades within its four-second slot. A
-mid-chord join integrates the pitch curve to recover the recording offset.
+$$
+1+0.2\frac{a-r}{a+r}+0.1\tanh(m/a).
+$$
+
+The last term is zero when $a=0$. With zero total power the multiplier
+is one. This changes each contribution by at most 30% while preserving
+the chord's pitches and shared bend.
+
+The strongest contribution sets velocity one. Three equal velocity
+bands select soft, medium and strong recordings, with continuous gain
+proportional to contribution and a combined gain budget of 0.8. All
+voices share an onset. Each recording fades within its four-second
+slot. On a mid-chord join the [sampler](chamber/piano.js) integrates the
+pitch curve to recover the recording offset.
 
 All 23 [VSCO 2 CE upright piano](../public/piano/LICENSE.txt) roots load
 alongside the frequency chunks. Four recordings decode at a time. The

@@ -21,15 +21,16 @@ rather than raw escape spellings.
 | Homepage | Both generator modes produce the same shell with one Zero Locus host, module entry and fallback logo |
 | [Dependency space](dependency-space.test.mjs) | Verify zero loci and principal opens, dependency closure, readiness and cycles |
 | [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and optional kernel inputs during a resize |
-| [Primitive player](primitive.test.mjs) | Check the full prefix, coincident ranks, a change to one interior mode, conserved wrapped power and the direct Fourier control sum for six million ranks |
+| [Primitive player](primitive.test.mjs) | Check the full prefix, coincident ranks, detector crossings across blocks, late-mode influence on dynamics and timing, and rejection of incomplete worker replies |
+| [Spectral trace](trace.test.mjs) | Check all six million ranks against 2,048 logarithmic bands, including count, power, complex phase cancellation and aperture boundaries |
 | [Additive sum](additive.test.mjs) | Compare the Fourier synthesis with direct sums, including closely spaced tones and cancellation |
-| [Upright piano](piano.test.mjs) | Verify all 88 keys, 69 strikes, pitch-adjusted resume offsets, release boundaries and published CC0 assets. The primitive tests check each voice against its contribution. Chromium checks simultaneous onsets, chord headroom, pitch ramps, displaced crossings, contribution colors and damaged recordings |
-| [Expression](expression.test.mjs) | Check exact fractional pitches inside the keyboard and the effect of outside frequencies on timing, tempo and shared bends |
+| [Upright piano](piano.test.mjs) | Verify all 88 keys, 69 recorded strikes, pitch-adjusted resume offsets, shared bends, release boundaries and published CC0 assets |
+| [Expression](expression.test.mjs) | Check the effect of in-range frequencies on chord dynamics and outside frequencies on timing, tempo and shared bends |
 | [Frame workers](frame-pipeline.test.mjs) | Check dense lookahead, cache bounds, out-of-order replies, failure recovery and single-worker fallback |
 | [Geometry](geometry.test.mjs) | Check the full 1/φ diameter and circularity on resize, including fractional pixel ratios |
 | [Clock](clock.test.mjs) | Verify local time, daylight-saving changes, regenerated block timing and all 66,022 crossing positions |
-| [Dial](polar.test.mjs) | Check the 24-hour hand, fixed pitch positions, fade and reduced motion |
-| [Convolver](convolution.test.mjs) | Check all 88 keys over multiple turns, fractional wrapping, conserved power, live pitch shifts and gain |
+| [Dial](polar.test.mjs) | Check the clock hand, labeled prime positions, helical scale, symmetric fading and reduced motion |
+| [Convolver](convolution.test.mjs) | Compare circular sums over all 88 keys and verify the detector window, MIDI mapping by prime modulo 88, velocity, gain and shared bend across the seam |
 | [Meter](meter.test.mjs) | Verify sample window energy, bends, seek offsets, unisons, gain envelopes and silence |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
 | [Day scheduler](day-transport.test.mjs) | Drive the real transport with simulated time and fixture worker replies through every block, midnight rollover, local-time reentry, clock jumps and delayed projections. Exercise fallback, stale seeks and invalid replies |
@@ -42,7 +43,7 @@ rather than raw escape spellings.
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files; response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
 | Real site | The production build has exactly one HTML page. The homepage and its assets are served, and archive routes return 404 |
-| Visual layout | Verify all 88 marks and levels against scheduled sample playback, the live hand, fixed toolbar, display modes, scriptless fallback and zero external inputs |
+| Visual layout | Compare labeled primes and measured levels with scheduled sample playback. Verify spectral coverage, local midnight wrap, fixed footer, display modes, scriptless fallback and zero external inputs |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
 The actual-data smoke test must remain independent of which letter is
@@ -64,9 +65,10 @@ obligation: inspect actual public HTML after deployment using the
 
 [layout.browser.mjs](layout.browser.mjs) runs Chromium against the built
 distribution through the production server. Inspect the screenshots for
-viewport fit and geometry. The centered logo must remain the only
-control even during playback. Check the page, canvas and scriptless
-fallback in both display modes. The
+viewport fit, readable prime labels and a circular dial at $1/\varphi$
+of the shorter canvas dimension. The centered logo in the fixed footer
+must remain the only control even during playback. Check the page,
+canvas and scriptless fallback in both display modes. The
 [player guide](../src/README.md) describes the application behind the page.
 
 CI installs the explicitly pinned playwright-core test tool in an isolated

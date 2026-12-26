@@ -4,8 +4,8 @@ export const hertz = key => 440 * 2 ** ((key - 69) / 12);
 const low = hertz(21), high = hertz(108);
 export const inRange = frequency => frequency >= low && frequency <= high;
 
-// Every rank owns a hammer, including unisons. The nearest recording is
-// only a source sample. Its playback rate restores the exact partial.
+// The nearest recording supplies the timbre. The playback rate restores
+// the exact target key and the voice retains its detector identity.
 export function voices(partials) {
   const chord = partials.filter(partial => inRange(partial.frequency));
   let strongest = 0, total = 0;
@@ -13,7 +13,8 @@ export function voices(partials) {
     strongest = Math.max(strongest, contribution);
     total += contribution;
   }
-  return chord.map(({ rank, frequency, contribution }) => {
+  return chord.map(partial => {
+    const { frequency, contribution } = partial;
     const key = 69 + 12 * Math.log2(frequency / 440);
     const root = roots.reduce((a, b) => Math.abs(b - key) < Math.abs(a - key) ? b : a);
     const velocity = strongest ? contribution / strongest : 0;
@@ -21,6 +22,6 @@ export function voices(partials) {
     // Preserve continuous dynamics between layers and leave headroom
     // even if every voice peaks on the same sample.
     const level = total ? 0.8 * (contribution / total) : 0;
-    return { rank, frequency, contribution, velocity, layer, level, root, rate: frequency / hertz(root) };
+    return { ...partial, velocity, layer, level, root, rate: frequency / hertz(root) };
   });
 }

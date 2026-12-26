@@ -12,17 +12,26 @@ Click or tap the GRWTSK logo at bottom center to play or pause. Space
 performs the same action. The canvas takes no input. The logo stays
 in a fixed row as the page and drawing follow the display's color scheme.
 
-The red hand makes one turn per local day, with midnight at the top. Play
-joins the current time. Pause holds the bars while the hand keeps moving.
-The score runs from 2 to 827,969 and wraps at local midnight. On resize,
-the clock stays circular at 61.8% of the shorter dimension above the footer.
+The hand makes one turn per local day. Play and resume join the browser's
+current time. Pause holds the chord display while the clock keeps time.
+The score runs from 2 to 827,969 and wraps at local midnight.
 
-Read the 88 bars clockwise from A0 at the top through C8. Louder pitches
-extend farther inward and move from violet through blue to turquoise.
-Bends transfer energy between adjacent bars, including across the seam.
-Every in-range frequency sounds at its own pitch. A circular convolution
-wraps the remaining spectrum across the keyboard. These outside frequencies
-also shape timing, tempo and tuning.
+The labeled helix advances one turn every six seconds. Future marks
+approach from the center and past marks expand toward you. Both fade
+at the same rate away from now. On resize, the present dial stays
+circular at $1/\varphi$ of the shorter dimension above the fixed footer.
+
+At each crossing $p$, the zeta zeros select the primes $q$ in
+$[p-44,p+44)$ within the score. Each sounds on key $q\bmod 88$,
+counting clockwise from zero at A0 through 87 at C8. Labels pair each
+prime with its note name. Red marks the current crossing.
+
+Read the spectrum along the spiral. Longer lines show higher power.
+Phase shifts the start of each line, and denser bands are more opaque
+at the same depth. Every mode in the adaptive aperture contributes to one
+of 2,048 logarithmic bands and to the circular convolution that shapes
+velocity. Frequencies outside the piano also control attack timing,
+tempo and the chord's shared pitch bend.
 
 Playback requires JavaScript, WebAssembly, Canvas 2D and Web Audio.
 With scripts disabled the centered logo stays visible. All 23 stereo

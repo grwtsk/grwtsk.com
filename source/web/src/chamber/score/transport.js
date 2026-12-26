@@ -1,5 +1,5 @@
 import { ticksForGap } from '../../domain/score-map.js';
-import { dayTicks, finishAt } from './predictor.js';
+import { dayTicks, finishAt, span } from './predictor.js';
 import { anchors, localSeconds, locate } from './time.js';
 
 const day = 86_400;
@@ -29,6 +29,7 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
   let lead = 0;
   let running = false, live = false, disposed = false, generation = 0;
   const queue = [];
+  const history = [];
 
   function leg(block, p, startAt, previous) {
     const i = block.points.indexOf(p);
@@ -131,8 +132,20 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
       const p = midnight ? 2 : last.frame.next;
       // The score retains the audible block and one successor at a time.
       if (last.block !== queue[0].block && (midnight || p > last.block.last)) break;
-      const block = score.at(p);
-      if (!block) break;
+      let block = last.usingOverlap ? last.block : score.at(p);
+      if (!block) {
+        // A cold start can leave less than one scan before the boundary.
+        // The current replay includes two spans beyond the owned anchors.
+        // Use at most one, leaving a full span for the chord and next gap.
+        // Pin this choice until its worker replies, even if the next scan
+        // finishes in the meantime. Midnight always uses the opening block.
+        const { last: edge, points } = last.block;
+        const index = points.indexOf(p);
+        if (midnight || last.end > audio.clock() + 2.5 || p <= edge || p > edge + span ||
+            index < 0 || !(points[index + 1] < finishAt)) break;
+        last.usingOverlap = true;
+        block = last.block;
+      }
       const next = leg(block, p, midnight ? 0 : last.endAt, midnight ? null : last);
       if (!next) break;
       schedule(next, last.end);
@@ -148,7 +161,9 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
     // only the interval at the speakers, never a newly prepared successor.
     const now = audio.heard?.() ?? audio.clock();
     while (queue.length > 1 && queue[1].begin <= now) {
-      queue.shift();
+      // Retain only the adjacent traces, never their decoded score blocks.
+      history.push(queue.shift().frame.trace);
+      if (history.length > 2) history.shift();
       score.enter(queue[0].block);
     }
     current = queue[0];
@@ -165,14 +180,14 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
     running = live = false;
     clearInterval(timer);
     cancelAnimationFrame(animation);
-    queue.length = 0;
+    queue.length = history.length = 0;
     target = painted = null;
     lead = 0;
     audio.hush();
   }
 
   function refresh() {
-    if (!disposed) render(current, running);
+    if (!disposed) render(current, running, history, queue);
   }
 
   function guard(run) {
@@ -209,7 +224,7 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
       const now = audio.clock();
       const drift = circular(wallNow() - (queue[0].start + now - queue[0].begin));
       if (Math.abs(drift) > 0.25 || now > queue.at(-1).end + 0.25) {
-        queue.length = 0;
+        queue.length = history.length = 0;
         current.playback = null;
         painted = null;
         audio.hush(false);

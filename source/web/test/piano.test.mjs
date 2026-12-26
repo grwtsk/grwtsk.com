@@ -18,7 +18,7 @@ test('each of the 23 CC0 stereo roots and its license ship in the production bui
 
 const hz = key => 440 * 2 ** ((key - 69) / 12);
 
-test('every in-range rank keeps its exact pitch, contribution and dynamics, including unisons', () => {
+test('the sampler preserves fractional target frequencies, contributions and unisons', () => {
   const ceiling = hz(108);
   assert.equal(inRange(27.5 - 1e-8), false);
   assert.equal(inRange(ceiling + 1e-8), false);
@@ -53,20 +53,9 @@ test('no voice limit or gain inflation for a dense chord', () => {
   assert.ok(notes.reduce((sum, n) => sum + n.level, 0) < 1);
 });
 
-test('opening downloads cover every root for the wrapped spectrum', async t => {
-  const bytes = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url));
-  const partials = [];
-  let cumulative = 0;
-  for (let j = 0; j < bytes.length; j += 3) {
-    cumulative += bytes.readUIntLE(j, 3);
-    const frequency = 17 * cumulative / 2 ** 19;
-    if (frequency > hz(108)) break;
-    partials.push({ frequency, rank: j / 3, contribution: 1 });
-  }
-  const used = new Set(voices(partials).map(v => v.root));
+test('opening downloads cover every sampled root at any local time', async t => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: false }));
   const opening = preloadOpening(new AbortController().signal);
-  assert.ok([...used].every(key => opening.has(key)));
   assert.deepEqual([...opening.keys()], roots);
   assert.equal(globalThis.fetch.mock.callCount(), roots.length);
   await Promise.all(opening.values());

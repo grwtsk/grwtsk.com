@@ -57,12 +57,9 @@ export function keyLevels(notes, elapsed) {
     position += (elapsed - time) * rate;
     const energy = gain * gain * (meter ? energyAt(meter, position) : 1);
 
-    // Split fractional pitches across adjacent keys on the circular dial.
-    const key = note.root - 21 + 12 * Math.log2(rate);
-    const left = Math.floor(key), fraction = key - left;
-    const i = ((left % 88) + 88) % 88;
-    levels[i] += energy * (1 - fraction);
-    levels[(i + 1) % 88] += energy * fraction;
+    // The bend changes the sample cursor, never the identity of a key.
+    const rank = note.rank ?? Math.round(note.root - 21 + 12 * Math.log2(rate));
+    levels[rank] += energy;
   }
   return levels;
 }

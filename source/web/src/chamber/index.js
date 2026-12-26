@@ -1,4 +1,5 @@
 import { localSeconds } from './score/time.js';
+import { unpackWindow } from './score/ordinate-memory.js';
 import { createScore } from './score/closed-points.js';
 import { createTransport } from './score/transport.js';
 import { draw } from './polar.js';
@@ -109,7 +110,7 @@ export function createPlayer({ field, banks, onFrame, onError }) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const inputCount = banks.affine.snapshot().userCount;
   let displayed, playing, lastDark, levels, elapsed, when, seconds;
-  function render(event, running) {
+  function render(event, running, history, queue) {
     const changed = displayed !== event || running !== playing || lastDark !== dark.matches;
     displayed = event;
     playing = running;
@@ -127,7 +128,7 @@ export function createPlayer({ field, banks, onFrame, onError }) {
         levels = new Float64Array(88);
       }
     } else levels = new Float64Array(88);
-    draw(field, levels, seconds, dark.matches, reduced.matches);
+    draw(field, levels, seconds, dark.matches, reduced.matches, event?.frame, history, queue, event?.progress);
     if (changed) onFrame({ dark: dark.matches, running, pending: !event });
   }
 
@@ -168,12 +169,19 @@ export function createPlayer({ field, banks, onFrame, onError }) {
         modes,
         seconds, elapsed, when,
         levels: levels.slice(),
-        voiceCount: frame.voices.length + frame.wrapped.length,
-        directCount: frame.voices.length,
-        wrappedCount: frame.wrapped.length,
+        voiceCount: frame.voices.length,
+        primes: frame.voices.map(v => v.prime),
+        traceCount: frame.trace.count,
+        traceBins: frame.trace.bins.length,
         outsideCount: frame.outsideCount,
         // Ranks are a contiguous prefix. Only materialize them for an
         // explicit diagnostic read, never for animation or scheduling.
+        get ordinates() {
+          return unpackWindow(block.memory).z.subarray(0, modes);
+        },
+        get trace() {
+          return structuredClone(frame.trace);
+        },
         get ranks() {
           const ranks = new Uint32Array(modes);
           for (let i = 0; i < modes; i++) ranks[i] = i;

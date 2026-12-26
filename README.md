@@ -1,12 +1,14 @@
 # grwtsk.com
 
-**Zero Locus** is a 24-hour frequency clock. One red hand follows local
-time. Around it, 88 bars show the piano's sounding frequencies from A0
-through C8. The gaps between prime numbers set the underlying rhythm.
+**Zero Locus** powers the 24-hour frequency clock on **Unknown**. A thin,
+labeled helix moves toward the viewer as the browser's local day unfolds.
+The clock shows the full adaptive spectrum in 2,048 logarithmic bands.
 
-Each in-range frequency plays at its own pitch and velocity. A circular
-convolution folds the rest of the spectrum back across the keyboard.
-Those frequencies also shape the timing, tempo and pitch bends.
+The zeta zeros select a chord of nearby primes. Each prime $q$ plays
+piano key $q\bmod 88$, counting from zero at A0. Prime gaps set the
+rhythm. The entire spectrum shapes note velocity through circular
+convolution, and frequencies outside the piano also bend timing, tempo
+and pitch.
 The stereo [VSCO 2 CE recordings](source/web/public/piano/LICENSE.txt)
 by Simon Dalzell of Ivy Audio are distributed by Versilian Studios under CC0.
 
@@ -55,7 +57,7 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 
 ## Play Zero Locus
 
-Click or tap the centered GRWTSK logo to play or pause the 24-hour
+Click or tap the GRWTSK logo in the fixed footer to play or pause the 24-hour
 score. Play joins the browser’s local time, including after a pause. The
 score repeats at local midnight. Space also toggles playback. Six million zeta ordinates
 supply the score, and the display sets the color scheme. See the

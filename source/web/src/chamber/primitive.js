@@ -1,6 +1,7 @@
 import { apertureWeight } from './score/sweep.js';
 import { createSum } from './additive.js';
 import { createConvolver } from './convolution.js';
+import { createTrace } from './trace.js';
 import { expression } from './expression.js';
 import { inRange } from './voices.js';
 
@@ -20,15 +21,15 @@ export function spectrum({ z, high }) {
   return { z, high, count, firstHz, power, hz: new Float64Array(count) };
 }
 
-// Every rank contributes to the same chord that the clock displays.
-// Only 88 pairs of accumulators are needed for all out-of-range ranks.
-export function* createFrame(window, p, next, duration) {
+// All modes reach both the visible spectrum and the pitch convolver.
+// Only the crossings accepted by the replayed detector can sound.
+export function* createFrame(window, p, next, duration, selected) {
   const { z, high, count, firstHz, power, hz } = window;
   const logP = Math.log(p);
   const logGap = Math.log(next) - logP;
   const convolver = createConvolver();
   const sound = duration ? createSum(duration) : null;
-  const partials = [];
+  const trace = createTrace(firstHz, 17 * high);
   let spill = 0, motion = 0, outsidePower = 0, outsideCount = 0;
   for (let start = 0; start < count; start += 16384) {
     const end = Math.min(start + 16384, count);
@@ -40,16 +41,14 @@ export function* createFrame(window, p, next, duration) {
       const f = hz[k] || (hz[k] = power === 1 ? 17 * g : firstHz * (g / z[0]) ** power);
       const cosine = Math.cos(phase);
       const amplitude = (17 * w * (1 + cosine)) / (g * f);
-      if (!sound) continue;
-      // Fold the raw physical pitch, before compression for the control sum.
       const frequency = 17 * g;
-      if (inRange(frequency)) {
-        partials.push({ rank: k, frequency, contribution: amplitude });
-      } else {
-        const signed = amplitude * Math.sin(phase);
+      const sine = Math.sin(phase);
+      const signed = amplitude * sine;
+      trace.add(frequency, amplitude, cosine, sine);
+      convolver.add(frequency, amplitude, signed);
+      if (sound && !inRange(frequency)) {
         const step = g * logGap;
         const delta = step - tau * Math.round(step / tau);
-        convolver.add(frequency, amplitude, signed);
         sound.add(f, amplitude * cosine, signed);
         spill += signed;
         motion += signed * (delta / Math.PI);
@@ -61,5 +60,6 @@ export function* createFrame(window, p, next, duration) {
   }
   const pcm = sound?.finish();
   const phrasing = pcm && expression(pcm, spill, motion, outsidePower);
-  return { p, next, high, modes: count, ...convolver.finish(partials), outsideCount, pcm, phrasing };
+  const voices = sound ? convolver.finish(selected, p) : [];
+  return { p, next, high, modes: count, trace: trace.finish(), voices, outsideCount, pcm, phrasing };
 }

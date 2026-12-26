@@ -24,6 +24,77 @@ const screens = [
   { name: 'landscape', viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true },
 ];
 
+// The production detector gets only the spectrum. Check its complete
+// 88-cell window with independent trial division inside the test.
+function primesAt(p) {
+  const primes = [];
+  candidate: for (let q = Math.max(2, p - 44); q < p + 44 && q <= 827_969; q++) {
+    for (let d = 2; d * d <= q; d++) if (q % d === 0) continue candidate;
+    primes.push(q);
+  }
+  return primes;
+}
+
+function monitorChamber() {
+  // The instrument draws its labels and linework directly on the canvas.
+  // Keep only the current paint so queued frames cannot satisfy these tests.
+  const proto = CanvasRenderingContext2D.prototype;
+  const clear = proto.clearRect, stroke = proto.stroke, label = proto.fillText, arc = proto.arc;
+  proto.clearRect = function (...args) {
+    if (this.canvas.isConnected)
+      window.paint = { labels: [], thickest: 0, strokes: 0, radius: 0, marks: [] };
+    return clear.apply(this, args);
+  };
+  proto.stroke = function (...args) {
+    if (this.canvas.isConnected) {
+      window.paint.strokes++;
+      window.paint.thickest = Math.max(window.paint.thickest, this.lineWidth);
+    }
+    return stroke.apply(this, args);
+  };
+  proto.arc = function (x, y, r, ...args) {
+    if (this.canvas.isConnected) {
+      if (x === 0 && y === 0) window.paint.radius = r;
+      else if (Math.abs(Math.hypot(x, y) - window.paint.radius) < 1e-6)
+        window.paint.marks.push((88 + 88 * Math.atan2(x, -y) / (2 * Math.PI)) % 88);
+    }
+    return arc.call(this, x, y, r, ...args);
+  };
+  proto.fillText = function (text, x, y, ...args) {
+    if (this.canvas.isConnected) {
+      const transform = this.getTransform(), box = this.measureText(text);
+      const start = transform.transformPoint({ x: x - box.actualBoundingBoxLeft, y: y - box.actualBoundingBoxAscent });
+      const end = transform.transformPoint({ x: x + box.actualBoundingBoxRight, y: y + box.actualBoundingBoxDescent });
+      window.paint.labels.push({ text: String(text), left: start.x, top: start.y, right: end.x, bottom: end.y });
+    }
+    return label.call(this, text, x, y, ...args);
+  };
+}
+
+function verifyChamber({ screen, primes, seconds, paint }) {
+  const time = new Date(Math.floor(seconds) * 1000).toISOString().slice(11, 19);
+  const { width, height } = screen;
+  const { labels, thickest, radius, strokes, marks } = paint;
+  assert.ok(labels.some(({ text }) => text === time), 'clock reads ' + time);
+  const sounding = labels.filter(({ text }) => /^\d+ · [A-G]/.test(text));
+  assert.deepEqual(sounding.map(({ text }) => parseInt(text, 10)).sort((a, b) => a - b),
+    primes, 'each sounding prime appears once');
+  const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  for (const prime of primes) {
+    const key = prime % 88, midi = key + 21;
+    const note = names[midi % 12] + (Math.floor(midi / 12) - 1);
+    assert.ok(sounding.some(label => label.text === prime + ' · ' + note), 'sounding note ' + note);
+    assert.ok(marks.some(mark => Math.abs(mark - key) < 1e-6), 'prime position ' + prime);
+  }
+  // Older turns may extend past the viewport. Keep the present readable.
+  for (const { left, right, top, bottom, text } of [...sounding, labels.find(label => label.text === time)])
+    assert.ok(left >= 0 && right <= width && top >= 0 && bottom <= height, 'offscreen label ' + text);
+  assert.ok(Math.abs(radius - Math.min(width, height) / (1 + Math.sqrt(5))) < 1e-6,
+    'the present turn fits the canvas at 1/φ');
+  assert.ok(strokes > 250, 'spectral lines extend beyond the clock ticks and prime marks');
+  assert.ok(thickest > 0 && thickest <= 2, 'thin chamber lines, maximum ' + thickest);
+}
+
 async function verifyFooter(page, footer, dark, playing = false) {
   const { width, height } = page.viewportSize();
   const bar = width <= 560 ? 62 : 80;
@@ -86,8 +157,14 @@ async function verifyPlayer(page, dark, playing) {
   }
   const state = await app.locator('locus-stage').evaluate((stage) => {
     const current = stage.inputState;
-    return { ...current, levels: Array.from(current.levels), ranks: Array.from(current.ranks),
-      localSeconds: window.dayTime() };
+    const { width, height } = stage.querySelector('canvas');
+    const { ordinates, trace, ranks, ...view } = current;
+    const coverage = trace.bins.reduce((total, count) => total + count, 0);
+    const ordered = ordinates.every((value, i) => value > 0 && value < view.height &&
+      (!i || ordinates[i - 1] <= value));
+    return { ...view, coverage, ordered, rankCount: ordinates.length,
+      levels: Array.from(view.levels), ranks: Array.from(ranks),
+      localSeconds: window.dayTime() % 86400, screen: { width, height }, paint: window.paint };
   });
   assert.equal(state.inputCount, 0);
   assert.equal(state.running, playing);
@@ -95,18 +172,26 @@ async function verifyPlayer(page, dark, playing) {
   assert.ok([6, 9, 13, 19].includes(state.bits));
   assert.ok(state.prime >= 2 && state.prime <= state.cursor && state.cursor <= state.next);
   assert.equal(state.modes, state.count);
-  assert.equal(state.directCount, 105);
-  assert.ok(state.wrappedCount > 0 && state.wrappedCount <= 88);
-  assert.equal(state.voiceCount, state.directCount + state.wrappedCount);
-  assert.equal(state.directCount + state.outsideCount, state.modes);
+  assert.equal(state.traceCount, state.modes, 'every rank reaches the spectral trace');
+  assert.equal(state.traceBins, 2048);
+  assert.ok(state.ordered);
+  assert.equal(state.rankCount, state.modes);
+  assert.equal(state.coverage, state.modes);
+  assert.deepEqual(state.primes, primesAt(state.prime));
+  assert.equal(state.voiceCount, state.primes.length);
   assert.equal(state.levels.length, 88);
   assert.ok(state.levels.every(value => Number.isFinite(value) && value >= 0));
-  if (playing) assert.ok(Math.abs(state.seconds - state.localSeconds) < 0.25,
-    `local clock ${state.localSeconds}s, displayed ${state.seconds}s`);
+  assert.ok(state.levels.every((value, key) => value === 0 || state.primes.some(q => q % 88 === key)));
+  if (playing) {
+    const difference = Math.abs(state.seconds - state.localSeconds);
+    assert.ok(Math.min(difference, 86400 - difference) < 0.25,
+      `local clock ${state.localSeconds}s, displayed ${state.seconds}s`);
+  }
   assert.equal(state.ranks.length, state.count);
   assert.ok(state.modes > 1000, 'opening aperture must reach both outputs in full');
   assert.ok(state.ranks.every((rank, i) => rank === i));
   if (state.cursor === 2) assert.deepEqual([state.prime, state.next], [2, 3]);
+  verifyChamber(state);
   return state;
 }
 
@@ -121,19 +206,9 @@ async function verifyResize(page, viewport, dark, paused) {
   const resized = await verifyPlayer(page, dark, false);
   assert.equal(resized.cursor, paused.cursor);
   assert.deepEqual(resized.levels, paused.levels, 'a paused redraw must hold the measured chord');
-  const radius = await page.locator('locus-stage canvas').evaluate(canvas => {
-    const { width, height } = canvas;
-    const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
-    let outer = 0;
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        if (data[4 * (y * width + x) + 3] < 32) continue;
-        outer = Math.max(outer, Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2));
-      }
-    }
-    return { outer, expected: Math.min(width, height) / (1 + Math.sqrt(5)) };
-  });
-  assert.ok(Math.abs(radius.outer - radius.expected) < 1.5, 'redraw the full 1/φ circle while paused');
+  assert.deepEqual(resized.primes, paused.primes);
+  assert.notEqual(resized.screen.width, paused.screen.width, 'redraw on orientation change');
+  return resized;
 }
 
 // Hold local midnight until the user presses Play. Leave Web Audio and the
@@ -233,14 +308,27 @@ async function verifyMeter(page) {
   // Rebuild the sounding chord from the nodes that reached the browser.
   // Check that lookahead, sample offsets, key wrapping and bends agree.
   const snapshot = await page.waitForFunction(() => {
-    const { when, elapsed, levels, voiceCount } = document.querySelector('locus-stage').inputState;
+    const stage = document.querySelector('locus-stage');
+    const { when, elapsed, levels, prime, primes, seconds } = stage.inputState;
     const chord = window.scheduled.find(chord => chord.when === when);
     if (!chord || !(elapsed > 0.03 && elapsed < 0.3) || !levels.some(value => value > 0)) return;
-    return { ...chord, levels: Array.from(levels), elapsed, voiceCount, meters: window.meters };
+    const { width, height } = stage.querySelector('canvas');
+    return { ...chord, levels: Array.from(levels), elapsed, prime, primes, meters: window.meters,
+      seconds, screen: { width, height }, paint: window.paint };
   });
-  const { notes, when, elapsed, levels, voiceCount, meters } = await snapshot.jsonValue();
+  const capture = await snapshot.jsonValue();
   await snapshot.dispose();
-  assert.equal(notes.length, voiceCount, 'the dial follows every sounding voice');
+  verifyChamber(capture);
+  const { notes, when, elapsed, levels, prime, primes, meters } = capture;
+  assert.deepEqual(primes, primesAt(prime));
+  // Reconstruct each MIDI base from the actual decoded root and the final
+  // unbent sample rate. No additional pitches may sound between the primes.
+  const keys = notes.map(({ root, curve }) => {
+    const key = root + 12 * Math.log2(curve.at(-1).value);
+    assert.ok(Math.abs(key - Math.round(key)) < 1e-6);
+    return Math.round(key);
+  });
+  assert.deepEqual(keys.sort((a, b) => a - b), primes.map(q => 21 + q % 88).sort((a, b) => a - b));
   const expected = keyLevels(notes.map(({ curve, root, end, ...note }) => {
     assert.ok(meters[root] && Number.isInteger(root));
     return { ...note, root, meter: meters[root], remaining: end - when, rate: curve[0].value,
@@ -252,17 +340,15 @@ async function verifyMeter(page) {
     'displayed energy must match the scheduled piano at key ' + i));
 }
 
-function verifyAudio(chords, directCount, piano = true) {
+function verifyAudio(chords, piano = true) {
   assert.ok(chords.length >= 3, 'scheduled successive crossings');
   const tick = durationForGap(1);
-  let bent = false, shifted = false;
+  let bent = false, shifted = false, dynamics = false;
   for (const [i, { when, notes }] of chords.entries()) {
     const previous = chords[i - 1];
     const onTime = previous && Math.abs(when - previous.notes[0].end) < 1e-6;
-    assert.ok(notes.length > directCount && notes.length <= directCount + 88,
-      'the direct and convolved notes start simultaneously');
-    assert.ok(new Set(notes.map(note => note.level)).size > 1, 'independent dynamics');
-    if (piano) assert.ok(new Set(notes.map(note => Math.floor(note.offset / 4))).size > 1);
+    assert.ok(notes.length > 0 && notes.length <= 88);
+    if (new Set(notes.map(note => note.level)).size > 1) dynamics = true;
     let peak = 0;
     for (const event of notes) {
       assert.equal(event.channels, piano ? 2 : 1);
@@ -292,6 +378,7 @@ function verifyAudio(chords, directCount, piano = true) {
   }
   assert.ok(bent, 'the aperture moves the pitch during a strike');
   assert.ok(shifted, 'crossings move off the uniform tick grid');
+  assert.ok(dynamics, 'independent dynamics');
 }
 
 let browser;
@@ -312,6 +399,7 @@ try {
 
     await page.addInitScript(localClock);
     await page.addInitScript(monitorAudio);
+    await page.addInitScript(monitorChamber);
     const modules = new Map();
     const spectrum = [];
     const piano = [];
@@ -339,44 +427,11 @@ try {
     });
     await page.waitForFunction(() => performance.getEntriesByType('resource')
       .filter(entry => entry.name.includes('/piano/')).length >= 23);
-    assert.equal(piano.length, 23, 'preload every root before playing the wrapped spectrum');
+    assert.equal(piano.length, 23, 'preload every root before playing the local primes');
     for (const dark of [startsDark, !startsDark]) {
       await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
       await page.waitForFunction(expected =>
         document.querySelector('zero-locus-app').hasAttribute('data-dark') === expected, dark);
-      const dial = await app.locator('canvas').evaluate(canvas => {
-        const { width, height } = canvas;
-        const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
-        const radius = Math.min(width, height) / (1 + Math.sqrt(5));
-        // Sample each key and its gap. A solid disk cannot pass this check.
-        function mark(index) {
-          const angle = index * 2 * Math.PI / 88;
-          for (let r = radius * 0.8; r <= radius * 0.85; r++) {
-            const x = Math.floor(width / 2 + r * Math.sin(angle));
-            const y = Math.floor(height / 2 - r * Math.cos(angle));
-            if (data[4 * (y * width + x) + 3] > 12) return true;
-          }
-          return false;
-        }
-        let marks = 0, gaps = 0, hand = 0, violet = 0, blue = 0, turquoise = 0;
-        for (let k = 0; k < 88; k++) {
-          if (mark(k)) marks++;
-          if (!mark(k + 0.5)) gaps++;
-        }
-        for (let i = 0; i < data.length; i += 4) {
-          if (data[i + 3] < 64) continue;
-          const r = data[i], g = data[i + 1], b = data[i + 2];
-          if (r - b > 80) hand++;
-          if (r > g + 5 && b > r + 10) violet++;
-          if (g > r + 10 && b > g + 10) blue++;
-          if (g > b + 4 && b > r + 10) turquoise++;
-        }
-        return { marks, gaps, hand, violet, blue, turquoise };
-      });
-      assert.equal(dial.marks, 88, JSON.stringify(dial));
-      assert.ok(dial.gaps >= 85 && dial.hand >= 5, JSON.stringify(dial));
-      // The fixed level scale can leave the strongest hue unused on quiet chords.
-      assert.ok(dial.violet && (dial.blue || dial.turquoise), JSON.stringify(dial));
       assert.equal((await verifyPlayer(page, dark, false)).cursor, 2);
       await page.screenshot({ path: join(output, name + (dark ? '-dark.png' : '-home.png')) });
     }
@@ -407,16 +462,16 @@ try {
     await activate();
     await advanced(3);
     await page.waitForFunction(() => window.scheduled.length >= 5);
-    const playing = await verifyPlayer(page, dark, true);
+    await verifyPlayer(page, dark, true);
     assert.ok(before !== (await canvas.evaluate((el) => el.toDataURL())), 'playback must move the drawing');
-    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), playing.directCount);
+    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)));
     await verifyMeter(page);
     await page.mouse.move(2, 2);
     await page.screenshot({ path: join(output, name + '-playing.png') });
     await activate();
     const paused = await verifyPlayer(page, dark, false);
-    await verifyResize(page, { width: height, height: width }, dark, paused);
-    await verifyResize(page, config.viewport, dark, paused);
+    const turned = await verifyResize(page, { width: height, height: width }, dark, paused);
+    await verifyResize(page, config.viewport, dark, turned);
     await page.evaluate(() => {
       window.scheduled.length = 0;
       window.jumpTo(90);
@@ -434,7 +489,24 @@ try {
     await logo.blur();
     await page.keyboard.press('Space');
     await verifyPlayer(page, dark, false);
-    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), resumed.directCount);
+    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)));
+    if (name === 'desktop') {
+      // Pass local midnight with the clock ticking and the chord paused.
+      // Rejoin the first block without forcing a six-million-rank cold scan.
+      await page.evaluate(() => { window.scheduled.length = 0; window.jumpTo(86_397); });
+      await page.waitForFunction(() => document.querySelector('locus-stage').inputState.seconds >= 86_397);
+      const last = await verifyPlayer(page, dark, false);
+      await page.waitForFunction(() => document.querySelector('locus-stage').inputState.seconds < 5);
+      const first = await verifyPlayer(page, dark, false);
+      assert.deepEqual(first.levels, last.levels, 'midnight changes the clock without unpausing');
+      await activate();
+      await page.waitForFunction(() => window.scheduled.length >= 3 &&
+        document.querySelector('locus-stage').inputState?.prime < 100);
+      const joined = await verifyPlayer(page, dark, true);
+      assert.ok(joined.prime < last.prime && joined.seconds < 10);
+      await verifyMeter(page);
+      await activate();
+    }
     assert.deepEqual(
       piano.sort(),
       Array.from({ length: 23 }, (_, i) => '/piano/' + Math.min(108, 21 + 4 * i) + '.mp3').sort(),
@@ -460,6 +532,7 @@ try {
     page.on('pageerror', (error) => errors.push(error.message));
     await page.addInitScript(localClock);
     await page.addInitScript(monitorAudio);
+    await page.addInitScript(monitorChamber);
     await page.route('https://**/*', (route) => route.fulfill({ contentType: 'application/javascript', body: '' }));
     await page.route('**/piano/*.mp3', (route) => {
       attempts++;
@@ -469,9 +542,9 @@ try {
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('locus-stage').inputState?.cursor > 3);
     await page.waitForFunction(() => window.scheduled.length >= 5);
-    const playing = await verifyPlayer(page, false, true);
+    await verifyPlayer(page, false, true);
     assert.ok(attempts > 0);
-    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), playing.directCount, false);
+    verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), false);
     assert.deepEqual(errors, []);
     await page.close();
   }
@@ -491,7 +564,7 @@ try {
     await page.close();
   }
   console.log(
-    'Verified 88 clock marks, audible key energy, wrapped voices, 1/φ resize, fixed footer, local time and fallbacks.',
+    'Verified the helical trace, labels, audible prime pitches, midnight wrap, resize, footer and fallbacks.',
   );
 } finally {
   if (browser) await browser.close();

@@ -6,10 +6,10 @@ export { roots };
 // strikes at 0, 4 and 8 seconds. Stop inside the silent guard before each cut.
 const slot = 4;
 
-export function strikes({ voices = [], wrapped = [], phrasing }, duration, elapsed = 0) {
+export function strikes({ voices = [], phrasing }, duration, elapsed = 0) {
   const ratios = (phrasing?.cents ?? [0, 0]).map(cents => 2 ** (cents / 1200));
   const notes = [];
-  for (const voice of [...voices, ...wrapped]) {
+  for (const voice of voices) {
     const note = strike(voice, ratios, duration, elapsed);
     if (note) notes.push(note);
   }
@@ -18,8 +18,7 @@ export function strikes({ voices = [], wrapped = [], phrasing }, duration, elaps
 
 // Linear ramps in playback rate have a piecewise quadratic sample cursor.
 // Integrate each completed segment and the fraction already heard on resume.
-function strike({ root, rate: pitch, layer, level, cents = 0 }, ratios, duration, elapsed) {
-  const base = pitch * 2 ** (cents / 1200);
+function strike({ prime, rank, root, rate: base, layer, level }, ratios, duration, elapsed) {
   const rates = ratios.map(ratio => base * ratio);
   const length = Math.min(duration, (slot - 0.075) / Math.max(...rates));
   if (elapsed >= length) return null;
@@ -39,7 +38,7 @@ function strike({ root, rate: pitch, layer, level, cents = 0 }, ratios, duration
   const remaining = length - elapsed;
   const release = Math.min(0.14, length / 3);
   return {
-    root, rate, bends, position, offset: slot * layer + position,
+    prime, rank, root, rate, bends, position, offset: slot * layer + position,
     remaining, release: Math.min(remaining, release),
     attack: elapsed ? 0.015 : 0.002,
     level: level * Math.min(1, remaining / release),
@@ -68,7 +67,7 @@ async function recording(root, signal) {
   }
 }
 
-// The circular response can reach any piano key at any local time.
+// Preload the sampled roots for any local-time entry into the score.
 export function preloadOpening(signal) {
   return new Map(roots.map(root => [root, recording(root, signal)]));
 }

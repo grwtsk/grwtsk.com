@@ -5,7 +5,7 @@ import { localSeconds } from '../chamber/score/time.js';
 export class LocusStage extends HTMLElement {
   connectedCallback() {
     this.innerHTML =
-      '<canvas role="img" aria-description="A 24-hour frequency clock. The red hand shows local time. The 88 bars run clockwise from A0 at the top to C8. Each bar follows the sound of its piano key."></canvas>';
+      '<canvas role="img" aria-description="A 24-hour local clock inside a spiral of zeta zeros. The spectrum selects the labeled primes. Each prime modulo 88 sounds a piano key, clockwise from A0."></canvas>';
     const field = this.querySelector('canvas');
     field.setAttribute('aria-label', this.ownerDocument.title);
     // The clock is usable while the spectrum downloads and before Play.

@@ -6,13 +6,14 @@ function close(a, b) {
   assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 }
 
-test('resizing keeps the complete instrument circular, centered and 1/φ of the shorter side', (t) => {
+test('resizing keeps the present dial circular, centered and 1/φ of the shorter side', (t) => {
   t.after(() => { delete globalThis.devicePixelRatio; });
   const levels = Float64Array.from({ length: 88 }, (_, i) => i / 88);
   let bounds, transform;
   const marks = [];
   const ctx = {
-    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo(x, y) { marks.push({ x, y, r: this.lineWidth / 2 }); }, stroke() {}, fill() {},
+    save() {}, restore() {}, rotate() {}, fillRect() {}, fillText() {},
+    measureText(text) { return { width: text.length * 8 }; }, beginPath() {}, moveTo() {}, lineTo(x, y) { marks.push({ x, y, r: this.lineWidth / 2 }); }, stroke() {}, fill() {},
     setTransform(...matrix) { transform = matrix; },
     clearRect() { marks.length = 0; },
     arc(x, y, r) { marks.push({ x, y, r }); },
@@ -35,7 +36,11 @@ test('resizing keeps the complete instrument circular, centered and 1/φ of the 
     close(cx * width / canvas.width, width / 2);
     close(cy * height / canvas.height, height / 2);
     const outer = Math.min(width, height) / (1 + Math.sqrt(5));
-    for (const { x, y, r } of marks) assert.ok(Math.hypot(x, y) + r <= outer + 1e-9);
-    for (const { x, y, r } of marks.slice(0, 24)) close(Math.hypot(x, y) + r, outer);
+    const rim = marks.findIndex(item => item.x === 0 && item.y === 0 && item.r === outer);
+    assert.ok(rim >= 0);
+    assert.ok(marks.some(item => item.r > outer), 'the helix extends in front of the present');
+    for (const { x, y } of marks.slice(rim + 1, rim + 89)) {
+      assert.ok(Math.hypot(x, y) <= outer && Math.hypot(x, y) >= 0.94 * outer);
+    }
   }
 });

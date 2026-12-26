@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createFrames } from '../src/chamber/frames.js';
+import { createConvolver } from '../src/chamber/convolution.js';
+import { traceBands } from '../src/chamber/trace.js';
 import { sampleRate } from '../src/chamber/additive.js';
 
 const points = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
-const dense = { points, high: 3112287, modes: 6_000_000, memory: Uint8Array.of(1) };
-const tiny = { points, high: 310, modes: 130, memory: Uint8Array.of(2) };
+const scores = Float64Array.from({ length: 32 }, (_, n) => points.includes(n) ? 1 : 0);
+const dense = { points, scores, first: 0, high: 3112287, modes: 6_000_000, memory: Uint8Array.of(1) };
+const tiny = { points, scores, first: 0, high: 310, modes: 130, memory: Uint8Array.of(2) };
 const leg = (i, block = dense) => [block, points[i], points[i + 1], 0.5];
 
 function pipeline(t, device = {}) {
@@ -17,10 +20,14 @@ function pipeline(t, device = {}) {
     postMessage(message) { this.messages.push(message); }
     fail() { this.onerror({ preventDefault() {} }); }
     answer(block = dense, changes = {}) {
-      const { id, p, next, duration } = this.messages.at(-1);
+      const { id, p, next, duration, selected } = this.messages.at(-1);
       const { high, modes } = block;
+      const bins = new Uint32Array(traceBands);
+      bins[0] = modes;
+      const data = new Float64Array(traceBands);
+      const trace = { count: modes, bins, power: data, real: data, imag: data };
       const frame = {
-        p, next, high, modes, wrapped: [], voices: [], outsideCount: modes,
+        p, next, high, modes, trace, voices: createConvolver().finish(selected, p), outsideCount: modes,
         pcm: new Float32Array(Math.round(duration * sampleRate)),
         phrasing: { timing: 0, tempo: 0, cents: [0, 0, 0, 0, 0] }, ...changes,
       };
@@ -159,8 +166,21 @@ test('prefetched frames must pass the same aperture checks', t => {
   const { at, prefetch, workers, ready, onError } = pipeline(t);
   at(...leg(0));
   prefetch(...leg(1));
-  workers[1].answer(dense, { outsideCount: 1 });
+  workers[1].answer(dense, { voices: [] });
   assert.equal(onError.mock.callCount(), 1);
   assert.match(onError.mock.calls[0].arguments[0].message, /Invalid spectral frame/);
   assert.equal(ready.mock.callCount(), 0);
+});
+
+test('one crossing replayed from a different aperture gets a fresh trace', t => {
+  const { at, workers } = pipeline(t);
+  const original = { ...tiny, base: 2 };
+  const neighbor = { ...tiny, base: 258 };
+  at(...leg(0, original));
+  const frame = workers[0].answer(original);
+  assert.equal(at(...leg(0, original)), frame);
+  assert.equal(at(...leg(0, neighbor)), null);
+  const fresh = workers[0].answer(neighbor);
+  assert.equal(at(...leg(0, neighbor)), fresh);
+  assert.notEqual(fresh, frame);
 });

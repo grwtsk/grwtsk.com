@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createFrame, spectrum } from '../src/chamber/primitive.js';
 import { createFrames } from '../src/chamber/frames.js';
+import { primeSet } from '../src/chamber/convolution.js';
+import { strikes } from '../src/chamber/piano.js';
 import { sampleRate } from '../src/chamber/additive.js';
 import { checkpoints } from '../src/chamber/score/apertures.js';
 import { packWindow, unpackWindow } from '../src/chamber/score/ordinate-memory.js';
@@ -27,12 +29,13 @@ function complete(scan) {
   return step.value;
 }
 
-function render(window, p, next) {
-  return complete(createFrame(window, p, next, p === next ? 0 : durationForGap(next - p)));
+function render(window, p, next, selected = [{ prime: p, score: 1 }]) {
+  const duration = p === next ? 0 : durationForGap(next - p);
+  return complete(createFrame(window, p, next, duration, selected));
 }
 
-// Evaluate a few PCM samples directly, outside the fast Fourier algorithm.
-// Verify every rank independently, either as a voice or in the control sum.
+// Compare full trace moments and a few control samples with direct sums.
+// The trace includes every occurrence. Only outside modes enter the PCM.
 function checkSound(window, frame) {
   const { high, z, count } = window;
   const { p, next, pcm } = frame;
@@ -46,37 +49,32 @@ function checkSound(window, frame) {
   assert.ok(frame.outsideCount ? peak > 0.31 && peak <= 0.32 : peak === 0);
   const indices = [pcm.findIndex((x) => Math.abs(x) === peak), 337, 1921, pcm.length - 301];
   const sums = new Float64Array(indices.length);
-  const partials = [];
-  let outsidePower = 0;
+  let outside = 0, totalPower = 0, amplitude = 0, real = 0, imag = 0;
   for (let i = 0; i < count; i++) {
     const g = z[i], w = apertureWeight(g, high);
     const phase = g * Math.log(p) + Math.PI;
     const hz = first * (g / z[0]) ** power;
     const gain = (17 * w * (1 + Math.cos(phase))) / (g * hz);
-    if (17 * g >= 27.5 && 17 * g <= 440 * 2 ** (39 / 12)) {
-      partials.push({ gain, rank: i, frequency: 17 * g });
-      continue;
-    }
-    outsidePower += gain * gain;
+    amplitude += gain;
+    totalPower += gain * gain;
+    real += gain * Math.cos(phase);
+    imag += gain * Math.sin(phase);
+    if (17 * g >= 27.5 && 17 * g <= 440 * 2 ** (39 / 12)) continue;
+    outside++;
     for (let j = 0; j < sums.length; j++)
       sums[j] += gain * Math.cos(phase + tau * hz * indices[j] / sampleRate);
   }
-  assert.equal(frame.voices.length, partials.length);
-  assert.equal(frame.outsideCount, count - partials.length);
-  const maximum = Math.max(...partials.map(v => v.gain));
-  for (const [i, { gain, rank, frequency }] of partials.entries()) {
-    const voice = frame.voices[i];
-    assert.equal(voice.rank, rank);
-    assert.equal(voice.frequency, frequency);
-    assert.ok(Math.abs(voice.contribution - gain) < 1e-12);
-    assert.ok(Math.abs(voice.velocity - gain / maximum) < 1e-10);
-    assert.ok(Math.abs(voice.rate * 440 * 2 ** ((voice.root - 69) / 12) - frequency) < 1e-8);
-  }
-  const folded = frame.wrapped.reduce((sum, v) => sum + v.contribution ** 2, 0);
-  assert.ok(Math.abs(folded - outsidePower) <= 1e-9 * outsidePower, 'all folded power is conserved');
-  assert.ok(frame.wrapped.length <= 88);
-  const chord = [...frame.voices, ...frame.wrapped];
-  assert.ok(chord.reduce((sum, v) => sum + v.level, 0) <= 0.8 + 1e-12);
+  const sum = values => values.reduce((a, b) => a + b, 0);
+  const { trace } = frame;
+  assert.equal(trace.low, first);
+  assert.equal(trace.high, 17 * high);
+  assert.equal(trace.count, count);
+  assert.equal(sum(trace.bins), count);
+  assert.ok(Math.abs(sum(trace.power) - totalPower) <= 1e-8 * totalPower);
+  assert.ok(Math.abs(sum(trace.real) - real) <= 1e-8 * amplitude);
+  assert.ok(Math.abs(sum(trace.imag) - imag) <= 1e-8 * amplitude);
+  assert.equal(frame.outsideCount, outside);
+  assert.ok(frame.voices.reduce((sum, v) => sum + v.level, 0) <= 0.8 + 1e-12);
   if (!frame.outsideCount) {
     assert.deepEqual(frame.phrasing, { tempo: 0, timing: 0, cents: [0,0,0,0,0] });
     return;
@@ -101,15 +99,41 @@ test('every checkpoint presents the full input prefix', () => {
   }
 });
 
-test('the opening aperture preserves every raw pitch and all outside control energy', () => {
+test('only spectral crossings play, including through a residue seam and block overlap', () => {
   const block = complete(predict(bank, 2));
   const window = spectrum(unpackWindow(block.memory));
-  const frame = render(window, 2, 3);
   assert.ok(block.count > 1000);
-  assert.equal(frame.modes, block.count);
-  assert.equal(frame.voices.length, 105);
-  assert.equal(frame.wrapped.length, 88);
-  checkSound(window, frame);
+  for (const p of [2, 89, 251]) {
+    const next = block.points.find(q => q > p);
+    const selected = primeSet(block, p);
+    const frame = render(window, p, next, selected);
+    assert.equal(frame.modes, block.count);
+    // Independent verification after detection. No prime table enters the scan.
+    const expected = [];
+    for (let q = Math.max(2, p - 44); q < p + 44; q++) {
+      let d = 2;
+      while (d * d <= q && q % d !== 0) d++;
+      if (d * d > q) expected.push(q);
+    }
+    assert.deepEqual(frame.voices.map(v => v.prime), expected);
+    const notes = strikes(frame, durationForGap(next - p));
+    assert.deepEqual(notes.map(v => v.prime), expected);
+    const maximum = Math.max(...frame.voices.map(v => v.contribution));
+    for (const [i, prime] of expected.entries()) {
+      const voice = frame.voices[i];
+      const key = prime % 88;
+      assert.equal(voice.score, block.scores[prime - block.first]);
+      assert.ok(voice.score > 2 / 3);
+      assert.equal(voice.rank, key);
+      assert.equal(notes[i].rank, key);
+      assert.equal(voice.frequency, 440 * 2 ** ((21 + key - 69) / 12));
+      assert.equal(voice.velocity, voice.contribution / maximum);
+      const sounding = 440 * 2 ** ((notes[i].root - 69) / 12) * notes[i].rate;
+      const cents = 1200 * Math.log2(sounding / voice.frequency);
+      assert.ok(Math.abs(cents - frame.phrasing.cents[0]) < 1e-8);
+    }
+    checkSound(window, frame);
+  }
 });
 
 test('all six million replayed ranks reach the image and the sound', () => {
@@ -118,8 +142,8 @@ test('all six million replayed ranks reach the image and the sound', () => {
   assert.equal(frame.modes, 6_000_000);
   assert.ok(Math.abs(frame.phrasing.tempo) < 0.99, 'wide-window tempo must retain headroom');
   assert.ok(frame.phrasing.cents.some(value => Math.abs(value) > 1));
-  assert.equal(frame.wrapped.length, 88);
-  assert.equal(frame.outsideCount + frame.voices.length, frame.modes);
+  assert.deepEqual(frame.voices.map(v => v.prime), [719893]);
+  assert.equal(frame.outsideCount, frame.modes - 105);
   assert.ok(window.hz.every((hz, i) => hz > 0 && hz <= 4400 && (!i || hz >= window.hz[i - 1])));
   assert.ok(window.hz.some((hz, i) => i && hz === window.hz[i - 1]));
   checkSound(window, frame);
@@ -130,18 +154,21 @@ test('a rounded endpoint has zero mass and coincident interior ranks remain dist
   const frame = render(window, 2, 3);
   assert.equal(frame.modes, 3);
   assert.deepEqual(Array.from(window.hz), [238, 238, 357]);
-  assert.equal(frame.voices.length, 3);
-  assert.deepEqual(frame.wrapped, []);
+  assert.equal(frame.voices.length, 1);
+  assert.equal(frame.trace.bins[0], 2);
   checkSound(window, frame);
 });
 
-test('changing one interior ordinate changes both the wrapped chord and the control signal', () => {
+test('one late ordinate alters the trace, strike dynamics and timing signal without adding keys', () => {
   const [high, count] = checkpoints[40];
   const z = bank.slice(0, count);
-  const a = render(spectrum({ z, high }), 5, 7);
+  const selected = [5, 7, 37].map(prime => ({ prime, score: 1 }));
+  const a = render(spectrum({ z, high }), 5, 7, selected);
   z[1737] = (z[1736] + z[1737]) / 2;
-  const b = render(spectrum({ z, high }), 5, 7);
-  assert.notDeepEqual(a.wrapped, b.wrapped);
+  const b = render(spectrum({ z, high }), 5, 7, selected);
+  assert.deepEqual(a.voices.map(v => v.rank), b.voices.map(v => v.rank));
+  assert.notDeepEqual(a.voices.map(v => v.level), b.voices.map(v => v.level));
+  assert.notDeepEqual(a.trace.power, b.trace.power);
   assert.notDeepEqual(a.pcm, b.pcm);
 });
 
@@ -152,7 +179,7 @@ test('long gaps keep the whole spectrum, and the final crossing is silent', () =
     if (a === b) {
       assert.equal(frame.pcm, undefined);
       assert.deepEqual(frame.voices, []);
-      assert.deepEqual(frame.wrapped, []);
+      assert.deepEqual(strikes(frame, 0), []);
     } else checkSound(window, frame);
   }
 });
@@ -173,19 +200,15 @@ test('a missing frame worker preserves the exact window and pause cache', async 
   await promise;
   const frame = request();
   assert.equal(request(), frame);
-  assert.deepEqual(frame, render(spectrum(unpackWindow(block.memory)), 2, 3));
+  assert.deepEqual(frame, render(spectrum(unpackWindow(block.memory)), 2, 3, primeSet(block, 2)));
 });
 
-test('a truncated worker frame cannot pass as the selected aperture', (t) => {
+test('a worker cannot substitute a partial spectrum or a different set of notes', (t) => {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
   let answer;
   globalThis.Worker = class {
-    postMessage({ id, p, next, duration }) {
-      answer = (modes) => this.onmessage({ data: {
-        id,
-        frame: { p, next, high: block.high, modes, wrapped: [],
-          pcm: new Float32Array(Math.round(duration * sampleRate)) },
-      } });
+    postMessage({ id }) {
+      answer = frame => this.onmessage({ data: { id, frame } });
     }
     terminate() {}
   };
@@ -193,15 +216,28 @@ test('a truncated worker frame cannot pass as the selected aperture', (t) => {
     if (original) Object.defineProperty(globalThis, 'Worker', original);
     else delete globalThis.Worker;
   });
-  const block = { high: 1000, count: 666, modes: 666, points: [2, 3] };
+  const block = complete(predict(bank, 2));
+  const full = render(spectrum(unpackWindow(block.memory)), 2, 3, primeSet(block, 2));
   const errors = [];
   const frames = createFrames({
     ready() { assert.fail('partial or stale frame received'); },
     onError(error) { errors.push(error.message); },
   });
   t.after(frames.dispose);
-  frames.at(block, 2, 3, durationForGap(1));
-  answer(block.modes - 1);
-  answer(block.modes);
-  assert.deepEqual(errors, ['Invalid spectral frame']);
+  const bins = full.trace.bins.slice();
+  bins[0]--;
+  const [first, ...rest] = full.voices;
+  const invalid = [
+    { ...full, modes: block.modes - 1 },
+    { ...full, trace: { ...full.trace, bins } },
+    { ...full, voices: rest },
+    { ...full, voices: [{ ...first, prime: first.prime + 88 }, ...rest] },
+    { ...full, voices: [{ ...first, rank: first.rank + 1 }, ...rest] },
+  ];
+  for (const frame of invalid) {
+    assert.equal(frames.at(block, 2, 3, durationForGap(1)), null);
+    answer(frame);
+    answer(full); // The failed request's id has expired.
+  }
+  assert.deepEqual(errors, invalid.map(() => 'Invalid spectral frame'));
 });

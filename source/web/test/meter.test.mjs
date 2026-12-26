@@ -49,12 +49,12 @@ test('the dial follows the scheduled gain through attack, sustain, release and s
   close(sum(keyLevels(tail, 0.006)), 0.0625);
 });
 
-test('unisons add power and fractional pitches cross the A0/C8 seam in either direction', () => {
-  const high = { ...voice, root: 108, rate: 2 ** (0.25 / 12) };
-  const low = { ...voice, root: 21, rate: 2 ** (-0.25 / 12) };
+test('bent notes add power only to their selected keys, including A0 and C8', () => {
+  const high = { ...voice, root: 108, rank: 87, rate: 2 ** (0.25 / 12) };
+  const low = { ...voice, root: 21, rank: 0, rate: 2 ** (-0.25 / 12) };
   const levels = keyLevels([high, high, low], 0.2);
-  close(levels[87], 0.25 * 1.75);
-  close(levels[0], 0.25 * 1.25);
+  close(levels[87], 0.5);
+  close(levels[0], 0.25);
   close(sum(levels), 0.75);
 });
 
@@ -63,13 +63,11 @@ test('integrated rate bends select the matching recording time and pitch', () =>
   // 1.5, consuming 0.3 + 0.175 seconds of the source.
   const samples = new Float32Array(12 * 8000).fill(0.5, 8.45 * 8000, 8.5 * 8000);
   const note = {
-    ...voice, meter: measure(buffer(samples)), sampleOffset: 8,
+    ...voice, rank: 48, meter: measure(buffer(samples)), sampleOffset: 8,
     bends: [{ time: 0.2, rate: 2 }, { time: 0.4, rate: 1 }],
   };
   const levels = keyLevels([note], 0.3);
-  const fraction = 12 * Math.log2(1.5) - 7;
-  close(levels[55], 0.0625 * (1 - fraction));
-  close(levels[56], 0.0625 * fraction);
+  close(levels[48], 0.0625);
   close(sum(levels), 0.0625);
   close(sum(keyLevels([{ ...note, sampleOffset: 0 }], 0.3)), 0);
   close(sum(keyLevels([note], 0.45)), 0);
