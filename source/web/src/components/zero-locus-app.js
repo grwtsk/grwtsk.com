@@ -1,8 +1,10 @@
+import { connectInstrument, takePairing } from '../chamber/instrument.js';
 import { loadSpectrum } from '../domain/spectrum.js';
 import { preloadOpening } from '../chamber/piano.js';
 
 export class ZeroLocusApp extends HTMLElement {
   connectedCallback() {
+    this.pairing = takePairing();
     this.life = new AbortController();
     const { signal } = this.life;
     this.innerHTML =
@@ -23,17 +25,14 @@ export class ZeroLocusApp extends HTMLElement {
     document.addEventListener(
       'keydown',
       (e) => {
-        if (
-          e.key !== ' ' ||
-          e.target !== document.body ||
-          e.ctrlKey ||
-          e.metaKey ||
-          e.altKey ||
-          e.defaultPrevented
-        )
-          return;
-        e.preventDefault();
-        if (!e.repeat) this.logo.click();
+        if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+        if (e.key === ' ' && e.target === document.body) {
+          e.preventDefault();
+          if (!e.repeat) this.logo.click();
+        } else if (!this.logo.disabled && (e.key === 'ArrowRight' || e.key === 'Escape')) {
+          e.preventDefault();
+          if (!e.repeat) this.stage.perform(e.key === 'Escape' ? 'follow_day' : 'next_prime');
+        }
       },
       { signal },
     );
@@ -64,6 +63,10 @@ export class ZeroLocusApp extends HTMLElement {
             this.logo.style.removeProperty('opacity');
             this.logo.disabled = false;
             this.logo.setAttribute('aria-label', 'Play');
+            if (this.pairing) {
+              this.poll = new AbortController();
+              connectInstrument(this.pairing, cmd => this.stage.engine.command(cmd), this.poll.signal);
+            }
           }
           if (this.logo.hasAttribute('data-playing') !== running) {
             this.logo.toggleAttribute('data-playing', running);
@@ -79,6 +82,7 @@ export class ZeroLocusApp extends HTMLElement {
 
   fail(error) {
     console.error('Could not prepare Zero Locus', error);
+    this.poll?.abort();
     this.stage.release();
     this.toggleAttribute('data-ready', false);
     this.setAttribute('aria-busy', 'false');
@@ -89,6 +93,7 @@ export class ZeroLocusApp extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this.poll?.abort();
     this.life.abort();
     this.removeAttribute('data-ready');
     this.removeAttribute('data-dark');

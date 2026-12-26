@@ -8,34 +8,66 @@ The Node server serves this distribution along with
 
 ## Controls
 
-Click or tap the GRWTSK logo at bottom center to play or pause. Space
-performs the same action. The canvas takes no input. The logo stays
-in a fixed row as the page and drawing follow the display's color scheme.
+Click or tap the GRWTSK logo in the fixed footer or press Space to play
+or pause. The page follows the display’s color scheme.
 
-Play and resume join the browser's current time. Pause holds the chord.
-The score runs from 2 to 827,969 and wraps at local midnight.
+| Action | Result |
+| --- | --- |
+| Play or resume in day mode | Join the browser’s local time. The score runs automatically and wraps at midnight. |
+| Select a prime marker in day mode | Cue that prime alone. During playback the audible chord finishes first. |
+| Press Right Arrow, or tap empty canvas in solo mode | Advance one detected prime. After 827,969 the next prime is 2. |
+| Select the solo marker or press Escape | Return to day mode. A paused player stays paused. |
 
-The canvas shows only the projected helix, spectral lines and prime
-markers. Each crossing moves the spectrum outward by one turn. The
-radius grows by $\varphi$ per turn, and the past and future fade at
-the same rate. The reference diameter is $1/\varphi$ of the shorter
-canvas dimension above the fixed footer.
+[Start at 89](https://grwtsk.com/#prime=89) to try a solo without pairing.
+A link ending in `#prime=N` cues a detected prime on load. Invalid choices
+fall back to the daily score.
 
-At each crossing $p$, the zeta zeros select the primes $q$ in
-$[p-44,p+44)$ within the score. Each sounds on key $q\bmod 88$,
-counting from zero at A0 through 87 at C8. A dot marks each sounding
-prime on the helix. Red marks the current crossing.
+In solo mode each note moves the camera one turn along the helix and
+rolls the view by $1/88$ of a rotation. Queue another prime to keep moving.
+Otherwise the view holds after the note ends. Selecting while paused
+previews a prime in silence until you press Play.
 
-Read the spectrum along the spiral. Power sets the outward length of each line.
-Phase sets its inward length, and denser bands are more opaque
-at the same depth. Every mode in the adaptive aperture contributes to one
-of 2,048 logarithmic bands and to the circular convolution that shapes
-velocity. Frequencies outside the piano also control attack timing,
-tempo and the chord's shared pitch bend.
+In day mode each crossing $p$ carries one chord. The detector selects
+primes $q$ in $[p-44,p+44)$ within the score. Each plays key $q\bmod 88$,
+counting from zero at A0 through 87 at C8. The highlighted point marks $p$.
+The rays follow the measured energy of the keys reaching the audio output.
 
-Playback requires JavaScript, WebAssembly, Canvas 2D and Web Audio.
+Both modes use the full adaptive aperture. Each selected frequency feeds one
+of 2,048 logarithmic bands and the circular convolution shaping velocity.
+Power sets line height and color, phase bends the lines in 3D, and denser
+bands are more opaque at the same depth. Past and future fade equally.
+Frequencies outside the piano also control timing, tempo and pitch bends.
+
+Playback uses JavaScript, WebAssembly and Web Audio. WebGL2 draws the
+helix with a Canvas 2D fallback. Reduced motion fixes the camera.
 With scripts disabled the centered logo stays visible. All 23 stereo
 recordings load alongside the spectrum. A quiet tone covers a missing sample.
+
+## Pair an MCP client
+
+1. Add `https://grwtsk.com/mcp` as a Streamable HTTP server in the MCP
+   client. Call `open_instrument` with no arguments. Pass the returned
+   `session` to all other tools.
+2. Keep `session` private in the client. Give only the
+   private `url` to the performer. Open it in one tab within five minutes
+   and allow the instrument to load.
+3. Call `select_prime` with the returned `session` and `prime` set to `89`.
+   The live spectral detector rejects composites. Use `get_state` to check
+   that 89 is cued, then click the logo or press Space in that tab to
+   enable sound. Remote commands cannot start or resume playback.
+4. Call `next_prime` to play 97, `pause` to stop sound or `follow_day`
+   to return to automatic chords.
+   Use `get_state` to inspect the displayed primes, keys and progress.
+
+`queued` means the browser has yet to acknowledge the command. Wait and
+check `get_state` instead of repeating the step. `acknowledged` means
+the browser accepted the command. An earlier note may still be sounding.
+
+Ordinary visits never poll for commands. The pairing page omits analytics
+and clears its fragment before loading the instrument. The server keeps
+the pairing in one process’s memory. It expires after 30 minutes without
+a browser poll, after 24 hours total or on server restart. Pair again
+with `open_instrument` after a reload or expiry.
 
 ## First-time setup
 
@@ -126,8 +158,9 @@ npm --prefix source/web start
 ```
 
 Open http://localhost:3000/. The server honors the PORT environment
-variable. `npm --prefix source/web run preview` is also available
-for Vite's local build preview; do not use that preview server in production.
+variable. Test pairing with `http://127.0.0.1:3000/mcp` on this Node
+server. Vite’s dev server and local build preview omit the MCP endpoints.
+Use `npm --prefix source/web run preview` for a local Vite build preview only.
 
 ## Commands I need to remember
 
@@ -265,8 +298,9 @@ build must not be deployed. Review the diagnostic before rebuilding.
   The `/src` alias resolves to the browser source. The build writes hashed
   bundles to `dist/assets/` and copies public files under their original names.
 - [server.mjs](server.mjs) serves the homepage, traffic summary, health endpoint
-  and built assets. It supports GET and HEAD, returns 404 for unknown paths
-  and 405 for other methods, and sends security headers.
+  and built assets via GET and HEAD. [instrument.mjs](instrument.mjs)
+  handles JSON POST requests to `/mcp` and same-origin browser polls
+  at `/instrument`. Both endpoints need the same running server process.
 - [test/README.md](test/README.md) describes the verification suite.
 - package.json and package-lock.json define the Node service dependencies.
   Run npm ci for normal work. Update dependencies intentionally, commit
@@ -278,7 +312,8 @@ build must not be deployed. Review the diagnostic before rebuilding.
 
 The site's Google Tag Manager container is **GTM-TMB9CVJW**. It is installed
 in the shared [HTML layout](../generator/templates/layout.html), and the public
-homepage loads it once. Manage the container's tags and triggers at
+homepage loads it once. The `/?instrument` page excludes the bootstrap
+and uses a same-origin Content Security Policy. Manage the container's tags and triggers at
 https://tagmanager.google.com/. Publish the desired analytics tag inside
 that container; the container ID alone does not establish that Google
 Analytics is receiving events.

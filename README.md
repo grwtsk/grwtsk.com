@@ -1,15 +1,18 @@
 # grwtsk.com
 
 **Zero Locus** powers the 24-hour audiovisual composition on **Unknown**.
-A single helix carries the adaptive spectrum in 2,048 logarithmic bands.
-Each turn expands toward the viewer by the golden ratio. Points mark the
-sounding primes, and rays follow the piano's measured energy.
+The camera travels through a three-dimensional helix, advancing one turn
+and rolling $1/88$ of a rotation with each crossing. Thin lines carry
+the full adaptive spectrum in 2,048 logarithmic bands. Points mark the
+sounding primes and their rays follow the measured piano energy.
 
-The zeta zeros select a chord of nearby primes. Each prime $q$ plays
-piano key $q\bmod 88$, counting from zero at A0. Prime gaps set the
-rhythm. The entire spectrum shapes note velocity through circular
-convolution, and frequencies outside the piano also bend timing, tempo
-and pitch.
+The automatic score draws on six million zeta ordinates to select
+chords of nearby primes. You can also solo one detected prime at a time.
+Each prime $q$ plays piano key $q\bmod 88$, counting from zero at A0.
+Prime gaps set the rhythm. The entire spectrum shapes note velocity
+through circular convolution, and frequencies outside the piano also
+bend timing, tempo and pitch.
+
 The stereo [VSCO 2 CE recordings](source/web/public/piano/LICENSE.txt)
 by Simon Dalzell of Ivy Audio are distributed by Versilian Studios under CC0.
 
@@ -58,11 +61,14 @@ the [public verification procedure](source/web/README.md#publish-and-verify). Th
 
 ## Play Zero Locus
 
-Click or tap the GRWTSK logo in the fixed footer to play or pause the 24-hour
-score. Play joins the browser’s local time, including after a pause. The
-score repeats at local midnight. Space also toggles playback. Six million zeta ordinates
-supply the score, and the display sets the color scheme. See the
-[playback guide](source/web/README.md#controls).
+Click or tap the GRWTSK logo in the fixed footer or press Space to play
+or pause. The automatic score follows the browser’s local time, wraps
+at midnight and runs without further input.
+
+Select a point to solo its prime. Press Right Arrow to advance one prime
+and Escape to rejoin the day. An MCP client can also cue primes in a
+[paired tab](source/web/README.md#pair-an-mcp-client). Sound always
+starts with a local gesture. See the [playback guide](source/web/README.md#controls).
 
 The player runs in the browser. With JavaScript disabled, the page and
 footer logo follow the display's color scheme. The daily traffic report is available

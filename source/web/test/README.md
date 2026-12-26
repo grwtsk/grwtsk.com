@@ -27,9 +27,12 @@ rather than raw escape spellings.
 | [Upright piano](piano.test.mjs) | Verify all 88 keys, 69 recorded strikes, pitch-adjusted resume offsets, shared bends, release boundaries and published CC0 assets |
 | [Expression](expression.test.mjs) | Check the effect of in-range frequencies on chord dynamics and outside frequencies on timing, tempo and shared bends |
 | [Frame workers](frame-pipeline.test.mjs) | Check dense lookahead, cache bounds, out-of-order replies, failure recovery and single-worker fallback |
-| [Geometry](geometry.test.mjs) | Check isotropic projection on resize, fractional pixel ratios and the 0.1-pixel error bound |
-| [Clock](clock.test.mjs) | Verify local time, daylight-saving changes, regenerated block timing and all 66,022 crossing positions |
-| [Helix](polar.test.mjs) | Check projected prime and band positions, helical scale, symmetric fading, continuity and reduced motion |
+| [Geometry](geometry.test.mjs) | Check unit radius, fixed pitch, orthonormal frame, perspective on resize and continuous camera travel through the roll seam |
+| [Day timing](clock.test.mjs) | Verify local time, daylight-saving changes, regenerated block timing and all 66,022 crossing positions |
+| [Helix](polar.test.mjs) | Check 3D prime and band positions, symmetric fading, continuity at onset, measured release and hit targets at fractional pixel ratios |
+| [Solo transport](step-transport.test.mjs) | Verify silent cues, uninterrupted handover, ordered steps, pause and resume, invalid selections and wrap to 2 |
+| [MCP server](instrument.test.mjs) | Check protocol discovery, origin and pairing restrictions, command order, acknowledgements, bounds and expiry |
+| [Pairing client](instrument-client.test.mjs) | Check opt-in polling, fragment removal, duplicate suppression, private errors, retry and abort |
 | [Convolver](convolution.test.mjs) | Compare circular sums over all 88 keys and verify the detector window, MIDI mapping by prime modulo 88, velocity, gain and shared bend across the seam |
 | [Meter](meter.test.mjs) | Verify sample window energy, bends, seek offsets, unisons, gain envelopes and silence |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
@@ -65,11 +68,17 @@ obligation: inspect actual public HTML after deployment using the
 
 [layout.browser.mjs](layout.browser.mjs) runs Chromium against the built
 distribution through the production server. Inspect the screenshots for
-a text-free canvas, prime markers on the helix and equal scaling on
-both axes. The centered logo in the fixed footer
-must remain the only control even during playback. Check the page,
-canvas and scriptless fallback in both display modes. The
-[player guide](../src/README.md) describes the application behind the page.
+a text-free canvas, prime markers on the 3D helix and equal scaling on
+both axes. The centered logo in the fixed footer remains the only visible
+button. Check local selection by marker and keyboard, the Canvas 2D fallback
+and both display modes with and without scripts.
+The [player guide](../src/README.md) describes the application behind the page.
+
+The suite also runs [instrument.browser.mjs](instrument.browser.mjs) against
+a fresh loopback server. It pairs a real tab over MCP, checks that 89 cues
+silently and 91 is rejected, then clicks Play locally and advances to 97.
+It compares Web Audio sample starts and pitches with the projected marks,
+meter and camera roll before pausing and returning to the day.
 
 CI installs the explicitly pinned playwright-core test tool in an isolated
 temporary directory and provisions its Chromium version. It is not a

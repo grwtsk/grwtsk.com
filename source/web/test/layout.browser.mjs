@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
+import { camera, helix, project } from '../src/chamber/helix.js';
 import { keyLevels } from '../src/chamber/meter.js';
 import { checkpoints } from '../src/chamber/score/apertures.js';
 import { durationForGap } from '../src/chamber/score/transport.js';
@@ -36,12 +37,9 @@ function primesAt(p) {
 }
 
 function monitorChamber() {
-  // Count text and centered arcs across every paint, including loading.
-  // Only the current geometry may satisfy the pitch checks.
-  const proto = CanvasRenderingContext2D.prototype;
-  const clear = proto.clearRect, stroke = proto.stroke, arc = proto.arc;
   window.textCalls = 0;
   window.centralArcs = 0;
+  const proto = CanvasRenderingContext2D.prototype;
   for (const method of ['fillText', 'strokeText']) {
     const drawText = proto[method];
     proto[method] = function (...args) {
@@ -49,58 +47,90 @@ function monitorChamber() {
       return drawText.apply(this, args);
     };
   }
+  const clear = proto.clearRect, stroke = proto.stroke, arc = proto.arc;
   proto.clearRect = function (...args) {
-    if (this.canvas.isConnected)
-      window.paint = { thickest: 0, strokes: 0, marks: [] };
+    if (this.canvas.isConnected) window.paint = { lines: 0, dots: 0 };
     return clear.apply(this, args);
   };
   proto.stroke = function (...args) {
-    if (this.canvas.isConnected) {
-      window.paint.strokes++;
-      window.paint.thickest = Math.max(window.paint.thickest, this.lineWidth);
-    }
+    if (this.canvas.isConnected) window.paint.lines++;
     return stroke.apply(this, args);
   };
-  proto.arc = function (x, y, r, ...args) {
+  proto.arc = function (x, y, ...args) {
     if (this.canvas.isConnected) {
-      const point = this.getTransform().transformPoint({ x, y });
-      const dx = point.x - this.canvas.width / 2, dy = point.y - this.canvas.height / 2;
-      if (Math.hypot(dx, dy) < 1e-6) window.centralArcs++;
-      window.paint.marks.push({ x: dx, y: dy, r });
+      if (Math.hypot(x, y) < 1e-6) window.centralArcs++;
+      window.paint.dots++;
     }
-    return arc.call(this, x, y, r, ...args);
+    return arc.call(this, x, y, ...args);
+  };
+  const gl = WebGL2RenderingContext.prototype;
+  const reset = gl.clear, draw = gl.drawElements;
+  gl.clear = function (mask) {
+    if (mask & this.COLOR_BUFFER_BIT) window.paint = { lines: 0, dots: 0 };
+    else if (mask === this.DEPTH_BUFFER_BIT) window.paint.foreground = true;
+    return reset.call(this, mask);
+  };
+  gl.drawElements = function (mode, count, ...args) {
+    if (window.paint.foreground) window.paint.dots += count / 12;
+    else window.paint.lines += count / 6;
+    return draw.call(this, mode, count, ...args);
   };
   window.captureGeometry = canvas => {
-    const { width, height } = canvas.getBoundingClientRect();
+    const { turn, geometry } = canvas.closest('locus-stage').inputState;
     return {
       screen: { width: canvas.width, height: canvas.height },
-      scaleX: canvas.width / width, scaleY: canvas.height / height,
-      reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+      turn, geometry, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
       paint: window.paint, textCalls: window.textCalls, centralArcs: window.centralArcs,
     };
   };
 }
 
-function verifyChamber({ screen, scaleX, scaleY, prime, primes, progress, reduced, paint, textCalls, centralArcs }) {
-  const { thickest, strokes, marks } = paint;
+function verifyChamber({ primes, progress, turn, geometry, reduced, paint, textCalls, centralArcs }) {
+  const { marks, width, height, roll, travel } = geometry;
   assert.equal(textCalls, 0, 'the canvas stays text-free from the first paint');
   assert.equal(centralArcs, 0, 'no centered clock rings or hub');
-  assert.equal(marks.length, primes.length, 'one mark per sounding prime');
+  assert.equal(paint.dots, primes.length, 'one dot drawn per sounding prime');
+  assert.ok(paint.lines > 16 * 384, 'spectral lines beyond the reference helix');
+  assert.deepEqual(marks.map(m => m.prime), primes);
   assert.ok(progress >= 0 && progress <= 1);
-  const phi = (1 + Math.sqrt(5)) / 2;
-  const mean = (Math.sqrt(phi) - 1 / Math.sqrt(phi)) / Math.log(phi);
-  const radius = Math.min(screen.width / scaleX, screen.height / scaleY) / (2 * phi);
-  const travel = reduced ? 0 : 0.5 - progress;
-  for (const q of primes) {
-    const turn = (q % 88) / 88 - 0.5;
-    const angle = 2 * Math.PI * turn;
-    const distance = radius / mean * phi ** (-(turn + travel));
-    const x = distance * Math.sin(angle), y = -distance * Math.cos(angle);
-    assert.ok(marks.some(mark => mark.r === (q === prime ? 2.7 : 1.9) &&
-      Math.hypot(mark.x / scaleX - x, mark.y / scaleY - y) < 1e-5), 'helical position of prime ' + q);
+  const view = camera(width, height, turn, progress, reduced);
+  assert.equal(travel, view.travel);
+  assert.equal(roll, view.roll);
+  for (const { prime, rank, x, y, z } of marks) {
+    assert.equal(rank, prime % 88);
+    const p = project(view, helix(rank / 88 - 0.5));
+    assert.ok(z > 0 && Math.hypot(x - p.x, y - p.y, z - p.z) < 1e-5,
+      '3D position of prime ' + prime);
   }
-  assert.ok(strokes > 250, 'the spectrum extends beyond the prime marks');
-  assert.ok(thickest > 0 && thickest <= 2, 'thin chamber lines, maximum ' + thickest);
+}
+
+async function verifySoloControls(page, canvas, touch) {
+  const point = await canvas.evaluate(el => {
+    const { geometry } = el.closest('locus-stage').inputState;
+    const { x, y } = geometry.marks.find(m => m.prime === 13);
+    return { x: geometry.width / 2 + x, y: geometry.height / 2 + y };
+  });
+  if (touch) await canvas.tap({ position: point });
+  else await canvas.click({ position: point });
+  function cued(prime) {
+    return page.waitForFunction(p => {
+      const s = document.querySelector('locus-stage').inputState;
+      return !s.running && s.mode === 'step' && s.voiceCount === 1 && s.prime === p &&
+        s.geometry.marks.length === 1 && s.geometry.marks[0].prime === p;
+    }, prime);
+  }
+  await cued(13);
+  await page.keyboard.press('ArrowRight');
+  await cued(17);
+  if (touch) {
+    await canvas.tap({ position: { x: 5, y: 5 } });
+    await cued(19);
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => {
+    const s = document.querySelector('locus-stage').inputState;
+    return !s.running && s.mode === 'day' && s.voiceCount > 1 && s.prime === 2;
+  });
 }
 
 async function verifyFooter(page, footer, dark, playing = false) {
@@ -269,7 +299,7 @@ function monitorAudio() {
     };
   }
   // Read each recording once. Retain the four-second dynamic peaks for the
-  // headroom check and the 12.5 ms energy windows for the live dial check.
+  // headroom check and the 12.5 ms energy windows for the live helix check.
   window.meters = {};
   function peaks(buffer) {
     if (!records.has(buffer)) {
@@ -447,31 +477,32 @@ try {
     await page.keyboard.press('Tab');
     assert.ok(await logo.evaluate((el) => document.activeElement === el));
     await logo.blur();
-    // The drawing has no controls, even when the pointer crosses a former handle.
+    // Only intentional selection of a point or the step shortcut can cue a solo.
     const dark = !startsDark;
     const canvas = app.locator('canvas');
-    const before = await canvas.evaluate((el) => el.toDataURL());
+    await verifySoloControls(page, canvas, config.hasTouch);
+    const before = await canvas.screenshot();
     const { width, height } = config.viewport;
     await page.mouse.move(width / 2, height / 2);
     await page.mouse.down();
     await page.mouse.move(width / 3, height / 3);
     await page.mouse.up();
     await page.mouse.wheel(0, -300);
-    for (const key of ['ArrowRight', 'd', 'r', 's']) await page.keyboard.press(key);
+    for (const key of ['ArrowLeft', 'd', 'r', 's']) await page.keyboard.press(key);
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
     assert.equal((await verifyPlayer(page, dark, false)).cursor, 2);
     assert.ok(
-      before === (await canvas.evaluate((el) => el.toDataURL())),
-      'pointer, wheel and shortcuts must not steer the player',
+      before.equals(await canvas.screenshot()),
+      'off-target drag, wheel and unrelated keys leave the paused image unchanged',
     );
 
     await activate();
     await advanced(3);
     await page.waitForFunction(() => window.scheduled.length >= 5);
     await verifyPlayer(page, dark, true);
-    assert.ok(before !== (await canvas.evaluate((el) => el.toDataURL())), 'playback must move the drawing');
+    assert.ok(!before.equals(await canvas.screenshot()), 'playback must move the drawing');
     verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)));
     await verifyMeter(page);
     await page.mouse.move(2, 2);
@@ -533,6 +564,27 @@ try {
     server.off('request', observe);
     await page.close();
   }
+  // A direct link can cue a solo without pairing or starting sound.
+  {
+    const page = await browser.newPage({ viewport: screens[1].viewport });
+    await page.addInitScript(localClock);
+    await page.addInitScript(monitorAudio);
+    await page.route('https://**/*', route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+    const polls = [];
+    page.on('request', req => { if (req.url().endsWith('/instrument')) polls.push(req.url()); });
+    for (const prime of [89, 91]) {
+      await page.goto(origin + '/?test=' + prime + '#prime=' + prime);
+      await page.getByRole('button', { name: 'Play', exact: true }).waitFor();
+      const state = await page.evaluate(() => {
+        const { mode, primes, running } = document.querySelector('locus-stage').inputState;
+        return { mode, primes, running, notes: window.scheduled.length };
+      });
+      assert.deepEqual(state, { mode: prime === 89 ? 'step' : 'day',
+        primes: prime === 89 ? [89] : primesAt(2), running: false, notes: 0 });
+    }
+    assert.deepEqual(polls, []);
+    await page.close();
+  }
   // Bad sample data must not block the first play or silence the underlying score.
   {
     const page = await browser.newPage({ viewport: screens[0].viewport });
@@ -543,6 +595,12 @@ try {
     await page.addInitScript(monitorAudio);
     await page.addInitScript(monitorChamber);
     await page.route('https://**/*', (route) => route.fulfill({ contentType: 'application/javascript', body: '' }));
+    await page.addInitScript(() => {
+      const context = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (name, ...args) {
+        return name === 'webgl2' ? null : context.call(this, name, ...args);
+      };
+    });
     await page.route('**/piano/*.mp3', (route) => {
       attempts++;
       return route.fulfill({ contentType: 'audio/mpeg', body: 'broken sample' });
@@ -551,7 +609,7 @@ try {
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('locus-stage').inputState?.cursor > 3);
     await page.waitForFunction(() => window.scheduled.length >= 5);
-    await verifyPlayer(page, false, true);
+    assert.equal((await verifyPlayer(page, false, true)).geometry.renderer, 'canvas');
     assert.ok(attempts > 0);
     verifyAudio(await page.evaluate(() => window.scheduled.slice(0, 5)), false);
     assert.deepEqual(errors, []);
@@ -579,3 +637,5 @@ try {
   if (browser) await browser.close();
   await new Promise((resolve) => server.close(resolve));
 }
+
+await import('./instrument.browser.mjs');

@@ -4,6 +4,7 @@ import { anchors, localSeconds, locate } from './time.js';
 
 const day = 86_400;
 const preroll = 0.025;
+const clamp = t => Math.min(1, Math.max(0, t));
 const circular = seconds => seconds - day * Math.round(seconds / day);
 export const durationForGap = gap => day * ticksForGap(gap) / dayTicks;
 
@@ -30,17 +31,21 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
   let running = false, live = false, disposed = false, generation = 0;
   const queue = [];
   const history = [];
+  const requests = [];
+  let mode = 'day', rejoining;
+  const heard = () => audio.heard?.() ?? audio.clock();
+  const camera = () => current ? current.turn + current.progress : 0;
 
-  function leg(block, p, startAt, previous) {
+  function leg(block, p, startAt, previous, solo = false) {
     const i = block.points.indexOf(p);
     const next = block.points[i + 1];
-    if (i < 0 || !next || next > finishAt)
+    if (i < 0 || !next || (next > finishAt && !(solo && p === finishAt)))
       throw new Error('Missing spectral crossing at ' + p);
     const nominal = durationForGap(next - p);
     const frame = makeFrame(block, p, next, nominal);
     if (!frame) {
       const following = block.points[i + 2];
-      if (next <= block.last && next < finishAt && following)
+      if (!solo && next <= block.last && next < finishAt && following)
         prefetch?.(block, next, following, durationForGap(following - next));
       return null;
     }
@@ -54,9 +59,20 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
       shift = Math.min(0.2, 0.15 * nominal, 0.15 * adjacent) * tempo + 0.018 * frame.phrasing.timing;
     }
     const start = startAt + (previous?.shift ?? 0);
-    const endAt = next === finishAt ? day : startAt + nominal;
+    const endAt = !solo && next === finishAt ? day : startAt + nominal;
     const duration = endAt + shift - start;
-    return { block, frame, start, endAt, duration, shift, tempo, progress: 0 };
+    if (!solo) return { block, frame, start, endAt, duration, shift, tempo, progress: 0 };
+
+    // Never mutate the worker cache: day playback still needs the full chord.
+    // The terminal crossing uses its measured right neighbor for expression,
+    // then the next manual request wraps to the opening prime.
+    const voice = frame.voices.find(v => v.prime === p);
+    if (!voice) throw new Error('Missing selected prime in spectral frame');
+    const voices = [{ ...voice, level: 0.48 * voice.velocity }];
+    return {
+      block, frame: { ...frame, voices, next: p === finishAt ? 2 : next },
+      duration, progress: 0, solo: true,
+    };
   }
 
   function schedule(event, begin) {
@@ -66,8 +82,17 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
     const when = begin + offset;
     event.playback = audio.schedule(event.frame, event.duration, when, offset);
     event.when = event.playback?.when ?? when;
+    // A piano sample can end before a long prime gap. In single-step
+    // mode one turn lasts exactly as long as the scheduled recording.
+    const remaining = event.playback?.notes?.[0]?.remaining;
+    if (event.solo && remaining > 0) event.duration = offset + remaining;
     event.begin = begin;
     event.end = begin + event.duration;
+    // Lookahead advances the camera only when this event reaches output.
+    // A seek or mid-note resume preserves the last displayed position.
+    const last = queue.at(-1);
+    const initial = event.solo ? offset : heard() - begin;
+    event.turn = last ? last.turn + 1 : camera() - clamp(initial / event.duration);
     queue.push(event);
   }
 
@@ -116,10 +141,13 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
       schedule(event, now - elapsed);
       position();
     } else {
-      current = event;
       event.seconds = wall;
-      event.progress = Math.min(1, Math.max(0, elapsed / event.duration));
+      event.progress = clamp(elapsed / event.duration);
+      event.turn = current ? camera() - event.progress : 0;
+      current = event;
     }
+    rejoining?.resolve({ mode, running, prime: p, next: event.frame.next });
+    rejoining = null;
   }
 
   function fill() {
@@ -154,28 +182,116 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
 
   function position() {
     if (!queue.length) {
-      if (live && current) current.seconds = wallNow();
+      if (live && current && mode === 'day') current.seconds = wallNow();
       return;
     }
     // The output device can lag well behind the scheduling clock. Promote
     // only the interval at the speakers, never a newly prepared successor.
-    const now = audio.heard?.() ?? audio.clock();
+    const now = heard();
     while (queue.length > 1 && queue[1].begin <= now) {
       // Retain only the adjacent traces, never their decoded score blocks.
       history.push(queue.shift().frame.trace);
       if (history.length > 2) history.shift();
-      score.enter(queue[0].block);
+      if (mode === 'day' && !requests.length) score.enter(queue[0].block);
     }
     current = queue[0];
-    const phase = now - current.begin;
-    current.progress = Math.min(1, Math.max(0, phase / current.duration));
+    const phase = current.solo
+      ? Math.min(current.duration, Math.max(now, current.when) - current.begin)
+      : now - current.begin;
+    current.progress = clamp(phase / current.duration);
     current.seconds = (day + current.start + phase) % day;
     // Sample offsets were already integrated by the sampler. A late join
     // therefore starts its meter at zero, with silence during preroll.
     current.elapsed = now - current.when;
   }
 
+  function cancelRequests() {
+    const error = new DOMException('Prime selection cancelled', 'AbortError');
+    for (const request of requests.splice(0)) request.reject(error);
+    rejoining?.reject(error);
+    rejoining = null;
+  }
+
+  function startSolo(event) {
+    const now = audio.clock();
+    const begin = Math.max(now + preroll, queue.at(-1)?.end ?? 0);
+    event.start = wallNow() + begin - now;
+    schedule(event, begin);
+    if (queue.length === 1) position();
+  }
+
+  function prepareSteps() {
+    // Keep requests in order across scans. An invalid candidate never
+    // cancels the queued day or changes what the user hears.
+    while (requests.length && (mode === 'day' || queue.length < 8)) {
+      const request = requests[0];
+      const last = mode === 'step' ? queue.at(-1) ?? current : current;
+      const p = request.p ??= last?.frame.next ?? 2;
+      const block = score.at(p);
+      if (!block) return;
+      if (!block.points.includes(p)) {
+        requests.shift().reject(new RangeError('No spectral crossing at ' + p));
+        continue;
+      }
+      const event = leg(block, p, 0, null, true);
+      if (!event) return;
+      if (mode === 'day') {
+        rejoining?.reject(new DOMException('Day rejoin cancelled', 'AbortError'));
+        rejoining = null;
+        mode = 'step';
+        target = null;
+        // Finish the audible chord and anything already inside the
+        // output buffer. Cancel only attacks the device can still replace.
+        const deadline = live ? audio.clock() + preroll : 0;
+        const cut = queue.findIndex((event, i) => i > 0 && event.when >= deadline);
+        if (cut >= 0) {
+          audio.cancelFrom(queue[cut].when);
+          queue.length = cut;
+        }
+      }
+      if (live) startSolo(event);
+      else {
+        event.turn = camera();
+        current = event;
+      }
+      requests.shift().resolve({ mode, running, prime: p, next: event.frame.next, turn: event.turn });
+    }
+  }
+
+  function requestStep(p) {
+    if (disposed) return Promise.reject(new Error('Player closed'));
+    if (requests.length >= 8) return Promise.reject(new RangeError('Prime queue full'));
+    return new Promise((resolve, reject) => {
+      requests.push({ p, resolve, reject });
+      ready();
+    });
+  }
+
+  function selectPrime(p) {
+    if (!Number.isInteger(p) || p < 2 || p > finishAt)
+      return Promise.reject(new RangeError('Invalid score anchor'));
+    return requestStep(p);
+  }
+
+  function followDay() {
+    if (disposed) return Promise.reject(new Error('Player closed'));
+    cancelRequests();
+    if (mode === 'day') return Promise.resolve({ mode, running });
+    position();
+    mode = 'day';
+    target = null;
+    lead = 0;
+    queue.length = 0;
+    if (live) audio.hush(false);
+    if (current) current.playback = null;
+    return new Promise((resolve, reject) => {
+      rejoining = { resolve, reject };
+      ready();
+    });
+  }
+
   function stop() {
+    cancelRequests();
     generation++;
     running = live = false;
     clearInterval(timer);
@@ -218,6 +334,8 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
   const sync = guard(() => {
     if (!live) return;
     position();
+    if (requests.length) prepareSteps();
+    if (mode === 'step' || requests.length) return;
     if (queue.length) {
       // Compare circularly across midnight. Rejoin after a clock change,
       // DST transition, suspended tab or worker that fell behind.
@@ -235,13 +353,22 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
 
   const ready = guard(() => {
     if (live) return sync();
-    if (!current) join();
+    if (!running) {
+      if (requests.length) prepareSteps();
+      if (mode === 'day' && !requests.length && (!current || rejoining)) join();
+    }
     refresh();
   });
 
   const pause = guard(() => {
-    if (!running) return;
+    if (!running) return cancelRequests();
     position();
+    // If we pause during the handover, cue the first requested solo rather
+    // than replaying an old day chord on the next gesture.
+    if (mode === 'step' && !current?.solo) {
+      const cue = queue.find(event => event.solo);
+      if (cue) current = { ...cue, turn: camera(), playback: null, when: null };
+    }
     stop();
     refresh();
   });
@@ -262,6 +389,11 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
       live = true;
       lead = 0;
       target = null;
+      if (mode === 'step' && current?.progress < 1) {
+        const event = { ...current };
+        event.start = wallNow() - event.progress * event.duration;
+        schedule(event, audio.clock() - event.progress * event.duration + preroll);
+      }
       timer = setInterval(sync, 45);
       sync();
       animate();
@@ -273,6 +405,7 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
   }
 
   function dispose() {
+    if (disposed) return;
     disposed = true;
     stop();
     score.dispose();
@@ -280,5 +413,9 @@ export function createTransport({ score, audio, render, onError, makeFrame, pref
     current = null;
   }
 
-  return { ready, toggle, pause, refresh, sync, dispose };
+  return {
+    ready, toggle, pause, refresh, sync, dispose,
+    selectPrime, nextPrime: () => requestStep(), followDay,
+    get mode() { return mode; },
+  };
 }

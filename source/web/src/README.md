@@ -52,15 +52,19 @@ state. The [WebAssembly module](domain/affine.js) decodes the six streams.
 
 ## Browser state
 
-The stage reserves zero external input slots. There is no pointer,
-pressure, microphone or seek input. Once a frame is available, the
-read-only `inputState` getter reports the following diagnostics.
+The automatic score needs zero external affine input slots. Pointer and
+keyboard [controls](../README.md#controls) and the optional
+[paired client](chamber/instrument.js) send commands to the same
+transport. Only the local Play gesture opens the audio device.
+Once a frame is available, the stage’s read-only `inputState` getter
+reports the following diagnostics.
 
 | Fields | Meaning |
 | --- | --- |
 | `inputCount`, `running` | Number of external inputs and playback state |
-| `progress` | Fraction of the current interval used for the last paint |
-| `cursor`, `prime`, `next` | Position interpolated in log space, current crossing and next crossing |
+| `mode`, `turn`, `progress` | Automatic `day` or solo `step`, camera turn at onset and fraction of the interval drawn |
+| `geometry` | Renderer, viewport size, travel, roll and projected marks with prime, rank, centered CSS coordinates, view depth and strength |
+| `cursor`, `prime`, `next` | Log-interpolated day position or fixed solo prime, current crossing and next crossing |
 | `height`, `count`, `bits`, `modes` | Aperture height, packed prefix length, fractional precision and count of ranks strictly inside the aperture |
 | `seconds`, `when`, `elapsed` | Local seconds since midnight, scheduled Web Audio onset and elapsed time relative to that onset |
 | `primes`, `voiceCount` | Ordered detections for the current chord and number of piano voices |
@@ -72,8 +76,6 @@ For the complete data, `document.querySelector('locus-stage').inputState`
 provides `ordinates` (every contributing γ in packed order) and `trace`
 (the band counts, powers and complex sums). Both return independent
 copies on request.
-A turn moves outward as its chord progresses. Its position stays
-continuous when a queued chord reaches the speakers.
 
 Reading `ranks` explicitly materializes the contiguous zero-based rank
 range of the contributing ordinates. Each voice separately carries its
@@ -138,44 +140,40 @@ payload. Large sums use local frequency bins with a direct evaluation
 near the threshold. Agreement is empirical. Neither global minimality
 nor primality follows from matching a finite comparison.
 
-### Projected helix
+### Three-dimensional helix
 
-The [renderer](chamber/polar.js) uses one [circular helix](chamber/helix.js)
-with unit radius and unit pitch. Its parameter $t$ counts turns. The camera
-advances by one turn per interval between successive crossings. For interval
-progress $u$ the relative depth is $z=t+1/2-u$. Reduced motion fixes $u=1/2$.
-
-$$
-H(t)=(\sin(2\pi t),-\cos(2\pi t),t),\qquad
-P(t,u)=R\,\frac{\varphi^{-z}}{M}(\sin(2\pi t),-\cos(2\pi t)).
-$$
-
-The exponential projection along the axis produces a logarithmic spiral.
-A unit step in depth divides the projected radius by $\varphi$. The
-reference radius $R=\min(W,H)/(2\varphi)$ uses the canvas above the
-footer. The normalization
+The [spine](chamber/helix.js) is a circular helix of unit radius. Its
+parameter $t$ counts turns. The pitch is $1/\varphi$ for the golden
+ratio $\varphi=(1+\sqrt5)/2$.
 
 $$
-M=\int_{-1/2}^{1/2}\varphi^{-s}\,ds
-=\frac{\sqrt{\varphi}-1/\sqrt{\varphi}}{\log\varphi}
+H(t)=\left(\sin(2\pi t),-\cos(2\pi t),t/\varphi\right).
 $$
 
-makes the mean projected radius over the central turn equal to $R$.
-The depth factor $\varphi^{-1.6|z|}$ treats past and future symmetrically.
-For a chord of parameter length $h$, the interpolation error is at most
-$h^2\max\lVert P''\rVert/8$. The renderer uses this bound to keep the
-curve approximation within 0.1 physical pixel on resize.
+A prime $q$ lies at $t=(q\bmod88)/88-1/2$ on the current turn.
+Band $k$ of turn $j$ lies at $t=j+(k+1/2)/2048-1/2$. The
+[spectral lines](chamber/polar.js) extend along the local normal and
+binormal. The [WebGL2 renderer](chamber/scene.js) draws depth-tested
+segments, then the selectable marks. The Canvas 2D fallback and pointer
+hit testing use the same perspective projection.
 
-A prime $q$ has parameter $(q\bmod88)/88-1/2$. Spectral band $k$ on
-turn $j$ uses $t=j+(k+1/2)/2048-1/2$. Both use the same projection.
-At a crossing $P(t+1,1)=P(t,0)$, so the queued spectrum becomes the
-active one in place. The red point marks the current prime.
+The camera looks obliquely down the axis. For turn $N$ and progress $u$,
+it travels one pitch per interval and rolls by $2\pi(N+u)/88$ modulo
+$2\pi$. A point on the spine has relative axial position $d=t+1/2-u$
+in turns. Promoting the next turn subtracts one from both $t$ and $u$,
+preserving the view across the onset. The fade $\varphi^{-1.6|d|}$
+treats past and future symmetrically. Reduced motion fixes the camera.
 
-The first available chord previews relative attack levels before Play
-enables audio. During playback, the [transport](chamber/score/transport.js)
-selects the event reaching the output device using the Web Audio output
-timestamp when available. The meter follows that event even when the
-queue contains future chords. Pause holds the last levels and position.
+The projection divides by view-space depth. With $D=3.7/\varphi$ the
+focal length is $D\min(W,H)/(2\varphi)$ in CSS pixels. Resizing the
+canvas above the footer recomputes it with the same scale for both axes.
+
+The first available frame previews relative attack levels before Play
+enables audio. The [transport](chamber/score/transport.js) estimates what
+has reached the speakers from Web Audio’s output timestamp, falling back
+to the context time minus output latency. That position drives the camera,
+markers and meter together. Scheduling a future note leaves the current
+turn in place. Pause holds the last levels and position.
 
 The [meter](chamber/meter.js) measures each decoded sample in 12.5 ms
 windows, averaging squared values over its channels. At display time it
@@ -208,9 +206,9 @@ imaginary parts of $\sum A e^{i\theta}$. Coincident ranks contribute
 separately, even when their phase vectors cancel. The display therefore
 summarizes all selected ranks at a fixed resolution. Each occupied band
 has a thin line whose outward length and color encode logarithmic power.
-The angle of the complex sum sets its inward length and the rank count
-controls opacity. The center turn shows the current
-spectrum. Up to two prior and two queued spectra flank it.
+The phase of the complex sum sets its inward length and binormal
+displacement. Rank count controls opacity. The center turn shows the
+current spectrum. Up to two prior and two queued spectra flank it.
 
 Frequencies below A0 (27.5 Hz) or above C8 (about 4,186 Hz) also enter
 the [shared expression](chamber/expression.js). It uses phase, angular
@@ -276,7 +274,22 @@ the original recordings. To regenerate the MP3s from those WAVs, run
 from `source/web` with FFmpeg and libmp3lame installed. Deployment uses
 the checked-in files.
 
-### Timing and memory
+### Solo selection and timing
+
+A marker, Right Arrow or [MCP command](../README.md#pair-an-mcp-client)
+requests a crossing from the same live detector. The transport copies
+only the selected voice from the full spectral frame and sets its gain
+to 0.48 times its velocity. The trace, bend and timing retain the full
+aperture. Invalid selections leave playback unchanged.
+
+A paused selection cues the note silently. During playback, a valid solo
+replaces future day attacks once the audible chord and buffered attacks
+finish. Each solo advances the view for the scheduled life of the sample,
+then holds until the next cue. Queued steps play in order and wrap from
+827,969 to 2. Escape or `follow_day` cancels pending solos and rejoins the
+local score with the current play or pause setting.
+
+### Day timing and memory
 
 The [transport](chamber/score/transport.js) anchors Web Audio to the
 [browser's local time](chamber/score/time.js) on play and resume. Local
@@ -293,15 +306,15 @@ capped at 200 ms. The individual attack adds at most 18 ms either way.
 A shift lengthens one interval and shortens the next by the same amount.
 The first and final times stay fixed. Animation follows the same displaced
 boundaries. The final interval ends at local midnight, when playback
-continues at 2. A clock jump such as a daylight-saving transition, or a
-device waking after sleep, causes the player to rejoin the local time.
+continues at 2. After a daylight-saving transition or a wake from
+sleep, the player rejoins local time.
 
 The player checks the overlap of adjacent blocks before promoting the
 prefetched successor. Up to eight frames queue within a six-second horizon.
 On capable desktops a second frame worker can prepare one dense frame in
 parallel. Without worker support the same computations run in short local
 slices. If a frame takes longer than its interval, the transport uses the
-measured delay to rejoin the clock at a reachable crossing. A slow device
+measured delay to rejoin the day at a reachable crossing. A slow device
 may miss elapsed crossings. Pause fades the chord and holds its final levels.
 
 ## Reproduce the checks

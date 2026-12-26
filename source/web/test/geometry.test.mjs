@@ -1,64 +1,70 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { draw } from '../src/chamber/polar.js';
-import { segments } from '../src/chamber/helix.js';
+import { camera, helix, opacity, pitch, project, tau } from '../src/chamber/helix.js';
 
-const phi = (1 + Math.sqrt(5)) / 2;
-const mean = (Math.sqrt(phi) - 1 / Math.sqrt(phi)) / Math.log(phi);
 function close(a, b) {
   assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 }
+const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+const sub = (a, b) => a.map((x, i) => x - b[i]);
 
-test('the projected helix stays centered and isotropic on resize and fractional pixel grids', t => {
-  t.after(() => { delete globalThis.devicePixelRatio; });
-  const levels = new Float64Array(88);
-  let bounds, transform;
-  const marks = [];
-  const ctx = {
-    beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {},
-    setTransform(...matrix) { transform = matrix; },
-    clearRect() { marks.length = 0; },
-    arc(x, y) { marks.push({ x, y }); },
-  };
-  const canvas = { getBoundingClientRect: () => bounds, getContext: () => ctx };
-  const voices = [2, 3, 13, 23, 43, 67, 83].map(prime => ({ prime, rank: prime % 88 }));
-  const frame = { p: 43, voices };
-  for (const [width, height, dpr, progress] of [
-    [1281, 721, 1, 0], [331.5, 843.25, 2.625, 1], [843.25, 331.5, 1.25, 0],
-    [513, 513, 4, 1], [300, 12, 2, 0.5],
-  ]) {
-    bounds = { width, height };
-    globalThis.devicePixelRatio = dpr;
-    draw(canvas, levels, false, false, frame, [], [], progress);
-    const [sx, xy, yx, sy, cx, cy] = transform;
-    close(sx * width / canvas.width, 1);
-    close(sy * height / canvas.height, 1);
-    close(xy, 0);
-    close(yx, 0);
-    close(cx * width / canvas.width, width / 2);
-    close(cy * height / canvas.height, height / 2);
-    const radius = Math.min(width, height) / (2 * phi);
-    assert.equal(marks.length, voices.length);
-    for (const [i, { x, y }] of marks.entries()) {
-      const t = voices[i].rank / 88 - 0.5;
-      const r = radius / mean * phi ** (progress - 0.5 - t);
-      close(x, r * Math.sin(2 * Math.PI * t));
-      close(y, -r * Math.cos(2 * Math.PI * t));
-    }
+test('the cylinder has unit radius, fixed pitch and an orthonormal frame', () => {
+  close(pitch, (Math.sqrt(5) - 1) / 2);
+  for (let i = -400; i <= 400; i++) {
+    const t = i / 88;
+    const p = helix(t), q = helix(t + 1);
+    close(Math.hypot(p[0], p[1]), 1);
+    close(q[0], p[0]);
+    close(q[1], p[1]);
+    close(q[2] - p[2], pitch);
+    const tangent = [-tau * p[1], tau * p[0], pitch];
+    const n = sub(helix(t, 1), p), b = sub(helix(t, 0, 1), p);
+    close(dot(n, n), 1);
+    close(dot(b, b), 1);
+    close(dot(n, b), 0);
+    close(dot(tangent, n), 0);
+    close(dot(tangent, b), 0);
+    close(opacity(t), opacity(-t));
+    assert.ok(opacity(Math.abs(t)) > opacity(1 + Math.abs(t)));
   }
+  close(opacity(0), 1);
 });
 
-test('the chord approximation stays below a tenth of one physical pixel', () => {
-  const step = 1 / 16;
-  for (const radius of [0.5, 3, 20, 128, 512, 1920, 8192, 16384]) {
-    const n = segments(radius, step);
-    // Compare every segment midpoint with the exact exponential curve.
-    const x = t => radius * Math.sin(2 * Math.PI * t) * phi ** -t;
-    const y = t => -radius * Math.cos(2 * Math.PI * t) * phi ** -t;
-    for (let i = 0; i < n; i++) {
-      const a = step * i / n, b = step * (i + 1) / n;
-      const error = f => (f(a) + f(b)) / 2 - f((a + b) / 2);
-      assert.ok(Math.hypot(error(x), error(y)) < 0.1);
+test('off-axis projection uses actual depth and preserves the frame on rotation and resize', () => {
+  const v = camera(800, 600, 0, 0.5);
+  const axes = [v.x, v.y, v.z].map(row => row.slice(0, 3));
+  close(Math.hypot(...axes[0]), Math.hypot(...axes[1]));
+  close(Math.hypot(...axes[2]), 1);
+  close(dot(axes[0], axes[1]), 0);
+  close(dot(axes[2], axes[1]), 0);
+  close(dot(axes[0], axes[2]), 0);
+  assert.equal(project(v, v.eye), null);
+  const a = project(v, helix(0.25)), b = project(v, helix(0.25), 1);
+  assert.ok(b.z > a.z);
+  assert.ok(Math.abs(a.x * b.y - a.y * b.x) > 1, 'parallax across successive turns');
+  const far = project(v, helix(0.25).map((x, i) => 2 * x - v.eye[i]));
+  close(a.x, far.x);
+  close(a.y, far.y);
+  close(2 * a.z, far.z);
+  const rotated = project(camera(600, 800, 22, 0.5), helix(0.25));
+  close(rotated.x, -a.y);
+  close(rotated.y, a.x);
+  close(rotated.z, a.z);
+});
+
+test('the eye travels one pitch and rolls one key per crossing, including the roll seam', () => {
+  for (const turn of [0, 0.34, 25, 87, 175, 66_020]) {
+    const start = camera(850, 350, turn, 0);
+    const end = camera(850, 350, turn, 1);
+    const next = camera(850, 350, turn + 1, 0);
+    close(end.eye[2] - start.eye[2], pitch);
+    close(Math.sin(end.roll - start.roll), Math.sin(tau / 88));
+    close(Math.cos(end.roll - start.roll), Math.cos(tau / 88));
+    for (let i = 0; i < 88; i++) {
+      const p = helix(i / 88 - 0.5, 0.03, -0.05);
+      const a = project(end, p, 1), b = project(next, p);
+      for (const axis of ['x', 'y', 'z']) close(a[axis], b[axis]);
     }
   }
+  assert.deepEqual(camera(600, 800, 41, 1, true), camera(600, 800, 0, 0, true));
 });

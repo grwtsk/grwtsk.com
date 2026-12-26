@@ -76,6 +76,16 @@ function createAudio(signal, opening) {
     source.stop(item.end);
   }
 
+  // Drop the unheard day queue when a performer requests a solo. Let
+  // the event already at the speakers complete its envelope and turn.
+  function cancelFrom(when) {
+    for (const item of sources) {
+      if (item.when < when) continue;
+      item.source.stop(context.currentTime);
+      sources.delete(item);
+    }
+  }
+
   function hush(suspend = true) {
     if (!context || context.state === 'closed') return;
     clearTimeout(suspension);
@@ -101,15 +111,15 @@ function createAudio(signal, opening) {
     clearTimeout(suspension);
     if (context && context.state !== 'closed') context.close();
   }
-  return { open, heard, clock: () => context.currentTime, schedule, hush, close };
+  return { open, heard, clock: () => context.currentTime, schedule, cancelFrom, hush, close };
 }
 
-export function createPlayer({ field, banks, onFrame, onError }) {
+export function createPlayer({ field, banks, onFrame, onError, initialPrime }) {
   const life = new AbortController();
   const dark = matchMedia('(prefers-color-scheme: dark)');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const inputCount = banks.affine.snapshot().userCount;
-  let displayed, playing, lastDark, levels, elapsed, when, seconds, progress;
+  let displayed, playing, lastDark, levels, elapsed, when, seconds, progress, turn, geometry;
   function render(event, running, history, queue) {
     const changed = displayed !== event || running !== playing || lastDark !== dark.matches;
     displayed = event;
@@ -117,7 +127,7 @@ export function createPlayer({ field, banks, onFrame, onError }) {
     lastDark = dark.matches;
     seconds = running && event?.playback ? event.seconds : undefined;
     if (event) {
-      ({ elapsed, when, progress } = event);
+      ({ elapsed, when, progress, turn } = event);
       if (event.playback) {
         levels = keyLevels(event.playback.notes, elapsed);
       } else if (!running && event.when == null) {
@@ -128,7 +138,7 @@ export function createPlayer({ field, banks, onFrame, onError }) {
         levels = new Float64Array(88);
       }
     } else levels = new Float64Array(88);
-    draw(field, levels, dark.matches, reduced.matches, event?.frame, history, queue, progress);
+    geometry = draw(field, levels, dark.matches, reduced.matches, event?.frame, history, queue, progress, turn);
     if (changed) onFrame({ dark: dark.matches, running, pending: !event });
   }
 
@@ -147,10 +157,29 @@ export function createPlayer({ field, banks, onFrame, onError }) {
     if (playing) player.sync();
     else player.refresh();
   }, options);
-  player.ready();
+  // A shared solo link goes through the same detector as a live cue.
+  // Invalid anchors leave the default day performance available.
+  if (initialPrime !== undefined) player.selectPrime(initialPrime).catch(ready);
+  else player.ready();
 
   return {
     toggle: player.toggle,
+    async command({ name, prime }) {
+      if (name === 'select_prime' || name === 'next_prime') {
+        const cue = await (name === 'select_prime' ? player.selectPrime(prime) : player.nextPrime());
+        return { ...cue, primes: [cue.prime], keys: [cue.prime % 88] };
+      }
+      if (name === 'follow_day') return player.followDay();
+      if (name === 'pause') player.pause();
+      else if (name !== 'get_state') throw new RangeError('Unknown instrument command');
+      if (!displayed) throw new Error('No active spectrum');
+      const { p, next, modes, voices } = displayed.frame;
+      return {
+        mode: player.mode, running: playing, prime: p, next, turn, progress,
+        primes: voices.map(v => v.prime), keys: voices.map(v => v.rank),
+        modes, bits: displayed.block.bits,
+      };
+    },
     refresh: player.refresh,
     get running() { return playing; },
     snapshot() {
@@ -162,13 +191,13 @@ export function createPlayer({ field, banks, onFrame, onError }) {
         running: playing,
         prime: p,
         next,
-        cursor: progress === 1 ? next : p * Math.exp(progress * Math.log(next / p)),
+        cursor: displayed.solo ? p : progress === 1 ? next : p * Math.exp(progress * Math.log(next / p)),
         height: block.high,
         count: block.count,
         bits: block.bits,
         modes,
         seconds: seconds ?? localSeconds(),
-        elapsed, when, progress,
+        elapsed, when, progress, turn, mode: player.mode, geometry: structuredClone(geometry),
         levels: levels.slice(),
         voiceCount: frame.voices.length,
         primes: frame.voices.map(v => v.prime),

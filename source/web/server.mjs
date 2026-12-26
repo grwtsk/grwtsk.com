@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sirv from 'sirv';
+import { createInstrument } from './instrument.mjs';
 import { createDailyTraffic, previousPacificDay } from './daily-traffic.mjs';
 
 const here = fileURLToPath(new URL('./', import.meta.url));
@@ -28,6 +29,9 @@ function homepageForReading(html, target) {
 
 export function createStaticServer(directory = join(here, 'dist'), getTraffic = createDailyTraffic()) {
   const homepage = readFileSync(join(directory, 'index.html'), 'utf8');
+  // A pairing fragment must never be visible to third-party scripts.
+  const privatePage = homepage.replace(/<script\b(?![^>]*\btype="(?:module|application\/ld\+json)")[^>]*>[\s\S]*?<\/script>/gi, '');
+  const instrument = createInstrument();
   const hasTrafficSummary = summarySlot.test(homepage);
   const assets = sirv(directory, { etag: true, maxAge: 0, single: false, dotfiles: false });
   return createServer(async (req, res) => {
@@ -37,6 +41,7 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     // Allow the affine module to compile while keeping JavaScript eval disabled.
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-ncN3GiMXXUNS5+4lYiHaTmEmdKZkqNRyoFhUZpR8Bco=' https://www.googletagmanager.com; worker-src 'self'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; style-src 'self'; font-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    if (req.url === '/mcp' || req.url === '/instrument') return instrument(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Method not allowed\n');
@@ -51,8 +56,12 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
     if (json || /^\/(?:index(?:\.html)?\/?)?$/.test(pathname)) {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', (json ? 'application/json' : 'text/html') + '; charset=utf-8');
-      if (!json && !hasTrafficSummary) {
-        const body = homepageForReading(homepage, req.url);
+      const pairing = !json && new URLSearchParams(req.url.split('?')[1]).has('instrument');
+      if (pairing) {
+        res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+      }
+      if (pairing || (!json && !hasTrafficSummary)) {
+        const body = pairing ? privatePage : homepageForReading(homepage, req.url);
         res.setHeader('Content-Length', Buffer.byteLength(body));
         return res.end(req.method === 'HEAD' ? undefined : body);
       }
