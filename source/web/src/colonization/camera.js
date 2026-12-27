@@ -65,7 +65,7 @@ function axis(decay, angle = 0) {
 }
 
 export function orbit(canvas, signal, invalidate, duration, {
-  releaseTime = () => referenceTime, onPause = () => {},
+  releaseTime = () => referenceTime, onPause = () => {}, pick, onPlay,
 } = {}) {
   const camera = new PerspectiveCamera(24, 1, 0.1, 16);
   const options = { signal };
@@ -74,7 +74,7 @@ export function orbit(canvas, signal, invalidate, duration, {
   const decay = () => tau;
   const yaw = axis(decay, 0.22), elevation = axis(decay, 0.075);
   const pan = axis(decay), tilt = axis(decay);
-  let drag = null, reducedMotion = false, sampledTime = 0;
+  let drag = null, reducedMotion = false, sampledTime = 0, played = false;
   const arrows = new Map([
     ['ArrowLeft', [yaw, -1]], ['ArrowRight', [yaw, 1]],
     ['ArrowDown', [elevation, -1]], ['ArrowUp', [elevation, 1]],
@@ -102,18 +102,35 @@ export function orbit(canvas, signal, invalidate, duration, {
   let previousYaw = 0.22, previousElevation = 0.075;
 
   canvas.addEventListener('pointerdown', e => {
-    if (drag || !e.isPrimary || e.button !== 0) return;
+    if (drag) {
+      if (drag.id !== e.pointerId) drag.bud = undefined;
+      return;
+    }
+    if (!e.isPrimary || e.button !== 0) return;
     stopInput();
+    played = false;
     canvas.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, id: e.pointerId, at: e.timeStamp, quiet: 0, fresh: true };
+    if (pick) {
+      const bounds = canvas.getBoundingClientRect();
+      const touch = e.pointerType === 'touch';
+      drag.bud = pick(e.clientX - bounds.left, e.clientY - bounds.top, touch ? 10 : 3);
+      drag.slop = touch ? 8 : 4;
+    }
     speed = 0;
     invalidate();
   }, options);
 
   function sample(e) {
+    const x = e.clientX ?? drag.x, y = e.clientY ?? drag.y;
+    // Latch the hit on press. Once the pointer leaves the tap tolerance
+    // it remains a drag, even if it comes back over the same moving bud.
+    if (drag.bud !== undefined) {
+      if (Math.hypot(x - drag.x, y - drag.y) <= drag.slop) return;
+      drag.bud = undefined;
+    }
     const dt = Math.max(0, (e.timeStamp - drag.at) / 1000);
     const sensitivity = Math.PI / Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
-    const x = e.clientX ?? drag.x, y = e.clientY ?? drag.y;
     const dx = (drag.x - x) * sensitivity, dy = (y - drag.y) * sensitivity;
     // After a hold, preserve the braking already displayed. Otherwise
     // the next small movement could revive the speed from the last flick.
@@ -146,7 +163,10 @@ export function orbit(canvas, signal, invalidate, duration, {
       pan.hold(drag.quiet);
       tilt.hold(drag.quiet);
     }
+    const bud = e.type === 'pointerup' ? drag.bud : undefined;
     drag = null;
+    played = bud !== undefined;
+    if (played) onPlay(bud);
     invalidate();
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
@@ -160,7 +180,7 @@ export function orbit(canvas, signal, invalidate, duration, {
     onPause(paused);
     invalidate();
   }
-  canvas.addEventListener('dblclick', replay, options);
+  canvas.addEventListener('dblclick', () => { if (!played) replay(); }, options);
   canvas.addEventListener('keydown', event => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (arrows.has(event.key)) {

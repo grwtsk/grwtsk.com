@@ -1,4 +1,4 @@
-function spectrumReader(context, analyser) {
+export function spectrumReader(context, analyser) {
   analyser.fftSize = context.sampleRate > 48000 ? 8192 : 4096;
   analyser.smoothingTimeConstant = 0;
   const bins = new Float32Array(analyser.frequencyBinCount);

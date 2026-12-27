@@ -14,7 +14,7 @@ Each cubic Bézier curve connects a parent to its child. Grey buds
 mark terminal nodes. Their volumes reflect the weights of
 the prime targets that drove each final step. Each fork adds the raw
 RGB counts of its children. The display uses the luminance of the
-mixture to draw the tree in greyscale.
+mixture to draw the tree in greyscale. A played bud shows its color.
 
 Each target votes for the nearest branch or root whose group contains
 a zero that selected its source prime. The targets themselves remain
@@ -32,13 +32,14 @@ run `npm --prefix source/web run dev` and open the address Vite prints.
 For a portable copy, run `npm --prefix source/web run export:colonization`
 and open `source/web/.colonization/Space-Colonization.html` directly in
 a browser. The file embeds the renderer, growth inputs, styles, logo
-and dependency licenses.
+and dependency licenses, along with the piano recordings.
 
 | Action | Pointer | Keyboard with the drawing focused |
 | --- | --- | --- |
 | Orbit | Drag with a mouse or finger, then release to coast | Hold an arrow to accelerate, release to slow down |
 | Pause or resume | Hold a drag to suspend automatic motion | Space |
-| Replay from the roots | Double-click | R |
+| Play a bud | Click or tap it | |
+| Replay from the roots | Double-click the background | R |
 | Toggle ambient sound input | Tap the footer logo | M |
 
 The [camera](camera.js) holds a centered 3.6× close-up, including
@@ -63,6 +64,29 @@ Pausing, hiding the tab, enabling reduced motion or replacing the view
 closes the stream. Resuming requires a fresh toggle. If the device
 cannot confirm that echo cancellation is off, the drawing continues
 without microphone input.
+
+### Play a bud
+
+Press a visible tip and release without dragging. The [renderer](render.js)
+tests the projected silhouettes of the moving tips. The nearest visible
+surface wins when buds overlap. Dragging past the tap tolerance cancels
+the strike. Double-clicking a bud plays it twice.
+
+The [piano](piano.js) reads the source prime $p$ from each target that
+voted for the terminal step. Its [key](../chamber/voices.js) is
+$21+(p\bmod 88)$ in MIDI numbering. Add the weights of votes on the
+same key and sound the distinct keys together. For example, 13 and
+101 both contribute to key 34. Each key's share of the total determines
+gain. Its weight relative to the strongest key selects the velocity layer.
+The [sampler](../chamber/piano.js) adjusts the nearest recorded root's
+playback rate to the requested pitch.
+
+The public page loads the needed [upright recordings](../../public/piano/LICENSE.txt)
+on demand. The standalone file embeds the same recordings. The bud
+shows its collision color immediately and returns to grey over the last
+350 ms of playback. Reduced motion uses a single change at the end.
+Space stops playback and freezes the physics. You can still play a bud
+while inspecting the paused geometry. Leaving the page stops the piano.
 
 ## From zero ordinates to roots and prime targets
 
@@ -323,6 +347,11 @@ All three displayed channels receive this same intensity. A node with
 no counts uses the contrasting logo ink. The conversion affects neither
 the original counts nor the geometry or bud sizes.
 
+For a played bud, subtract the smallest stretched channel from all three
+and divide by the channel span. Keep luminance at least 0.18 on charcoal
+and at most 0.24 on white. A flat mixture takes the contrasting ink.
+The color change affects only the selected tip.
+
 ## Supply a different point cloud
 
 The [solver](model.js) accepts arbitrary Cartesian positions and multiple
@@ -531,12 +560,19 @@ coarse grid and first-order time integration limit the scales it resolves.
 
 ### Ambient vibrations
 
-The [microphone analyser](ambient.js) measures the full spectrum available
-from the browser. For a sample rate $S$, the FFT length $N$ is 4,096 up
+The [spectrum reader](ambient.js) measures the piano output after its
+gain envelopes and compressor. Playing the piano needs no microphone
+permission. An independent analyser measures ambient sound when enabled.
+The microphone has no connection to the speakers.
+
+For a sample rate $S$, the FFT length $N$ is 4,096 up
 to 48 kHz and 8,192 above it. Each positive bin $j=1,\ldots,N/2-1$
 has frequency $jS/N$. The constant component cannot vibrate a bud.
 Convert each measured level from decibels to linear power $P_j$ and
 smooth it independently with a 60 ms attack and a 240 ms release.
+Sum piano and ambient power at matching frequencies. For unequal
+frequency grids, evaluate the response on both grids and add their
+powers before compression.
 
 The [resonance model](resonance.js) uses the revealed volume
 $V=fW_v/\bar w$ and relative diameter $d=V^{1/3}$. The linearized
@@ -548,9 +584,9 @@ $$
 $$
 
 A 64-fold increase in volume lowers the frequency one octave. The
-model slows microphone frequencies by a fixed ten octaves to resolve
+model slows audio frequencies by a fixed ten octaves to resolve
 the oscillation on the fluid clock. This choice maps the mature buds'
-peaks to 713–1,106 Hz in the microphone spectrum. Frequencies outside
+peaks to 713–1,106 Hz in the input spectrum. Frequencies outside
 that interval still contribute.
 
 For $w_j=2\pi jS/(1024N)$ and $\tau_b=m_b/\gamma_b$, the squared
@@ -576,8 +612,8 @@ $$
 
 Integrate the cosine over each coupling substep. The phase stays
 continuous as the branch grows. The fluid receives the opposite impulse
-at the moving tip. Turning off the microphone removes the pressure drive
-and lets existing motion decay.
+at the moving tip. When both sources fall silent, existing fluid motion
+decays under viscosity.
 
 ### Inertia of each prime bud
 

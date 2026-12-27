@@ -4,6 +4,7 @@ import { basename } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build, createServer } from 'vite';
+import { roots } from '../src/chamber/voices.js';
 import { treeField } from '../src/colonization/field.js';
 import { growthTrace } from '../src/colonization/trace.js';
 import { branchSignals, displayColor } from '../src/colonization/signals.js';
@@ -184,7 +185,14 @@ async function bundle(mode) {
   assert.match(html, /<footer>\s*<span class="footer-logo"[^>]*><\/span>\s*<\/footer>/);
   assert.equal(chunks.filter(chunk => chunk.isEntry).length, 1);
   assert.ok(modules.some(id => id.endsWith('/src/main.js')));
-  assert.ok(!output.some(item => /spectrum\/|piano\/|\.wasm$|\.bin$/.test(item.fileName)));
+  assert.ok(!output.some(item => /spectrum\/|\.wasm$|\.bin$/.test(item.fileName)));
+  const piano = mode === 'shell' ? [] : [...roots.map(key => 'piano/' + key + '.mp3'), 'piano/LICENSE.txt'];
+  assert.deepEqual([...files.keys()].filter(name => name.startsWith('piano/')).sort(), piano.sort());
+  for (const name of piano) {
+    const source = readFileSync(new URL('../public/' + name, import.meta.url));
+    assert.deepEqual(Buffer.from(files.get(name).source), source);
+  }
+  assert.doesNotMatch(html, /piano-samples|\.mp3|<audio\b/, 'samples load only on a bud strike');
   return { config, files, chunks, modules, html };
 }
 

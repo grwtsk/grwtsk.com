@@ -41,6 +41,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Optional projection](primitive.test.mjs) | Check full-rank contributions, overlapping windows, threshold crossings and incomplete replies. |
 | [Trace](trace.test.mjs) and [convolution](convolution.test.mjs) | Compare spectral bands and folded contributions with direct calculations. |
 | [Piano](piano.test.mjs) and [meter](meter.test.mjs) | Check sample selection, playback offsets, expression, gain and silence using source fixtures. |
+| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, tap and drag separation, visibility, chord color, sample reuse, acoustic forcing, simultaneous microphone input and cleanup. |
 | [Geometry](geometry.test.mjs) and [helix](polar.test.mjs) | Check projection, camera continuity, marker positions and resize behavior independently of the homepage. |
 | [Frame pipeline](frame-pipeline.test.mjs) | Check lookahead, cache bounds, out-of-order replies and worker fallback. |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
@@ -53,7 +54,7 @@ from the current data. It parses the resulting DOM with parse5.
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files. Response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
-| Real site | The production build has exactly one HTML page. The server serves the drawing and its assets. Archive paths, instrument assets and MCP routes are absent. |
+| Real site | The production build has one HTML page, the drawing and the licensed piano recordings. The raw bank, archive paths and MCP routes are absent. |
 | Visual layout | Verify the fixed footer and static logo across replacement, both color schemes and scriptless fallback. |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
@@ -86,6 +87,8 @@ Chromium exercises two builds through the same HTTP server.
   a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
   motion samples. Desktop,
   portrait and landscape views must show the drawing without overlays.
+  A real tap or click must trigger stereo piano playback, a measurable
+  internal spectrum and a colored bud. A drag must stay silent.
   A synthetic stream exercises microphone opt-in, simultaneous detection
   of four frequencies and shutdown through the logo, M key, pause and replacement.
   Replacement must cancel pending frames and return observer

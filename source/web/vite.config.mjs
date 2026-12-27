@@ -1,13 +1,15 @@
 import { defineConfig } from 'vite';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { roots } from './src/chamber/voices.js';
 
 const root = fileURLToPath(new URL('./.generated/', import.meta.url));
 const src = fileURLToPath(new URL('./src', import.meta.url));
 const colonization = {
   entry: '/src/colonization/entry.js',
   licenses: ['three/LICENSE', 'decimal.js/LICENCE.md'],
+  assets: [...roots.map(key => 'piano/' + key + '.mp3'), 'piano/LICENSE.txt'],
   define() {
     return { __COLONY__: readFileSync(join(root, 'colony.json'), 'utf8') };
   },
@@ -20,9 +22,24 @@ function targetFor(mode) {
   return { directory: 'dist', view: colonization };
 }
 
-function presentationEntry(entry) {
+function presentationEntry({ entry, assets = [] }) {
+  // Only the current view's declared files are served or copied. The
+  // spectrum inputs and unrelated files under public/ stay private.
+  const sources = new Map(assets.map(file => ['/' + file, new URL('./public/' + file, import.meta.url)]));
   return {
     name: 'presentation-entry',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const file = sources.get(req.url.split('?')[0]);
+        if (!file || !['GET', 'HEAD'].includes(req.method)) return next();
+        res.setHeader('Content-Type', file.pathname.endsWith('.mp3') ? 'audio/mpeg' : 'text/plain; charset=utf-8');
+        createReadStream(file).on('error', next).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const fileName of assets)
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(sources.get('/' + fileName)) });
+    },
     transformIndexHtml: {
       order: 'pre',
       handler(html) {
@@ -45,7 +62,7 @@ export default defineConfig(({ mode }) => {
     root,
     base,
     define: view?.define(),
-    plugins: [view && presentationEntry(view.entry)],
+    plugins: [view && presentationEntry(view)],
     // Keep the full spectral bank and local fixtures out of development and production.
     publicDir: false,
     esbuild: { legalComments: 'inline' },
@@ -63,7 +80,9 @@ export default defineConfig(({ mode }) => {
     preview: { host: '127.0.0.1' },
     build: {
       outDir: fileURLToPath(new URL('./' + directory + '/', import.meta.url)),
-      ...(view && { chunkSizeWarningLimit: 600 }),
+      // Keep the standalone and public entry within 600 KiB including
+      // the growth data, Three.js, sampler and notices. Vite uses kB.
+      ...(view && { chunkSizeWarningLimit: 600 * 1024 / 1000 }),
       modulePreload: false,
       copyPublicDir: false,
       emptyOutDir: true,

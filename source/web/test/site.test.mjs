@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { parse } from 'parse5';
 import { createStaticServer } from '../server.mjs';
+import { roots } from '../src/chamber/voices.js';
 
 const source = fileURLToPath(new URL('../../', import.meta.url));
 const parser = join(source, 'parser/build/markdown-parser');
@@ -298,12 +299,22 @@ test('production serves only the homepage and its assets', async t => {
   const entryCode = await moduleResponse.text();
   assert.match(entryCode, /getUserMedia/);
   assert.match(entryCode, /getFloatFrequencyData/);
-  assert.doesNotMatch(entryCode, /__COLONY__|requestMIDIAccess|MediaRecorder|decodeAudioData|createBufferSource|\/spectrum\/freq-/);
+  assert.match(entryCode, /decodeAudioData/);
+  assert.match(entryCode, /createBufferSource/);
+  assert.doesNotMatch(entryCode, /__COLONY__|requestMIDIAccess|MediaRecorder|\/spectrum\/freq-/);
   const sheets = files.filter(file => file.endsWith('.css'));
   assert.equal(sheets.length, 2);
-  assert.deepEqual(files.filter(file => !/^(?:index\.html|assets(?:\/[\w-]+\.(?:css|js|webp))?)$/.test(file)), []);
+  const piano = ['piano/LICENSE.txt', ...roots.map(key => 'piano/' + key + '.mp3')];
+  assert.deepEqual(files.filter(file => !/^(?:index\.html|assets(?:\/[\w-]+\.(?:css|js|webp))?)$/.test(file)).sort(),
+    ['piano', ...piano].sort());
+  for (const file of piano) {
+    const sample = await fetch(new URL(file, origin));
+    assert.equal(sample.status, 200);
+    assert.match(sample.headers.get('content-type'), file.endsWith('.mp3') ? /^audio\/mpeg/ : /^text\/plain/);
+    assert.deepEqual(Buffer.from(await sample.arrayBuffer()), readFileSync(join(source, 'web', 'public', file)));
+  }
   for (const path of ['/colony.json', '/.generated/colony.json', '/affine.wasm', '/spectrum/scores.bin', '/spectrum/freq-00.bin',
-    '/spectrum/freq-05.bin', '/piano/21.mp3', '/piano/LICENSE.txt', '/instrument', '/mcp']) {
+    '/spectrum/freq-05.bin', '/piano/22.mp3', '/piano/21.wav', '/instrument', '/mcp']) {
     assert.equal((await fetch(origin + path, { method: 'HEAD' })).status, 404, path);
   }
   for (const path of ['/?instrument#instrument=expired', '/?play=1#prime=2', '/index.html?reading=dark']) {

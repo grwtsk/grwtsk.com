@@ -46,7 +46,7 @@ flowchart TD
 | [Dependency space](web/src/domain/dependency-space.js) | Reachability and readiness for finite inputs | This graph has its own topology |
 | [Space colonization](web/src/colonization/README.md) | Collision levels, directed targets, recorded growth and wire drawing | After prime selection, only shared selections and their counts determine the geometry. |
 | [Presentation host](web/src/presentation.js) | One fresh shadow root and lifetime per mount | Each view owns its own inputs and cleanup |
-| [Optional piano and helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | Available in source and tests only |
+| [Piano and optional helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | The drawing shares the piano voices and samples. The helix remains separate. |
 | [Local monitor](web/monitor/README.md) | MIDI projection, export, loopback transport | Separate build and process |
 | [Generator](generator/README.md) | Static shell, metadata and offline document validation | Embedded templates, no application state |
 | [Web delivery](web/README.md) | Asset build, HTTP, health and the independent traffic report | One public HTML route |
@@ -62,7 +62,8 @@ same host without a view.
 The [web build](web/scripts/README.md) compiles the kernel for local use.
 The build counts all 30 million prime selections before finding which
 roots can receive target votes. The browser receives compact growth
-inputs. The raw bank, WebAssembly module, workers and piano samples stay separate.
+inputs and loads piano samples for the buds the visitor plays.
+The raw bank, WebAssembly module and workers stay separate.
 The [Docker build](../Dockerfile) skips the offline parser and local monitor.
 The [verification suite](web/test/README.md) exercises those boundaries.
 

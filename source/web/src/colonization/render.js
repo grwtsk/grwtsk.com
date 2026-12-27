@@ -4,7 +4,7 @@ import {
   Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
 import { mappedCurves, writeCurve } from './curves.js';
-import { branchSignals, charcoal, displayColor, white } from './signals.js';
+import { branchSignals, charcoal, displayColor, stretchChannels, white } from './signals.js';
 
 // Seeking only affects the previous and current partial generations.
 // The complete vertices between them already occupy their final positions.
@@ -84,6 +84,25 @@ function branchQuads({ endpoints, controls }, colors) {
   return geometry;
 }
 
+// Remove the common grey component of a collision mixture so even a
+// nearly neutral chord has a legible hue. Keep the same luminance limits
+// as the resting buds by mixing towards black or white as needed.
+function strikeColor({ rgb }, range, dark, out) {
+  const total = rgb[0] + rgb[1] + rgb[2];
+  const channels = range && total ? stretchChannels(rgb, range) : rgb;
+  const lo = Math.min(...channels), span = Math.max(...channels) - lo;
+  if (!span) return out.setHex(dark ? white : charcoal);
+  const [r, g, b] = channels.map(value => (value - lo) / span);
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  out.setRGB(r, g, b);
+  if (dark && luminance < 0.18) {
+    const mix = (0.18 - luminance) / (1 - luminance);
+    out.multiplyScalar(1 - mix).addScalar(mix);
+  }
+  if (!dark && luminance > 0.24) out.multiplyScalar(0.24 / luminance);
+  return out;
+}
+
 // The same buffers drive both projections. An edge carries its child's
 // accumulated signal. The first slots retain root positions and signals
 // for geometry checks, but only terminal buds enter the draw range.
@@ -116,7 +135,7 @@ export function drawingGeometry(trace) {
     edgeColors.setW(2 * i, alpha);
     edgeColors.setW(2 * i + 1, alpha);
   }
-  const pointColors = new BufferAttribute(new Float32Array(3 * indices.length), 3);
+  const pointColors = new BufferAttribute(new Float32Array(3 * indices.length), 3).setUsage(DynamicDrawUsage);
   edges.setAttribute('color', edgeColors);
   points.setAttribute('position', position);
   points.setAttribute('diameter', diameter);
@@ -139,10 +158,12 @@ export function drawingGeometry(trace) {
     return lo;
   }
 
-  let dark, last, mapped;
-  const color = new Color();
-  function update(cut, isDark, flow) {
-    if (dark !== isDark) {
+  let dark, last, mapped, playing = false;
+  const color = new Color(), strike = new Color();
+  const levels = new Float64Array(indices.length);
+  function update(cut, isDark, flow, active) {
+    const themeChanged = dark !== isDark;
+    if (themeChanged) {
       dark = isDark;
       for (let i = 0; i < trace.limbs.length; i++) {
         const signal = signals[trace.roots + i];
@@ -150,9 +171,23 @@ export function drawingGeometry(trace) {
         edgeColors.setXYZ(2 * i, color.r, color.g, color.b);
         edgeColors.setXYZ(2 * i + 1, color.r, color.g, color.b);
       }
-      indices.forEach((i, j) =>
-        displayColor(signals[i], dark, color, trace.colorRange).toArray(pointColors.array, 3 * j));
-      colors.needsUpdate = edgeColors.needsUpdate = pointColors.needsUpdate = true;
+      colors.needsUpdate = edgeColors.needsUpdate = true;
+    }
+    // A note can start or finish without any change in camera or growth.
+    if (themeChanged || playing || active?.size) {
+      playing = Boolean(active?.size);
+      let dirty = false;
+      for (let j = 0; j < indices.length; j++) {
+        const i = indices[j];
+        const level = i < trace.roots ? 0 : active?.get(i) ?? 0;
+        if (!themeChanged && levels[j] === level) continue;
+        levels[j] = level;
+        displayColor(signals[i], dark, color, trace.colorRange);
+        if (level) color.lerp(strikeColor(signals[i], trace.colorRange, dark, strike), level);
+        color.toArray(pointColors.array, j * 3);
+        dirty = true;
+      }
+      if (dirty) pointColors.needsUpdate = true;
     }
     const changed = flow !== last?.flow || flow?.version !== last?.version;
     if (!changed && cut.time === last?.time) return;
@@ -183,7 +218,8 @@ export function drawingGeometry(trace) {
     markChanges(diameter, 1, last, current);
     last = current;
   }
-  return { edges, quads, points, update, dispose() { edges.dispose(); quads.dispose(); points.dispose(); } };
+  return { edges, quads, points, update, projection: budProjection(points, indices),
+    dispose() { edges.dispose(); quads.dispose(); points.dispose(); } };
 }
 
 // Extrude half a CSS pixel to either side of the projected centerline.
@@ -255,6 +291,63 @@ function unitSize(scale) {
   return Math.max(0.85, Math.min(3.4, scale / 118));
 }
 
+// Snapshot the camera at draw time. Canvas paints these same silhouettes,
+// while WebGL only needs the CPU projection on a pointer interaction.
+function budProjection(points, indices) {
+  const matrix = new Matrix4(), point = new Vector4();
+  const dots = [], pool = [];
+  let width, height, unit, changed = false;
+  function frame(w, h, camera, scale) {
+    width = w;
+    height = h;
+    unit = unitSize(scale);
+    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    changed = true;
+  }
+  function project(out, array, offset) {
+    out.set(array[offset], array[offset + 1], array[offset + 2], 1).applyMatrix4(matrix);
+    out.x = (1 + out.x / out.w) * width / 2;
+    out.y = (1 - out.y / out.w) * height / 2;
+  }
+  function visible() {
+    if (!changed) return dots;
+    changed = false;
+    dots.length = 0;
+    const { start, count } = points.drawRange;
+    const { position, diameter } = points.attributes;
+    for (let i = start; i < start + count; i++) {
+      project(point, position.array, i * 3);
+      const { x, y, z, w } = point;
+      // WebGL clips a point primitive at its center, before rasterization.
+      if (w <= 0 || Math.abs(z) > w || x < 0 || y < 0 || x > width || y > height) continue;
+      const radius = diameter.getX(i) * unit / 2;
+      if (!(radius > 0)) continue;
+      const dot = pool[dots.length] ??= {};
+      dot.i = i;
+      dot.x = x;
+      dot.y = y;
+      dot.radius = radius;
+      dot.depth = z / w;
+      dots.push(dot);
+    }
+    return dots;
+  }
+  function pick(x, y, padding = 0) {
+    if (!(x >= 0 && x < width && y >= 0 && y < height)) return;
+    let nearest, distance = padding;
+    for (const dot of visible()) {
+      // An exact hit beats padding. Where silhouettes overlap, the
+      // frontmost one wins, with later draws winning equal depths.
+      const gap = Math.max(0, Math.hypot(x - dot.x, y - dot.y) - dot.radius);
+      if (gap > distance || (gap === distance && nearest && dot.depth > nearest.depth)) continue;
+      distance = gap;
+      nearest = dot;
+    }
+    if (nearest) return indices[nearest.i];
+  }
+  return { frame, project, visible, pick };
+}
+
 function wireRenderer(canvas, context, trace) {
   const renderer = new WebGLRenderer({ canvas, context, antialias: true });
   const scene = new Scene();
@@ -268,7 +361,8 @@ function wireRenderer(canvas, context, trace) {
   scene.add(edges, buds);
   let width, height, ratio;
   return {
-    draw(frame, camera, cut, scale, flow) {
+    pick: drawing.projection.pick,
+    draw(frame, camera, cut, scale, flow, active) {
       if (width !== frame.width || height !== frame.height || ratio !== frame.ratio) {
         ({ width, height, ratio } = frame);
         renderer.setPixelRatio(ratio);
@@ -277,7 +371,8 @@ function wireRenderer(canvas, context, trace) {
       }
       renderer.setClearColor(frame.dark ? charcoal : white);
       buds.material.uniforms.unit.value = unitSize(scale) * ratio;
-      drawing.update(cut, frame.dark, flow);
+      drawing.update(cut, frame.dark, flow, active);
+      drawing.projection.frame(width, height, camera, scale);
       renderer.render(scene, camera);
     },
     dispose() {
@@ -291,7 +386,7 @@ function wireRenderer(canvas, context, trace) {
 }
 
 // Batch only edges with identical ink and opacity in Canvas 2D.
-function paintGroups({ edges, points }) {
+function paintGroups({ edges }) {
   const groups = new Map();
   const color = new Color();
   for (let i = 0; i < edges.attributes.color.count; i += 2) {
@@ -301,9 +396,7 @@ function paintGroups({ edges, points }) {
     if (!groups.has(key)) groups.set(key, { ink, alpha, indices: [] });
     groups.get(key).indices.push(i);
   }
-  const dots = Array.from({ length: points.attributes.color.count }, (_, i) =>
-    color.fromBufferAttribute(points.attributes.color, i).getStyle());
-  return { groups, dots };
+  return groups;
 }
 
 export function projectedRenderer(canvas, trace) {
@@ -313,30 +406,27 @@ export function projectedRenderer(canvas, trace) {
   const { edges, points, quads } = drawing;
   const xyz = edges.attributes.position.array;
   const handles = quads.attributes.control1.data.array;
-  const matrix = new Matrix4();
+  const { project, visible, pick } = drawing.projection;
+  const color = new Color();
   const a = new Vector4(), b = new Vector4(), c = new Vector4(), d = new Vector4();
   let theme, paint;
   return {
-    draw({ width, height, ratio, dark }, camera, cut, scale, flow) {
+    pick,
+    draw({ width, height, ratio, dark }, camera, cut, scale, flow, active) {
       const w = Math.round(width * ratio), h = Math.round(height * ratio);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.fillStyle = dark ? '#1e1e1e' : '#fff';
       ctx.fillRect(0, 0, width, height);
-      drawing.update(cut, dark, flow);
-      matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      function project(out, array, offset) {
-        out.set(array[offset], array[offset + 1], array[offset + 2], 1).applyMatrix4(matrix);
-        out.x = (1 + out.x / out.w) * width / 2;
-        out.y = (1 - out.y / out.w) * height / 2;
-      }
+      drawing.update(cut, dark, flow, active);
+      drawing.projection.frame(width, height, camera, scale);
       if (theme !== dark) {
         theme = dark;
         paint = paintGroups(drawing);
       }
       ctx.lineWidth = 1;
       const pad = 0.5 + 1 / ratio;
-      for (const { ink, alpha, indices } of paint.groups.values()) {
+      for (const { ink, alpha, indices } of paint.values()) {
         if (indices[0] >= edges.drawRange.count) break;
         ctx.strokeStyle = ink;
         ctx.globalAlpha = alpha;
@@ -369,15 +459,8 @@ export function projectedRenderer(canvas, trace) {
         if (dirty) ctx.stroke();
       }
       ctx.globalAlpha = 1;
-      const unit = unitSize(scale);
-      const { start, count } = points.drawRange;
-      for (let i = start; i < start + count; i++) {
-        project(a, points.attributes.position.array, i * 3);
-        const { x, y } = a;
-        const radius = points.attributes.diameter.getX(i) * unit / 2;
-        const pad = radius + 1 / ratio;
-        if (x < -pad || x > width + pad || y < -pad || y > height + pad) continue;
-        ctx.fillStyle = paint.dots[i];
+      for (const { i, x, y, radius } of visible().sort((a, b) => b.depth - a.depth)) {
+        ctx.fillStyle = color.fromBufferAttribute(points.attributes.color, i).getStyle();
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, 2 * Math.PI);
         ctx.fill();

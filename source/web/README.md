@@ -18,14 +18,17 @@ inertia to viscous drag sets the duration of a coast. The background matches the
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
-all interaction. Press M or tap the logo to toggle local microphone
+all interaction. Click or tap a bud to hear its source primes on the
+sampled upright piano. The selected bud shows its collision color
+while the notes sound. The piano spectrum drives the model directly.
+Press M or tap the logo to toggle local microphone
 analysis while the drawing runs. Every positive frequency in the
 microphone spectrum contributes to [each bud's response](src/colonization/README.md#ambient-vibrations).
 The bud's volume sets its resonance, and the fluid receives the
 opposite impulse. Use the [host contract](src/README.md) to replace or
 clear it. The bare host builds separately for verification. A portable
 HTML export of the drawing is also available.
-The [piano and helix](src/chamber/README.md) remain available in source.
+The [optional helix](src/chamber/README.md) shares the piano recordings.
 The [MIDI monitor and stdio MCP tools](monitor/README.md) are local only.
 The public server has no MCP endpoint. Its `/healthz` and `/traffic.json`
 routes operate independently of the homepage.
@@ -234,8 +237,10 @@ does not display or request this report.
    enables same-origin microphone access. No capture should start on load.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
-   embedded. There should be no analytics, sample, spectrum, worker,
-   WebAssembly or monitor requests.
+   embedded. Play a bud and check that its color appears and the
+   needed recordings load from `/piano/`. Loading and dragging should
+   leave the piano silent. There should be no analytics, spectrum,
+   worker, WebAssembly or monitor requests.
 4. Compare the served HTML with the tested build. Confirm one HTML page,
    successful health and traffic responses, and a 404 for unknown paths.
 

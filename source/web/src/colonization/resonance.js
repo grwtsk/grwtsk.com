@@ -1,6 +1,6 @@
 import { dragCoefficient, referenceMass, referenceRate, referenceTime } from './dynamics.js';
 
-// The model runs ten octaves below the microphone. This conversion is
+// The model runs ten octaves below the audio signals. This conversion is
 // independent of the sampling rate, the number of buds and their order.
 const timeScale = 1024;
 const turn = 2 * Math.PI;
@@ -16,22 +16,33 @@ export function angularFrequency(d) {
 export function spectrumResponse() {
   let squared = new Float64Array(0), weighted = squared, size = 0;
 
-  function read({ binHz, power }) {
+  function append({ binHz, power }, other) {
     if (!(binHz > 0 && Number.isFinite(binHz)) || !power?.length)
       throw new RangeError('Expected a power spectrum and positive bin spacing');
-    if (squared.length < power.length) {
-      squared = new Float64Array(power.length);
-      weighted = new Float64Array(power.length);
-    }
     const step = turn * binHz / timeScale;
-    size = 0;
     for (let j = 1; j < power.length; j++) {
-      if (!Number.isFinite(power[j]) || power[j] < 0) throw new RangeError('Invalid bin power');
-      if (!power[j]) continue;
+      const level = other ? power[j] + other[j] : power[j];
+      if (!Number.isFinite(level) || level < 0) throw new RangeError('Invalid bin power');
+      if (!level) continue;
       const w2 = (j * step) ** 2;
       squared[size] = w2;
-      weighted[size++] = power[j] * w2;
+      weighted[size++] = level * w2;
     }
+  }
+
+  // The microphone never enters the playback graph. Add powers here.
+  // Different device clocks may require two independent frequency grids.
+  function read(input) {
+    const [a, b] = Array.isArray(input) ? input : [input];
+    const shared = b && a.binHz === b.binHz && a.power.length === b.power.length;
+    const length = (a.power?.length ?? 0) + (b && !shared ? b.power.length : 0);
+    if (squared.length < length) {
+      squared = new Float64Array(length);
+      weighted = new Float64Array(length);
+    }
+    size = 0;
+    append(a, shared ? b.power : null);
+    if (b && !shared) append(b);
     return size > 0;
   }
 

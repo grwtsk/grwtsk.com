@@ -19,7 +19,13 @@ collision targets in 25 generations.
 The branches are one CSS pixel wide. Opacity increases from 13% to 87%
 with accumulated collision weight. A bud's volume is proportional to
 the weight of the targets that drove its final step. The display converts
-the additive RGB mixture to greyscale.
+the additive RGB mixture to greyscale at rest.
+
+**Click or tap a bud to play the upright piano.** Each source prime
+$p$ sounds MIDI key $21+(p\bmod 88)$. A bud with several distinct
+keys plays them together, weighted by collisions. Its color comes
+from the underlying collision counts and fades as the notes end.
+The sound of the piano drives the fluid even with the microphone off.
 
 Rotation drives a three-dimensional incompressible Navier–Stokes solver.
 A bud's collision-weighted volume determines its mass. The fluid and
@@ -30,7 +36,7 @@ The camera stays at 3.6× magnification. Drag with a mouse or finger
 to orbit. A faster flick carries the view farther after release. The
 arrow keys use the same acceleration and braking. The visible buds'
 inertia and viscous drag determine how quickly the turn slows. Both axes allow
-full turns. Press Space to pause. Double-click or press R to replay growth.
+full turns. Press Space to pause. Double-click the background or press R to replay growth.
 
 Press **M** or tap the footer logo to let ambient sound vibrate the
 fluid. Repeat to switch it off. Microphone use requires permission.
@@ -49,7 +55,7 @@ The arithmetic model can also run without a browser.
 | Change the arithmetic or inspect an example | [K₀, support, restrictions and local coefficients](source/web/src/k-theory/README.md) |
 | Mount or clear a presentation | [Mounting and teardown](source/web/src/README.md) |
 | Change the wire drawing, target field or camera | [Space colonization](source/web/src/colonization/README.md) |
-| Inspect the optional piano and helix source | [Spectral data, geometry and timing](source/web/src/chamber/README.md) |
+| Inspect the piano and optional helix source | [Spectral data, geometry and timing](source/web/src/chamber/README.md) |
 | Change packed state or the WebAssembly projector | [Affine kernel](source/affine/README.md) |
 | Inspect state over stdio, play through Logic or export MIDI | [Local tools](source/web/monitor/README.md) |
 | Trace build and data boundaries | [Source map](source/README.md) |
@@ -68,8 +74,8 @@ npm --prefix source/web run dev
 
 The public site has one page. Only `source/web/dist/` is deployed as static
 content. The build reads the entire frequency bank and sends the browser
-a compact set of growth inputs. The raw bank, optional piano and helix
-stay outside the public bundle. The
+a compact set of growth inputs. The piano loads samples on demand.
+The raw bank and optional helix stay outside the public bundle. The
 [local monitor](source/web/monitor/README.md) builds separately.
 A passing build checks the source. Verify the served revision separately.
 

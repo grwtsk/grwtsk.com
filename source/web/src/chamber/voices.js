@@ -1,6 +1,10 @@
 // The upright has one recording every four semitones and a final C8.
 export const roots = Array.from({ length: 23 }, (_, i) => Math.min(108, 21 + i * 4));
 export const hertz = key => 440 * 2 ** ((key - 69) / 12);
+export function primePitch(prime) {
+  const rank = prime % 88;
+  return { prime, rank, frequency: hertz(21 + rank) };
+}
 const low = hertz(21), high = hertz(108);
 export const inRange = frequency => frequency >= low && frequency <= high;
 

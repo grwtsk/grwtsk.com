@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { preloadOpening, roots, strikes } from '../src/chamber/piano.js';
 import { inRange, voices } from '../src/chamber/voices.js';
 import { durationForGap } from '../src/chamber/score/transport.js';
 
-test('the optional piano stays out of the public build, including its samples and license', () => {
+test('the public piano contains the 23 original upright samples and license', () => {
   const dir = new URL('../public/piano/', import.meta.url);
   const files = [...roots.map(n => n + '.mp3'), 'LICENSE.txt'];
   assert.equal(roots.length, 23);
   assert.deepEqual(readdirSync(dir).sort(), files.sort());
   assert.match(readFileSync(new URL('LICENSE.txt', dir), 'utf8'), /CC0 1\.0/);
-  assert.equal(existsSync(new URL('../dist/piano/', import.meta.url)), false);
+  const publicDir = new URL('../dist/piano/', import.meta.url);
+  assert.deepEqual(readdirSync(publicDir).sort(), files);
+  for (const name of files)
+    assert.deepEqual(readFileSync(new URL(name, publicDir)), readFileSync(new URL(name, dir)));
 });
 
 const hz = key => 440 * 2 ** ((key - 69) / 12);

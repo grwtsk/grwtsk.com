@@ -1,9 +1,10 @@
-# Optional piano and helix
+# Shared piano and optional helix
 
 The [public entry](../colonization/entry.js) mounts a wire drawing.
-The piano and helix remain in source for experiments and tests. The
-homepage omits the instrument styles, workers, samples and WebAssembly
-module. It exposes no instrument control or pairing endpoint.
+It uses the prime pitches, velocity layers and sample offsets described
+below. [Playing a bud](../colonization/README.md#play-a-bud) loads only
+the required upright recordings. The homepage omits the helix, its
+styles, workers and WebAssembly module. It exposes no pairing endpoint.
 For local MIDI and stdio inspection see the [monitor guide](../../monitor/README.md).
 
 ## State and ownership
@@ -207,7 +208,7 @@ voices share an onset. Each recording fades within its four-second
 slot. On a mid-chord join the [sampler](piano.js) integrates the
 pitch curve to recover the recording offset.
 
-The optional sampler uses 23 [VSCO 2 CE upright piano](../../public/piano/LICENSE.txt) roots. Four recordings decode at a time. The
+The shared sampler uses 23 [VSCO 2 CE upright piano](../../public/piano/LICENSE.txt) roots. In the optional helix, four recordings decode at a time. The
 32 kHz stereo buffers occupy about 67 MiB. On Play the transport waits up
 to two seconds for the instrument. Any missing sample uses a quiet decaying
 tone and the same pitch curve until another crossing.
@@ -215,7 +216,7 @@ tone and the same pitch curve until another crossing.
 The [source revision and license](../../public/piano/LICENSE.txt) identify
 the original recordings. To regenerate the MP3s from those WAVs, run
 `python3 scripts/prepare-piano.py "/path/to/VSCO-2-CE/Keys/Upright Piano"`
-from `source/web` with FFmpeg and libmp3lame installed. These files are inputs to the optional view only.
+from `source/web` with FFmpeg and libmp3lame installed.
 
 ### Solo selection and timing
 

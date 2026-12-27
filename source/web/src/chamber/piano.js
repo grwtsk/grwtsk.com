@@ -58,7 +58,7 @@ export function fallbackTone(context, root) {
   return buffer;
 }
 
-async function recording(root, signal) {
+export async function recording(root, signal) {
   try {
     const response = await fetch('/piano/' + root + '.mp3', { mode: 'same-origin', signal });
     return response.ok ? await response.arrayBuffer() : null;

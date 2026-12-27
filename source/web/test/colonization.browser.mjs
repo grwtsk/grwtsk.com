@@ -19,6 +19,16 @@ const zeroCount = 501;
 // Record browser resources without coupling the test to the renderer or model.
 // Test waits use the original frame scheduler and never enter the pending set.
 function observePage({ force2D, zeroCount }) {
+  // Listen to the actual sampler before enabling the synthetic microphone.
+  const piano = { starts: 0, contexts: new Set(), heard: false, tinted: false };
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (...args) {
+    const result = start.apply(this, args);
+    piano.contexts.add(this.context);
+    if (this.buffer?.numberOfChannels === 2 && Math.abs(this.buffer.duration - 12) < 0.1)
+      piano.starts++;
+    return result;
+  };
   // Two peaks inside the former midrange and one beyond each old cutoff.
   // The stream has no connection to speakers or a physical microphone.
   const tones = [53, 711, 1093, 10037];
@@ -44,6 +54,10 @@ function observePage({ force2D, zeroCount }) {
   const read = AnalyserNode.prototype.getFloatFrequencyData;
   AnalyserNode.prototype.getFloatFrequencyData = function (bins) {
     read.call(this, bins);
+    if (!mic.tracks.length) {
+      if (piano.contexts.has(this.context) && bins.some(db => db > -75)) piano.heard = true;
+      return;
+    }
     // Require distinct peaks in a single spectrum. Allow energy to spread
     // into the adjacent bin when a tone falls between FFT centers.
     mic.detected ||= tones.every(hz => {
@@ -123,13 +137,53 @@ function observePage({ force2D, zeroCount }) {
     return fill.apply(this, arguments);
   };
 
+  // Read inside the rendering callback, while the WebGL buffer is valid.
+  // The test viewport uses one device pixel per CSS pixel. Locate a solid
+  // disc by its interior, avoiding the one-pixel branches and canvas edges.
+  function inspectBud(canvas) {
+    const ctx = contexts.get(canvas);
+    function pixels(x, y, width, height) {
+      if (force2D) return ctx.getImageData(x, y, width, height).data;
+      const data = new Uint8Array(4 * width * height);
+      ctx.readPixels(x, canvas.height - y - height, width, height, ctx.RGBA, ctx.UNSIGNED_BYTE, data);
+      return data;
+    }
+    if (!piano.target) {
+      const { width, height } = canvas;
+      const rgba = pixels(0, 0, width, height);
+      const offsets = [-2, 2, -2 * width, 2 * width, -1, 1, -width, width];
+      let best = Infinity;
+      for (let y = 40; y < height - 40; y++) for (let x = 40; x < width - 40; x++) {
+        const i = 4 * (y * width + x);
+        if (rgba[i] < 24 || rgba[i] > 140 || !offsets.every(d => rgba[i + 4 * d] === rgba[i])) continue;
+        const score = Math.hypot(x - width / 2, y - height / 2);
+        if (score >= best) continue;
+        best = score;
+        piano.target = { x, y: force2D ? y : height - 1 - y };
+      }
+    } else if (!piano.tinted) {
+      const { x, y } = piano.target;
+      const rgba = pixels(x - 24, y - 24, 48, 48);
+      for (let i = 0; i < rgba.length; i += 4) {
+        const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+        if (Math.max(r, g, b) - Math.min(r, g, b) > 2) {
+          piano.tinted = true;
+          break;
+        }
+      }
+    }
+  }
+
   const pending = new Set();
   const request = window.requestAnimationFrame.bind(window);
   const cancel = window.cancelAnimationFrame.bind(window);
   window.requestAnimationFrame = callback => {
     const id = request(time => {
       pending.delete(id);
-      callback(time);
+      // Hold only the drawing clock from target selection to pointer up.
+      if (piano.hold) piano.time ??= time;
+      callback(piano.hold ? piano.time : time);
+      if (piano.canvas) inspectBud(piano.canvas);
     });
     pending.add(id);
     return id;
@@ -162,7 +216,7 @@ function observePage({ force2D, zeroCount }) {
   }
 
   window.probe = {
-    mic,
+    mic, piano,
     points: canvas => draws.get(canvas),
     context(canvas) {
       const ctx = contexts.get(canvas);
@@ -284,6 +338,39 @@ async function verifyCanvasOnly(page) {
   assert.deepEqual(contents, { shadow: true, extra: [], text: '' });
 }
 
+async function verifyPiano(page, canvas, touch, recordings) {
+  const pick = () => canvas.evaluate(async el => {
+    const { piano, frames } = window.probe;
+    piano.canvas = el;
+    piano.hold = true;
+    piano.target = null;
+    await frames(2);
+    return piano.target;
+  });
+  const first = await pick();
+  assert.ok(first, 'expected a visible bud to drag');
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(first.x + 32, first.y, { steps: 3 });
+  await page.mouse.up();
+  const target = await pick();
+  assert.ok(target, 'expected a visible bud to play');
+  assert.equal(recordings.length, 0, 'loading and dragging must not fetch samples');
+  assert.equal(await page.evaluate(() => window.probe.piano.contexts.size), 0);
+  assert.equal(await page.evaluate(() => window.probe.piano.tinted), false);
+
+  if (touch) await page.touchscreen.tap(target.x, target.y);
+  else await page.mouse.click(target.x, target.y);
+  await page.evaluate(() => { window.probe.piano.hold = false; });
+  await page.waitForFunction(() => window.probe.piano.starts > 0, undefined, { timeout: 15000 });
+  assert.ok(recordings.length > 0 && recordings.every(code => code === 200), 'expected real piano recordings');
+  await page.waitForFunction(() => window.probe.piano.heard, undefined, { timeout: 15000 });
+  await page.waitForFunction(() => window.probe.piano.tinted, undefined, { timeout: 15000 });
+  await page.evaluate(() => { window.probe.piano.canvas = null; });
+  assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
+  console.log('Verified sampled piano, internal spectrum and bud color on', touch ? 'tap' : 'click');
+}
+
 async function verifyMicrophone(page, canvas, touch) {
   const logo = page.locator('footer > .footer-logo');
   const states = () => page.evaluate(() => window.probe.mic.tracks.map(track => track.readyState));
@@ -370,6 +457,8 @@ async function verifyReplacement(page, baseline) {
   assert.deepEqual(result.immediate, baseline);
   assert.deepEqual(result.later, result.immediate);
   assert.ok(result.released && result.inert && result.empty, 'only the original footer and logo survive');
+  await page.waitForFunction(() => [...window.probe.piano.contexts].every(ctx => ctx.state === 'closed'),
+    undefined, { timeout: 15000 });
   await page.locator('.footer-logo').click();
   await page.keyboard.press('m');
   assert.deepEqual(await page.evaluate(() => window.probe.mic.tracks.map(track => track.readyState)),
@@ -437,6 +526,10 @@ async function verifyPresentation(browser, force2D) {
   });
   page.setDefaultTimeout(120_000);
   const errors = [];
+  const recordings = [];
+  page.on('response', response => {
+    if (/^\/piano\/\d+\.mp3$/.test(new URL(response.url()).pathname)) recordings.push(response.status());
+  });
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
     if (message.type() === 'error' || /content security policy/i.test(message.text()))
@@ -481,6 +574,7 @@ async function verifyPresentation(browser, force2D) {
     await verifyCanvasOnly(page);
   }
   if (!force2D) await verifyTouchCoast(page, canvas);
+  await verifyPiano(page, canvas, !force2D, recordings);
   await verifyMicrophone(page, canvas, !force2D);
   await verifyReplacement(page, baseline);
 

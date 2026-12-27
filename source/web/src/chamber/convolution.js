@@ -1,5 +1,5 @@
 import { finishAt } from './score/predictor.js';
-import { hertz, voices } from './voices.js';
+import { primePitch, voices } from './voices.js';
 
 const size = 88;
 const phi = (1 + Math.sqrt(5)) / 2;
@@ -51,9 +51,8 @@ export function createConvolver() {
     // The weight falls by 1/φ per 11 cells in either direction, even
     // across the residue seam.
     const chord = selected.map(({ prime, score }) => {
-      const rank = prime % size;
       const contribution = score * phi ** (-Math.abs(prime - p) / 11);
-      return { prime, score, rank, contribution, frequency: hertz(21 + rank) };
+      return { ...primePitch(prime), score, contribution };
     });
 
     // Every ordinate affects the circular response. The selected crossings
