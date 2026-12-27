@@ -27,7 +27,9 @@ each bud exchange equal and opposite drag impulses. The branches flex
 between the moving buds and the roots on the circle.
 
 The camera stays at 3.6× magnification. Drag to orbit or focus the
-drawing and press Space to pause. Double-click or press R to replay growth.
+drawing and hold an arrow key to accelerate. Release to slow down.
+Both axes allow full turns. Press Space to pause. Double-click or
+press R to replay growth.
 
 Only the original logo and its fixed footer persist across presentations.
 The arithmetic model can also run without a browser.

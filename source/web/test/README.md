@@ -28,7 +28,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Bud motion](colonization-flow.test.mjs) | Check volume-dependent inertia, equal and opposite impulses, tethering, growing tip positions and fixed root constraints. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
-| [Camera](colonization-camera.test.mjs) | Check fixed 3.6× magnification, orbit, timing and reduced motion. |
+| [Camera](colonization-camera.test.mjs) | Check full turns through both poles, acceleration and release across frame rates, fixed 3.6× zoom, pause and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
 | [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Require all 28,056 targets to be captured. Exclude them from `.shell/`. |
 | [Alternate presentation](presentation-build.test.mjs) | Mount a different view in memory and check that the wire renderer, instrument assets and monitor stay out of its bundle. |

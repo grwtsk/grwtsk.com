@@ -36,7 +36,7 @@ and dependency licenses.
 
 | Action | Pointer | Keyboard with the drawing focused |
 | --- | --- | --- |
-| Orbit | Drag | Arrow keys |
+| Orbit | Drag | Hold an arrow to accelerate, release to slow down |
 | Pause or resume | Hold a drag to suspend automatic motion | Space |
 | Replay from the roots | Double-click | R |
 
@@ -45,9 +45,15 @@ during orbit, resize and replay. The edges of the tree extend beyond
 the frame. The view opens 74% of the way through the recorded
 generations. The remaining growth takes 12 seconds of animation time.
 Rotation continues after growth ends. Replay rewinds for 1.5 seconds,
-then shows the whole trace over 12 seconds. Damped motion smooths
-the orbit. With reduced motion enabled the drawing opens
-fully grown, holds still and responds directly to camera input.
+then shows the whole trace over 12 seconds.
+
+Both axes rotate continuously. The camera rotates its screen basis
+with its position so the view stays upright relative to the orbit
+even as it passes through a pole. Holding an arrow accelerates that
+axis toward 1.8 radians per second. Releasing it lets the additional
+speed decay back to zero. Growth and the slow automatic turn can stay
+paused while you orbit manually. With reduced motion enabled the
+drawing opens fully grown and manual movement stops on release.
 
 ## From zero ordinates to roots and prime targets
 
@@ -439,6 +445,14 @@ The two renderers share widths, opacities, point positions and the camera.
 Replay restores the previous partial curves before evaluating a new cut.
 
 ### Rotation and viscosity
+
+Each keyboard axis follows $\dot v=(v_{\rm target}-v)/\tau$.
+The target is the signed speed of the held direction, or zero when
+neither or both opposing arrows are held. The time constant is 0.32
+seconds while accelerating and 0.18 seconds while coasting. Integrating
+both speed and angle over each frame makes the response independent
+of keyboard repeat events. A tap between frames still gives a small
+turn.
 
 The [camera](camera.js) reports actual angular displacement per second
 during idle rotation, drag, keyboard orbit and coast. This signed vector

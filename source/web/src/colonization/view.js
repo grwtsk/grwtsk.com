@@ -15,7 +15,7 @@ export function presentColony(host, state, { stylesheet, field = treeField, ...s
       signal,
       setup(canvas, invalidate) {
         canvas.tabIndex = 0;
-        canvas.setAttribute('aria-description', 'Drag or use arrow keys to orbit. Space pauses. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'Drag to orbit. Hold arrow keys to accelerate and release to slow down. Space pauses. Double-click or press R to replay growth.');
         const advance = orbit(canvas, signal, invalidate, trace.duration);
         const renderer = createRenderer(canvas, trace);
         const anchors = input.circular && circleAnchors(trace.roots);

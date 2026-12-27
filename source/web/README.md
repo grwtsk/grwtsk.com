@@ -218,7 +218,9 @@ does not display or request this report.
 2. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Check
    that the drawing fills the space above the fixed footer. In both color
    schemes, check for greyscale buds and wires without text overlays. Drag to orbit.
-   Focus the drawing and press Space to pause. Enable reduced motion
+   Focus the drawing and press Space to pause. Hold Up through both
+   poles, then release. Check that the camera speeds up, turns without
+   flipping and slows to rest. Repeat with Right. Enable reduced motion
    and check that the mature model holds still. The original logo should
    stay centered and static throughout.
 3. Inspect the built files and network requests. Expect the document, shell
