@@ -100,14 +100,20 @@ export function projectedRenderer(canvas, trace) {
       ctx.lineWidth = 1 / ratio;
       wires.update(cut);
       const vertices = wires.geometry.attributes.position;
-      ctx.beginPath();
-      for (let i = 0; i < cut.edges * 2; i++) {
-        point.fromBufferAttribute(vertices, i).project(camera);
-        const x = (1 + point.x) * width / 2, y = (1 - point.y) * height / 2;
-        if (i % 2) ctx.lineTo(x, y);
-        else ctx.moveTo(x, y);
+      // Keep the rasterizer from having to resolve thousands of crossing
+      // subpaths in a single stroke. Each batch ends on a complete edge.
+      const batch = 128;
+      for (let first = 0; first < cut.edges; first += batch) {
+        const end = 2 * Math.min(first + batch, cut.edges);
+        ctx.beginPath();
+        for (let i = 2 * first; i < end; i++) {
+          point.fromBufferAttribute(vertices, i).project(camera);
+          const x = (1 + point.x) * width / 2, y = (1 - point.y) * height / 2;
+          if (i % 2) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
       for (let i = cut.consumed; i < positions.length; i++) {
         point.fromArray(positions[i]).project(camera);
         ctx.fillRect((1 + point.x) * width / 2 - 1, (1 - point.y) * height / 2 - 1, 2, 2);

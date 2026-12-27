@@ -103,6 +103,11 @@ async function capture(page, dark) {
     bitmap.close();
     const pixels = ctx.getImageData(0, 0, width, height).data;
     const prior = window.probe.pixels;
+    const comparable = prior && prior.width === width && prior.height === height && prior.paper === paper;
+    // Moving a thin wire by a pixel can change both its old and new pixels.
+    // Compare the amount of ink in each 32px square to detect a discontinuity.
+    const columns = Math.ceil(width / 32);
+    const tiles = new Float64Array(columns * Math.ceil(height / 32));
     let colored = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
@@ -112,12 +117,16 @@ async function capture(page, dark) {
         if (value === paper) background++;
         if (x < width / 4 || x >= 3 * width / 4 || y < height / 6 || y >= 5 * height / 6) continue;
         center++;
-        if (Math.abs(value - paper) > 12) foreground++;
-        if (prior && Math.abs(prior[i] - value) > 8) changed++;
+        const ink = Math.abs(value - paper);
+        tiles[(y >> 5) * columns + (x >> 5)] += ink;
+        if (ink > 12) foreground++;
+        if (comparable && Math.abs(prior.pixels[i] - value) > 8) changed++;
       }
     }
-    window.probe.pixels = pixels;
-    return { colored, background, foreground, changed, center };
+    const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
+      / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
+    window.probe.pixels = { pixels, tiles, width, height, paper };
+    return { colored, background, foreground, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 0 : 255 });
   assert.equal(stats.colored, 0, 'all drawing and annotation pixels must be achromatic');
   assert.ok(stats.background > clip.width * clip.height / 4, 'expected pure black or white paper');
@@ -274,8 +283,10 @@ async function verifyPresentation(browser, force2D) {
   await capture(page, false);
   for (let i = 0; i < 2; i++) {
     await page.evaluate(() => window.probe.frames(6));
-    const { changed, center } = await capture(page, false);
-    assert.ok(changed > 16 && changed < center / 2, 'continuous motion without a full-frame flash');
+    const { changed, center, drift } = await capture(page, false);
+    console.log(context, { changed, center, drift });
+    assert.ok(changed > 16, 'branches must move');
+    assert.ok(drift !== null && drift < 0.25, 'the projected branches must stay locally continuous');
     await verifyAnnotations(page);
   }
   await verifyReplacement(page, baseline);
