@@ -6,13 +6,13 @@ state can be restricted to an open set, inspected at a prime or projected
 into a presentation.
 
 The homepage projects this state into a [three-dimensional wire drawing](source/web/src/colonization/README.md).
-Fourteen observed zero ordinates supply the roots. When two roots select
-the same prime, that pair counts as a collision at the prime. These
-selections determine which branches can grow toward each target and how
-strongly it attracts them. A bud marks the end of a branch. Its area
-reflects the combined weight of the prime targets that drove the last
-step. Follow the branches toward the roots to see their colors add at
-each fork.
+Each of the six million stored zeta-zero ordinates selects five of the
+168 primes through 1,000. When two roots select the same prime, that
+pair counts as a collision at the prime. These selections determine
+which branches can grow toward each target and how strongly it attracts
+them. A bud marks the end of a branch. Its area reflects the combined
+weight of the prime targets that drove the last step. Follow the branches
+toward the roots to see their colors add at each fork.
 
 Drag to orbit, scroll to zoom or focus the drawing and press Space to
 pause. Double-click or press R to replay growth.
@@ -45,8 +45,9 @@ npm --prefix source/web run dev
 ```
 
 The public site has one page. Only `source/web/dist/` is deployed as static
-content. The active view embeds 42 bytes from the spectral bank. The full
-bank, optional piano and helix stay outside this build. The
+content. The build reads the entire frequency bank and sends the browser
+a compact set of growth inputs. The raw bank, optional piano and helix
+stay outside the public bundle. The
 [local monitor](source/web/monitor/README.md) builds separately.
 A passing build checks the source. Verify the served revision separately.
 

@@ -66,7 +66,8 @@ entry. Keep view CSS inside the shadow root. For a canvas,
 [canvasStage](components/canvas-stage.js) handles resizing, visibility,
 frame scheduling, color scheme, reduced motion and cleanup.
 
-The public build embeds a 42-byte spectral prefix. The full bank,
+The public build projects all six million ordinates into the
+[growth inputs](colonization/README.md). The raw bank,
 [optional piano and helix](chamber/README.md), their styles, workers
 and samples stay separate. The [local MIDI monitor](../monitor/README.md)
 has its own entry and output. Browser tests cover the

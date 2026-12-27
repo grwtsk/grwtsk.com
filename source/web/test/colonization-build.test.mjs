@@ -4,16 +4,71 @@ import { basename } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build, createServer } from 'vite';
-import { checkpoints } from '../src/chamber/score/apertures.js';
+import { treeField } from '../src/colonization/field.js';
+import { growthTrace } from '../src/colonization/trace.js';
+import { branchSignals } from '../src/colonization/signals.js';
+import { primesThrough } from '../src/k-theory/k0.js';
 
 const configFile = fileURLToPath(new URL('../vite.config.mjs', import.meta.url));
 
-function checkPrefix(config) {
-  const bank = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url));
-  const prefix = JSON.parse(config.define.__SPECTRAL_PREFIX__);
-  assert.equal(prefix.length, 42);
-  assert.deepEqual(prefix, [...bank.subarray(0, 3 * checkpoints.at(-1)[1])]);
+const projection = new URL('../.generated/colony.json', import.meta.url);
+
+function checkProjection(config) {
+  assert.equal(config.define.__COLONY__, readFileSync(projection, 'utf8'));
 }
+
+test('the compact projection covers every ordinate and every selected prime reaches a bud', () => {
+  const text = readFileSync(projection, 'utf8');
+  assert.ok(Buffer.byteLength(text) < 64 * 1024, 'keep the browser projection below 64 KiB');
+  const state = JSON.parse(text);
+  assert.equal(state.ordinates, 6_000_000);
+  assert.equal(state.count, 5);
+  assert.equal(state.first, 14.134725570678711);
+  assert.equal(state.last, 3112287.1270923615);
+  const primes = [...primesThrough(1000)];
+  assert.deepEqual(state.primes.map(([p]) => p), primes);
+  let total = 0, pairs = 0;
+  for (const [, count, sum] of state.primes) {
+    assert.ok(Number.isSafeInteger(count) && count > 0 && count <= state.ordinates);
+    assert.ok(Number.isFinite(sum) && Math.abs(sum) <= count);
+    total += count;
+    pairs += count * (count - 1) / 2;
+  }
+  assert.equal(total, state.ordinates * state.count);
+
+  // Match each retained source rank to its exact packed height. The running
+  // integer sum continues across all six files, including their first words.
+  let ticks = 0, rank = 0, root = 0;
+  for (let file = 0; file < 6; file++) {
+    const bytes = readFileSync(new URL('../public/spectrum/freq-0' + file + '.bin', import.meta.url));
+    for (let i = 0; i < bytes.length; i += 3, rank++) {
+      ticks += bytes.readUIntLE(i, 3);
+      if (rank !== state.roots[root]?.[0]) continue;
+      const [, height, ...labels] = state.roots[root++];
+      assert.equal(height, ticks / 524288);
+      assert.equal(labels.length, state.count);
+      assert.equal(new Set(labels).size, state.count);
+      assert.ok(labels.every(p => primes.includes(p)));
+    }
+  }
+  assert.equal(rank, state.ordinates);
+  assert.equal(root, state.roots.length);
+  assert.equal(ticks / 524288, state.last);
+
+  const field = treeField(state);
+  assert.equal(field.collisions, pairs);
+  assert.equal(field.attractors.length, state.samples);
+  const trace = growthTrace(field);
+  assert.ok(['stalled', 'exhausted'].includes(trace.reason), 'unexpected solver stop: ' + trace.reason);
+  const signals = branchSignals(trace);
+  const buds = new Set();
+  for (let i = trace.roots; i < signals.length; i++) {
+    if (!signals[i].leaf) continue;
+    assert.ok(signals[i].weight > 0);
+    for (const vote of trace.votes[i]) buds.add(vote.label);
+  }
+  assert.deepEqual([...buds].sort((a, b) => a - b), primes);
+});
 
 async function bundle(mode) {
   let config;
@@ -29,6 +84,8 @@ async function bundle(mode) {
   const modules = chunks.flatMap(chunk => chunk.moduleIds);
   const html = files.get('index.html').source;
   assert.equal(config.publicDir, '');
+  assert.ok(!files.has('colony.json'));
+  assert.ok(!modules.some(id => /\/src\/colonization\/(compile|bank)\.js$/.test(id)));
   assert.match(html, /<spec-z-app><\/spec-z-app>/);
   assert.match(html, /<footer>\s*<span class="footer-logo"[^>]*><\/span>\s*<\/footer>/);
   assert.equal(chunks.filter(chunk => chunk.isEntry).length, 1);
@@ -40,7 +97,7 @@ async function bundle(mode) {
 test('the shell excludes the active renderer and its data', async () => {
   const { config, files, modules } = await bundle('shell');
   assert.equal(basename(config.build.outDir), '.shell');
-  assert.equal(config.define?.__SPECTRAL_PREFIX__, undefined);
+  assert.equal(config.define?.__COLONY__, undefined);
   assert.ok(!modules.some(id => /\/src\/colonization\/|\/node_modules\/three\//.test(id)));
   assert.deepEqual([...files.keys()].map(name => name.split('.').at(-1)).sort(), ['css', 'html', 'js', 'webp']);
 });
@@ -54,7 +111,8 @@ test('development selects the active view without changing the generated documen
   });
   t.after(() => server.close());
   assert.equal(server.config.publicDir, '');
-  checkPrefix(server.config);
+  checkProjection(server.config);
+  assert.ok(server.config.server.fs.deny.includes('colony.json'));
   const source = readFileSync(new URL('../.generated/index.html', import.meta.url), 'utf8');
   assert.match(source, /src="\/src\/main\.js"/);
   const page = await server.transformIndexHtml('/', source);
@@ -66,12 +124,12 @@ async function checkView(mode, directory, base) {
   const { config, files, chunks, modules, html } = await bundle(mode);
   assert.equal(basename(config.build.outDir), directory);
   assert.equal(config.base, base);
-  checkPrefix(config);
+  checkProjection(config);
   assert.ok(modules.some(id => id.endsWith('/src/colonization/entry.js')));
   assert.ok(modules.some(id => id.includes('/node_modules/three/')));
   assert.ok(!modules.some(id => id.endsWith('/src/colonization/annotations.js')));
   for (const chunk of chunks) {
-    assert.doesNotMatch(chunk.code, /__SPECTRAL_PREFIX__/);
+    assert.doesNotMatch(chunk.code, /__COLONY__/);
     for (const id of [...chunk.imports, ...chunk.dynamicImports]) assert.ok(files.has(id), id);
   }
   const entry = chunks.find(chunk => chunk.isEntry);
@@ -90,7 +148,7 @@ async function checkView(mode, directory, base) {
   return chunks;
 }
 
-test('the default public build mounts colonization with only the smallest aperture', async () => {
+test('the public build embeds the full-bank projection without shipping the source banks', async () => {
   const chunks = await checkView(undefined, 'dist', '/');
   const code = chunks.map(chunk => chunk.code).join('\n');
   assert.match(code, /three\.js authors/);

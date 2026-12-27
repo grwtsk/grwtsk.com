@@ -35,7 +35,8 @@ export function growthTrace(field) {
     else limbs.push({ start: nodes[parent].position, end: position, birth });
   }
   targets.sort((a, b) => a.death - b.death);
-  return { nodes, roots, limbs, targets, votes, iteration, remaining, reason, duration: nodes.at(-1).birth };
+  return { nodes, roots, limbs, targets, votes, iteration, remaining, reason,
+    weightUnit: field.weightUnit ?? 1, duration: nodes.at(-1).birth };
 }
 
 // Both renderers share the same cut through the trace. Roots start at zero.

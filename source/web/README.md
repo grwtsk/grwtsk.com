@@ -1,9 +1,10 @@
 # Build, preview, publish and recover
 
 The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
-Each of 14 zero ordinates supplies a root. A branch can grow toward
-a prime-labelled target only if its root selected that prime. Buds mark
-terminal nodes. Their areas reflect the weights of the final votes.
+The build uses all six million zero ordinates in the frequency bank.
+A branch can grow toward a prime-labelled target only if its root
+selected that prime. Buds mark terminal nodes. Their areas reflect the
+weights of the final votes.
 Branch colors add at forks on the way back to each root. The background
 matches the logo's white or charcoal according to the system color scheme.
 
@@ -92,15 +93,16 @@ npm --prefix source/web run dev
 
 This compiles C++ and Rust, generates the HTML and CSS and builds
 [`source/affine`](../affine/) into `source/web/public/affine.wasm`.
-Local kernel tests use this file. The public build embeds the first
-42 bytes of `freq-00.bin` and excludes the Wasm module and full spectral
-bank. Keep generated binaries out of Git. Open the address Vite prints
-in the terminal (normally http://localhost:5173/). Press Ctrl+C to stop it.
+Local kernel tests use this file. The public build reads `freq-00.bin`
+through `freq-05.bin` and embeds compact growth inputs. It excludes the
+Wasm module and raw bank. Keep generated binaries out of Git. Open the
+address Vite prints in the terminal (normally http://localhost:5173/).
+Press Ctrl+C to stop it.
 
 Vite watches changes under `source/web/src/`. Rebuild the local monitor
 separately. Restart this command after changing either Rust crate,
-embedded templates, generator styles or the spectral prefix to
-refresh `.generated/` and `public/affine.wasm`.
+embedded templates, generator styles or the frequency bank. This refreshes
+`.generated/`, `public/affine.wasm` and the drawing's growth inputs.
 
 To inspect the public distribution locally, build it and start the Node server.
 
@@ -118,7 +120,7 @@ for local inspection of the Vite build. Use the Node server in production.
 | Command (from repository root) | Result |
 | --- | --- |
 | npm --prefix source/web ci | Install exactly the npm lockfile dependencies |
-| npm --prefix source/web run generate | Build the native tools, homepage shell and affine.wasm |
+| npm --prefix source/web run generate | Build the native tools, homepage shell, colony.json and affine.wasm |
 | npm --prefix source/web run dev | Generate and start local Vite |
 | npm --prefix source/web test | Build, run native tests for both Rust crates and run Node tests including optional instrument and HTTP checks |
 | npm --prefix source/web run build | Build the public drawing in `dist/` and the separate local monitor |
@@ -146,8 +148,9 @@ the live deployment separately.
 ### Hosting configuration (one-time setup)
 
 The [Dockerfile](../../Dockerfile) generates the shell with `--homepage`.
-The static build bundles the active entry, Three.js, spectral prefix
-and shell assets. The runtime stage serves the public distribution
+The [colony compiler](scripts/compile-colony.mjs) writes
+`.generated/colony.json` before Vite embeds it in the active entry.
+The static build includes Three.js and shell assets. The runtime stage serves the public distribution
 and independent traffic snapshot. The offline C++ parser and local
 monitor are separate tools.
 
@@ -211,7 +214,7 @@ does not display or request this report.
    and check that the mature model holds still. The original logo should
    stay centered and static throughout.
 3. Inspect the built files and network requests. Expect the document, shell
-   and view stylesheets, logo and bundled module. The 42-byte prefix is
+   and view stylesheets, logo and bundled module. The growth inputs are
    embedded. There should be no analytics, sample, spectrum, worker,
    WebAssembly or monitor requests.
 4. Compare the served HTML with the tested build. Confirm one HTML page,
@@ -258,7 +261,7 @@ build must not be deployed. Review the diagnostic before rebuilding.
 - [vite.config.mjs](vite.config.mjs) uses `.generated/` as the HTML root.
   The `/src` alias resolves to the browser source. The build writes hashed
   bundles to `dist/assets/`. The [active entry](src/colonization/entry.js)
-  imports the host registration and passes the decoded prefix to the
+  imports the host registration and passes the compiled inputs to the
   drawing. The shell verification build skips this entry entirely.
 - [server.mjs](server.mjs) serves the homepage, traffic summary, health endpoint
   and built assets. It supports GET and HEAD, returns 404 for unknown paths

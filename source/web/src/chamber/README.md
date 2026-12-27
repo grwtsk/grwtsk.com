@@ -37,8 +37,8 @@ crossings are numerical candidates. A finite agreement check does not
 establish primality or prove a statement about all integers.
 
 The source data used by this optional implementation and its tests are
-listed below. The public drawing embeds the first 42 bytes of `freq-00.bin`
-and requests none of these files at runtime.
+listed below. The [public drawing](../colonization/README.md) reads all
+six frequency chunks at build time and requests none of these files at runtime.
 
 | Files in [public/spectrum](../../public/spectrum/) | Encoding |
 | --- | --- |

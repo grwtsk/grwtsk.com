@@ -294,11 +294,11 @@ test('production serves only the homepage and its assets', async t => {
   assert.equal(moduleResponse.status, 200);
   assert.match(moduleResponse.headers.get('content-type'), /(?:text|application)\/javascript/);
   const entryCode = await moduleResponse.text();
-  assert.doesNotMatch(entryCode, /__SPECTRAL_PREFIX__|requestMIDIAccess|AudioContext|\/spectrum\/freq-/);
+  assert.doesNotMatch(entryCode, /__COLONY__|requestMIDIAccess|AudioContext|\/spectrum\/freq-/);
   const sheets = files.filter(file => file.endsWith('.css'));
   assert.equal(sheets.length, 2);
   assert.deepEqual(files.filter(file => !/^(?:index\.html|assets(?:\/[\w-]+\.(?:css|js|webp))?)$/.test(file)), []);
-  for (const path of ['/affine.wasm', '/spectrum/scores.bin', '/spectrum/freq-00.bin',
+  for (const path of ['/colony.json', '/.generated/colony.json', '/affine.wasm', '/spectrum/scores.bin', '/spectrum/freq-00.bin',
     '/spectrum/freq-05.bin', '/piano/21.mp3', '/piano/LICENSE.txt', '/instrument', '/mcp']) {
     assert.equal((await fetch(origin + path, { method: 'HEAD' })).status, 404, path);
   }

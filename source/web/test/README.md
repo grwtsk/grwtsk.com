@@ -19,11 +19,13 @@ from the current data. It parses the resulting DOM with parse5.
 | --- | --- |
 | [K₀ and topology](k-theory.test.mjs) | Add and cancel classes, take closures, restrict and glue sections, compare JS and Wasm, and reduce local coordinates at different depths |
 | [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans and check target votes, cancellation, budgets and multiple roots. |
-| [Attraction field](colonization-field.test.mjs) | Compare prefix decoding to Wasm and check root spacing, prime selections, collisions and weighted target allocation. |
+| [Bank selection](colonization-bank.test.mjs) | Check the packed ordinate stream, prime choices and multiplicity counts. |
+| [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check root spacing, prime selections, collisions and weighted target allocation. |
 | [Wire geometry](colonization-render.test.mjs) | Check recorded endpoints, partial generations, replay and projection of roots and terminal buds. |
+| [Color inheritance](colonization-signals.test.mjs) | Check sector hues, weighted leaf votes and conservation of linear RGB and weight at every joint. |
 | [Camera](colonization-camera.test.mjs) | Check framing, orbit, zoom, timing and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
-| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and 42-byte prefix in public and portable builds. Exclude them from `.shell/`. |
+| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Exclude them from `.shell/`. |
 | [Alternate presentation](presentation-build.test.mjs) | Mount a different view in memory and check that the wire renderer, instrument assets and monitor stay out of its bundle. |
 | [Local MIDI](monitor.test.mjs) | Check distinct points on a shared key, timing, note release, stdio inspection and export. |
 | Homepage | The generator emits an empty `<spec-z-app>` and one fixed footer with a static `span.footer-logo`. The production module mounts the drawing inside the host. |

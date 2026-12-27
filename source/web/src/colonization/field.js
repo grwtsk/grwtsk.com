@@ -19,9 +19,79 @@ function inverse(i, b) {
   return x;
 }
 
-export function treeField(state, { samples = 3800 } = {}) {
+export const influence = 0.3;
+
+export function sourceY(height, first, last) {
+  return -1 + 0.25 * (height - first) / (last - first || 1);
+}
+
+// The build and the browser use the same deterministic target coordinates.
+export function* sampleSectors(terms, samples) {
   if (!Number.isInteger(samples) || samples < 1 || samples > 50000)
     throw new RangeError('Invalid sample budget');
+  const mass = terms.reduce((s, [, n]) => s + BigInt(n), 0n);
+  const ratio = n => Number((n << 53n) / mass) / 2 ** 53;
+  let cumulative = 0n, start = 0;
+  for (const [p, n] of terms) {
+    // Sample quotas use integer division, while the angular boundaries
+    // depend on class mass alone, independent of the sampling budget.
+    const angleStart = ratio(cumulative), span = ratio(BigInt(n));
+    cumulative += BigInt(n);
+    const phase = angleStart + span / 2;
+    const end = Number((BigInt(samples) * cumulative) / mass);
+    for (let j = 1; j <= end - start; j++) {
+      const r = Math.cbrt(inverse(start + j, 2));
+      const y = 2 * inverse(start + j, 3) - 1;
+      const angle = 2 * Math.PI * (angleStart + span * inverse(j, 5));
+      const h = r * Math.sqrt(1 - y * y);
+      yield { position: [h * Math.cos(angle), r * y, h * Math.sin(angle)], label: p, phase };
+    }
+    start = end;
+  }
+}
+
+function attachVotes(terms, samples, contributions) {
+  let collisions = 0;
+  for (const [p] of terms) {
+    const stats = contributions.get(p);
+    if (!stats) throw new RangeError('Missing point observation');
+    // Count every pair of selecting zeros, including roots that will
+    // never win an initial target. Each root has m-1 such neighbours.
+    const m = stats.multiplicity ?? stats.eligible.length;
+    collisions += m * (m - 1) / 2;
+    stats.weight = m * (1 + stats.sum / m);
+    if (!(stats.weight > 0)) throw new RangeError('A target needs a positive weight');
+  }
+  const attractors = Array.from(sampleSectors(terms, samples), point => {
+    const { weight, eligible } = contributions.get(point.label);
+    return { ...point, weight, eligible };
+  });
+  return { attractors, collisions };
+}
+
+function bankField(state) {
+  const { first, last, samples, primes, roots } = state;
+  const contributions = new Map(primes.map(([p, multiplicity, sum]) =>
+    [p, { multiplicity, sum, eligible: [] }]));
+  for (const [index, row] of roots.entries())
+    for (const p of row.slice(2)) contributions.get(p).eligible.push(index);
+  const heights = roots.map(row => row[1]);
+  return {
+    ...attachVotes(primes, samples, contributions),
+    roots: heights.map(h => [0, sourceY(h, first, last), 0]), heights,
+    sourceRanks: roots.map(row => row[0]), ordinates: state.ordinates,
+    // Use one common conversion from vote mass to screen area. Keep the
+    // original weights for the solver and all branch sums.
+    weightUnit: state.ordinates * state.count / primes.length,
+    influence, kill: 0.05, step: 0.032, maxSteps: 320, maxNodes: 65000,
+  };
+}
+
+export function treeField(state, { samples = state.samples ?? 3800 } = {}) {
+  if (state.ordinates !== undefined) {
+    if (samples !== state.samples) throw new RangeError('Reproject the bank for a new sample budget');
+    return bankField(state);
+  }
   const terms = k0(state.total);
   if (!terms.length || terms.some(([, n]) => BigInt(n) < 0n))
     throw new RangeError('Expected a nonempty effective class');
@@ -36,40 +106,9 @@ export function treeField(state, { samples = 3800 } = {}) {
       contributions.set(p, stats);
     }
   }
-  const attractors = [];
-  const mass = terms.reduce((s, [, n]) => s + BigInt(n), 0n);
-  const ratio = n => Number((n << 53n) / mass) / 2 ** 53;
-  let cumulative = 0n, collisions = 0;
-  for (const [p, n] of terms) {
-    const stats = contributions.get(p);
-    if (!stats) throw new RangeError('Missing point observation');
-    // Sample quotas use integer division, while the angular boundaries
-    // depend on class mass alone, independent of the sampling budget.
-    const angleStart = ratio(cumulative), span = ratio(BigInt(n));
-    cumulative += BigInt(n);
-    const phase = angleStart + span / 2;
-    const end = Number((BigInt(samples) * cumulative) / mass);
-    const start = attractors.length;
-    // Each shared prime induces a clique of distinct source frames.
-    // A root contributes its base vote and one per incident pair.
-    const { eligible } = stats;
-    const m = eligible.length;
-    collisions += m * (m - 1) / 2;
-    const weight = m * (1 + stats.sum / m);
-    if (weight <= 0) throw new RangeError('A target needs a positive weight');
-    for (let j = 1; j <= end - start; j++) {
-      const r = Math.cbrt(inverse(start + j, 2));
-      const y = 2 * inverse(start + j, 3) - 1;
-      const angle = 2 * Math.PI * (angleStart + span * inverse(j, 5));
-      const h = r * Math.sqrt(1 - y * y);
-      attractors.push({ position: [h * Math.cos(angle), r * y, h * Math.sin(angle)], weight, label: p, eligible, phase });
-    }
-  }
-  // The active state has one ordinate per frame. For general observations
-  // without heights the frame index supplies the source coordinate.
   const heights = state.frames.map(({ heights }, i) => Number(heights?.[0] ?? i));
-  const first = Math.min(...heights), range = Math.max(...heights) - first;
-  const roots = heights.map(h => [0, -1 + 0.25 * (h - first) / (range || 1), 0]);
-  return { attractors, roots, heights, collisions, influence: 0.3, kill: 0.05, step: 0.032,
-    maxSteps: 160, maxNodes: 12000 };
+  const first = Math.min(...heights), last = Math.max(...heights);
+  const roots = heights.map(h => [0, sourceY(h, first, last), 0]);
+  return { ...attachVotes(terms, samples, contributions), roots, heights,
+    influence, kill: 0.05, step: 0.032, maxSteps: 160, maxNodes: 12000 };
 }

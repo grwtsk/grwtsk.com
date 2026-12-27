@@ -1,17 +1,19 @@
 # Space colonization in three dimensions
 
-Each of 14 observed zeta-zero ordinates supplies a root. Each root selects
-five primes. A pair of distinct roots choosing the same prime counts as
-one **collision** at that prime. These shared selections shape the growth.
+All six million stored zeta-zero ordinates contribute to the drawing.
+Each root selects five primes. A pair of distinct roots choosing the
+same prime counts as one **collision** at that prime. These shared
+selections shape the growth.
 
-Each wire connects a parent to its child. Points mark the roots, and
-colored buds mark the terminal nodes. Each bud records which prime
+Each wire connects a parent to its child. Points mark the participating
+roots. Colored buds mark terminal nodes. Each bud records which prime
 targets drove its final growth step. Larger buds carry more weight.
 Follow an edge toward a root to see colors merge at every fork.
 
 The targets guide growth invisibly. A target can attract a root or
 its descendants only if that root selected its prime. The same rule
 governs capture.
+
 The drawing has no visible labels or controls. Its background matches
 the [logo](../../../generator/assets/mark.webp) in light mode
 (`#ffffff`) and dark mode (`#1e1e1e`).
@@ -22,7 +24,7 @@ From the repository root, after [setup](../../README.md#first-time-setup),
 run `npm --prefix source/web run dev` and open the address Vite prints.
 For a portable copy, run `npm --prefix source/web run export:colonization`
 and open `source/web/.colonization/Space-Colonization.html` directly in
-a browser. The file embeds the renderer, spectral prefix, styles, logo
+a browser. The file embeds the renderer, growth inputs, styles, logo
 and dependency licenses.
 
 | Action | Pointer | Keyboard with the drawing focused |
@@ -41,33 +43,55 @@ fully grown, holds still and responds directly to camera input.
 
 ## From zero ordinates to roots and prime targets
 
-1. The [build](../../vite.config.mjs) embeds the first 42 bytes of
-   `freq-00.bin`. The [decoder](../domain/spectral-prefix.js) accumulates
-   14 packed differences and expresses each resulting height as an exact
-   decimal string at the bank's precision.
-2. For each height `h`, [selection](../k-theory/selection.js) ranks the primes
-   through 97 by `−cos(h log p)` at 15 significant digits. The first five
-   each contribute one copy of their closed point to the
-   [additive class](../k-theory/README.md). Across all frames, the sum
-   of multiplicities is 70.
-3. The [field](field.js) places each root at `(0, y, 0)`. It maps the
-   lowest ordinate to `y = −1` and the highest to `y = −0.75`. Linear
-   interpolation preserves their relative spacing. Each descendant
-   inherits its root's selections.
-4. The field partitions the unit ball into azimuthal sectors in prime
-   order. For cumulative multiplicity `m`, the angular boundary is `m / 70`
-   of a turn and the cumulative target count is `floor(3800 × m / 70)`.
-   The angle is independent of rounding the sample count. Radical
-   inverses in bases 2, 3 and 5 distribute the 3,800 targets through
-   their assigned sectors.
+1. The [build script](../../scripts/compile-colony.mjs) reads `freq-00.bin` through
+   `freq-05.bin` as one stream. The [decoder](bank.js) accumulates
+   positive unsigned 24-bit differences in little-endian order, each in
+   units of $2^{-19}$. The [bank notes](../chamber/README.md#numerical-score)
+   describe the source table and the numerically reconstructed ordinates.
+2. For each height $h$, `selectBank` ranks all 168 primes through 1,000
+   by $-\cos(h\log p)$. It compares distances from half turns, resolving
+   close comparisons with decimal arithmetic. The five highest scores
+   supply five [closed points](../k-theory/README.md). The selector keeps
+   the full row, integer counts and compensated score sums. There are
+   **30 million selections** in total.
+3. The [field](field.js) places every root on the vertical axis, mapping
+   the smallest ordinate to $y=-1$ and the largest to $y=-0.75$ by linear
+   interpolation. Each descendant inherits its root's five selections.
+4. The field divides a unit ball into azimuthal sectors in prime order.
+   With $N=15{,}200$ targets and cumulative multiplicity $m$, the boundary is
+   $m/30{,}000{,}000$ of a turn. The cumulative target quota is the
+   integer part of $Nm/30{,}000{,}000$. Radical inverses in bases 2, 3
+   and 5 distribute the targets through their sectors.
+
+### Which roots reach the browser
+
+For a target $(x,y,z)$, every root at $(0,y_i,0)$ shares the same
+$x^2+z^2$ term in the squared distance. The [compiler](compile.js)
+uses binary search to locate the target's height. It checks the nearest
+eligible root on each side, favoring the earlier ordinate on a tie.
+It retains the winner only if its distance is at most 0.30.
+
+A root that loses every comparison cannot win a target later. The closer
+root stays fixed, and any target outside the influence radius stays out
+of range of that root. Eligible descendants can still reach such targets.
+
+The [build](../../vite.config.mjs) embeds the resulting
+`.generated/colony.json` in the drawing. It contains 303 roots in rank
+order, each with its original index, height and five primes. Sector sizes,
+weights and collision counts use the totals from all six million roots.
+Changing the target budget requires a new projection.
+
+The [small reference field](../../test/colonization-field.test.mjs)
+uses the first 14 ordinates and primes through 97 to check the model
+independently.
 
 ## How collisions affect growth
 
 Let $S_p$ be the set of roots that selected $p$. Its size $m_p$ is the
 coefficient of $[\mathbb F_p]$ in the total K₀ class. There are
-$m_p(m_p-1)/2$ unordered pairs of distinct roots at that prime. Summing
-over primes gives **76 collisions** for this prefix. A pair sharing
-more than one prime contributes once at each shared prime.
+$m_p(m_p-1)/2$ unordered pairs of distinct roots at that prime. A pair
+sharing more than one prime contributes once at each shared prime.
+Summing across the 168 primes gives **2,679,165,916,128 collisions**.
 
 A target votes at its nearest eligible node within 0.30 units. Its
 weight includes one base contribution and one for each of the other
@@ -76,17 +100,6 @@ over those $m_p$ selections, the weight is $m_p(1+s_p)$. This determines
 the target's influence relative to other targets voting at the same node.
 Each growth step spans 0.032 units. An eligible node captures a target
 within 0.05 units, including the boundary.
-
-For example, numbering ordinates from one, roots 1, 7, 10 and 13 select
-the prime 2. Its sector receives 217 targets. These four roots give
-six unordered pairs, and each target in the sector votes with weight
-$4(1+s_2)$. A node descended from any other root can pass within the
-capture radius and leave the target active.
-
-The total class supplies multiplicities. The frame records preserve
-which roots made each selection and the associated scores. The spatial
-layout is a choice of this presentation. Changing it leaves the class
-and its support in Spec ℤ intact.
 
 ## Read a bud and trace its color
 
@@ -101,9 +114,10 @@ W_v=\sum_{t\in T_v} w_t,\qquad
 C_v=\sum_{t\in T_v} w_t c_{p(t)}.
 $$
 
-At a fixed magnification, the bud's area is proportional to $W_v$.
-Doubling the weight multiplies its diameter by $\sqrt{2}$. If several
-primes contributed, the bud carries their combined color.
+A common area scale divides each bud's weight by the mean multiplicity
+across selected primes, $30{,}000{,}000/168$. At fixed magnification, doubling the weight
+multiplies the diameter by $\sqrt{2}$. If several primes contributed,
+the bud carries their combined color.
 
 Visit the nodes in reverse birth order. A single child passes its
 color straight through. At a fork, the edge toward the root carries
@@ -166,35 +180,37 @@ target's capture generation. Uncaptured targets retain an infinite capture
 time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
-For the current 42-byte prefix and default field, one of the 3,800 targets
-is captured at generation zero. All 14 roots grow. The final birth occurs
-in generation 76 and the solver detects a stall at iteration 77. The
-drawing then contains 8,794 nodes, including the 14 roots, joined by
-8,780 segments. Its 1,595 terminal buds represent all 25 selected primes.
-Of those buds, 29 combine votes from multiple primes. The solver leaves
-240 targets active. The last birth and the collision count happen to
-share the number 76. They measure different things.
+Of the 303 initial roots, 297 grow branches. Eight targets are captured
+at generation zero. Growth ends with 38,433 nodes, including the roots,
+and 38,130 edges. All 168 primes from 2 through 997 contribute to the
+6,070 buds, of which 198 combine votes from several primes. The final
+birth occurs at generation 75. The solver stalls at iteration 76 with
+686 unresolved targets, within the limits of 320 steps and 65,000 nodes.
 
-To reproduce the counts from `source/web/` after installing dependencies,
-run the following command.
+After running `npm --prefix source/web run generate` at the repository
+root, reproduce the counts from `source/web/`.
 
 ```sh
 node --input-type=module <<'JS'
 import { readFileSync } from 'node:fs';
-import { prefixState, treeField } from './src/colonization/field.js';
+import { treeField } from './src/colonization/field.js';
 import { growthTrace } from './src/colonization/trace.js';
 import { branchSignals } from './src/colonization/signals.js';
 
-const bytes = readFileSync('public/spectrum/freq-00.bin').subarray(0, 42);
-const field = treeField(prefixState(bytes));
+const state = JSON.parse(readFileSync('.generated/colony.json', 'utf8'));
+const field = treeField(state);
 const trace = growthTrace(field);
 const buds = branchSignals(trace).flatMap(({ leaf }, i) =>
   leaf && i >= trace.roots ? [trace.votes[i].map(t => t.label)] : []);
 console.log({
+  ordinates: state.ordinates, selections: state.ordinates * state.count,
+  selectedPrimes: state.primes.length, targets: field.attractors.length,
   roots: trace.roots, collisions: field.collisions,
+  growingRoots: new Set(trace.nodes.map(n => n.parent)
+    .filter(i => i >= 0 && i < trace.roots)).size,
   initialCaptures: trace.targets.filter(t => t.death === 0).length,
   nodes: trace.nodes.length, segments: trace.limbs.length,
-  buds: buds.length, primes: new Set(buds.flat()).size,
+  buds: buds.length, primesAtBuds: new Set(buds.flat()).size,
   mixedBuds: buds.filter(labels => new Set(labels).size > 1).length,
   active: trace.remaining, lastBirth: trace.duration,
   iterations: trace.iteration, reason: trace.reason,

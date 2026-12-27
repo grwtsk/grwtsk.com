@@ -12,14 +12,16 @@ flowchart TD
   Z --> A["Incidence for an optional projection"]
   Z --> I["Headless inspection"]
   P --> I
-  B["Spectral bank"] --> F["42-byte prefix"]
-  F --> D["Decimal selection"]
+  B["Spectral bank"] --> F["Six million ordinates"]
+  F --> D["Five prime selections per root"]
   D --> K
   K --> T["Weighted spatial targets"]
   D -->|root selections and scores| T
-  T --> G["Growth trace with target votes"]
+  T --> E["Nearest eligible roots"]
+  E --> G["Growth trace with target votes"]
   G --> R["Prime buds and branch colors"]
-  D --> M["MIDI projection"]
+  L["Local decimal selection"] --> K
+  L --> M["MIDI projection"]
   B --> W["Optional piano and helix"]
 ```
 
@@ -48,8 +50,9 @@ outside the mount. The verification build in `web/.shell/` exercises the
 same host without a view.
 
 The [web build](web/scripts/README.md) compiles the kernel for local use.
-Only the 42-byte prefix of the frequency bank enters the public bundle.
-The full bank, WebAssembly module, workers and piano samples stay separate.
+The build counts all 30 million prime selections before finding which
+roots can receive target votes. The browser receives compact growth
+inputs. The raw bank, WebAssembly module, workers and piano samples stay separate.
 The [Docker build](../Dockerfile) skips the offline parser and local monitor.
 The [verification suite](web/test/README.md) exercises those boundaries.
 

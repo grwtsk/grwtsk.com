@@ -87,7 +87,7 @@ export function drawingGeometry(trace) {
         const xyz = edges.attributes.position.array;
         position.setXYZ(count, xyz[offset], xyz[offset + 1], xyz[offset + 2]);
         // Area, not diameter, is proportional to collision-weighted mass.
-        diameter.array[count] = Math.sqrt(signals[i].weight) * (edge < cut.complete ? 1 : cut.growth);
+        diameter.array[count] = Math.sqrt(signals[i].weight / trace.weightUnit) * (edge < cut.complete ? 1 : cut.growth);
       }
       count++;
     }

@@ -50,8 +50,8 @@ These checks belong solely to the topology operation.
 
 ## Spectral state
 
-The [wire drawing](../web/src/colonization/README.md) decodes its 42-byte
-prefix in JavaScript and loads no WebAssembly module. The
+The [wire drawing](../web/src/colonization/README.md) decodes all six
+frequency chunks at build time. The browser loads no WebAssembly module. The
 [optional instrument](../web/src/chamber/README.md)
 uses an instance to decode the bank and passes a copy of the ordinates
 to its prediction worker. The instrument registers zero user inputs.

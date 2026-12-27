@@ -2,7 +2,6 @@ import { defineConfig } from 'vite';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { checkpoints } from './src/chamber/score/apertures.js';
 
 const root = fileURLToPath(new URL('./.generated/', import.meta.url));
 const src = fileURLToPath(new URL('./src', import.meta.url));
@@ -10,9 +9,7 @@ const colonization = {
   entry: '/src/colonization/entry.js',
   licenses: ['three/LICENSE', 'decimal.js/LICENCE.md'],
   define() {
-    // The smallest aperture needs only 14 packed 24-bit deltas.
-    const bank = readFileSync(new URL('./public/spectrum/freq-00.bin', import.meta.url));
-    return { __SPECTRAL_PREFIX__: JSON.stringify([...bank.subarray(0, 3 * checkpoints.at(-1)[1])]) };
+    return { __COLONY__: readFileSync(join(root, 'colony.json'), 'utf8') };
   },
 };
 
@@ -55,7 +52,14 @@ export default defineConfig(({ mode }) => {
     resolve: { alias: { '/src': src } },
     // One application at /, with a real 404 for unknown paths.
     appType: 'mpa',
-    server: { host: '127.0.0.1', fs: { strict: true, allow: [root, src] } },
+    server: {
+      host: '127.0.0.1',
+      fs: {
+        strict: true, allow: [root, src],
+        // Retain Vite's default denies and keep the generation input private to the build.
+        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', 'colony.json'],
+      },
+    },
     preview: { host: '127.0.0.1' },
     build: {
       outDir: fileURLToPath(new URL('./' + directory + '/', import.meta.url)),

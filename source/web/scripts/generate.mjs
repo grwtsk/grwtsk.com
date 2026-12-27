@@ -36,6 +36,7 @@ const old = join(stage, 'previous');
 const live = join(web, '.generated');
 try {
   run(generator, ['--homepage', candidate]);
+  run(process.execPath, [join(web, 'scripts', 'compile-colony.mjs'), candidate]);
   const wasm = join(stage, 'affine.wasm');
   copyFileSync(join(output, target, 'release', 'affine.wasm'), wasm);
   renameSync(wasm, join(web, 'public', 'affine.wasm'));

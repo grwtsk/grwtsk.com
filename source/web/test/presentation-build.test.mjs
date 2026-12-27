@@ -31,7 +31,7 @@ test('an unrelated presentation excludes the public renderer and other view asse
   const code = output.find(item => item.type === 'chunk' && item.isEntry).code;
   assert.match(code, /spec-z-app/);
   assert.match(code, /aside/);
-  assert.doesNotMatch(code, /chamber-view|Connect MIDI|requestMIDIAccess|AudioContext|WebGLRenderer|__SPECTRAL_PREFIX__/);
+  assert.doesNotMatch(code, /chamber-view|Connect MIDI|requestMIDIAccess|AudioContext|WebGLRenderer|__COLONY__/);
   const modules = output.filter(item => item.type === 'chunk').flatMap(chunk => chunk.moduleIds);
   assert.ok(!modules.some(id => /\/src\/colonization\/|\/node_modules\/three\//.test(id)));
 });
