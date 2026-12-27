@@ -145,10 +145,7 @@ export function createColony({
     if (!group) {
       const eligible = eligibleRoots(point.eligible, roots.length);
       if (!eligible || eligible.size === roots.length) {
-        // Large collision fields share the same boxes across many roots,
-        // even when each root launches a single mean direction.
-        const dense = splitRootByLabel || (splitOnStall && attractors.length >= 1024);
-        group = shared ??= (dense ? contactBuckets(influence / 8) : grid(influence));
+        group = shared ??= (splitRootByLabel ? contactBuckets(influence / 8) : grid(influence));
       } else {
         group = [];
         for (const root of eligible) (fields[root] ??= []).push(group);

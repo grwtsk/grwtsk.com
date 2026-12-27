@@ -91,3 +91,57 @@ test('invalid inputs are rejected and an undriven fluid stays at rest', () => {
   assert.deepEqual(fluid.sample(point, []), still);
   assert.equal(fluid.diagnostics().energy, 0);
 });
+
+test('batched reactions preserve impulse and use the transpose of the velocity sampler', () => {
+  const cells = 8, h = 2.5 / cells;
+  const points = [point, [-1.24, 1.247, -1.2], [1.26, -1.253, 1.3]];
+  const impulses = [[0.003, 0.002, 0.001], [-0.001, 0.004, 0.002], [0.002, 0.003, -0.005]];
+  const probe = createFluid({ cells });
+  probe.step(0.2, omega);
+  const sample = probe.exchange(points.length);
+  const fluid = createFluid({ cells });
+  const batch = fluid.exchange(points.length);
+  let expectedWork = 0;
+  for (const [i, p] of points.entries()) {
+    batch.place(i, p, 0.5);
+    sample.place(i, p, 0.5);
+    const u = probe.sample(p, []);
+    assert.ok(distance(sample.gather(i, []), u) < 1e-14);
+    expectedWork -= u.reduce((sum, v, k) => sum + v * impulses[i][k], 0);
+    batch.react(i, impulses[i]);
+    assert.deepEqual(batch.gather(i, []), still, 'all buds see the original velocity');
+  }
+  assert.ok(batch.limit > 0 && Number.isFinite(batch.limit));
+  batch.commit(dt);
+  assert.equal(batch.limit, Infinity);
+  const momentum = [0, 0, 0];
+  let work = 0;
+  for (let i = 0; i < cells ** 3; i++) {
+    const p = [0, 1, 2].map(k => (Math.floor(i / cells ** k) % cells + 0.5) * h - 1.25);
+    for (let k = 0; k < 3; k++) {
+      p[k] -= h / 2;
+      const dp = h ** 3 * fluid.sample(p, [])[k];
+      momentum[k] += dp;
+      work += dp * probe.sample(p, [])[k];
+      p[k] += h / 2;
+    }
+  }
+  for (let k = 0; k < 3; k++) {
+    const sum = impulses.reduce((total, impulse) => total + impulse[k], 0);
+    assert.ok(Math.abs(momentum[k] + sum) < 1e-15);
+  }
+  assert.ok(Math.abs(work - expectedWork) < 1e-15);
+  assert.ok(fluid.diagnostics().after < 1e-12);
+  assert.ok(fluid.step(dt, still), 'a reaction must wake a resting fluid');
+});
+
+test('opposite impulses at the same point cancel without residual forcing', () => {
+  const fluid = createFluid({ cells: 8 }), batch = fluid.exchange(2);
+  for (let i = 0; i < 2; i++) {
+    batch.place(i, point, 1);
+    batch.react(i, i ? omega.map(v => -v) : omega);
+  }
+  batch.commit(dt);
+  assert.equal(fluid.diagnostics().energy, 0);
+  assert.equal(fluid.step(dt, still), false);
+});

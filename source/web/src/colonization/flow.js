@@ -1,3 +1,4 @@
+import { mappedCurves, writeCurve } from './curves.js';
 import { createFluid } from './fluid.js';
 import { branchSignals } from './signals.js';
 
@@ -6,14 +7,17 @@ import { branchSignals } from './signals.js';
 // Dividing by drag leaves a relaxation time proportional to d² and
 // an elastic return rate proportional to d. Units are normalized to
 // one mean collision weight and one second.
+// In model units a mean-weight bud spans half a growth step. Choose
+// its mass so m / (3 pi nu D) equals the original relaxation time.
 const referenceTime = 0.08;
+const referenceDiameter = 0.025;
+const referenceMass = referenceTime * 3 * Math.PI * 0.035 * referenceDiameter;
 const referenceRate = 3.5;
 const maxExtension = 0.2;
 
 // Implicit drag and a spring that stiffens as its extension approaches L.
 // Solve |b| = r(1 + a/(1-r/L)) for r < L, without subtractive cancellation.
-function integrate(offsets, velocity, j, u, d, dt, viscosity) {
-  const tau = referenceTime * d * d * (0.035 / viscosity);
+function integrate(offsets, velocity, j, u, d, tau, dt, viscosity) {
   const rate = referenceRate * d * (0.035 / viscosity);
   const fraction = dt / (tau + dt);
   const a = dt * fraction * rate;
@@ -31,10 +35,6 @@ function integrate(offsets, velocity, j, u, d, dt, viscosity) {
     velocity[k] = (next - offsets[k]) / dt;
     offsets[k] = next;
     if (Math.abs(next) > 1e-9 || Math.abs(velocity[k]) > 1e-9) moving = true;
-  }
-  if (!moving) {
-    offsets.fill(0, j, j + 3);
-    velocity.fill(0, j, j + 3);
   }
   return moving;
 }
@@ -77,52 +77,90 @@ export function rotationFlow(trace, { cells = 16, viscosity = 0.035,
   const offsets = new Float64Array(3 * nodes.length);
   const velocity = new Float64Array(offsets.length);
   const solve = junctions(trace, signals);
-  const point = [0, 0, 0], u = [0, 0, 0];
-  let version = 0, solved = 0, moving = false;
+  const exchange = fluid.exchange(buds.length);
+  const diameter = new Float64Array(buds.length), drag = new Float64Array(buds.length);
+  const point = [0, 0, 0], u = [0, 0, 0], impulse = [0, 0, 0];
+  const tip = new Float64Array(6), handles = new Float64Array(6);
+  let version = 0, solved = 0, moving = false, partial;
 
-  function pin(positions) {
-    let changed = false;
-    for (let i = 0; i < roots; i++) {
-      for (let k = 0; k < 3; k++) {
-        const j = 3 * i + k, value = positions[j] - nodes[i].position[k];
-        if (offsets[j] !== value) changed = true;
-        offsets[j] = value;
+  // The birth order makes the visible buds a prefix. Set their masses
+  // from the same revealed volume as the drawn silhouettes.
+  function reveal(cut) {
+    let count = 0;
+    for (const i of buds) {
+      const edge = i - roots;
+      const fraction = !cut || edge < cut.complete ? 1 : edge < cut.edges ? cut.growth : 0;
+      if (!fraction) {
+        offsets.fill(0, 3 * i, 3 * i + 3);
+        velocity.fill(0, 3 * i, 3 * i + 3);
+        continue;
       }
+      const d = Math.cbrt(fraction * signals[i].weight / weightUnit);
+      diameter[count] = d;
+      drag[count] = 3 * Math.PI * viscosity * referenceDiameter * d;
+      count++;
     }
-    if (changed) version++;
+    return count;
+  }
+
+  function couple(dt, count, cut) {
+    moving = false;
+    const growing = cut && buds[count - 1] - roots >= cut.complete;
+    if (growing) {
+      // Sample and return momentum at the actual moving Bézier tip.
+      // Both renderers use this same subdivision of the displaced curve.
+      solve(offsets);
+      (partial ??= mappedCurves(trace)).refresh({ offsets });
+    }
+    for (let b = 0; b < count; b++) {
+      const i = buds[b], edge = i - roots;
+      if (growing && edge >= cut.complete) {
+        writeCurve(partial.read(edge), cut.growth, tip, handles, 0);
+        for (let k = 0; k < 3; k++) point[k] = tip[k + 3];
+      } else {
+        for (let k = 0; k < 3; k++) point[k] = nodes[i].position[k] + offsets[3 * i + k];
+      }
+      exchange.place(b, point, drag[b]);
+    }
+
+    const h = Math.min(dt, exchange.limit);
+    for (let b = 0; b < count; b++) {
+      const j = 3 * buds[b], d = diameter[b];
+      const mass = referenceMass * d ** 3;
+      exchange.gather(b, u);
+      if (integrate(offsets, velocity, j, u, d, mass / drag[b], h, viscosity)) moving = true;
+      // Only drag is exchanged with the fluid. The elastic force acts
+      // between the bud and the branch, which is anchored at the origin.
+      for (let k = 0; k < 3; k++) impulse[k] = h * drag[b] * (u[k] - velocity[j + k]);
+      exchange.react(b, impulse);
+    }
+    exchange.commit(h);
+    return h;
   }
 
   function advance(dt, angularVelocity, cut) {
     if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid rotation step');
     if (!dt) return false;
-    const count = Math.ceil(dt * 60), h = dt / count;
-    let changed = false;
-    for (let sub = 0; sub < count; sub++) {
+    const steps = Math.ceil(dt / fluid.maxStep), h = dt / steps;
+    let changed = false, count;
+    for (let sub = 0; sub < steps; sub++) {
       const driven = fluid.step(h, angularVelocity);
       if (!driven && !moving) break;
-      moving = false;
-      changed = true;
-      for (const i of buds) {
-        const j = 3 * i, edge = i - roots;
-        const fraction = !cut || edge < cut.complete ? 1 : edge < cut.edges ? cut.growth : 0;
-        if (!fraction) {
-          offsets.fill(0, j, j + 3);
-          velocity.fill(0, j, j + 3);
-          continue;
-        }
-        const diameter = Math.cbrt(fraction * signals[i].weight / weightUnit);
-        for (let k = 0; k < 3; k++) point[k] = nodes[i].position[k] + offsets[j + k];
-        fluid.sample(point, u);
-        if (integrate(offsets, velocity, j, u, diameter, h, viscosity)) moving = true;
+      count ??= reveal(cut);
+      if (!count) moving = false;
+      else {
+        let left = h;
+        while (left > 0) left -= couple(left, count, cut);
       }
+      changed = true;
     }
     if (changed) version++;
     return changed;
   }
 
   return {
-    advance, pin,
+    advance,
     get version() { return version; },
     get offsets() {
       if (solved !== version) {

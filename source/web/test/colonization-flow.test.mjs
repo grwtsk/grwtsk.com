@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { rotationFlow } from '../src/colonization/flow.js';
-import { PerspectiveCamera, Vector3 } from 'three';
-import { frameCamera, orbit } from '../src/colonization/camera.js';
-import { drawingGeometry, viewportRoots } from '../src/colonization/render.js';
+import { Vector3 } from 'three';
+import { createFluid } from '../src/colonization/fluid.js';
+import { orbit } from '../src/colonization/camera.js';
+import { drawingGeometry } from '../src/colonization/render.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 
 const near = (actual, expected, tolerance = 1e-10) =>
@@ -15,19 +16,29 @@ function pair() {
     { parent: -1, position: [0, 0, 0] }, { parent: 0, position: [0.1, 0, 0] },
     { parent: 1, position: [0.2, 0.1, 0] }, { parent: 1, position: [0.2, -0.1, 0] },
   ];
-  return { nodes, roots: 1, weightUnit: 1, votes: [[], [], [{ weight: 1 }], [{ weight: 8 }]] };
+  const limbs = nodes.slice(1).map(({ position, parent }) => ({ start: nodes[parent].position, end: position }));
+  return { nodes, limbs, roots: 1, weightUnit: 1, votes: [[], [], [{ weight: 1 }], [{ weight: 8 }]] };
+}
+
+// Prescribe a uniform velocity to isolate the response of differently sized
+// buds, and record the actual impulses given back to the grid.
+function uniform(speed, samples = [], impulses = []) {
+  return {
+    maxStep: dt,
+    step: () => true,
+    exchange: () => ({
+      limit: Infinity,
+      place(_slot, point) { samples.push(point.slice()); },
+      gather(_slot, out) { for (let k = 0; k < 3; k++) out[k] = speed[k]; },
+      react(_slot, impulse) { impulses.push(impulse.slice()); },
+      commit() {},
+    }),
+  };
 }
 
 test('eightfold volume gives fourfold relaxation time in the same local fluid', () => {
-  const samples = [];
-  const fluid = {
-    step: () => true,
-    sample(point, out) {
-      samples.push(point.slice());
-      out[0] = out[1] = 0;
-      out[2] = 0.5;
-    },
-  };
+  const samples = [], impulses = [];
+  const fluid = uniform([0, 0, 0.5], samples, impulses);
   const trace = pair(), flow = rotationFlow(trace, { fluid });
   const before = structuredClone(trace);
   assert.equal(flow.version, 0);
@@ -41,6 +52,11 @@ test('eightfold volume gives fourfold relaxation time in the same local fluid', 
   assert.ok(large > 0 && small > large);
   near(relaxation(small, 1), 0.08);
   near(relaxation(large, 2), 4 * relaxation(small, 1));
+  for (const [i, x] of [small, large].entries()) {
+    const diameter = 0.025 * (i + 1);
+    const expected = dt * 3 * Math.PI * 0.035 * diameter * (0.5 - x / dt);
+    near(impulses[i][2], expected, 1e-17);
+  }
   flow.advance(dt, still);
   near(samples[2][2], small);
   near(samples[3][2], large);
@@ -48,25 +64,24 @@ test('eightfold volume gives fourfold relaxation time in the same local fluid', 
 });
 
 test('revealed volume sets inertia and hidden buds shed their previous motion', () => {
-  const fluid = { step: () => true, sample(p, out) { out[0] = 1; } };
+  const impulses = [];
+  const fluid = uniform([1, 0, 0], [], impulses);
   const flow = rotationFlow(pair(), { fluid });
   flow.advance(dt, still, { complete: 2, edges: 3, growth: 1 / 8 });
   near(flow.offsets[6], flow.offsets[9]);
+  assert.deepEqual(impulses[0], impulses[1]);
   flow.advance(dt, still, { complete: 2, edges: 2, growth: 0 });
   assert.ok(flow.offsets[6] > 0);
   assert.equal(flow.offsets[9], 0);
   flow.advance(dt, still, { complete: 0, edges: 0, growth: 0 });
   assert.ok(flow.offsets.every(x => x === 0));
+  assert.equal(impulses.length, 3);
 });
 
 test('real mixed-axis rotation, reversal and release move tethered buds while roots stay pinned', () => {
   const trace = pair();
   const flow = rotationFlow(trace, { cells: 8 });
-  const anchor = [0.1, 0.01, 0];
-  flow.pin(anchor);
-  assert.equal(flow.version, 1);
-  flow.pin(anchor);
-  assert.equal(flow.version, 1);
+  const anchor = [0, 0, 0];
   assert.equal(flow.advance(0, [0, 2, 0]), false);
   assert.equal(flow.advance(1, still), false);
   near(flow.offsets[3], anchor[0] / 3);
@@ -96,31 +111,7 @@ test('frame subdivision leaves the fluid, branches and every bud in the same sta
   assert.deepEqual(run(30), run(60));
 });
 
-test('perimeter roots stay attached at equal arc lengths through orbit and resize', () => {
-  const camera = new PerspectiveCamera(), count = 192;
-  const roots = Array.from({ length: count }, (_, i) => [i / count, 0, 0]);
-  const trace = growthTrace({ roots, attractors: [], maxNodes: count });
-  const flow = rotationFlow(trace);
-  const drawing = drawingGeometry(trace), anchors = new Float64Array(3 * count);
-  for (const [width, height, yaw, tilt] of [[1440, 820, 0.2, 0.075], [390, 782, 3, -1.43],
-    [844, 310, -0.8, 1.43], [180, 240, 2, 0.95]]) {
-    const scale = frameCamera(camera, width, height, yaw, tilt);
-    flow.pin(viewportRoots(camera, { width, height }, scale, anchors));
-    drawing.update(visibleAt(trace, 0), false, flow);
-    const inset = 0.5 + 0.75 * Math.max(0.85, Math.min(3.4, scale / 118));
-    const w = width - 2 * inset, h = height - 2 * inset;
-    for (let i = 0; i < count; i++) {
-      const point = new Vector3().fromBufferAttribute(drawing.points.attributes.position, i).project(camera);
-      const x = (1 + point.x) * width / 2 - inset, y = (1 - point.y) * height / 2 - inset;
-      const s = (w / 2 + 2 * i * (w + h) / count) % (2 * (w + h));
-      near(x, Math.max(0, Math.min(w, s, 2 * w + h - s)), 1e-4);
-      near(y, Math.max(0, Math.min(h, s - w, 2 * (w + h) - s)), 1e-4);
-    }
-  }
-  drawing.dispose();
-});
-
-test('pinning and fluid motion preserve fork continuity and exact attachment to every growing tip', () => {
+test('centered branches under fluid motion preserve fork continuity and exact attachment to every growing tip', () => {
   const trace = growthTrace({
     roots: [[0, 0, 0]], influence: 2, step: 0.25, kill: 0.1,
     attractors: [{ position: [-0.5, 1, 0], weight: 1 }, { position: [0.5, 1, 0], weight: 8 }],
@@ -132,7 +123,6 @@ test('pinning and fluid motion preserve fork continuity and exact attachment to 
   const parents = new Set(trace.nodes.map(n => n.parent));
   for (const t of [trace.duration, 0, trace.duration - 0.25, trace.duration]) {
     const cut = visibleAt(trace, t);
-    flow.pin([0, -0.4, 0.1]);
     flow.advance(0.1, [-0.7, 1.6, 0.2], cut);
     drawing.update(cut, true, flow);
     let point = 1;
@@ -149,10 +139,93 @@ test('pinning and fluid motion preserve fork continuity and exact attachment to 
       if (!parents.has(i + 1))
         assert.deepEqual(read(branchEnd, i), read(drawing.points.attributes.position, point++));
     }
-    assert.equal(drawing.points.drawRange.count, point);
+    assert.deepEqual(drawing.points.drawRange, { start: 1, count: point - 1 });
   }
   assert.deepEqual(trace, initial);
   drawing.dispose();
+});
+
+test('a partially revealed bud couples at its moving Bézier tip', () => {
+  const trace = growthTrace({
+    attractors: [{ position: [0.25, 0.75, 0.1], weight: 2 }], step: 0.1, kill: 0.09,
+  });
+  const samples = [], flow = rotationFlow(trace, { fluid: uniform([0.5, -1, 2], samples) });
+  const cut = visibleAt(trace, trace.duration - 0.35);
+  const drawing = drawingGeometry(trace);
+  for (let i = 0; i < 3; i++) {
+    drawing.update(cut, false, flow);
+    const tip = drawing.points.attributes.position.array.slice(3, 6);
+    flow.advance(dt, still, cut);
+    assert.deepEqual(new Float32Array(samples[i]), tip);
+  }
+  assert.notDeepEqual(samples[0], samples[2]);
+  drawing.dispose();
+});
+
+test('each fluid reaction cancels bud drag without transferring the branch tension', () => {
+  const cells = 8, drive = [1.7, -0.8, 0.2];
+  const control = createFluid({ cells });
+  control.step(dt, drive);
+  const h = 2.5 / cells;
+  for (const weight of [1, 8]) {
+    const trace = pair();
+    trace.nodes.pop();
+    trace.votes.pop();
+    trace.votes[2][0].weight = weight;
+    const fluid = createFluid({ cells });
+    const flow = rotationFlow(trace, { fluid });
+    flow.advance(dt, drive);
+    const delta = [0, 0, 0];
+    // Integrate the difference from uncoupled flow over all face volumes.
+    for (let i = 0; i < cells ** 3; i++) {
+      const point = [0, 1, 2].map(k => (Math.floor(i / cells ** k) % cells + 0.5) * h - 1.25);
+      for (let k = 0; k < 3; k++) {
+        point[k] -= h / 2;
+        delta[k] += h ** 3 * (fluid.sample(point, [])[k] - control.sample(point, [])[k]);
+        point[k] += h / 2;
+      }
+    }
+    const s = flow.offsets.slice(6, 9), d = Math.cbrt(weight);
+    const mass = 0.08 * 3 * Math.PI * 0.035 * 0.025 * weight;
+    const rate = 3.5 * d / (1 - Math.hypot(...s) / 0.2);
+    assert.ok(Math.hypot(...delta) > 1e-6);
+    for (let k = 0; k < 3; k++) {
+      const tension = -dt * mass * rate * s[k] / (0.08 * d * d);
+      const drag = mass * s[k] / dt - tension;
+      near(delta[k] + drag, 0, 1e-15);
+    }
+    assert.ok(fluid.diagnostics().after < 1e-12);
+    const prior = flow.offsets.slice();
+    flow.advance(dt, drive);
+    assert.notDeepEqual(flow.offsets, prior);
+  }
+});
+
+test('a dense cluster shortens the exchange step and still advances the full interval', () => {
+  const count = 240, trace = pair();
+  trace.nodes = [trace.nodes[0], ...Array.from({ length: count }, () =>
+    ({ parent: 0, position: [0.3125, 0.234375, 0.234375] }))];
+  trace.votes = [[], ...Array.from({ length: count }, () => [{ weight: 1 }])];
+  const fluid = createFluid(), original = fluid.exchange;
+  let steps = 0, elapsed = 0;
+  fluid.exchange = n => {
+    const batch = original(n), apply = batch.commit;
+    batch.commit = h => {
+      assert.ok(h > 0 && h <= batch.limit);
+      steps++;
+      elapsed += h;
+      apply(h);
+    };
+    return batch;
+  };
+  const flow = rotationFlow(trace, { fluid });
+  flow.advance(dt, [0.2, 2, -0.5]);
+  assert.ok(steps > 1);
+  near(elapsed, dt, 1e-15);
+  assert.ok(fluid.diagnostics().after < 1e-12);
+  const first = flow.offsets.slice(3, 6);
+  assert.ok(Math.hypot(...first) > 0);
+  for (let i = 2; i <= count; i++) assert.deepEqual(flow.offsets.slice(3 * i, 3 * i + 3), first);
 });
 
 test('real orbit velocity includes automatic motion, drag, elevation and coast', () => {

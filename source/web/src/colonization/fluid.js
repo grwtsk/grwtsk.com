@@ -146,7 +146,7 @@ export function createFluid({ cells: n = 16, viscosity = 0.035 } = {}) {
       }
     }
     active = speed > 1e-10;
-    if (!active) for (const v of velocity) v.fill(0);
+    // Sleep without deleting a small, but finite, deposited impulse.
   }
 
   function step(dt, angularVelocity) {
@@ -163,6 +163,76 @@ export function createFluid({ cells: n = 16, viscosity = 0.035 } = {}) {
     return true;
   }
 
+  // Freeze one periodic trilinear stencil per bud and component. Gather
+  // from the projected grid, then scatter through its exact transpose.
+  // No bud sees another's reaction until the complete batch is committed.
+  function exchange(capacity) {
+    const index = new Int32Array(24 * capacity);
+    const weight = new Float64Array(index.length);
+    const load = vectors(), delta = vectors();
+    const invMass = 1 / (h ** 3); // unit-density face control volume
+    let peak = 0;
+
+    function place(slot, point, drag) {
+      const x = point[0] / h + (n - 1) / 2;
+      const y = point[1] / h + (n - 1) / 2;
+      const z = point[2] / h + (n - 1) / 2;
+      for (let k = 0; k < 3; k++) {
+        const a = x + (k === 0 ? 0.5 : 0);
+        const b = y + (k === 1 ? 0.5 : 0);
+        const c = z + (k === 2 ? 0.5 : 0);
+        const i = Math.floor(a), j = Math.floor(b), l = Math.floor(c);
+        const dx = a - i, dy = b - j, dz = c - l;
+        const base = wrap(i) + n * wrap(j) + plane * wrap(l);
+        const start = 24 * slot + 8 * k;
+        for (let m = 0; m < 8; m++) {
+          let face = m & 1 ? next[0][base] : base;
+          if (m & 2) face = next[1][face];
+          if (m & 4) face = next[2][face];
+          const w = (m & 1 ? dx : 1 - dx) * (m & 2 ? dy : 1 - dy) * (m & 4 ? dz : 1 - dz);
+          index[start + m] = face;
+          weight[start + m] = w;
+          load[k][face] += drag * w * invMass;
+          peak = Math.max(peak, load[k][face]);
+        }
+      }
+    }
+
+    function gather(slot, out) {
+      for (let k = 0; k < 3; k++) {
+        const start = 24 * slot + 8 * k;
+        let value = 0;
+        for (let m = start; m < start + 8; m++) value += weight[m] * velocity[k][index[m]];
+        out[k] = value;
+      }
+      return out;
+    }
+
+    function react(slot, budImpulse) {
+      for (let k = 0; k < 3; k++) {
+        const start = 24 * slot + 8 * k;
+        const change = -budImpulse[k] * invMass;
+        for (let m = start; m < start + 8; m++) delta[k][index[m]] += weight[m] * change;
+      }
+    }
+
+    function commit(dt) {
+      for (let k = 0; k < 3; k++) {
+        for (let i = 0; i < size; i++) velocity[k][i] += delta[k][i];
+        load[k].fill(0);
+        delta[k].fill(0);
+      }
+      peak = 0;
+      elapsed = dt;
+      // The periodic pressure gradient sums to zero on each axis.
+      project();
+    }
+
+    // The sum of each row of the face drag operator is its load. Bound
+    // the explicit fluid step even when many particles occupy one cell.
+    return { place, gather, react, commit, get limit() { return 1 / peak; } };
+  }
+
   function diagnostics() {
     let after = 0, energy = 0, pressure = 0;
     for (let i = 0; i < size; i++) {
@@ -172,5 +242,5 @@ export function createFluid({ cells: n = 16, viscosity = 0.035 } = {}) {
     }
     return { before, after, energy: energy / (2 * size), rmsPressure: elapsed ? Math.sqrt(pressure / size) / elapsed : 0 };
   }
-  return { step, sample, diagnostics };
+  return { step, sample, exchange, diagnostics, maxStep: limit };
 }

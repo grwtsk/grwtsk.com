@@ -74,7 +74,7 @@ test('a partial strip traces the original cubic up to its growing bud, even afte
     const cut = visibleAt(curve, time);
     drawing.update(cut, false);
     assert.equal(drawing.quads.instanceCount, cut.edges);
-    assert.equal(drawing.points.drawRange.count, 1 + cut.edges);
+    assert.deepEqual(drawing.points.drawRange, { start: 1, count: cut.edges });
     if (!time) continue;
     const fraction = cut.complete ? 1 : cut.growth;
     const controls = [branchStart, control1, control2, branchEnd].map(attr =>
@@ -150,9 +150,46 @@ test('the fallback projects the same growth trace and responds to pixel density'
   assert.equal(canvas.height, 920);
   assert.equal(lines.length, trace.limbs.length);
   assert.deepEqual(points.shift(), [0, 0, 350, 460]);
-  assert.equal(points.length, trace.roots + 1);
+  assert.equal(points.length, 1);
   assert.ok(points.flat().every(Number.isFinite));
   assert.ok(lines.flat().every(Number.isFinite));
+  renderer.dispose();
+});
+
+test('the transparent zero leaves an opaque prime bud visible directly behind it', () => {
+  const field = growthTrace({
+    roots: [[0, 0, 0]], step: 0.25, kill: 0.05,
+    attractors: [{ position: [0, 0, -0.25], weight: 1 }],
+  });
+  const drawing = drawingGeometry(field);
+  const dots = [], fills = [];
+  const ctx = {
+    setTransform() {}, fillRect() {}, beginPath() {}, moveTo() {}, bezierCurveTo() {}, stroke() {},
+    arc(x, y, r) { dots.push([x, y, r]); },
+    fill() { fills.push(this.globalAlpha); },
+  };
+  const renderer = projectedRenderer({ getContext: () => ctx }, field);
+  const camera = new PerspectiveCamera();
+  const scale = frameCamera(camera, 400, 400, 0, 0);
+  assert.deepEqual(drawing.points.drawRange, { start: 1, count: 0 });
+  for (const dark of [false, true]) {
+    for (const time of [0, 1, 0]) {
+      const cut = visibleAt(field, time);
+      drawing.update(cut, dark);
+      assert.deepEqual(drawing.points.drawRange, { start: 1, count: time });
+      assert.equal(drawing.quads.instanceCount, time);
+      if (time) {
+        const { position } = drawing.points.attributes;
+        assert.equal(position.getZ(drawing.points.drawRange.start), -0.25);
+        assert.deepEqual(new Vector3().fromBufferAttribute(drawing.quads.attributes.branchStart, 0),
+          new Vector3(0, 0, 0));
+      }
+      renderer.draw({ width: 400, height: 400, ratio: 1, dark }, camera, cut, scale);
+      assert.deepEqual(dots.splice(0), time ? [[200, 200, 0.75 * 3.4]] : []);
+      assert.deepEqual(fills.splice(0), time ? [1] : []);
+    }
+  }
+  drawing.dispose();
   renderer.dispose();
 });
 
@@ -216,6 +253,7 @@ test('only branch opacity uses the full range of descendant weights throughout g
       const cut = visibleAt(fork, time);
       drawing.update(cut, dark);
       assert.equal(drawing.edges.drawRange.count, 2 * cut.edges);
+      assert.deepEqual(drawing.points.drawRange, { start: 2, count: cut.edges - 1 });
       assert.equal(drawing.quads.instanceCount, cut.edges);
       const colors = [[1, 0, 1], [0, 1, 0], [1, 0, 0], [0, 0, 1]];
       const opacity = [0.87, 0.5, 0.13, 0.685];
@@ -378,7 +416,7 @@ test('bud volume follows collision weight and growth while forks inherit collisi
         }
         index++;
       }
-      assert.equal(points.drawRange.count, index);
+      assert.deepEqual(points.drawRange, { start: fork.roots, count: index - fork.roots });
     }
   }
   drawing.dispose();
@@ -410,7 +448,7 @@ test('Canvas 2D keeps one CSS pixel at every opacity and restores opaque buds an
       renderer.draw({ width: 640, height: 480, ratio, dark },
         camera, visibleAt(pair, pair.duration), scale);
       assert.deepEqual(strokes.splice(0), [[Math.fround(0.13), ratio], [Math.fround(0.87), ratio]]);
-      assert.deepEqual(fills.splice(0), [1, 1, 1, 1, 1]);
+      assert.deepEqual(fills.splice(0), [1, 1, 1]);
     }
   }
   renderer.dispose();
@@ -442,7 +480,7 @@ test('Canvas 2D culls outside strokes but retains crossings and grazing edges', 
   renderer.dispose();
 });
 
-test('Canvas 2D moves the root and the spherical bud with the growing curve', () => {
+test('Canvas 2D moves the spherical bud with the curve and skips its root', () => {
   const curve = singleCurve([-0.5, 0, 0], [-0.5, 0.5, 0], [0.5, 0.5, 0], [0.5, 0, 0]);
   curve.votes[1][0].weight = 8;
   const dots = [], path = [];
@@ -462,9 +500,8 @@ test('Canvas 2D moves the root and the spherical bud with the growing curve', ()
   };
   renderer.draw({ width: 100, height: 100, ratio: 2, dark: false }, camera, visibleAt(curve, 0.5), 118, flow);
   assert.deepEqual(path, [[31.25, 50], [56.25, 31.25]]);
-  assert.deepEqual(dots.map(dot => dot.slice(0, 2)), path);
-  assert.equal(dots[0][2], 0.75);
-  assert.ok(Math.abs((dots[1][2] / 0.75) ** 3 - 4) < 1e-6);
+  assert.deepEqual(dots.map(dot => dot.slice(0, 2)), [path[1]]);
+  assert.ok(Math.abs((dots[0][2] / 0.75) ** 3 - 4) < 1e-6);
   renderer.dispose();
 });
 

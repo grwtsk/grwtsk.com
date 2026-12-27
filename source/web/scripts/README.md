@@ -3,7 +3,7 @@
 | Script | Purpose |
 | --- | --- |
 | [generate.mjs](generate.mjs) | Compile the native tools and Wasm. Stage a fresh public document. |
-| [compile-colony.mjs](compile-colony.mjs) | Read six frequency chunks and write cyclic root support, collision counts and pair data to `colony.json`. |
+| [compile-colony.mjs](compile-colony.mjs) | Read six frequency chunks and write the pooled source counts and pair data to `colony.json`. |
 | [export-colonization.mjs](export-colonization.mjs) | Inline the portable build, logo, styles and licenses into `.colonization/Space-Colonization.html`. |
 | [mcp.mjs](mcp.mjs) | Provide headless state inspection, MIDI export and the isolated [local monitor](../monitor/README.md). |
 | [generate-clock.mjs](generate-clock.mjs) | Regenerate the optional instrument's block timing from the offline reference. |

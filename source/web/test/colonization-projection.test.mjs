@@ -23,28 +23,23 @@ const frames = rows.map(row => ({
 }));
 const reference = treeField({ frames, total: add(...frames.map(frame => frame.value)) });
 
-function checkRoots(field, original = p => p) {
+function checkOrigin(field, original = p => p) {
   assert.equal(field.ordinates, rows.length);
-  assert.equal(field.roots.length, 128);
-  const classes = field.roots.map((_, i) =>
-    new Set(rows.flatMap((row, j) => j % 128 === i ? row : [])));
-  assert.deepEqual(field.rootLabels.map(row => row.map(original).sort(ascending)),
-    classes.map(group => [...group].sort(ascending)));
-  for (const { label, eligible } of field.attractors)
-    assert.deepEqual(eligible, classes.flatMap((group, i) => group.has(original(label)) ? [i] : []));
+  assert.deepEqual(field.roots, [[0, 0, 0]]);
+  const labels = [...support].filter(([, selected]) => selected.length).map(([p]) => p).sort(ascending);
+  assert.deepEqual(field.rootLabels.map(row => row.map(original).sort(ascending)), [labels]);
+  for (const point of field.attractors) assert.deepEqual(point.eligible, [0]);
 }
 
-test('the compact bit table recovers each cyclic class and each prime’s eligible roots', () => {
+test('only collision data and multiplicities are needed for the common origin', () => {
   assert.equal(projection.ordinates, rows.length);
   assert.equal(projection.count, bank.count);
   assert.equal(projection.first, bank.heights[0]);
   assert.equal(projection.last, bank.heights.at(-1));
   for (const key of ['roots', 'minLevel', 'meanLevel', 'maxLevel', 'balance', 'origin'])
     assert.ok(!Object.hasOwn(projection, key), key);
-  assert.equal(Buffer.from(projection.incidence, 'base64').length, 128 * bank.primes.length / 8);
-  checkRoots(compact);
-  checkRoots(reference);
-  assert.deepEqual(compact.roots, reference.roots);
+  checkOrigin(compact);
+  checkOrigin(reference);
   assert.equal(projection.primes.reduce((sum, [, n]) => sum + n, 0), rows.length * bank.count);
   assert.deepEqual(compact.attractors, reference.attractors);
   assert.deepEqual(compact.colorRange, reference.colorRange);
@@ -99,9 +94,8 @@ function history(field, original = p => p) {
   const targets = list => list.map(({ label, partner, position, weight, color, death }) => ({
     label: original(label), partner: original(partner), position, weight, color, death,
   })).sort((a, b) => a.label - b.label || a.partner - b.partner);
-  assert.equal(trace.roots, field.roots.length);
-  assert.deepEqual(trace.nodes.slice(0, trace.roots),
-    field.roots.map(position => ({ position, parent: -1, birth: 0 })));
+  assert.equal(trace.roots, 1);
+  assert.deepEqual(trace.nodes[0], { position: [0, 0, 0], parent: -1, birth: 0 });
   const parents = trace.nodes.map(({ parent }) => parent);
   return {
     parents, limbs: trace.limbs, reason: trace.reason, remaining: trace.remaining,
@@ -121,7 +115,7 @@ test('serialized collision counts preserve growth, captures and the colors of al
   assert.deepEqual(history(reference), baseline);
 });
 
-test('geometry is invariant under relabeling, within-class reordering and rescoring', () => {
+test('geometry depends only on incidence, independent of labels, storage order, heights and scores', () => {
   const n = bank.primes.length;
   // Two independent bijections on the 25-column fixture. The new prime
   // at a column need not have the same numerical rank as the column.
@@ -136,7 +130,7 @@ test('geometry is invariant under relabeling, within-class reordering and rescor
       sums: Float64Array.from(columns, i => bank.sums[i]),
       picks: bank.picks.map(i => columns.indexOf(i)),
     }],
-    [{ picks: bank.picks.map((_, i) => bank.picks[(i + 128 * bank.count) % bank.picks.length]) }],
+    [{ picks: bank.picks.map((_, i) => bank.picks[(i + 17 * bank.count) % bank.picks.length]) }],
     [{ picks: bank.picks.map((_, i) => bank.picks[i + bank.count - 1 - 2 * (i % bank.count)]) }],
     [{
       heights: bank.heights.map((_, i) => (i + 1) ** 2),
@@ -146,29 +140,9 @@ test('geometry is invariant under relabeling, within-class reordering and rescor
   ];
   for (const [changes, original] of variants) {
     const field = treeField(projectBank({ ...bank, ...changes }));
-    checkRoots(field, original);
+    checkOrigin(field, original);
     assert.deepEqual(history(field, original), baseline);
   }
-});
-
-test('a cyclic row shift translates root support and preserves the collision targets', () => {
-  const picks = bank.picks.map((_, i) => bank.picks[(i + 17 * bank.count) % bank.picks.length]);
-  const shifted = treeField(projectBank({ ...bank, picks }));
-  assert.deepEqual(shifted.roots, compact.roots);
-  assert.deepEqual(shifted.rootLabels, compact.rootLabels.map((_, i) =>
-    compact.rootLabels[(i + 17) % compact.roots.length]));
-  const targets = field => field.attractors.map(({ eligible, ...target }) => target);
-  assert.deepEqual(targets(shifted), targets(compact));
-});
-
-test('invalid support lengths and empty root or column incidence are rejected', () => {
-  const bytes = Buffer.from(projection.incidence, 'base64');
-  assert.throws(() => treeField({ ...projection, incidence: '' }), RangeError);
-  assert.throws(() => treeField({ ...projection, incidence: Buffer.alloc(bytes.length).toString('base64') }),
-    /Empty root/);
-  for (let bit = 0; bit < bytes.length * 8; bit += bank.primes.length)
-    bytes[bit >>> 3] &= ~(1 << (bit & 7));
-  assert.throws(() => treeField({ ...projection, incidence: bytes.toString('base64') }), /Invalid root/);
 });
 
 test('symmetric contacts coincide without a label-based displacement', () => {
@@ -179,8 +153,7 @@ test('symmetric contacts coincide without a label-based displacement', () => {
   const state = projectBank(bank);
   assert.equal(state.support.bits, 0);
   const field = treeField(JSON.parse(JSON.stringify(state)));
-  assert.equal(field.roots.length, 2);
-  assert.deepEqual(field.rootLabels, [bank.primes, bank.primes]);
+  assert.deepEqual(field.roots, [[0, 0, 0]]);
   assert.equal(field.attractors.length, 6);
   for (const point of field.attractors) {
     assert.deepEqual(point.position, [0, 0, 0]);
@@ -191,7 +164,7 @@ test('symmetric contacts coincide without a label-based displacement', () => {
   }));
   assert.equal(empty.attractors.length, 0);
   assert.equal(empty.ordinates, 2);
-  assert.deepEqual(empty.rootLabels, [[7], [2]]);
-  assert.deepEqual(empty.roots, field.roots);
+  assert.deepEqual(empty.rootLabels.map(labels => labels.toSorted(ascending)), [[2, 7]]);
+  assert.deepEqual(empty.roots, [[0, 0, 0]]);
   assert.equal(growthTrace(empty).reason, 'exhausted');
 });

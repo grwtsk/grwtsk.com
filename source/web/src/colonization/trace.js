@@ -77,7 +77,7 @@ export function growthTrace(field) {
   const step = field.step ?? 0.03 * (field.influence ?? 1);
   const limbs = jointedCurves(nodes, roots, step, field.spherical);
   targets.sort((a, b) => a.death - b.death);
-  return { nodes, roots, limbs, targets, votes, iteration, remaining, reason, perimeter: !!field.perimeter,
+  return { nodes, roots, limbs, targets, votes, iteration, remaining, reason,
     colorRange: field.colorRange?.map(pair => pair.slice()),
     weightUnit: field.weightUnit ?? 1, duration: nodes.at(-1).birth };
 }

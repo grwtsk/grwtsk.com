@@ -2,7 +2,6 @@ import { k0 } from '../k-theory/k0.js';
 import { selectState } from '../k-theory/selection.js';
 import { decodePrefix } from '../domain/spectral-prefix.js';
 import { channelRanges, collisionColors } from './collisions.js';
-import { perimeterOrder, perimeterPoint } from './perimeter.js';
 import { collisionTargets, countLinks, pairsOf, influence } from './space.js';
 
 export function prefixState(bytes) {
@@ -30,18 +29,7 @@ function decodeSupport({ base, bits, data }, width) {
   return support;
 }
 
-function decodeIncidence({ ordinates, primes, incidence }) {
-  const order = perimeterOrder(ordinates);
-  const bytes = atob(incidence);
-  if (bytes.length !== Math.ceil(order * primes.length / 8))
-    throw new RangeError('Invalid root incidence table');
-  return Array.from({ length: order }, (_, i) => primes.flatMap(([p], j) => {
-    const bit = i * primes.length + j;
-    return bytes.charCodeAt(bit >>> 3) & (1 << (bit & 7)) ? [p] : [];
-  }));
-}
-
-function fromContacts({ primes, ordinates }, support, rootLabels) {
+function fromContacts({ primes, ordinates }, support) {
   let collisions = 0;
   for (const [, m, color] of primes) {
     const mass = pairsOf(m);
@@ -51,31 +39,16 @@ function fromContacts({ primes, ordinates }, support, rootLabels) {
       throw new RangeError('Invalid collision counts');
     collisions += mass;
   }
-  // Record growth on a fixed square. The renderer maps these same cyclic
-  // indices to the current viewport perimeter without rerunning the solver.
-  // The diagonal matches one side of a cube inscribed in the unit ball.
-  // Opposite roots are then off the fixed step lattice of a straight stem.
-  const halfSide = 1 / Math.sqrt(6);
-  const eligible = new Map(primes.map(([p]) => [p, []]));
-  const roots = rootLabels.map((labels, i) => {
-    if (!labels.length) throw new RangeError('Empty root support');
-    for (const p of labels) eligible.get(p).push(i);
-    const [x, y] = perimeterPoint(i, rootLabels.length, 2, 2);
-    return [(x - 1) * halfSide, (1 - y) * halfSide, 0];
-  });
-  const all = roots.map((_, i) => i);
-  for (const [p, m] of primes) {
-    const n = eligible.get(p).length;
-    if (n > m || n * (ordinates / roots.length) < m) throw new RangeError('Invalid root support');
-    if (n === roots.length) eligible.set(p, all);
-  }
+  // All zero rows coincide. Pool their labels without losing the counts
+  // that determine each directed target's position, votes and color.
+  const eligible = [0];
   const attractors = collisionTargets(primes, support);
-  for (const point of attractors) point.eligible = eligible.get(point.label);
+  for (const point of attractors) point.eligible = eligible;
   const weightUnit = attractors.length
     ? attractors.reduce((sum, point) => sum + point.weight, 0) / attractors.length : 1;
   return {
     attractors, collisions, weightUnit, ordinates,
-    roots, rootLabels, perimeter: true,
+    roots: [[0, 0, 0]], rootLabels: [primes.map(([p]) => p)], splitRootByLabel: true,
     colorRange: channelRanges(primes.map(row => row[2])),
     influence, kill: 0.075, step: 0.05, maxSteps: 320, maxNodes: 160000, splitOnStall: true,
   };
@@ -83,7 +56,7 @@ function fromContacts({ primes, ordinates }, support, rootLabels) {
 
 export function treeField(state) {
   if (state.ordinates !== undefined)
-    return fromContacts(state, decodeSupport(state.support, state.primes.length), decodeIncidence(state));
+    return fromContacts(state, decodeSupport(state.support, state.primes.length));
 
   // The reference field computes the same counts directly from the rows.
   const terms = k0(state.total);
@@ -102,11 +75,5 @@ export function treeField(state) {
   if (counts.includes(0)) throw new RangeError('Missing point observation');
   const colors = collisionColors(terms.length, rows);
   const primes = terms.map(([p], i) => [p, counts[i], colors[i]]);
-  const classes = Array.from({ length: perimeterOrder(rows.length) }, () => new Set());
-  rows.forEach((row, i) => {
-    const group = classes[i % classes.length];
-    for (const j of row) group.add(j);
-  });
-  const rootLabels = classes.map(group => primes.flatMap(([p], i) => group.has(i) ? [p] : []));
-  return fromContacts({ primes, ordinates: rows.length }, countLinks(terms.length, rows), rootLabels);
+  return fromContacts({ primes, ordinates: rows.length }, countLinks(terms.length, rows));
 }

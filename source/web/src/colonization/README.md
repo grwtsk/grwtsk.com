@@ -6,18 +6,17 @@ the same prime counts as one **collision** at that prime. These
 collisions determine the directions of growth and how strongly each
 target attracts a branch.
 
-The zeros form 192 equal classes along the viewport perimeter. Their
-roots stay pinned while the interior responds to the rotation of a
-three-dimensional fluid. Each cubic Bézier curve connects a parent to
-its child.
-Grey buds mark terminal nodes. Their volumes reflect the weights of
+All six million zeros occupy a single point at the physical center of
+the sphere. This origin is transparent. Each cubic Bézier curve connects
+a parent to its child. Grey buds mark terminal nodes. Their volumes reflect the weights of
 the prime targets that drove each final step. Each fork adds the raw
 RGB counts of its children. The display uses the luminance of the
 mixture to draw the tree in greyscale.
 
-The targets guide growth invisibly. Each target can vote for its
-nearest eligible branch. A bud's collision weight determines both
-its volume and how quickly the local flow can move it.
+The targets guide growth invisibly. At the center, votes for different
+source primes produce distinct directions. Away from the center each
+target can vote for and be captured by its nearest branch. The buds
+exchange momentum with a rotating fluid as the branches flex.
 
 The drawing has no visible labels or controls. Its background matches
 the [logo](../../../generator/assets/mark.webp) in light mode
@@ -39,8 +38,8 @@ and dependency licenses.
 | Replay from the roots | Double-click | R |
 
 The [camera](camera.js) holds a centered 3.6× close-up, including
-during orbit, resize and replay. Some branches extend beyond the
-frame while the zero roots remain visible. The view opens 74% of the way through the recorded
+during orbit, resize and replay. The edges of the tree extend beyond
+the frame. The view opens 74% of the way through the recorded
 generations. The remaining growth takes 12 seconds of animation time.
 Rotation continues after growth ends. Replay rewinds for 1.5 seconds,
 then shows the whole trace over 12 seconds. Damped motion smooths
@@ -140,9 +139,9 @@ $$
 Whenever $W_{pq}>0$, [collisionTargets](space.js) creates both $p\to q$ and
 $q\to p$ with weight $W_{pq}$. The six-million-row bank produces
 **14,028 unordered prime pairs and 28,056 directed targets**.
-A target $p\to q$ carries the label and collision counts of $p$.
-The source $p$ determines which roots are eligible. The partner $q$
-affects the target's weight and position.
+A target $p\to q$ carries the label and collision counts of $p$. At the
+center it votes with other targets of $p$. The partner $q$ affects
+the target's weight and position.
 
 The horizontal coordinates compare the shares for exactly two and at
 least three primes. The vertical coordinate measures the overlap of
@@ -166,44 +165,25 @@ resulting vector $v$, the target position is $v/\sqrt{1+\lVert v\rVert^2}$
 inside the unit ball. Reversing a pair mirrors the $x$ and $z$ coordinates
 and preserves $y$. The construction uses no ordering of the prime labels.
 
-### Cyclic roots and eligibility
+### Central root and eligibility
 
-Number the $N$ zero rows from 0. Choose the largest divisor $d$ of $N$
-up to 192. The [perimeter map](perimeter.js) is the quotient
+The [compiler](compile.js) keeps all prime multiplicities, RGB counts and
+14,028 pair counts. The pair table stores the minimum once and encodes
+each excess in ten bits. The browser reconstructs all directed targets
+from this table. No surface coordinates or sample of zero rows is needed.
 
-$$
-\mathbb Z/N\mathbb Z \longrightarrow \mathbb Z/d\mathbb Z,\qquad
-[i]_N \mapsto [i]_d.
-$$
-
-For the six banks this gives 192 cosets of 31,250 rows each. Every row
-contributes, including the last row in each bank. The generator of the
-quotient translates by one $d$-th of the perimeter clockwise. This action
-uses arc length on the closed path. It works on non-square viewports too.
-Class zero sits at the midpoint of the top edge. A half turn sends a
-class to its opposite edge.
-
-The [compiler](compile.js) keeps the exact union of selected primes at
-each root in a 4,032-byte bit table. It also keeps global multiplicities,
-RGB counts and the 14,028 pair counts. A target can only be captured by
-a root containing its source prime or a descendant of that root.
-All 192 classes in this bank contain all 168 primes. Smaller fixtures
-check the case where different roots contain different primes.
-
-The [field](field.js) records growth on a square in the $xy$ plane
-with half-side $1/\sqrt{6}$. Its diagonal equals the edge length of
-a cube inscribed in the unit ball. The [renderer](render.js) maps the
-same cyclic coordinates to the drawing area above the footer, inset
-by the root radius plus half a CSS pixel. It inverts the camera
-projection on the plane through the origin parallel to the screen.
-The roots stay attached to the viewport during orbit and resize.
-The reference field, prime positions and collision clock stay fixed.
+The [field](field.js) places every zero at $(0,0,0)$. Coincident roots
+share one point and the union of their selected primes. At this point
+the solver groups votes by source prime. Each group supplies its own
+weighted mean direction. Without that distinction, opposing votes from
+different primes can cancel. No prime ordering enters the angles.
 
 The influence radius is 2, the solver step is 0.05 and the capture radius
-is 0.075. The solver groups contacts into boxes. Each generation sets a
-box's bound to the largest squared nearest distance of its active targets,
-with a rounding allowance. A node farther from the box cannot improve
-any of those distances.
+is 0.075. From the first generation onward any non-root node can accept
+any nearby target. The solver groups contacts into boxes. Each generation
+sets a box's bound to the largest squared nearest distance of its active
+targets, with a rounding allowance. A node farther from the box cannot
+improve any of those distances.
 
 ### When the mean step is blocked
 
@@ -242,7 +222,8 @@ $$
 Thus the volume $\pi D_v^3/6$ grows linearly with collision weight and
 with the revealed fraction. Doubling the weight multiplies the diameter
 by $\sqrt[3]{2}$. The two renderers draw the circular silhouettes of
-these spheres. Each perimeter root has a constant diameter of 1.5.
+these spheres. Both renderers skip the central point, so it
+writes neither color nor depth. The wires still meet at the origin.
 
 Visit the nodes in reverse birth order. A single child passes its
 counts straight through. At a fork, sum the children's integer vectors
@@ -263,7 +244,7 @@ $$
 
 If all weights coincide, use $u=0.5$. Every curve has width one CSS
 pixel. Opacity stays fixed along each branch during growth, replay,
-orbit and theme changes. Roots and buds stay opaque.
+orbit and theme changes. Only the buds draw opaque dots.
 Overlapping lines can appear denser as they blend.
 
 ### Make small differences visible
@@ -346,14 +327,15 @@ target's capture generation. Uncaptured targets retain an infinite capture
 time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
-All 192 roots grow branches. The initial roots capture 208 targets
-and have 416 direct children. At generation 18, 580 targets remain.
-The next four generations leave 212, 28, 6 and finally zero.
+All six million rows share a single center. Four targets are captured
+there before any growth. The center launches 168 branches. At generation
+18, 9,381 targets remain. The next six generations leave 4,670, 912, 75,
+11, 8 and finally zero.
 
-The complete trace contains 7,854 curves, 1,263 forks and 1,576 buds.
-All 168 primes reach terminal buds and 621 buds combine multiple primes.
-The run ends with `exhausted` at generation 22 with 8,046 nodes,
-within the limits of 320 generations and 160,000 nodes.
+The complete trace contains 7,618 curves, 1,282 forks including the root,
+and 1,568 buds. All 168 primes reach terminal buds and 713 buds combine
+multiple primes. The run ends with `exhausted` at generation 24 with
+7,619 nodes, within the limits of 320 generations and 160,000 nodes.
 
 After running `npm --prefix source/web run generate` at the repository
 root, reproduce the counts from `source/web/`.
@@ -392,7 +374,7 @@ positions and the capture clock before interpolation.
 
 ### Fibonacci joints
 
-Each branch leaving a root starts along its first chord. For each child,
+Each branch leaving the center starts along its first chord. For each child,
 bisect the parent's tangent and the unit direction of the new chord.
 An exact reversal uses the chord direction. A joint at depth $d$ has
 tangent $T_d$, solver step $s$ and handle vector
@@ -409,7 +391,7 @@ forks. Handle lengths follow the ratios.
 The resulting arc lengths depend on the shape of each turn. The complete
 reference control hull lies in the unit ball on the production bank.
 
-[Rendering](render.js) uses de Casteljau subdivision to reveal a growing
+[Rendering](render.js) uses [de Casteljau subdivision](curves.js) to reveal a growing
 curve. The bud follows the exact tip. WebGL evaluates each cubic at six
 parameter values and draws a strip perpendicular to its projected tangent.
 Canvas 2D uses a screen cubic with matching projected endpoint derivatives.
@@ -425,7 +407,7 @@ $\boldsymbol\Omega$ drives a unit-density [incompressible fluid](fluid.js).
 $$
 \partial_t\mathbf u+(\mathbf u\cdot\nabla)\mathbf u
 =-\nabla p + \nu\Delta\mathbf u
-+8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf u),
++8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf u)+\mathbf f_{\rm buds},
 \qquad \nabla\cdot\mathbf u=0.
 $$
 
@@ -442,7 +424,8 @@ transported component trilinearly. Apply six-neighbor diffusion and
 the body force to obtain $\mathbf u^*$. For grid spacing $h$ the time
 step is at most $\min(1/60,h^2/(6\nu))$ seconds.
 
-The pressure step solves $\Delta_h q=\nabla_h\cdot\mathbf u^*$ for
+First project the fluid without the bud reactions. After the buds
+exchange momentum with the fluid, project again. Each projection solves $\Delta_h q=\nabla_h\cdot\mathbf u^*$ for
 $q=\Delta t\,p$ using separable discrete Hartley transforms with zero
 mean pressure. Subtract $\nabla_h q$ at the faces. The matched
 divergence and gradient make the projected flux balance hold to
@@ -473,17 +456,61 @@ Use $\tau=0.08d^2(0.035/\nu)$, $k=3.5d(0.035/\nu)$ and $L=0.2$.
 The tether's stiffness before division by drag scales with its cross
 section. Its force increases as displacement approaches four solver
 steps. Implicit integration keeps the displacement below that limit.
-The flow acts on the buds in one direction. They exert no reaction
-force on the grid. This is a model of attached particles, with
-normalized coefficients chosen for this presentation.
+
+### Two-way momentum exchange
+
+For each visible bud $b$ the [solver](flow.js) assigns a model diameter
+$D_b=0.025d_b$. The reference diameter is half a growth step, independent
+of camera zoom and pixel density. Set
+
+$$
+\gamma_b=3\pi\nu D_b,\qquad
+m_b=m_0 d_b^3,\qquad
+m_0=0.08\,(3\pi)(0.035)(0.025).
+$$
+
+This choice keeps the original relaxation time $\tau_b=m_b/\gamma_b$
+and makes mass proportional to the collision-weighted volume already
+revealed. These are normalized model parameters. A hidden bud has no
+mass or drag contribution.
+
+For a time increment $\delta t$, sample the projected velocity at the
+current bud position. A partially grown bud uses the moving Bézier tip.
+Freeze these positions for the batch. Let $I_b$ be trilinear interpolation
+from the eight neighboring faces of each staggered velocity component.
+The drag impulse on the bud and its reaction on the grid are
+
+$$
+\mathbf J_b=\delta t\,\gamma_b (I_b\mathbf u-\mathbf v_b^{+}),\qquad
+\delta t\,\mathbf f_{\rm buds}=-\frac{1}{h^3}\sum_b I_b^\top\mathbf J_b .
+$$
+
+Here $\mathbf v_b^{+}$ is the updated bud velocity after implicit drag
+and elastic tension. The tether acts on the branch, so only the drag
+impulse transfers to the fluid. All buds read the same fluid state.
+The [grid](fluid.js) accumulates the reactions before changing velocity.
+The same weights interpolate and distribute the force, including across
+the periodic seams. See [Horwitz, chapter 4](https://web.stanford.edu/group/tfsa/TF_reports/TF-166_Horwitz.pdf#page=227)
+for the consistency condition on these weights.
+
+For each component, the weights sum to one. Multiplying by the unit-density
+face mass $h^3$ and summing therefore returns $-\sum_b\mathbf J_b$.
+Reprojection preserves this sum because the periodic pressure gradient
+telescopes. The momentum balance applies to the exchange itself. Rotation
+and the fixed support can supply external momentum.
+
+When the summed drag assigned to a face exceeds its mass divided by the
+time step, subdivide the exchange. Recompute the stencils and the bound
+after each substep. This keeps the explicit fluid reaction stable even
+when several buds pass through the same cell.
 
 Interior joints minimize the sum of squared displacement differences
-along edges, subject to the fixed screen roots and moving bud endpoints.
+along edges, subject to the fixed origin and moving bud endpoints.
 Eliminate children in reverse birth order and substitute forward.
 The change in each chord adjusts its terminal handle in the same
 Fibonacci proportion. Each child uses the opposite handle at the fork,
 keeping a shared derivative. Space freezes the simulation. Reduced
-motion retains the edge constraints and disables fluid motion.
+motion keeps the completed geometry at rest.
 
 ## Replace or remove the view
 
