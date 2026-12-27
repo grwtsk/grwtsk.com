@@ -1,8 +1,20 @@
 import {
-  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, LineBasicMaterial, LineSegments,
-  Points, Scene, ShaderMaterial, Vector3, WebGLRenderer,
+  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferAttribute,
+  InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
+  Mesh, Points, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { branchSignals, charcoal, displayColor, white } from './signals.js';
+
+// Seeking only affects the previous and current partial generations.
+// The complete vertices between them already occupy their final positions.
+function markChanges(buffer, stride, previous, current) {
+  buffer.clearUpdateRanges();
+  for (const span of [previous, current]) {
+    if (span && span.end > span.begin)
+      buffer.addUpdateRange(stride * span.begin, stride * (span.end - span.begin));
+  }
+  if (buffer.updateRanges.length) buffer.needsUpdate = true;
+}
 
 // One pair of endpoints per actual growth step. The only vertices
 // that change are those entering or leaving a partial generation.
@@ -10,6 +22,7 @@ export function wireGeometry(limbs) {
   const geometry = new BufferGeometry();
   const xyz = new Float32Array(6 * limbs.length);
   const position = new BufferAttribute(xyz, 3).setUsage(DynamicDrawUsage);
+  const endpoints = new InstancedInterleavedBuffer(xyz, 6).setUsage(DynamicDrawUsage);
   geometry.setAttribute('position', position);
   geometry.setDrawRange(0, 0);
   limbs.forEach(({ start, end }, i) => {
@@ -21,24 +34,37 @@ export function wireGeometry(limbs) {
     if (cut.time === last?.time) return;
     // Restore only last frame's moving vertices. All others are already
     // correct, including after a seek past many generations in either direction.
-    const begin = Math.min(cut.complete, last?.complete ?? cut.complete);
-    const end = Math.max(cut.edges, last?.edges ?? cut.edges);
-    if (last) for (let i = last.complete; i < last.edges; i++)
+    if (last) for (let i = last.begin; i < last.end; i++)
       xyz.set(limbs[i].end, 6 * i + 3);
     for (let i = cut.complete; i < cut.edges; i++) {
       const limb = limbs[i];
       for (let j = 0; j < 3; j++)
         xyz[6 * i + 3 + j] = limb.start[j] + (limb.end[j] - limb.start[j]) * cut.growth;
     }
-    if (end > begin) {
-      position.clearUpdateRanges();
-      position.addUpdateRange(begin * 6, (end - begin) * 6);
-      position.needsUpdate = true;
-    }
+    const current = { begin: cut.complete, end: cut.edges, time: cut.time };
+    markChanges(position, 6, last, current);
+    markChanges(endpoints, 6, last, current);
     geometry.setDrawRange(0, cut.edges * 2);
-    last = cut;
+    last = current;
   }
-  return { geometry, update };
+  return { geometry, endpoints, update };
+}
+
+// One quad per edge. The two views of each interleaved buffer share the
+// original centerline and RGBA arrays with the Canvas 2D projection.
+function branchQuads(endpoints, colors, widths) {
+  const geometry = new InstancedBufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array([
+    0, -1, 0,  1, -1, 0,  0, 1, 0,  1, 1, 0,
+  ]), 3));
+  geometry.setIndex([0, 1, 2, 2, 1, 3]);
+  geometry.setAttribute('branchStart', new InterleavedBufferAttribute(endpoints, 3, 0));
+  geometry.setAttribute('branchEnd', new InterleavedBufferAttribute(endpoints, 3, 3));
+  geometry.setAttribute('color', new InterleavedBufferAttribute(colors, 4, 0));
+  geometry.setAttribute('endColor', new InterleavedBufferAttribute(colors, 4, 4));
+  geometry.setAttribute('branchWidth', widths);
+  geometry.instanceCount = 0;
+  return geometry;
 }
 
 // The same buffers drive both projections. An edge carries its child's
@@ -49,7 +75,7 @@ export function drawingGeometry(trace) {
   const edges = wires.geometry;
   const points = new BufferGeometry();
   const indices = [];
-  // Only edges set the opacity range. Use the full trace so newly visible
+  // Only edges set the weight range. Use the full trace so newly visible
   // branches never rescale those already drawn.
   let minWeight = Infinity, maxWeight = -Infinity;
   for (let i = 0; i < signals.length; i++) {
@@ -62,14 +88,42 @@ export function drawingGeometry(trace) {
   const position = new BufferAttribute(new Float32Array(3 * indices.length), 3).setUsage(DynamicDrawUsage);
   const diameter = new BufferAttribute(new Float32Array(indices.length), 1).setUsage(DynamicDrawUsage);
   const edgeColors = new BufferAttribute(new Float32Array(8 * trace.limbs.length), 4);
+  const colors = new InstancedInterleavedBuffer(edgeColors.array, 8);
+  const widths = new InstancedBufferAttribute(new Float32Array(trace.limbs.length), 1);
+  const quads = branchQuads(wires.endpoints, colors, widths);
+  for (let i = 0; i < trace.limbs.length; i++) {
+    const fraction = maxWeight === minWeight ? 0.5
+      : (signals[trace.roots + i].weight - minWeight) / (maxWeight - minWeight);
+    const alpha = 0.13 + 0.74 * fraction;
+    edgeColors.setW(2 * i, alpha);
+    edgeColors.setW(2 * i + 1, alpha);
+    widths.setX(i, 1 + 3 * fraction);
+  }
   const pointColors = new BufferAttribute(new Float32Array(3 * indices.length), 3);
   edges.setAttribute('color', edgeColors);
   points.setAttribute('position', position);
   points.setAttribute('diameter', diameter);
   points.setAttribute('color', pointColors);
-  indices.forEach((i, j) => position.array.set(trace.nodes[i].position, j * 3));
+  // Area, not diameter, is proportional to collision-weighted mass.
+  const size = i => i < trace.roots ? 1.5 : Math.sqrt(signals[i].weight / trace.weightUnit);
+  function restore(j) {
+    const i = indices[j];
+    position.array.set(trace.nodes[i].position, j * 3);
+    diameter.setX(j, size(i));
+  }
+  for (let j = 0; j < indices.length; j++) restore(j);
 
-  let dark, time;
+  function pointCount(edges) {
+    let lo = trace.roots, hi = indices.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (indices[mid] < trace.roots + edges) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  let dark, last;
   const color = new Color();
   function update(cut, isDark) {
     if (dark !== isDark) {
@@ -77,37 +131,61 @@ export function drawingGeometry(trace) {
       for (let i = 0; i < trace.limbs.length; i++) {
         const signal = signals[trace.roots + i];
         displayColor(signal, dark, color, trace.colorRange);
-        const fraction = maxWeight === minWeight ? 0.5
-          : (signal.weight - minWeight) / (maxWeight - minWeight);
-        const alpha = 0.13 + 0.74 * fraction;
-        edgeColors.setXYZW(2 * i, color.r, color.g, color.b, alpha);
-        edgeColors.setXYZW(2 * i + 1, color.r, color.g, color.b, alpha);
+        edgeColors.setXYZ(2 * i, color.r, color.g, color.b);
+        edgeColors.setXYZ(2 * i + 1, color.r, color.g, color.b);
       }
       indices.forEach((i, j) =>
         displayColor(signals[i], dark, color, trace.colorRange).toArray(pointColors.array, 3 * j));
-      edgeColors.needsUpdate = pointColors.needsUpdate = true;
+      colors.needsUpdate = edgeColors.needsUpdate = pointColors.needsUpdate = true;
     }
-    if (cut.time === time) return;
-    time = cut.time;
+    if (cut.time === last?.time) return;
     wires.update(cut);
-    let count = 0;
-    for (const i of indices) {
-      const edge = i - trace.roots;
-      if (edge >= cut.edges) break;
-      if (edge < 0) diameter.array[count] = 1.5;
-      else {
-        const offset = 6 * edge + 3;
-        const xyz = edges.attributes.position.array;
-        position.setXYZ(count, xyz[offset], xyz[offset + 1], xyz[offset + 2]);
-        // Area, not diameter, is proportional to collision-weighted mass.
-        diameter.array[count] = Math.sqrt(signals[i].weight / trace.weightUnit) * (edge < cut.complete ? 1 : cut.growth);
-      }
-      count++;
+    quads.instanceCount = cut.edges;
+    const current = { begin: pointCount(cut.complete), end: pointCount(cut.edges), time: cut.time };
+    if (last) for (let j = last.begin; j < last.end; j++) restore(j);
+    for (let j = current.begin; j < current.end; j++) {
+      const i = indices[j];
+      position.copyAt(j, edges.attributes.position, 2 * (i - trace.roots) + 1);
+      diameter.setX(j, size(i) * cut.growth);
     }
-    points.setDrawRange(0, count);
-    position.needsUpdate = diameter.needsUpdate = true;
+    points.setDrawRange(0, current.end);
+    markChanges(position, 3, last, current);
+    markChanges(diameter, 1, last, current);
+    last = current;
   }
-  return { edges, points, update, dispose() { edges.dispose(); points.dispose(); } };
+  return { edges, quads, points, update, dispose() { edges.dispose(); quads.dispose(); points.dispose(); } };
+}
+
+// Extrude perpendicular to the projected centerline in CSS pixels. A
+// half-width becomes a full width in normalized coordinates (span 2).
+// Multiplication by clip.w cancels the perspective divide for this offset.
+function branchMaterial() {
+  return new ShaderMaterial({
+    vertexColors: true, transparent: true, depthWrite: false,
+    uniforms: { viewportCss: { value: new Vector2() } },
+    vertexShader: `
+      uniform vec2 viewportCss;
+      attribute vec3 branchStart, branchEnd;
+      attribute vec4 endColor;
+      attribute float branchWidth;
+      varying vec4 ink;
+      void main() {
+        vec4 a = projectionMatrix * modelViewMatrix * vec4(branchStart, 1.0);
+        vec4 b = projectionMatrix * modelViewMatrix * vec4(branchEnd, 1.0);
+        vec2 axis = (b.xy / b.w - a.xy / a.w) * viewportCss;
+        vec2 side = vec2(-axis.y, axis.x) / max(length(axis), 1e-7);
+        vec4 clip = mix(a, b, position.x);
+        clip.xy += position.y * side * branchWidth * clip.w / viewportCss;
+        gl_Position = clip;
+        ink = mix(color, endColor, position.x);
+      }`,
+    fragmentShader: `
+      varying vec4 ink;
+      void main() {
+        gl_FragColor = ink;
+        #include <colorspace_fragment>
+      }`,
+  });
 }
 
 // A prime bud is a disk at a leaf, with diameter in screen units.
@@ -147,9 +225,7 @@ function wireRenderer(canvas, context, trace) {
   const drawing = drawingGeometry(trace);
   // Use straight vertex alpha. A translucent wire must not occlude
   // the other wires passing behind it.
-  const edges = new LineSegments(drawing.edges, new LineBasicMaterial({
-    vertexColors: true, transparent: true, depthWrite: false,
-  }));
+  const edges = new Mesh(drawing.quads, branchMaterial());
   const buds = new Points(drawing.points, budMaterial());
   // Partial generations change the bounds of both geometries.
   edges.frustumCulled = buds.frustumCulled = false;
@@ -161,6 +237,7 @@ function wireRenderer(canvas, context, trace) {
         ({ width, height, ratio } = frame);
         renderer.setPixelRatio(ratio);
         renderer.setSize(width, height, false);
+        edges.material.uniforms.viewportCss.value.set(width, height);
       }
       renderer.setClearColor(frame.dark ? charcoal : white);
       buds.material.uniforms.unit.value = unitSize(scale) * ratio;
@@ -177,15 +254,16 @@ function wireRenderer(canvas, context, trace) {
   };
 }
 
-// Batch only edges with identical ink and opacity in Canvas 2D.
-function paintGroups({ edges, points }) {
+// Batch only edges with identical ink, opacity and width in Canvas 2D.
+function paintGroups({ edges, quads, points }) {
   const groups = new Map();
   const color = new Color();
   for (let i = 0; i < edges.attributes.color.count; i += 2) {
     const ink = color.fromBufferAttribute(edges.attributes.color, i).getStyle();
     const alpha = edges.attributes.color.getW(i);
-    const key = ink + '/' + alpha;
-    if (!groups.has(key)) groups.set(key, { ink, alpha, indices: [] });
+    const width = quads.attributes.branchWidth.getX(i / 2);
+    const key = ink + '/' + alpha + '/' + width;
+    if (!groups.has(key)) groups.set(key, { ink, alpha, width, indices: [] });
     groups.get(key).indices.push(i);
   }
   const dots = Array.from({ length: points.attributes.color.count }, (_, i) =>
@@ -207,15 +285,15 @@ export function projectedRenderer(canvas, trace) {
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.fillStyle = dark ? '#1e1e1e' : '#fff';
       ctx.fillRect(0, 0, width, height);
-      ctx.lineWidth = 1 / ratio;
       drawing.update(cut, dark);
       if (theme !== dark) {
         theme = dark;
         paint = paintGroups(drawing);
       }
-      for (const { ink, alpha, indices } of paint.groups.values()) {
+      for (const { ink, alpha, width: lineWidth, indices } of paint.groups.values()) {
         if (indices[0] >= edges.drawRange.count) break;
         ctx.strokeStyle = ink;
+        ctx.lineWidth = lineWidth;
         ctx.globalAlpha = alpha;
         ctx.beginPath();
         let count = 0;

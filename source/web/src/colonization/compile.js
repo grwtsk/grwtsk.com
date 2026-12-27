@@ -1,8 +1,8 @@
-// Keep the complete incidence statistics and exactly the root levels that
-// can participate in the first generation. The source bank stays offline.
+// Keep the complete incidence statistics and the first-generation winners
+// and both poles. The source bank stays offline.
 import { selectBank } from './bank.js';
 import { bankCollisions } from './collisions.js';
-import { collisionTargets, pairsOf, pairSlot, sourceY } from './space.js';
+import { collisionTargets, pairsOf, pairSlot, sourceAxis, sourceY } from './space.js';
 
 // Store the upper triangle losslessly. All entries share the same offset
 // and bit width. In the production bank this costs 10 bits per pair.
@@ -41,59 +41,58 @@ export function projectBank(bank) {
   // A zero sits at the sum of the collision masses of all its selections.
   // The full range is fixed here, before any source can be removed.
   const levels = new Float64Array(heights.length);
-  let minLevel = Infinity, maxLevel = -Infinity;
+  const columns = Array.from(counts, n => new Float64Array(n));
+  const cursor = new Uint32Array(counts.length);
   for (let i = 0; i < levels.length; i++) {
     let level = 0;
     for (let j = 0; j < count; j++) level += masses[picks[i * count + j]];
     levels[i] = level;
-    minLevel = Math.min(minLevel, level);
-    maxLevel = Math.max(maxLevel, level);
-  }
-
-  const targets = collisionTargets(primes, links);
-  const indices = new Map(labels.map((p, i) => [p, i]));
-  const queries = labels.map(() => []);
-  // All targets above the root interval choose the same highest eligible
-  // level for their source label. One query per label suffices there.
-  const top = sourceY(maxLevel, minLevel, maxLevel);
-  const upper = new Set();
-  for (const { label, position: [, y] } of targets) {
-    if (y >= top) {
-      if (upper.has(label)) continue;
-      upper.add(label);
-    }
-    queries[indices.get(label)].push({ y, best: Infinity, level: Infinity });
-  }
-
-  // All origins have x=z=0. Scan each incidence once to find the closest
-  // eligible level in y. A tie always belongs to the lower level.
-  for (let i = 0; i < levels.length; i++) {
-    const level = levels[i], y = sourceY(level, minLevel, maxLevel);
     for (let j = 0; j < count; j++) {
-      const candidates = queries[picks[i * count + j]];
-      for (let k = 0; k < candidates.length; k++) {
-        const t = candidates[k], d = Math.abs(t.y - y);
-        if (d < t.best || (d === t.best && level < t.level)) {
-          t.best = d;
-          t.level = level;
-        }
-      }
+      const index = picks[i * count + j];
+      columns[index][cursor[index]++] = level;
     }
   }
-  // A nonwinning root can never win later: active targets only disappear
-  // and new nodes can only improve their nearest distances.
-  const winners = new Map();
-  if (!targets.length) winners.set(minLevel, new Set());
-  for (const row of queries) {
-    for (const { level } of row) winners.set(level, new Set());
+  const axis = sourceAxis(levels);
+  const byLabel = new Map(labels.map((p, i) => [p, columns[i].sort()]));
+  const winners = new Map([[axis.minLevel, new Set()], [axis.maxLevel, new Set()]]);
+  // All sources lie on the polar axis. Only the eligible levels immediately
+  // bracketing the target's y can win. The lower level wins an exact tie.
+  for (const { label, position: [, y] } of collisionTargets(primes, links)) {
+    const column = byLabel.get(label);
+    let lo = 0, hi = column.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sourceY(column[mid], axis) < y) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo && (lo === column.length ||
+        y - sourceY(column[lo - 1], axis) <= sourceY(column[lo], axis) - y)) lo--;
+    winners.set(column[lo], new Set());
   }
+  // Nonwinning sources cannot win later. Retain both poles even if dormant,
+  // and recover the full union of labels at each retained level.
   for (let i = 0; i < levels.length; i++) {
     const points = winners.get(levels[i]);
     if (points) for (let j = 0; j < count; j++) points.add(labels[picks[i * count + j]]);
   }
   const roots = Array.from(winners, ([level, points]) => [level, ...points]).sort((a, b) => a[0] - b[0]);
   return { ordinates: heights.length, first: heights[0], last: heights.at(-1), count,
-    primes, support: encodeSupport(links), minLevel, maxLevel, roots };
+    primes, support: encodeSupport(links), ...axis, roots };
+}
+
+// A single selection already determines its exact level. Pack one byte
+// per selected column and store unions of distinct selections separately.
+export function packProjection(state) {
+  const { primes, roots, count } = state;
+  if (!count || primes.length > 256) return state;
+  const index = new Map(primes.map(([p], i) => [p, i]));
+  const bytes = Buffer.alloc(roots.length * count);
+  const merged = [];
+  for (const [i, row] of roots.entries()) {
+    if (row.length !== count + 1) merged.push([i, row]);
+    else for (let j = 0; j < count; j++) bytes[i * count + j] = index.get(row[j + 1]);
+  }
+  return { ...state, roots: { data: bytes.toString('base64'), merged } };
 }
 
 export function compileBank(chunks) {

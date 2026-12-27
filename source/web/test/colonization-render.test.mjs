@@ -109,8 +109,7 @@ test('the fallback projects the same growth trace and responds to pixel density'
   renderer.dispose();
 });
 
-
-test('a constant branch weight gives half opacity without dimming the logo ink', () => {
+test('a constant branch weight gives 2.5 px width and half opacity without dimming the logo ink', () => {
   const drawing = drawingGeometry(trace);
   const { edges, points } = drawing;
   assert.equal(edges.attributes.color.itemSize, 4);
@@ -125,12 +124,13 @@ test('a constant branch weight gives half opacity without dimming the logo ink',
     }
     const rgba = edges.attributes.color;
     for (let i = 0; i < rgba.count; i++) assert.equal(rgba.getW(i), 0.5);
+    assert.ok(drawing.quads.attributes.branchWidth.array.every(width => width === 2.5));
     assert.equal(points.attributes.diameter.getX(trace.roots), 1);
   }
   drawing.dispose();
 });
 
-test('branch opacity uses the full range of descendant weights throughout growth', () => {
+test('branch width and opacity use the same full range of descendant weights throughout growth', () => {
   // The roots carry 8 and 0. Neither belongs to the edge range [1, 5].
   const nodes = [
     { position: [0, 0, 0], parent: -1, birth: 0 },
@@ -147,6 +147,15 @@ test('branch opacity uses the full range of descendant weights throughout growth
   const fork = { nodes, limbs, votes, roots: 2, targets: [], duration: 2, weightUnit: 1 };
   const drawing = drawingGeometry(fork);
   const rgba = drawing.edges.attributes.color;
+  const { branchWidth, branchStart, branchEnd, color, endColor } = drawing.quads.attributes;
+  assert.equal(drawing.quads.isInstancedBufferGeometry, true);
+  assert.equal(drawing.quads.index.count, 6);
+  assert.equal(branchWidth.isInstancedBufferAttribute, true);
+  assert.equal(branchWidth.count, limbs.length);
+  assert.equal(branchStart.data.array, drawing.edges.attributes.position.array);
+  assert.equal(branchStart.data, branchEnd.data);
+  assert.equal(color.data.array, rgba.array);
+  assert.equal(color.data, endColor.data);
   assert.equal(rgba.itemSize, 4);
   assert.equal(rgba.count, 2 * limbs.length);
   assert.equal(drawing.points.attributes.color.itemSize, 3);
@@ -155,16 +164,50 @@ test('branch opacity uses the full range of descendant weights throughout growth
       const cut = visibleAt(fork, time);
       drawing.update(cut, dark);
       assert.equal(drawing.edges.drawRange.count, 2 * cut.edges);
+      assert.equal(drawing.quads.instanceCount, cut.edges);
+      assert.deepEqual(Array.from(branchWidth.array), [4, 2.5, 1, 3.25]);
       const colors = [[1, 0, 1], [0, 1, 0], [1, 0, 0], [0, 0, 1]];
       const opacity = [0.87, 0.5, 0.13, 0.685];
       for (let edge = 0; edge < cut.edges; edge++) {
         const rgb = displayColor({ rgb: colors[edge] }, dark).toArray();
         const expected = new Float32Array([...rgb, opacity[edge], ...rgb, opacity[edge]]);
         assert.deepEqual(rgba.array.slice(8 * edge, 8 * edge + 8), expected);
+        assert.equal(color.getW(edge), Math.fround(opacity[edge]));
+        assert.equal(endColor.getW(edge), color.getW(edge));
+        const { start, end } = limbs[edge];
+        assert.deepEqual(new Vector3().fromBufferAttribute(branchStart, edge).toArray(), start);
+        const fraction = edge < cut.complete ? 1 : cut.growth;
+        assert.deepEqual(new Vector3().fromBufferAttribute(branchEnd, edge).toArray(),
+          start.map((x, j) => x + fraction * (end[j] - x)));
       }
     }
   }
   drawing.dispose();
+});
+
+test('seeking only uploads the two moving generations and releases the instanced geometry', () => {
+  const drawing = drawingGeometry(trace);
+  const { quads, points } = drawing;
+  const xyz = quads.attributes.branchStart.data;
+  const rgba = quads.attributes.color.data;
+  drawing.update(visibleAt(trace, 1.5), true);
+  const version = rgba.version;
+  const time = trace.duration - 0.5;
+  drawing.update(visibleAt(trace, time), true);
+  assert.deepEqual(xyz.updateRanges, [
+    { start: 6, count: 6 }, { start: 6 * (trace.limbs.length - 1), count: 6 },
+  ]);
+  assert.deepEqual(points.attributes.diameter.updateRanges, [{ start: trace.roots, count: 1 }]);
+  assert.equal(rgba.version, version);
+  assert.equal(quads.attributes.branchWidth.version, 0);
+  const before = xyz.version;
+  drawing.update(visibleAt(trace, time), false);
+  assert.equal(xyz.version, before);
+  assert.equal(rgba.version, version + 1);
+  let released = 0;
+  quads.addEventListener('dispose', () => released++);
+  drawing.dispose();
+  assert.equal(released, 1);
 });
 
 test('bud area follows growth weight while fork colors inherit collision counts', () => {
@@ -220,8 +263,9 @@ test('Canvas 2D separates equal greys by weight and restores opacity for buds an
   const strokes = [], fills = [];
   const ctx = {
     globalAlpha: 1,
-    setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {},
-    stroke() { strokes.push(this.globalAlpha); },
+    setTransform(x, _xy, _yx, y) { assert.equal(x, y); this.density = x; },
+    beginPath() {}, moveTo() {}, lineTo() {}, arc() {},
+    stroke() { strokes.push([this.globalAlpha, this.lineWidth * this.density]); },
     fill() { fills.push(this.globalAlpha); },
     fillRect() { fills.push(this.globalAlpha); },
   };
@@ -229,10 +273,12 @@ test('Canvas 2D separates equal greys by weight and restores opacity for buds an
   const camera = new PerspectiveCamera();
   const scale = frameCamera(camera, 640, 480, 0, 0);
   for (const dark of [true, false]) {
-    renderer.draw({ width: 640, height: 480, ratio: 1, dark },
-      camera, visibleAt(pair, pair.duration), scale);
-    assert.deepEqual(strokes.splice(0), [Math.fround(0.13), Math.fround(0.87)]);
-    assert.deepEqual(fills.splice(0), [1, 1, 1, 1, 1]);
+    for (const ratio of [1, 1.5, 2]) {
+      renderer.draw({ width: 640, height: 480, ratio, dark },
+        camera, visibleAt(pair, pair.duration), scale);
+      assert.deepEqual(strokes.splice(0), [[Math.fround(0.13), ratio], [Math.fround(0.87), 4 * ratio]]);
+      assert.deepEqual(fills.splice(0), [1, 1, 1, 1, 1]);
+    }
   }
   renderer.dispose();
 });

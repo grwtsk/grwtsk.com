@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { selectBank } from '../src/colonization/bank.js';
-import { projectBank } from '../src/colonization/compile.js';
-import { treeField } from '../src/colonization/field.js';
+import { packProjection, projectBank } from '../src/colonization/compile.js';
+import { treeField, unpackRoots } from '../src/colonization/field.js';
+import { sourceAxis, sourceY } from '../src/colonization/space.js';
 import { growthTrace } from '../src/colonization/trace.js';
 
 const prefix = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url)).subarray(0, 3 * 512);
@@ -17,15 +18,24 @@ const rows = Array.from(bank.heights, (_, i) => Array.from(
   bank.picks.subarray(i * bank.count, (i + 1) * bank.count), j => bank.primes[j]));
 const support = new Map(bank.primes.map(p => [p, rows.filter(row => row.includes(p))]));
 const groups = new Map();
+const rowLevels = [];
 for (const row of rows) {
   const level = row.reduce((sum, p) => sum + pairs(support.get(p).length), 0);
+  rowLevels.push(level);
   if (!groups.has(level)) groups.set(level, new Set());
   for (const p of row) groups.get(level).add(p);
 }
 const roots = [...groups.keys()].sort(ascending).map(level => [level, ...[...groups.get(level)].sort(ascending)]);
 const projection = projectBank(bank);
 const full = treeField({ ...projection, roots });
-const compact = treeField(JSON.parse(JSON.stringify(projection)));
+const packed = JSON.parse(JSON.stringify(packProjection(projection)));
+const compact = treeField(packed);
+
+test('packed selections and merged levels reproduce every retained source', () => {
+  assert.deepEqual(unpackRoots(packed), projection.roots);
+  assert.ok(packed.roots.merged.length > 0);
+  assert.ok(packed.roots.merged.length < projection.roots.length);
+});
 
 function rootRows(field, original = p => p) {
   return field.levels.map((level, i) => [level, ...Array.from(field.rootLabels[i], original).sort(ascending)]);
@@ -65,7 +75,26 @@ test('each directed pair carries its shared zero pairs and admits every root for
   }
 });
 
-test('retained levels agree with exhaustive 3D nearest eligible root search', () => {
+test('the full zero population determines the axis before pruning or merging levels', () => {
+  const axis = sourceAxis(rowLevels);
+  const mean = rowLevels.reduce((sum, level) => sum + level, 0) / rows.length;
+  assert.equal(axis.meanLevel, mean);
+  assert.equal(sourceY(mean, axis), 0);
+  assert.ok(Math.abs(axis.balance) > 0 && Math.abs(axis.balance) < 1);
+  for (const field of [full, compact]) {
+    assert.deepEqual(field.roots[0], [0, -1, 0]);
+    assert.deepEqual(field.roots.at(-1), [0, 1, 0]);
+    for (const [i, level] of field.levels.entries()) {
+      assert.deepEqual(field.roots[i], [0, sourceY(level, axis), 0]);
+      if (i) assert.ok(field.roots[i - 1][1] < field.roots[i][1]);
+    }
+  }
+  const y = new Map(full.levels.map((level, i) => [level, full.roots[i][1]]));
+  const centroid = rowLevels.reduce((sum, level) => sum + y.get(level), 0) / rowLevels.length;
+  assert.ok(Math.abs(centroid) < 1e-12);
+});
+
+test('pruning retains both poles and exactly the exhaustive nearest eligible winners', () => {
   const winners = new Set();
   for (const { position, eligible } of full.attractors) {
     let best = Infinity, winner;
@@ -79,6 +108,8 @@ test('retained levels agree with exhaustive 3D nearest eligible root search', ()
     if (best <= full.influence) winners.add(winner);
   }
   assert.ok(winners.size > 0 && winners.size < roots.length);
+  winners.add(0);
+  winners.add(roots.length - 1);
   assert.deepEqual(rootRows(compact), roots.filter((_, i) => winners.has(i)));
   assert.deepEqual(compact.roots, full.roots.filter((_, i) => winners.has(i)));
 });
@@ -148,7 +179,7 @@ test('symmetric contacts coincide without a label-based displacement', () => {
   const state = projectBank(bank);
   assert.equal(state.support.bits, 0);
   const field = treeField(JSON.parse(JSON.stringify(state)));
-  assert.equal(field.roots.length, 1);
+  assert.deepEqual(field.roots, [[0, 0, 0]]);
   assert.equal(field.attractors.length, 6);
   for (const point of field.attractors) {
     assert.deepEqual(point.position, [0, 0, 0]);
@@ -158,5 +189,6 @@ test('symmetric contacts coincide without a label-based displacement', () => {
     heights: [1, 2], primes: [7, 2], counts: [1, 1], picks: Uint8Array.of(0, 1), count: 1,
   }));
   assert.equal(empty.attractors.length, 0);
+  assert.deepEqual(empty.roots, [[0, 0, 0]]);
   assert.equal(growthTrace(empty).reason, 'exhausted');
 });

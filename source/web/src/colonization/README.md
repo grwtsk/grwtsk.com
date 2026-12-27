@@ -165,28 +165,48 @@ and preserves $y$. The construction uses no ordering of the prime labels.
 
 ### Root levels and eligibility
 
-Each zero has a level $\ell_i=\sum_{p\in P_i}M_p$. Zeros at the same
-level share one root whose eligible primes are the union of their
-selections. Place the roots on the vertical axis, mapping the lowest
-level to $y=-1$ and the highest to $y=-0.75$ by linear interpolation.
-A single level sits at $y=-1$.
+Each zero has a collision level $\ell_i=\sum_{p\in P_i}M_p$ and a
+position $(0,y_i,0)$ on the polar diameter. Compute the minimum $a$,
+mean $\mu$ and maximum $b$ over all six million rows before combining
+coincident levels. Normalize each side of the mean separately.
 
-For each target the [compiler](compile.js) finds the nearest eligible
-level within the influence radius, preferring the smaller level on a
-tie. This is a one-dimensional search because every root has $x=z=0$.
-Only the winning levels need to reach the browser. A root that loses
-every comparison cannot win later. Its closer competitor stays fixed,
-and growth can only reduce the nearest distance. Above the highest
-root, all targets with the same source prime choose the same level.
-The compiler uses one comparison per eligible zero for this group.
+$$
+t_i=\begin{cases}
+(\ell_i-\mu)/(\mu-a) & \ell_i<\mu,\\
+0 & \ell_i=\mu,\\
+(\ell_i-\mu)/(b-\mu) & \ell_i>\mu.
+\end{cases}
+$$
 
-The [build](../../vite.config.mjs) embeds the resulting
-`.generated/colony.json` in the drawing. All collision counts come
-from the complete selection data before this reduction. The browser
-[rebuilds the field](field.js) from the per-prime counts, shared
-selection counts and eligible levels. The compiler stores the 14,028
-shared counts once per unordered pair by subtracting their common
-minimum and packing each difference into ten bits.
+The two halves generally have different lengths in collision units.
+To center the mean of the positions as well, [sourceAxis](space.js)
+computes a correction that vanishes at both poles and at the mean.
+
+$$
+g(t)=|t|(1-|t|),\qquad
+c=\frac{\sum_i t_i}{\sum_i g(t_i)},\qquad
+y_i=t_i-c\,g(t_i).
+$$
+
+Here $c$ is about $-0.560102$. The map preserves order and sends
+$a,\mu,b$ to $-1,0,1$. The sum of the corrected positions vanishes.
+For other banks, if the denominator is zero or $|c|\ge 1$, use $c=0$
+to preserve the three anchors and ordering. A single level sits at zero.
+
+Zeros at the same level share one root and pool their selected primes.
+For each directed target the [compiler](compile.js) searches the sorted
+levels eligible for its source prime. Since every root has $x=z=0$,
+only the two neighbors of the target's height can win. Ties favor the
+lower level. A losing root can never become closer as new nodes appear.
+The browser retains the winning levels and both poles. The axis stays
+calibrated to the complete population.
+
+The [build](../../vite.config.mjs) embeds `.generated/colony.json` in the drawing.
+The [browser](field.js) reconstructs each level from five one-byte
+column indices and the per-prime collision counts. It reads the 40
+levels with multiple distinct selections from a separate table. The
+14,028 shared counts use ten bits each after subtracting their common
+minimum.
 
 The influence radius is 2, the diameter of the ball. Every target can
 reach its nearest eligible root from the start. Each step spans 0.05
@@ -228,21 +248,23 @@ counts straight through. At a fork, sum the children's integer vectors
 component by component. Each terminal vote contributes once along its path
 to its root. These sums remain raw integers throughout the tree.
 
-### Branch opacity
+### Branch width and opacity
 
 An edge carries its child's weight. At a fork the child weights add,
 so each branch carries the collision weight of all terminal votes
 above it. Let $W_{\min}$ and $W_{\max}$ be the smallest and largest
 edge weights across the complete trace. For an edge of weight $W$,
-both endpoints use the same opacity
 
-$
-\alpha(W)=0.13+0.74\frac{W-W_{\min}}{W_{\max}-W_{\min}}.
-$
+$$
+u=\frac{W-W_{\min}}{W_{\max}-W_{\min}},\qquad
+\text{width in CSS pixels}=1+3u,\qquad
+\alpha=0.13+0.74u.
+$$
 
-If all weights coincide, the common opacity is 0.50. These values
-stay fixed during growth, replay, orbit and theme changes. Roots and
-buds stay opaque. Overlapping lines can appear denser as they blend.
+If all weights coincide, use $u=0.5$. Both endpoints of each edge
+have the same width and opacity. These values stay fixed during growth,
+replay, orbit and theme changes. Roots and buds stay opaque.
+Overlapping lines can appear denser as they blend.
 
 ### Make small differences visible
 
@@ -299,8 +321,9 @@ A node averages the unit directions of its assigned targets by positive
 weight, adds optional inertia along its incoming tangent and a bias
 vector, then takes one fixed step along that result. All parents vote
 before any child enters the next generation. The kill radius includes
-its boundary. A spatial grid updates nearest distances only where a new
-node can improve them. This works because existing nodes never move.
+its boundary. Only new nodes can improve nearest distances. The solver
+groups targets that share an eligibility list and uses a spatial grid
+for unrestricted targets.
 
 Read `nodes` in birth order. Each node holds its position, parent index
 and birth generation. A parent index of −1 denotes a root. `active` uses
@@ -323,17 +346,15 @@ target's capture generation. Uncaptured targets retain an infinite capture
 time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
-The full projection retains 878 root levels. Of these, 847 grow branches.
-The initial roots capture 41 targets. Through generation 48 the solver
-draws 68,519 segments. The remaining 770 targets belong to 385 parents
-with two votes each. Every mean proposes an occupied endpoint. The
-separate directions at generation 49 leave 170 targets active. The next
-five generations leave 40, 10, 7, 3 and finally zero.
+The full projection retains 26,556 root levels, of which 26,426 grow
+branches. The roots directly capture 169 targets. By generation 20,
+79 remain active. The next six generations leave 78, 77, 29, 5, 1
+and finally zero.
 
-The complete trace contains 69,519 segments and 12,426 buds. All 168
-primes reach terminal buds and 377 buds combine votes from multiple
-primes. The run ends with `exhausted` at generation 54 with 70,397 nodes,
-within the limits of 320 generations and 100,000 nodes.
+The complete trace contains 308,956 segments and 26,692 buds. All 168
+primes reach terminal buds and 453 buds combine votes from multiple
+primes. The run ends with `exhausted` at generation 26 with 335,512
+nodes, within the limits of 320 generations and 400,000 nodes.
 
 After running `npm --prefix source/web run generate` at the repository
 root, reproduce the counts from `source/web/`.
@@ -372,8 +393,10 @@ step, a child advances along the straight segment from its recorded
 parent to its recorded endpoint. Easing at the ends of the step changes
 only the speed along that line.
 
-[Rendering](render.js) uses Three.js line segments for the edges and
-points for the roots and terminal buds. Each edge already carries its
+[Rendering](render.js) draws each branch as a screen-space strip centered
+on its recorded segment. WebGL instances a single quad, and Canvas 2D
+strokes the same endpoints at the same width. Points mark the roots
+and terminal buds. Each edge already carries its
 inherited grey level when it appears. A bud grows as the final segment
 completes. Seeking restores the previous partial edges before
 interpolating the new ones. The Canvas2D fallback projects the same

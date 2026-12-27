@@ -2,6 +2,7 @@
 
 The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
 The build uses all six million zero ordinates in the frequency bank.
+Zero collision levels span the polar diameter with their mean at the center.
 Shared selections determine the [directed targets](src/colonization/README.md#directed-targets).
 A branch can grow toward a target only if its root includes the
 target’s source prime. Buds mark terminal nodes. Their areas reflect the
@@ -9,7 +10,8 @@ weights of the final votes. If a generation has no accepted steps, the
 solver tries separate directions from the same collision votes. At
 each fork the incoming branch carries the sum of its children’s RGB
 counts. The [greyscale display](src/colonization/README.md#make-small-differences-visible)
-uses the luminance of that mixture. The background matches the logo's
+uses the luminance of that mixture. The same accumulated weights set each
+branch’s width and opacity. The background matches the logo's
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns

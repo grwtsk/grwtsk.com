@@ -76,8 +76,42 @@ export function collisionTargets(primes, support) {
   return points;
 }
 
-export function sourceY(level, min, max) {
-  return -1 + 0.25 * (level - min) / (max - min || 1);
+function relativeLevel(level, { minLevel, meanLevel, maxLevel }) {
+  if (level === meanLevel) return 0;
+  return (level - meanLevel) / (level < meanLevel ? meanLevel - minLevel : maxLevel - meanLevel);
+}
+
+// This term vanishes at the two poles and the mean. Its slope has magnitude
+// at most one, so a coefficient of magnitude below one preserves order.
+const correction = t => Math.abs(t) * (1 - Math.abs(t));
+
+export function sourceAxis(levels) {
+  if (!levels.length) throw new RangeError('Expected at least one source');
+  // Keep every row, including repetitions. Sum integer masses exactly and
+  // accumulate the two normalized moments in a reproducible order.
+  const sorted = Float64Array.from(levels).sort();
+  let total = 0n;
+  for (const level of sorted) total += BigInt(level);
+  const n = BigInt(sorted.length);
+  const meanLevel = Number(total / n) + Number(total % n) / sorted.length;
+  const axis = { minLevel: sorted[0], meanLevel, maxLevel: sorted.at(-1), balance: 0 };
+  let sum = 0, area = 0, lostSum = 0, lostArea = 0;
+  for (const level of sorted) {
+    const t = relativeLevel(level, axis);
+    const term = t - lostSum, next = sum + term;
+    lostSum = (next - sum) - term;
+    sum = next;
+    const adjustment = correction(t) - lostArea, updated = area + adjustment;
+    lostArea = (updated - area) - adjustment;
+    area = updated;
+  }
+  if (Math.abs(sum) < area) axis.balance = sum / area;
+  return axis;
+}
+
+export function sourceY(level, axis) {
+  const t = relativeLevel(level, axis);
+  return t - axis.balance * correction(t);
 }
 
 // Every eligible branch in the unit ball can respond to a contact.

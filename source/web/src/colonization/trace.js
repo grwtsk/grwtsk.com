@@ -3,9 +3,15 @@ import { createColony } from './model.js';
 // Preserve generations and target consumption independently of the frame rate.
 // Every wire corresponds to one recorded parent-child pair.
 export function growthTrace(field) {
+  const eligibility = new Map();
+  function snapshot(indices) {
+    if (!indices) return indices;
+    if (!eligibility.has(indices)) eligibility.set(indices, Object.freeze(indices.slice()));
+    return eligibility.get(indices);
+  }
   const targets = field.attractors.map(({ position, label, eligible, weight = 1, color, partner }) => ({
     ...(partner === undefined ? {} : { partner }),
-    position: [...position], label, eligible: eligible?.slice(), weight,
+    position: [...position], label, eligible: snapshot(eligible), weight,
     color: color?.slice(), death: Infinity,
   }));
   const votes = [];

@@ -2,7 +2,7 @@ import { k0 } from '../k-theory/k0.js';
 import { selectState } from '../k-theory/selection.js';
 import { decodePrefix } from '../domain/spectral-prefix.js';
 import { channelRanges, collisionColors } from './collisions.js';
-import { collisionTargets, countLinks, pairsOf, sourceY, influence } from './space.js';
+import { collisionTargets, countLinks, pairsOf, sourceAxis, sourceY, influence } from './space.js';
 
 export function prefixState(bytes) {
   const frames = decodePrefix(bytes).map(height => [height]);
@@ -29,7 +29,28 @@ function decodeSupport({ base, bits, data }, width) {
   return support;
 }
 
-function fromContacts({ primes, roots, minLevel, maxLevel, ordinates }, support) {
+export function unpackRoots({ roots, primes, count }) {
+  if (Array.isArray(roots)) return roots;
+  const bytes = atob(roots.data);
+  if (!Number.isInteger(count) || count <= 0 || bytes.length % count)
+    throw new RangeError('Invalid source table');
+  const merged = new Map(roots.merged);
+  return Array.from({ length: bytes.length / count }, (_, i) => {
+    if (merged.has(i)) return merged.get(i);
+    const row = [0];
+    for (let j = 0; j < count; j++) {
+      const prime = primes[bytes.charCodeAt(i * count + j)];
+      if (!prime) throw new RangeError('Invalid source column');
+      row[0] += pairsOf(prime[1]);
+      row.push(prime[0]);
+    }
+    return row;
+  });
+}
+
+function fromContacts(state, support) {
+  const { primes, ordinates } = state;
+  const roots = unpackRoots(state);
   let collisions = 0;
   const eligible = new Map();
   for (const [p, m, color] of primes) {
@@ -52,8 +73,8 @@ function fromContacts({ primes, roots, minLevel, maxLevel, ordinates }, support)
   return {
     attractors, collisions, weightUnit, levels, rootLabels, ordinates,
     colorRange: channelRanges(primes.map(row => row[2])),
-    roots: levels.map(level => [0, sourceY(level, minLevel, maxLevel), 0]),
-    influence, kill: 0.075, step: 0.05, maxSteps: 320, maxNodes: 100000, splitOnStall: true,
+    roots: levels.map(level => [0, sourceY(level, state), 0]),
+    influence, kill: 0.075, step: 0.05, maxSteps: 320, maxNodes: 400000, splitOnStall: true,
   };
 }
 
@@ -80,13 +101,14 @@ export function treeField(state) {
   const colors = collisionColors(terms.length, rows);
   const primes = terms.map(([p], i) => [p, counts[i], colors[i]]);
   const sources = new Map();
-  for (const row of rows) {
+  const levels = rows.map(row => {
     const level = row.reduce((sum, i) => sum + pairsOf(counts[i]), 0);
     if (!sources.has(level)) sources.set(level, new Set());
     for (const i of row) sources.get(level).add(primes[i][0]);
-  }
+    return level;
+  });
   const roots = Array.from(sources, ([level, points]) => [level, ...points]).sort((a, b) => a[0] - b[0]);
   return fromContacts({
-    primes, roots, minLevel: roots[0][0], maxLevel: roots.at(-1)[0], ordinates: rows.length,
+    primes, roots, ...sourceAxis(levels), ordinates: rows.length,
   }, countLinks(terms.length, rows));
 }

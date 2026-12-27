@@ -84,13 +84,14 @@ export function createColony({
   if (!Number.isFinite(inertia) || inertia < 0 || !Number.isFinite(inertia + Math.hypot(...drift)))
     throw new RangeError('Invalid inertia or bias');
 
-  // Restricted points are indexed once per eligible root. Unrestricted
-  // points need only one index, even for forests with many roots.
+  // Targets with the same eligibility list share a single group. Each
+  // restricted root scans just its groups. Unrestricted points use the grid.
   const fields = new Array(roots.length);
+  const groups = new Map();
   let shared;
   // The coincidence test uses a much smaller radius than a growth step.
   // Subdivide step-sized cells to keep dense roots out of most queries.
-  const occupied = grid(step / 8 || step);
+  const occupied = grid(step / 16 || step);
   // Keep the coordinates contiguous for the repeated nearest-node tests.
   const xyz = new Float64Array(3 * attractors.length);
   const points = Array.from(attractors, (point, i) => {
@@ -98,12 +99,19 @@ export function createColony({
     xyz.set(position, 3 * i);
     const weight = point.weight === undefined ? 1 : point.weight;
     if (!Number.isFinite(weight) || weight <= 0) throw new RangeError('Expected a positive weight');
-    const eligible = eligibleRoots(point.eligible, roots.length);
-    if (!eligible || eligible.size === roots.length) {
-      (shared ??= grid(influence)).insert(position, i);
-    } else {
-      for (const root of eligible) (fields[root] ??= grid(influence)).insert(position, i);
+    let group = groups.get(point.eligible);
+    if (!group) {
+      const eligible = eligibleRoots(point.eligible, roots.length);
+      if (!eligible || eligible.size === roots.length) {
+        group = shared ??= grid(influence);
+      } else {
+        group = [];
+        for (const root of eligible) (fields[root] ??= []).push(group);
+      }
+      groups.set(point.eligible, group);
     }
+    if (group === shared) group.insert(position, i);
+    else group.push(i);
     return { position, weight };
   });
   const nodes = [];
@@ -145,22 +153,24 @@ export function createColony({
       }
     }
     shared?.visit(position, consider);
-    fields[root]?.visit(position, consider);
+    if (fields[root]) for (const field of fields[root]) {
+      for (let k = 0; k < field.length; k++) consider(field[k]);
+    }
   }
 
-  function overlaps([x, y, z]) {
-    const tolerance = step * 1e-7;
+  function overlaps([x, y, z], tolerance = step * 1e-7) {
     return occupied.visit([x, y, z], i => {
       const p = nodes[i].position;
       const dx = x - p[0];
       if (Math.abs(dx) > tolerance) return false;
+      if (Math.abs(y - p[1]) > tolerance) return false;
       return Math.hypot(dx, y - p[1], z - p[2]) <= tolerance;
     });
   }
 
   for (const root of roots) {
     const position = vector(root);
-    if (overlaps(position)) throw new RangeError('Coincident roots');
+    if (overlaps(position, 0)) throw new RangeError('Coincident roots');
     insert(position, -1);
   }
 

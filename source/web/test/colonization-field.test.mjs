@@ -4,6 +4,7 @@ import test from 'node:test';
 import { checkpoints } from '../src/chamber/score/apertures.js';
 import { prefixState, treeField } from '../src/colonization/field.js';
 import { createColony } from '../src/colonization/model.js';
+import { sourceAxis, sourceY } from '../src/colonization/space.js';
 import { createAffine } from '../src/domain/affine.js';
 import { decodePrefix } from '../src/domain/spectral-prefix.js';
 import { add, pointClass, primesThrough } from '../src/k-theory/k0.js';
@@ -81,10 +82,44 @@ test('each directed target counts exactly the zero pairs sharing both labels', (
   }
 });
 
+test('the zero axis places both poles, the mean and the full centroid with repeated levels', () => {
+  const data = selection([[2, 3], [2, 3], [2, 5], [2, 5], [2, 7], [3, 11], [3, 13], [11, 13]]);
+  const levels = [16, 16, 11, 11, 10, 7, 7, 2];
+  const axis = sourceAxis(levels);
+  assert.equal(axis.minLevel, 2);
+  assert.equal(axis.meanLevel, 10);
+  assert.equal(axis.maxLevel, 16);
+  // Before balancing, the two interior coordinates are -3/8 and 1/6.
+  // Including multiplicities gives a sum of 7/12 and a correction divisor of 215/288.
+  near(axis.balance, 168 / 215);
+  const expected = new Map([[2, -1], [7, -24 / 43], [10, 0], [11, 5 / 86], [16, 1]]);
+  const { roots, levels: distinct } = treeField(data);
+  assert.deepEqual(distinct, [...expected.keys()]);
+  for (const [i, level] of distinct.entries()) {
+    const [x, y, z] = roots[i];
+    assert.deepEqual([x, z], [0, 0]);
+    near(y, expected.get(level));
+    near(sourceY(level, axis), expected.get(level));
+  }
+  near(levels.reduce((sum, level) => sum + roots[distinct.indexOf(level)][1], 0) / levels.length, 0);
+});
+
+test('the source axis stays monotone when balancing would collapse or reverse levels', () => {
+  for (const levels of [[4, 4, 4], [1, 1, 2, 4], [1, 1, 2, 6]]) {
+    const axis = sourceAxis(levels);
+    assert.equal(axis.balance, 0);
+    assert.equal(sourceY(axis.meanLevel, axis), 0);
+    const positions = [...new Set(levels)].map(level => sourceY(level, axis));
+    assert.ok(positions.every((y, i) => Math.abs(y) <= 1 && (!i || y > positions[i - 1])));
+  }
+});
+
 test('roots combine equal collision levels and eligibility follows the source label', () => {
   const groups = new Map();
+  const rowLevels = [];
   for (const row of rows) {
     const level = row.reduce((n, p) => n + masses.get(p), 0);
+    rowLevels.push(level);
     if (!groups.has(level)) groups.set(level, new Set());
     for (const p of row) groups.get(level).add(p);
   }
@@ -93,9 +128,12 @@ test('roots combine equal collision levels and eligibility follows the source la
   assert.deepEqual(field.levels, levels);
   assert.deepEqual(field.rootLabels.map(labels => new Set(labels)), levels.map(level => groups.get(level)));
   assert.equal(field.roots.length, levels.length);
+  const axis = sourceAxis(rowLevels);
+  assert.deepEqual(field.roots[0], [0, -1, 0]);
+  assert.deepEqual(field.roots.at(-1), [0, 1, 0]);
   for (const [i, [x, y, z]] of field.roots.entries()) {
     assert.equal(x, 0);
-    near(y, -1 + (levels[i] - levels[0]) / (4 * (levels.at(-1) - levels[0])));
+    near(y, sourceY(levels[i], axis));
     assert.equal(z, 0);
   }
   for (const { label, eligible } of field.attractors) {
@@ -168,7 +206,7 @@ test('rewiring the same class changes its geometry and constant axes stay finite
   const crossed = selection([[2, 3], [2, 5], [3, 7], [5, 7], [11, 13], [11, 13]]);
   assert.deepEqual(crossed.total, paired.total);
   const uniform = treeField(paired), split = treeField(crossed);
-  assert.deepEqual(uniform.roots, [[0, -1, 0]]);
+  assert.deepEqual(uniform.roots, [[0, 0, 0]]);
   assert.deepEqual(split.roots, uniform.roots);
   assert.equal(uniform.attractors.length, 6);
   assert.equal(split.attractors.length, 6);
