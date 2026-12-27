@@ -1,144 +1,83 @@
-//! Finite windows in the closed-point subspace of Spec(Z).
-//! Arithmetic incidence is downstream of the spectral detector.
-pub const MAX_CELLS: usize = 830_001;
-pub const TIERS: u8 = 70;
-const DAY_TICKS: u32 = 480_000;
+//! Zariski incidence on finite windows of Spec(Z). A window may include
+//! the generic point (0) alongside the closed points (p).
 
-#[derive(Default)]
-pub struct Score {
-    pub samples: Vec<i16>,
-    pub cuts: Vec<u8>,
-    /// [successful tier, first crossing distance] from the selected signal
-    /// for each anchor. An absent crossing is encoded as [0, 0].
-    pub apertures: Vec<u8>,
-    pub points: Vec<u32>,
-}
-
-impl Score {
-    pub fn new(len: usize) -> Option<Self> {
-        if !(2..=MAX_CELLS).contains(&len) {
-            return None;
-        }
-        Some(Self {
-            samples: vec![0; len],
-            cuts: vec![0; len],
-            apertures: vec![0; 2 * len],
-            points: Vec::new(),
-        })
-    }
-
-    pub fn passes(&self, cell: usize) -> bool {
-        cell >= 2 && self.samples.get(cell).is_some_and(|&s| s > 16_000)
-    }
-
-    pub fn build(&mut self) -> bool {
-        self.points.clear();
-        if self.cuts.len() != self.samples.len()
-            || self.cuts.iter().any(|&t| t >= TIERS)
-            || !self.validate_apertures()
-        {
-            return false;
-        }
-        let mut ticks = 0;
-        for i in 2..self.samples.len() {
-            if !self.passes(i) {
-                continue;
-            }
-            let x = i as u32;
-            if let Some(&previous) = self.points.last() {
-                let gap = x - previous;
-                ticks += if gap == 1 { 1 } else { 1 + gap / 2 };
-            }
-            self.points.push(x);
-            if ticks >= DAY_TICKS {
-                break;
+// The frequently reused small windows need one lookup per label. This
+// table validates the labels a caller supplies, never selecting events.
+const SMALL_PRIMES: [bool; 1024] = {
+    let mut prime = [true; 1024];
+    prime[0] = false;
+    prime[1] = false;
+    let mut p = 2;
+    while p * p < prime.len() {
+        if prime[p] {
+            let mut multiple = p * p;
+            while multiple < prime.len() {
+                prime[multiple] = false;
+                multiple += p;
             }
         }
-        true
+        p += 1;
     }
+    prime
+};
 
-    // A short, synthetic score can exercise the signed detector alone.
-    // The published bank must supply crossings, including composite anchors.
-    fn detector_only(&self) -> bool {
-        self.samples.len() < MAX_CELLS && self.apertures.iter().all(|&byte| byte == 0)
+fn is_prime(p: u64) -> bool {
+    if p < SMALL_PRIMES.len() as u64 {
+        return SMALL_PRIMES[p as usize];
     }
-
-    fn validate_apertures(&self) -> bool {
-        let len = self.samples.len();
-        if len < 2 || self.apertures.len() != 2 * len || self.apertures[..4] != [0; 4] {
-            return false;
-        }
-        if self.detector_only() {
-            return true;
-        }
-        // Maintain the full-signal first crossing and minimum stable tier
-        // over (anchor, crossing]. This checks the entire bank in one pass,
-        // including anchors beyond the end of the scheduled day.
-        let mut crossing = None;
-        let mut stable = TIERS - 1;
-        for x in (2..len).rev() {
-            let tier = self.apertures[2 * x];
-            let gap = self.apertures[2 * x + 1] as usize;
-            if let Some(y) = crossing {
-                // Stable + 1 is the first disagreement in this interval.
-                if x + gap != y || tier >= TIERS || tier < stable || tier == stable + 1 {
-                    return false;
+    if p % 2 == 0 {
+        return false;
+    }
+    // The first nine prime bases are deterministic in the JS safe-integer
+    // range (Jiang & Deng, https://arxiv.org/abs/1207.0063). Widen before
+    // multiplying so even the largest label has exact residues.
+    let s = (p - 1).trailing_zeros();
+    let modulus = u128::from(p);
+    [2u128, 3, 5, 7, 11, 13, 17, 19, 23]
+        .into_iter()
+        .all(|mut base| {
+            let mut power = (p - 1) >> s;
+            let mut x = 1;
+            while power != 0 {
+                if power & 1 == 1 {
+                    x = (x * base) % modulus;
                 }
-            } else if tier != 0 || gap != 0 {
-                return false;
+                base = (base * base) % modulus;
+                power >>= 1;
             }
-            if self.passes(x) {
-                crossing = Some(x);
-                stable = self.cuts[x];
-            } else {
-                stable = stable.min(self.cuts[x]);
+            if x == 1 || x == modulus - 1 {
+                return true;
             }
-        }
-        true
-    }
-
-    /// The first crossing measured at the narrowest successful checkpoint.
-    /// Its distance was computed independently of the full signal's target.
-    pub fn selection(&self, x: usize) -> Option<(usize, u8)> {
-        if !(2..self.samples.len()).contains(&x) {
-            return None;
-        }
-        if self.detector_only() {
-            return self.next(x);
-        }
-        let tier = *self.apertures.get(2 * x)?;
-        let gap = *self.apertures.get(2 * x + 1)? as usize;
-        (gap != 0 && tier < TIERS && x + gap < self.samples.len()).then_some((x + gap, tier))
-    }
-
-    /// Full-signal crossing and narrowest checkpoint that agrees there
-    /// and at every wider aperture on the complete intervening interval.
-    pub fn next(&self, x: usize) -> Option<(usize, u8)> {
-        let mut tier = TIERS - 1;
-        for i in x.checked_add(1)?..self.samples.len() {
-            tier = tier.min(self.cuts[i]);
-            if self.passes(i) {
-                return Some((i, tier));
+            for _ in 1..s {
+                x = (x * x) % modulus;
+                if x == modulus - 1 {
+                    return true;
+                }
             }
-        }
-        None
-    }
+            false
+        })
 }
 
-/// Input labels have already been selected. Keep their order, and treat
-/// negative generators identically to their positive associates.
+/// The host deduplicates labels before chunking. Validate the entire chunk
+/// before compacting its entries in place, preserving caller order.
 pub fn project(generator: f64, labels: &mut [f64], open: bool) -> Option<usize> {
     fn integer(x: f64) -> bool {
         x.abs() <= 9_007_199_254_740_991.0 && x.fract() == 0.0
     }
-    if !integer(generator) || labels.iter().any(|&p| !integer(p) || p < 2.0) {
+    if !integer(generator)
+        || labels
+            .iter()
+            .any(|&p| !integer(p) || p < 0.0 || (p != 0.0 && !is_prime(p as u64)))
+    {
         return None;
     }
     let n = generator.abs() as u64;
     let mut used = 0;
     for i in 0..labels.len() {
         let p = labels[i] as u64;
-        if (n % p != 0) == open {
+        // n belongs to (0) exactly for n = 0.
+        let vanishes = if p == 0 { n == 0 } else { n % p == 0 };
+        if vanishes != open {
             labels[used] = labels[i];
             used += 1;
         }
@@ -153,54 +92,39 @@ mod tests {
     #[test]
     fn affine_window_and_complement() {
         for (n, open, want) in [
-            (0., false, vec![2., 3., 5., 7.]),
+            (0., false, vec![2., 0., 3., 5., 7.]),
             (0., true, vec![]),
             (-12., false, vec![2., 3.]),
-            (12., true, vec![5., 7.]),
+            (12., true, vec![0., 5., 7.]),
             (1., false, vec![]),
-            (1., true, vec![2., 3., 5., 7.]),
+            (1., true, vec![2., 0., 3., 5., 7.]),
         ] {
-            let mut labels = [2., 3., 5., 7.];
+            let mut labels = [2., 0., 3., 5., 7.];
             let len = project(n, &mut labels, open).unwrap();
             assert_eq!(&labels[..len], &want);
         }
-        assert!(project(1.5, &mut [2.], false).is_none());
-        assert!(project(2., &mut [0.], true).is_none());
+        assert_eq!(project(0., &mut [], true), Some(0));
     }
 
     #[test]
-    fn decisions_come_only_from_samples_and_cutoffs_include_the_whole_gap() {
-        let mut score = Score::new(8).unwrap();
-        score.samples[2..].copy_from_slice(&[16001, 16000, 0, 16001, 16002, 0]);
-        score.cuts[2..].copy_from_slice(&[6, 7, 2, 9, 3, 2]);
-        assert!(score.build());
-        assert_eq!(score.points, vec![2, 5, 6]);
-        assert_eq!(score.next(2), Some((5, 2)));
-        assert_eq!(score.selection(2), score.next(2));
-        assert_eq!(score.next(6), None);
-        score.cuts[3] = 70;
-        assert!(!score.build());
-    }
-
-    #[test]
-    fn selected_crossing_is_separate_from_stable_cutoff_and_checked_at_every_anchor() {
-        let mut score = Score::new(8).unwrap();
-        score.samples[2] = 16001;
-        score.samples[5] = 16001;
-        score.cuts[3..=5].copy_from_slice(&[5, 9, 12]);
-        score.apertures[4..10].copy_from_slice(&[8, 3, 11, 2, 12, 1]);
-        assert!(score.build());
-        assert_eq!(score.next(2), Some((5, 5)));
-        assert_eq!(score.selection(2), Some((5, 8)));
-        assert_eq!(score.selection(3), Some((5, 11)));
-        assert_eq!(score.selection(5), None);
-        assert_eq!(score.selection(usize::MAX), None);
-        for (byte, invalid) in [(0, 4), (4, 4), (4, 6), (4, 70), (7, 1), (8, 0), (11, 1)] {
-            let saved = score.apertures[byte];
-            score.apertures[byte] = invalid;
-            assert!(!score.build());
-            assert!(score.points.is_empty());
-            score.apertures[byte] = saved;
+    fn invalid_window_is_rejected_before_compaction() {
+        for bad in [1.5, f64::NAN, f64::INFINITY, 9_007_199_254_740_992.] {
+            assert!(project(bad, &mut [2.], false).is_none());
+            assert!(project(1., &mut [bad], false).is_none());
         }
+        for bad in [-2., 1., 4., 1024., 2047., 341_550_071_728_321.] {
+            let mut labels = [3., 2., bad];
+            assert!(project(2., &mut labels, false).is_none());
+            assert_eq!(labels, [3., 2., bad]);
+        }
+    }
+
+    #[test]
+    fn label_validation_agrees_with_trial_division_across_table_boundary() {
+        for n in 2..10_000 {
+            let prime = (2..).take_while(|d| d * d <= n).all(|d| n % d != 0);
+            assert_eq!(is_prime(n), prime, "{n}");
+        }
+        assert!(is_prime(9_007_199_254_740_881));
     }
 }

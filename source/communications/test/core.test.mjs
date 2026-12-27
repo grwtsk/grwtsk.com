@@ -1,8 +1,16 @@
+import { PUBLIC_REPOSITORY } from '../public-repository.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes,createHmac,randomUUID } from 'node:crypto';
 import { emptyState, parseOffices, encryptState,decryptState,createCase,saveDraft,reserveSend,acceptSend,inbound,reviewReply,delivery,verifyWebhook,closeCase } from '../core.mjs';
 import { GitHubStore,MailProvider,draftWithAI,reconcile } from '../adapters.mjs';
+
+test('the public issue repository is excluded even when metadata claims it is private', async () => {
+  const repo = PUBLIC_REPOSITORY.toUpperCase();
+  const store = new GitHubStore({repo}, async () =>
+    Response.json({private:true, visibility:'private', full_name:repo}));
+  await assert.rejects(store.ensurePrivate(), /separate private/);
+});
 
 const offices=parseOffices(JSON.stringify([{id:'test-office',email:'intake@example.org',role:'Test casework office',scope:'Synthetic example',basis:'official_casework',source:'https://example.org/intake',verification:'Synthetic fixture only'}]));
 const sender='casework@example.net', domain='replies.example.net';

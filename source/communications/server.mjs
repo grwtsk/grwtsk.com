@@ -1,3 +1,4 @@
+import { PUBLIC_REPOSITORY, operations } from './public-repository.mjs';
 import { createServer } from 'node:http';
 import { publicProjection, coordinationTick } from './github-first.mjs';
 import { WRITING_REVIEW_ONLY, writingReviewTick, writingProjection } from './writing-review.mjs';
@@ -18,7 +19,7 @@ function envConfig(e) {
   const repo=e.STATE_REPO||'', branch=e.STATE_BRANCH||'main',stateDir=e.STATE_DIR||'';
   if(backend==='github'){
     requireThat(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) && /^[A-Za-z0-9._/-]+$/.test(branch) &&
-      repo.toLowerCase()!=='grwtsk/grwtsk.com' && e.GITHUB_STATE_TOKEN,500,'Configure separate private GitHub state repository and token');
+      repo.toLowerCase()!==PUBLIC_REPOSITORY.toLowerCase() && e.GITHUB_STATE_TOKEN,500,'Configure separate private GitHub state repository and token');
   }else{
     requireThat(isAbsolute(stateDir)&&resolve(stateDir)===stateDir&&stateDir!=='/',500,'Configure an absolute persistent STATE_DIR');
     if(e.RAILWAY_PROJECT_ID||e.RAILWAY_SERVICE_ID){
@@ -63,7 +64,7 @@ export function handler(config,store,provider,archive=new PersonalArchive(store)
       if(req.method==='GET'&&path==='/coordination/status'&&config.githubFirst){const {state}=await store.read();return respond(res,200,{...publicProjection(state,config),checkpoint:state.checkpoint?.day||null,recovery:recoveryProjection(state)});}
       // GitHub is the only user-facing interface. Retain the machine API.
       if(['GET','HEAD'].includes(req.method)&&path==='/'){
-        res.writeHead(303,{...security,Location:'https://github.com/grwtsk/grwtsk.com/issues/6'});
+        res.writeHead(303,{...security,Location:operations.url});
         return res.end();
       }
       if(req.method==='POST'&&path==='/webhooks/resend'){

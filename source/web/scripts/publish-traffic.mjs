@@ -4,10 +4,10 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { loadRailwayCount, previousPacificDay } from '../daily-traffic.mjs';
+import { loadRailwayCount, previousPacificDay, trafficTarget } from '../daily-traffic.mjs';
 
 const exec = promisify(execFile);
-const fileApi = 'repos/grwtsk/grwtsk.com/contents/source/web/traffic-snapshot.json';
+const fileApi = `repos/${trafficTarget.repository}/contents/${trafficTarget.path}`;
 const receiptFile = join(homedir(), 'Library', 'Application Support', 'grwtsk-traffic', 'last-published');
 
 async function ghApi(args) {
@@ -20,7 +20,7 @@ async function ghApi(args) {
 }
 
 async function readSnapshot() {
-  const file = await ghApi([fileApi + '?ref=main']);
+  const file = await ghApi([fileApi + '?ref=' + encodeURIComponent(trafficTarget.branch)]);
   const { date, count } = JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
   if (file.type !== 'file' || file.encoding !== 'base64' || !/^[a-f0-9]{40}$/.test(file.sha) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(date) || (count !== null && !(Number.isSafeInteger(count) && count >= 0))) {
@@ -31,7 +31,7 @@ async function readSnapshot() {
 
 async function writeSnapshot({ date, count }, sha) {
   const content = Buffer.from(JSON.stringify({ date, count }) + '\n').toString('base64');
-  await ghApi(['--method', 'PUT', fileApi, '-f', 'branch=main', '-f', 'sha=' + sha,
+  await ghApi(['--method', 'PUT', fileApi, '-f', 'branch=' + trafficTarget.branch, '-f', 'sha=' + sha,
     '-f', 'message=Update homepage traffic for ' + date + ' [skip ci]', '-f', 'content=' + content]);
 }
 

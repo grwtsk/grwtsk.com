@@ -47,6 +47,24 @@ test('shared dependencies are unique and consumers wait only for their own input
   );
 });
 
+test('a missing source blocks both outputs while each output can load independently', () => {
+  const sources = new Set(['affine', ...hashes.keys()]);
+  const all = spectrumDependencies.expand(['player']);
+  for (const name of sources) {
+    const available = new Set(all);
+    available.delete(name);
+    const expected = new Set(sources);
+    expected.delete(name);
+    assert.deepEqual(spectrumDependencies.ready(available), expected);
+  }
+  for (const output of ['audio', 'visual']) {
+    const available = new Set(all);
+    available.delete(output);
+    const other = output === 'audio' ? 'visual' : 'audio';
+    assert.deepEqual(spectrumDependencies.ready(available), spectrumDependencies.expand([other]));
+  }
+});
+
 test('live loading and kernel probes use only the six frequency chunks', async (t) => {
   const digests = new Map();
   t.mock.method(globalThis, 'fetch', async (path, { mode }) => {
@@ -73,8 +91,11 @@ test('live loading and kernel probes use only the six frequency chunks', async (
   assert.equal(digests.size, hashes.size);
   assert.equal(progress[0].fraction, 0);
   assert.equal(progress.at(-1).fraction, 1);
-  assert.ok(progress.at(-1).ready.has('player'));
-  for (const { ready } of progress) {
+  assert.deepEqual(progress[0].ready, new Set(['affine']));
+  assert.deepEqual(progress.at(-1).ready, spectrumDependencies.expand(['player']));
+  for (const { fraction, ready } of progress) {
+    assert.equal(ready.has('freq'), fraction === 1);
+    assert.deepEqual(spectrumDependencies.ready(ready), ready);
     for (const name of fixtureHashes.keys()) assert.ok(!ready.has(name));
     if (ready.has('closedPoints')) {
       for (const name of ['bezier', 'freq', 'affine', ...hashes.keys()]) assert.ok(ready.has(name));

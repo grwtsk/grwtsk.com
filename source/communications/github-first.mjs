@@ -1,9 +1,8 @@
+import { OWNER, operations } from './public-repository.mjs';
 import { createHmac } from 'node:crypto';
 import { reserveOwnerAcknowledgment, acceptSend, requireThat, uuid } from './core.mjs';
 
 export const POLICY='owner-requested-receipt-v1';
-const ISSUE='https://api.github.com/repos/grwtsk/grwtsk.com/issues/6';
-const OWNER=176085483;
 const statusKeys=['received','accepted','delivered','pending','failed','bounced','complained','suppressed','delivery_delayed','sent'];
 const ownerCase=(state,config)=>state.cases.find(c=>config.offices.some(o=>o.id==='owner-test'&&o.basis==='consented_correspondence'&&o.id===c.office.id&&o.email===c.office.email&&o.basis===c.office.basis));
 
@@ -11,7 +10,7 @@ export function ownerControl(comments,activation){
   requireThat(Array.isArray(comments)&&comments.length<=100,503,'Owner control unavailable');
   let enabled=true,latest=0,seen=null;
   for(const c of comments){
-    if(c?.user?.id!==OWNER||c.issue_url!==ISSUE||!Number.isSafeInteger(c.id)||!Number.isFinite(Date.parse(c.created_at))||Date.parse(c.created_at)<Date.parse(activation))continue;
+    if(c?.user?.id!==OWNER||c.issue_url!==operations.api||!Number.isSafeInteger(c.id)||!Number.isFinite(Date.parse(c.created_at))||Date.parse(c.created_at)<Date.parse(activation))continue;
     const command=typeof c.body==='string'?c.body.trim().toLowerCase():'';
     if(!['pause routine replies','resume routine replies'].includes(command))continue;
     if(c.id>latest){latest=c.id;enabled=c.updated_at===c.created_at&&command==='resume routine replies';seen=c.id;}
@@ -19,7 +18,7 @@ export function ownerControl(comments,activation){
   return {enabled,seen};
 }
 async function readControl(activation,fetcher=fetch){
-  const response=await fetcher(ISSUE+'/comments?per_page=100',{headers:{Accept:'application/vnd.github+json','User-Agent':'GRWTSK-correspondence'},redirect:'error',signal:AbortSignal.timeout(10_000)});
+  const response=await fetcher(operations.api+'/comments?per_page=100',{headers:{Accept:'application/vnd.github+json','User-Agent':'correspondence-service'},redirect:'error',signal:AbortSignal.timeout(10_000)});
   requireThat(response.ok&&!response.headers.get('link')?.includes('rel="next"'),503,'Owner control unavailable');
   return ownerControl(await response.json(),activation);
 }

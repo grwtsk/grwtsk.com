@@ -2,13 +2,14 @@
 //! copies into exported staging areas and never passes an arbitrary pointer.
 mod codec;
 mod decode;
+mod detector;
 mod scheme;
 mod spectral;
 mod state;
 
 use codec::Layout;
 use decode::Decoder;
-use scheme::Score;
+use detector::Score;
 use spectral::{Crossing, Grid, Scan};
 use state::{Frame, Inputs, MAX_USERS, MAX_ZEROS, PITCHES};
 use std::cell::RefCell;
@@ -151,6 +152,7 @@ pub extern "C" fn cuts_ptr() -> *mut u8 {
 pub extern "C" fn apertures_ptr() -> *mut u8 {
     with(|k| k.score.apertures.as_mut_ptr())
 }
+/// Legacy ABI for offline crossing candidates, which can be composite.
 #[no_mangle]
 pub extern "C" fn closed_points() -> i32 {
     with(|k| {
@@ -215,7 +217,7 @@ pub extern "C" fn crossing_start_bits(anchor: u32, last: u32, high: f64, bits: u
 }
 fn start_search(anchor: u32, last: u32, high: f64, grid: Option<Grid>) -> bool {
     with(|k| {
-        if last as usize >= scheme::MAX_CELLS {
+        if last as usize >= detector::MAX_CELLS {
             return false;
         }
         k.search = k.scan.as_ref().and_then(|scan| {

@@ -6,18 +6,21 @@ const parts = Array.from({ length: 6 }, (_, i) => `freq-0${i}`);
 const zeroCount = parts.length * partSize;
 const bytes = new Map(parts.map((name) => [name, 3 * partSize]));
 
-// The runtime follows outgoing edges to prerequisites. Readiness is
-// computed after each bank finishes, independent of the arrival order.
+// Readiness describes the data available to a consumer. The presentation
+// owns its own lifecycle, including playback and audio-device readiness.
+const consumers = new Map([
+  ['freq', [...parts, 'affine']],
+  ['bezier', ['freq']],
+  ['closedPoints', ['bezier']],
+  ['visual', ['closedPoints']],
+  ['audio', ['closedPoints']],
+  ['player', ['visual', 'audio']],
+]);
 export const spectrumDependencies = dependencySpace(
   new Map([
     ...parts.map((name) => [name, []]),
     ['affine', []],
-    ['freq', [...parts, 'affine']],
-    ['bezier', ['freq']],
-    ['closedPoints', ['bezier']],
-    ['visual', ['closedPoints']],
-    ['audio', ['closedPoints']],
-    ['player', ['visual', 'audio']],
+    ...consumers,
   ]),
 );
 
@@ -77,7 +80,8 @@ export async function loadSpectrum({ signal, onProgress, module } = {}) {
     const z = affine.finish();
     if (z.length !== zeroCount || z.at(-1) !== 3_112_287.1270923615)
       throw new Error('Unexpected spectral endpoint');
-    onProgress?.(1, spectrumDependencies.ready(spectrumDependencies.expand(['player'])));
+    // Derive readiness from completed reads only after decoding succeeds.
+    onProgress?.(1, spectrumDependencies.ready([...available, ...consumers.keys()]));
     return {
       affine,
       get ordinates() {

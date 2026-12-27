@@ -34,6 +34,7 @@ jobs:
           node --check quality.mjs
           node --check public-record.mjs
           node --check volume-store.mjs
+          node --check public-repository.mjs
           node --check writing-review.mjs
           node --check read-only-recovery.mjs
           node --check sync-writing-review.mjs
@@ -42,4 +43,4 @@ jobs:
       - name: Run synthetic tests without credentials or live email
         run: npm test
       - name: Build container
-        run: docker build -t grwtsk-correspondence-test .
+        run: docker build -t correspondence-service-test .

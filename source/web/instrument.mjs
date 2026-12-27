@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 const current = '2026-07-28';
 const legacy = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const supportedVersions = [current, ...legacy];
-const serverInfo = { name: 'grwtsk', version: '1.0.0' };
+const serverInfo = { name: 'spec-z', version: '1.0.0' };
 const capabilities = { tools: {} };
 const instructions = 'Call open_instrument, share only its URL with the artist, then use its private session for commands. The artist must enable sound locally. A queued command is pending, do not repeat it.';
 const credential = () => randomBytes(32).toString('base64url');
@@ -25,7 +25,7 @@ function tool(name, description, properties) {
   };
 }
 const tools = [
-  tool('open_instrument', 'Create an isolated instrument. Open the private URL in one tab within five minutes and press Play locally to enable audio.', {}),
+  tool('open_instrument', 'Create an isolated instrument. Open the private URL in one tab within five minutes and press Space locally to enable audio.', {}),
   tool('get_state', 'Read the paired tab’s current solo or automatic chord, selected primes and spectral state.', { session }),
   tool('select_prime', 'Cue a single detector-selected prime as a solo. Sound only its key when the artist has enabled playback.', { session, prime }),
   tool('next_prime', 'Advance one detected prime and cue its solo in the paired tab.', { session }),

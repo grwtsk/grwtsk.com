@@ -1,5 +1,5 @@
 /**
- * A finite instance of GRWTSK.DependencySpace. Each edge goes from a
+ * A finite dependency space. Each edge goes from a
  * generator to a direct prerequisite. The Alexandrov opens are the sets
  * closed under these edges. They are separate from the Zariski opens in zariski.js.
  *

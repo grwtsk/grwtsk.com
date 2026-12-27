@@ -3,45 +3,20 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sirv from 'sirv';
-import { createInstrument } from './instrument.mjs';
 import { createDailyTraffic, previousPacificDay } from './daily-traffic.mjs';
 
 const here = fileURLToPath(new URL('./', import.meta.url));
-const summarySlot = /(<span data-traffic-summary(?:="")?>)[\s\S]*?(<\/span>)/;
-const displayDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
-
-function trafficSummary({ date, count }) {
-  const day = new Date(date + 'T00:00:00Z');
-  const time = '<time datetime="' + day.toISOString().slice(0, 10) + '">' + displayDate.format(day) + '</time> (Pacific time)';
-  if (count === null) return 'The traffic count for ' + time + ' is unavailable.';
-  const requests = count === 1 ? 'request' : 'requests';
-  return count + ' successful homepage ' + requests + ' on ' + time + '.';
-}
-
-function homepageForReading(html, target) {
-  const modes = new URL(target, 'http://localhost').searchParams.getAll('reading');
-  const [reading] = modes;
-  if (modes.length !== 1 || (reading !== 'light' && reading !== 'dark')) return html;
-  const option = `<option value="${reading}"`;
-  return html.replace(/<select id="reading-choice"[^>]*>[\s\S]*?<\/select>/,
-    select => select.replace(option + '>', option + ' selected>'));
-}
 
 export function createStaticServer(directory = join(here, 'dist'), getTraffic = createDailyTraffic()) {
-  const homepage = readFileSync(join(directory, 'index.html'), 'utf8');
-  // A pairing fragment must never be visible to third-party scripts.
-  const privatePage = homepage.replace(/<script\b(?![^>]*\btype="(?:module|application\/ld\+json)")[^>]*>[\s\S]*?<\/script>/gi, '');
-  const instrument = createInstrument();
-  const hasTrafficSummary = summarySlot.test(homepage);
+  // Serve the chosen entry verbatim. Reporting and URL parameters never edit the view.
+  const homepage = readFileSync(join(directory, 'index.html'));
   const assets = sirv(directory, { etag: true, maxAge: 0, single: false, dotfiles: false });
   return createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    // Allow the affine module to compile while keeping JavaScript eval disabled.
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-ncN3GiMXXUNS5+4lYiHaTmEmdKZkqNRyoFhUZpR8Bco=' https://www.googletagmanager.com; worker-src 'self'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com; style-src 'self'; font-src 'self'; img-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
-    if (req.url === '/mcp' || req.url === '/instrument') return instrument(req, res);
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Method not allowed\n');
@@ -56,14 +31,9 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
     if (json || /^\/(?:index(?:\.html)?\/?)?$/.test(pathname)) {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', (json ? 'application/json' : 'text/html') + '; charset=utf-8');
-      const pairing = !json && new URLSearchParams(req.url.split('?')[1]).has('instrument');
-      if (pairing) {
-        res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
-      }
-      if (pairing || (!json && !hasTrafficSummary)) {
-        const body = pairing ? privatePage : homepageForReading(homepage, req.url);
-        res.setHeader('Content-Length', Buffer.byteLength(body));
-        return res.end(req.method === 'HEAD' ? undefined : body);
+      if (!json) {
+        res.setHeader('Content-Length', homepage.length);
+        return res.end(req.method === 'HEAD' ? undefined : homepage);
       }
       let report;
       try {
@@ -72,8 +42,7 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
         report = { date: previousPacificDay().date, count: null };
       }
       const { date, count } = report;
-      const body = json ? JSON.stringify({ date, count }) :
-        homepageForReading(homepage, req.url).replace(summarySlot, (_, open, close) => open + trafficSummary({ date, count }) + close);
+      const body = JSON.stringify({ date, count });
       res.setHeader('Content-Length', Buffer.byteLength(body));
       return res.end(req.method === 'HEAD' ? undefined : body);
     }

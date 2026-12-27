@@ -1,21 +1,13 @@
 <script>
   (() => {
     const root = document.documentElement;
-    const reading = { id: 'reading-choice', attribute: 'reading', key: 'grwtsk-mode', values: ['system', 'light', 'dark'] };
+    const reading = { id: 'reading-choice', attribute: 'reading', key: 'reading-mode', values: ['system', 'light', 'dark'] };
     const preferences = [
       reading,
-      { id: 'text-size-choice', attribute: 'textSize', key: 'grwtsk-text-size', values: ['standard', 'large', 'extra-large'] },
-      { id: 'spacing-choice', attribute: 'spacing', key: 'grwtsk-spacing', values: ['standard', 'relaxed'] },
-      { id: 'measure-choice', attribute: 'measure', key: 'grwtsk-measure', values: ['standard', 'narrow', 'wide'] }
+      { id: 'text-size-choice', attribute: 'textSize', key: 'reading-text-size', values: ['standard', 'large', 'extra-large'] },
+      { id: 'spacing-choice', attribute: 'spacing', key: 'reading-spacing', values: ['standard', 'relaxed'] },
+      { id: 'measure-choice', attribute: 'measure', key: 'reading-measure', values: ['standard', 'narrow', 'wide'] }
     ];
-    // Preserve the last explicit wording choice when combining the old controls.
-    try {
-      if (localStorage.getItem('grwtsk-mode') === null) {
-        const prior = [localStorage.getItem('grwtsk-reading'), localStorage.getItem('grwtsk-theme')]
-          .find(value => value === 'light' || value === 'dark');
-        if (prior) localStorage.setItem('grwtsk-mode', prior);
-      }
-    } catch {}
 
     function apply(preference, value) {
       const selected = preference.values.includes(value) ? value : preference.values[0];

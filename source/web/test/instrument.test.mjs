@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { createServer } from 'node:http';
 import test from 'node:test';
-import { createStaticServer } from '../server.mjs';
+import { createInstrument } from '../instrument.mjs';
 
 const json = 'application/json';
 const accept = 'application/json, text/event-stream';
@@ -16,14 +14,12 @@ const _meta = {
 };
 
 async function setup(t) {
-  const root = mkdtempSync(join(tmpdir(), 'instrument-'));
-  writeFileSync(join(root, 'index.html'), '<script>gtag()</script><script async src="https://www.googletagmanager.com/gtm.js"></script><script type="module" src="/app.js"></script>');
-  const server = createStaticServer(root, () => assert.fail('unexpected traffic request')).listen(0, '127.0.0.1');
+  // The instrument is opt-in. The public static server has no pairing routes.
+  const server = createServer(createInstrument()).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => {
     server.closeAllConnections();
     server.close();
-    rmSync(root, { recursive: true, force: true });
   });
   const origin = 'http://127.0.0.1:' + server.address().port;
   const post = (path, data, headers = {}, signal) => fetch(origin + path, {
@@ -52,15 +48,6 @@ async function setup(t) {
   const poll = ({ token, tab }, ack, signal) => post('/instrument', { token, tab, ack }, { origin }, signal);
   return { origin, post, rpc, call, open, poll };
 }
-
-test('private pairing page blocks third-party code and leaves the ordinary site alone', async t => {
-  const { open, origin } = await setup(t);
-  const privatePage = await fetch((await open()).url);
-  assert.equal(privatePage.headers.get('cache-control'), 'no-store');
-  assert.doesNotMatch(privatePage.headers.get('content-security-policy'), /https:/);
-  assert.equal(await privatePage.text(), '<script type="module" src="/app.js"></script>');
-  assert.match(await (await fetch(origin)).text(), /googletagmanager/);
-});
 
 test('MCP supports both initialization and per-request discovery, rejecting mismatched metadata', async t => {
   const { rpc, post } = await setup(t);
@@ -111,7 +98,6 @@ test('HTTP rejects cross-origin access, malformed input and unsupported requests
   assert.equal((await post('/mcp', '{')).status, 400);
   assert.equal((await post('/mcp', [])).status, 400);
   assert.equal((await post('/mcp', { jsonrpc: '2.0', id: null, method: 'ping' })).status, 400);
-  assert.equal((await post('/', {})).status, 405);
 });
 
 test('only the paired tab receives ordered commands, with idempotent acknowledgements', async t => {

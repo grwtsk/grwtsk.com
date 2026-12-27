@@ -5,7 +5,13 @@ import { promisify } from 'node:util';
 const hour = 3_600_000;
 const day = 24 * hour;
 const minute = 60_000;
-const snapshotUrl = 'https://raw.githubusercontent.com/grwtsk/grwtsk.com/main/source/web/traffic-snapshot.json';
+// One destination for both the public reader and the installed Mac publisher.
+export const trafficTarget = Object.freeze({
+  repository: 'grwtsk/grwtsk.com',
+  branch: 'main',
+  path: 'source/web/traffic-snapshot.json'
+});
+const snapshotUrl = `https://raw.githubusercontent.com/${trafficTarget.repository}/${trafficTarget.branch}/${trafficTarget.path}`;
 const runRailway = promisify(execFile);
 const pacific = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Los_Angeles', year: 'numeric', month: 'numeric', day: 'numeric',

@@ -7,8 +7,17 @@ find_package(yaml-cpp CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_path(CMARK_INCLUDE NAMES cmark-gfm.h PATH_SUFFIXES cmark-gfm REQUIRED)
 find_path(CMARK_EXT_INCLUDE NAMES cmark-gfm-core-extensions.h PATH_SUFFIXES cmark-gfm REQUIRED)
-find_library(CMARK NAMES cmark-gfm REQUIRED)
 find_library(CMARK_EXT NAMES cmark-gfm-extensions REQUIRED)
+if(APPLE)
+  # The macOS SDK also supplies a cmark core. Pair the extension with its
+  # own core so registration and parsing share the same extension registry.
+  get_filename_component(CMARK_EXT_DIR "${CMARK_EXT}" DIRECTORY)
+  find_library(CMARK_PAIRED_CORE NAMES cmark-gfm PATHS "${CMARK_EXT_DIR}"
+               NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+  set(CMARK "${CMARK_PAIRED_CORE}")
+else()
+  find_library(CMARK NAMES cmark-gfm REQUIRED)
+endif()
 add_executable(markdown-parser src/main.cpp)
 target_include_directories(markdown-parser PRIVATE ${CMARK_INCLUDE} ${CMARK_EXT_INCLUDE})
 if(TARGET yaml-cpp::yaml-cpp)

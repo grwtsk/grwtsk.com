@@ -1,3 +1,4 @@
+import { PUBLIC_REPOSITORY } from './public-repository.mjs';
 import { Fault, requireThat, emptyState, assertState, encryptState, decryptState, uuid, mailbox, validateDraft } from './core.mjs';
 import { SIGNAL_PATH, parseSignals } from './knowledge.mjs';
 
@@ -19,7 +20,7 @@ export class GitHubStore {
   async ensurePrivate() {
     const r=await this.call('');
     requireThat(r.private===true && r.visibility==='private' && r.full_name.toLowerCase()===this.repo.toLowerCase() &&
-      this.repo.toLowerCase()!=='grwtsk/grwtsk.com',503,'A separate private GitHub repository is mandatory');
+      this.repo.toLowerCase()!==PUBLIC_REPOSITORY.toLowerCase(),503,'A separate private GitHub repository is mandatory');
   }
   async read() {
     await this.ensurePrivate();

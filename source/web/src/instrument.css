@@ -1,0 +1,74 @@
+@font-face {
+  font-family: "Google Sans Flex";
+  src: url("../../generator/assets/google-sans-flex-latin-400-normal.woff2?no-inline") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+spec-z-app {
+  display: block;
+  min-height: 100vh;
+  --gutter: 24px;
+  color-scheme: dark;
+  background: #101214;
+  color: #ebeeef;
+  font: 16px "Google Sans Flex", sans-serif;
+  padding-block: calc(3vh + var(--gutter)) max(calc(3vh + var(--gutter)), env(safe-area-inset-bottom));
+  padding-inline: max(var(--gutter), env(safe-area-inset-left), env(safe-area-inset-right), (100% - 800px) / 2);
+}
+@media (max-width: 560px) {
+  spec-z-app { --gutter: 20px; }
+}
+spec-z-app :is(header, nav, .settings, #steps, #keys) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+spec-z-app h1 {
+  margin: 0 auto 0 0;
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.12;
+  letter-spacing: -.025em;
+}
+spec-z-app :is(button, select, input, textarea) {
+  max-width: 100%;
+  background: #202528;
+  color: inherit;
+  border: 1px solid #394044;
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+}
+spec-z-app :focus-visible {
+  outline: 2px solid #aeead5;
+  outline-offset: 3px;
+}
+spec-z-app :is(button, select) { cursor: pointer; }
+spec-z-app :is(button:hover, .selected, #play) { background: #aeead5; color: #12231d; }
+spec-z-app :is(section, nav, #steps) { margin: 24px 0; }
+spec-z-app :is(label, small, #link) { font-size: 14px; color: #adbbbe; }
+spec-z-app textarea {
+  font: 15px/1.6 monospace;
+  resize: vertical;
+  margin: 8px 0 14px;
+  width: 100%;
+  display: block;
+  color: white;
+}
+spec-z-app .settings label { flex: 1; min-width: 86px; }
+spec-z-app .settings input { width: 100%; display: block; margin-top: 6px; color: white; }
+spec-z-app #play { min-width: 100px; }
+spec-z-app #save { margin-left: auto; }
+spec-z-app #steps { max-height: 100px; overflow: auto; }
+spec-z-app #steps button { padding: 5px 10px; }
+spec-z-app #set { font-size: clamp(21px, 4vw, 36px); line-height: 1.4; }
+spec-z-app #keys { margin: 20px 0; font: 12px/1.8 monospace; color: #adbabc; }
+spec-z-app #keys div { border-top: 2px solid #aeead5; padding: 6px 0; flex: 1; min-width: 105px; }
+spec-z-app #keys b { font-size: 16px; color: white; }
+spec-z-app #keys .shared { border-color: #ffad83; }
+spec-z-app #keys .shared b, spec-z-app output { color: #ffad83; }

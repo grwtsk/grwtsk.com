@@ -1,11 +1,10 @@
 // Review-only public writing corpus. No addresses, mail, private case data,
 // or untrusted free text enter this writing qualification.
+import { OWNER, writingReview } from './public-repository.mjs';
 import {digest, requireThat} from './core.mjs';
 
 export const WRITING_REVIEW_ONLY=true;
-export const ISSUE=11;
-const API='https://api.github.com/repos/grwtsk/grwtsk.com/issues/'+ISSUE;
-const OWNER=176085483;
+export const ISSUE=writingReview.number;
 const STYLE=['balanced','concise','formal','plain','direct'];
 const PURPOSE=['initial','acknowledgment','follow-up','corrective-action','outcome'];
 const brief=Object.freeze({
@@ -52,7 +51,7 @@ export function feedbackPreference(comments){
  requireThat(Array.isArray(comments)&&comments.length<=100,503,'Public writing feedback unavailable');
  let selected={...BASELINE},last=0;
  for(const c of comments.slice().sort((a,b)=>(a.id||0)-(b.id||0))){
-  if(c.user?.id!==OWNER||c.issue_url!==API||c.created_at!==c.updated_at||!Number.isSafeInteger(c.id)||typeof c.body!=='string')continue;
+  if(c.user?.id!==OWNER||c.issue_url!==writingReview.api||c.created_at!==c.updated_at||!Number.isSafeInteger(c.id)||typeof c.body!=='string')continue;
   const t=c.body.trim().toLowerCase().replace(/[.!]$/,'');
   const styles={'shorter':'concise','more concise':'concise','more formal':'formal','plain language':'plain','more direct':'direct','balanced':'balanced'};
   const stages={'initial report':'initial','acknowledgment':'acknowledgment','follow-up':'follow-up','corrective action':'corrective-action','outcome verification':'outcome'};
@@ -78,7 +77,7 @@ export async function chooseWriting(config,preference,fetcher=fetch){
  return {choice,method:'ai-selected'};
 }
 export async function writingReviewTick(store,config,fetcher=fetch,choose=chooseWriting){
- const response=await fetcher(API+'/comments?per_page=100',{headers:{Accept:'application/vnd.github+json','User-Agent':'GRWTSK-writing-review'},redirect:'error',signal:AbortSignal.timeout(12000)});
+ const response=await fetcher(writingReview.api+'/comments?per_page=100',{headers:{Accept:'application/vnd.github+json','User-Agent':'writing-review'},redirect:'error',signal:AbortSignal.timeout(12000)});
  requireThat(response.ok&&!response.headers.get('link')?.includes('rel="next"'),503,'Review feedback unavailable');
  const preference=feedbackPreference(await response.json());
  const fingerprint=digest(JSON.stringify({version:1,preference,brief}));

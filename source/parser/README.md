@@ -1,15 +1,20 @@
 # C++ Markdown parser
 
-**Purpose:** convert a complete UTF-8 Markdown document with YAML front
-matter into a versioned JSON representation that Rust can validate and render.
-This component does not decide whether a letter was sent, select the homepage
-or construct the site's templates.
+The offline parser converts UTF-8 Markdown and YAML front matter into
+versioned JSON. Rust validates the record and renders the article. The
+public presentation has no dependency on the article text.
 
 ## Dependencies
 
 C++20, CMake 3.20+, yaml-cpp, nlohmann-json, cmark-gfm and the cmark-gfm
 core extensions library. See [first-time setup](../web/README.md#first-time-setup)
 for package installation. CMake owns native dependency discovery and linking.
+
+On macOS the SDK also supplies a cmark core. CMake pairs the extension
+library with the core in the same directory so both use a single registry.
+If the parser reports `cannot attach Markdown extension: table`, inspect
+`otool -L source/parser/build/markdown-parser`. The core and extension
+should both resolve to the same installation.
 
 ## Build and inspect a document
 

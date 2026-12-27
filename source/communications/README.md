@@ -1,6 +1,8 @@
 # Communications system
 
-A general-purpose headless communications service. GitHub is the only normal user interface; the static public website is independent.
+This headless service manages correspondence independently of the arithmetic model
+and the public site. A view change uses no mail records, service tokens or issue
+writes. Operators use GitHub to inspect two bounded projections of private state.
 
 | GitHub issue | Purpose |
 |---|---|
@@ -8,7 +10,11 @@ A general-purpose headless communications service. GitHub is the only normal use
 | [#11](https://github.com/grwtsk/grwtsk.com/issues/11) | Unsent writing review and preferences |
 | [#5](https://github.com/grwtsk/grwtsk.com/issues/5) | System design and outstanding qualifications |
 
-The service root redirects to #6. No browser console, mailbox pages or operator login screens are shipped.
+The service root redirects to #6. [Public repository settings](public-repository.mjs)
+pin issue destinations, the owner ID and the repository excluded from private
+ledger storage. Keep these consistent with the [issue workflows](../../.github/workflows/README.md).
+The [environment example](.env.example) uses reserved sample addresses. Use the
+verified addresses already configured in the deployment for real intake.
 
 ## Runtime
 

@@ -1,3 +1,4 @@
+import { PUBLIC_REPOSITORY } from '../public-repository.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -25,7 +26,7 @@ test('issue routes require operator authentication, preserve private state, and 
     for(const method of ['GET','HEAD']){
       const home=await fetch(base+'/',{method,redirect:'manual'});
       assert.equal(home.status,303);
-      assert.equal(home.headers.get('location'),'https://github.com/grwtsk/grwtsk.com/issues/6');
+      assert.equal(home.headers.get('location'),'https://github.com/'+PUBLIC_REPOSITORY+'/issues/6');
       assert.equal(await home.text(),'');
     }
     for(const path of ['/app.js','/style.css','/web/index.html'])assert.equal((await fetch(base+path)).status,404);

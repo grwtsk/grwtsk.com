@@ -16,8 +16,62 @@ test('the zero locus and principal open partition the supplied window', () => {
   assert.deepEqual(zeroLocus(-12, points), [2, 3]);
   assert.deepEqual(principalOpen(-12, points), [5, 7]);
   assert.deepEqual(zeroLocus(11, points), []);
-  assert.throws(() => zeroLocus(1.5, points), RangeError);
-  assert.throws(() => zeroLocus(0, [0]), RangeError);
+  assert.deepEqual(points, [5, 2, 3, 7, 2]);
+});
+
+test('the generic point belongs to every nonempty principal open of Spec ℤ', () => {
+  const points = [5, 0, 2, 3, 0, 7];
+  assert.deepEqual(zeroLocus(0, points), [5, 0, 2, 3, 7]);
+  assert.deepEqual(principalOpen(0, points), []);
+  assert.deepEqual(zeroLocus(-12, points), [2, 3]);
+  assert.deepEqual(principalOpen(-12, points), [5, 0, 7]);
+  assert.deepEqual(principalOpen(210, points), [0]);
+  assert.deepEqual(zeroLocus(1, [0]), []);
+  assert.deepEqual(principalOpen(-1, []), []);
+});
+
+test('the Wasm boundary checks generators and genuine point labels independently', () => {
+  for (const fn of [zeroLocus, principalOpen]) {
+    for (const bad of [1.5, NaN, Infinity, 2 ** 53, '2', null]) {
+      assert.throws(() => fn(bad, []), RangeError);
+      assert.throws(() => fn(0, [2, bad, 0]), RangeError);
+    }
+    for (const bad of [-2, 1, 4, 9, 2047, 341_550_071_728_321]) {
+      assert.throws(() => fn(1, [0, 2, bad]), RangeError);
+    }
+  }
+  const p = 9_007_199_254_740_881;
+  assert.deepEqual(zeroLocus(-p, [0, 2, p]), [p]);
+});
+
+test('principal opens intersect by multiplication and commute with restriction', () => {
+  const window = [0, 2, 3, 5, 7];
+  for (let a = -6; a <= 6; a++) {
+    const open = principalOpen(a, window);
+    const closed = zeroLocus(a, window);
+    assert.deepEqual(closed, window.filter((p) => !open.includes(p)));
+    for (let b = -6; b <= 6; b++) {
+      const restricted = principalOpen(b, open);
+      assert.deepEqual(restricted, principalOpen(a * b, window));
+      assert.deepEqual(zeroLocus(b, open), open.filter((p) => !restricted.includes(p)));
+    }
+  }
+});
+
+test('a window can cross the Wasm staging boundary without splitting its set', () => {
+  const sieve = new Uint8Array(40_001);
+  const points = [];
+  for (let p = 2; p < sieve.length; p++) {
+    if (sieve[p]) continue;
+    points.push(p);
+    for (let n = p * p; n < sieve.length; n += p) sieve[n] = 1;
+  }
+  assert.ok(points.length > 4096);
+  const last = points.at(-1);
+  const input = [...points, 0, 2, last];
+  assert.deepEqual(zeroLocus(2 * last, input), [2, last]);
+  assert.deepEqual(principalOpen(2 * last, input), [...points.slice(1, -1), 0]);
+  assert.throws(() => zeroLocus(0, [...input, 15]), RangeError);
 });
 
 test('zero loci respect products and prime powers', () => {

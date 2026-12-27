@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createDailyTraffic, loadRailwayCount, previousPacificDay } from '../daily-traffic.mjs';
+import { createDailyTraffic, loadRailwayCount, previousPacificDay, trafficTarget } from '../daily-traffic.mjs';
 
 test('completed Pacific calendar days include both clock transitions and year rollover', () => {
   const cases = [
@@ -77,7 +77,7 @@ test('rejects invalid snapshots, keeps newer dates, and retries the public aggre
   assert.deepEqual(await readWith(null), { date: latest, count: null });
   status = 200;
   assert.deepEqual(await readWith(null), snapshot);
-  assert.equal(request.url, 'https://raw.githubusercontent.com/grwtsk/grwtsk.com/main/source/web/traffic-snapshot.json');
+  assert.equal(request.url, `https://raw.githubusercontent.com/${trafficTarget.repository}/main/source/web/traffic-snapshot.json`);
   assert.equal(request.options.headers, undefined);
   assert.equal(request.options.redirect, 'error');
   assert.ok(request.options.signal instanceof AbortSignal);

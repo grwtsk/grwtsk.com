@@ -12,3 +12,5 @@
 
 # Local credentials (never commit)
 /.secrets/
+
+/source/web/.monitor/

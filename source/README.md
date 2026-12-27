@@ -1,155 +1,64 @@
-# Source architecture
+# Source map
 
-## Intent
-
-The Rust generator writes a single HTML document. Vite bundles the
-[Zero Locus components](web/src/README.md) and copies the spectral files
-into the distribution. The browser runs the [affine evaluator](affine/README.md)
-in WebAssembly. Canvas and Web Audio share one spectral frame.
-The Markdown parser and correspondence renderer support a
-separate offline workflow.
-
-## Source layout
-
-```text
-source/
-├── README.md
-├── affine/  (Rust spectral and closed-point state for the browser)
-├── communications/  (headless service; see its README)
-├── data/
-│   ├── README.md
-│   ├── articles/  (offline file format)
-│   ├── addressees/  (sector/function/individual addressee JSON leaves)
-│   ├── writing-themes.json
-│   └── OFFLINE-WRITING.md  (proposal only)
-├── parser/
-│   ├── README.md
-│   ├── CMakeLists.txt
-│   └── src/
-│       ├── README.md
-│       └── main.cpp
-├── generator/
-│   ├── README.md
-│   ├── Cargo.toml
-│   ├── Cargo.lock
-│   ├── src/
-│   │   ├── README.md
-│   │   ├── main.rs
-│   │   └── typing.rs
-│   ├── assets/
-│   │   ├── README.md
-│   │   ├── GRWTSK Logo Sprite.webp
-│   │   ├── google-sans-flex-latin-400-normal.woff2
-│   │   ├── Google-Sans-Flex-OFL.txt
-│   │   ├── common.css
-│   │   ├── article.css  (offline article renderer)
-│   │   └── style.css  (homepage)
-│   └── templates/
-│       ├── README.md
-│       ├── homepage.html
-│       ├── meaning.html
-│       ├── communication.html
-│       ├── comparison.html
-│       ├── preferences.html
-│       ├── appearance.html
-│       ├── article.html
-│       ├── full-article.html
-│       └── layout.html
-└── web/
-    ├── README.md
-    ├── package.json
-    ├── package-lock.json
-    ├── src/  (Zero Locus application and component library)
-    ├── public/spectrum/  (binary spectral data)
-    ├── vite.config.mjs
-    ├── server.mjs
-    ├── daily-traffic.mjs
-    ├── traffic-snapshot.json
-    ├── scripts/
-    │   ├── README.md
-    │   ├── com.grwtsk.traffic.plist
-    │   ├── generate.mjs
-    │   ├── install-traffic-publisher.sh
-    │   └── publish-traffic.mjs
-    └── test/
-        ├── README.md
-        ├── additive.test.mjs
-        ├── layout.browser.mjs
-        ├── dependency-space.test.mjs
-        ├── day-transport.test.mjs
-        ├── live-predictor.test.mjs
-        ├── ordinate-memory.test.mjs
-        ├── polar.test.mjs
-        ├── primitive.test.mjs
-        ├── sweep.test.mjs
-        ├── spectrum.test.mjs
-        ├── daily-traffic.test.mjs
-        ├── traffic-http.test.mjs
-        ├── traffic-publisher.test.mjs
-        └── site.test.mjs
-```
-
-## Public build
+Start at the [Grothendieck group](web/src/k-theory/README.md). Add or
+subtract signed classes before taking their support. Once you discard
+multiplicities, no renderer can recover them from the set of points.
 
 ```mermaid
 flowchart TD
-    T["Embedded templates and styles"] --> R["Rust homepage generator"]
-    R --> V["Vite"]
-    A["Zero Locus components"] --> V
-    B["Spectral files"] --> V
-    V --> D["dist"]
-    D --> S["Node server"]
-    J["Daily traffic snapshot"] --> S
-    S --> H["Homepage and assets"]
-    S --> P["/traffic.json"]
+  K["K₀ of finite-length modules"] --> S["Closed support"]
+  K --> P["Local coefficients"]
+  S --> Z["Spec ℤ window"]
+  Z --> A["Incidence for an optional projection"]
+  Z --> I["Headless inspection"]
+  P --> I
+  D["Decimal selection"] --> K
+  D --> M["MIDI projection"]
+  B["Spectral bank"] --> W["Optional piano and helix"]
 ```
 
-The only public HTML entry point is `/`. The server exposes daily traffic
-as JSON and health at `/healthz`. Unpublished paths return HTTP 404.
-The [traffic publisher](web/README.md#daily-traffic) updates the snapshot
-independently of the player.
+## Responsibilities
 
-| Component | Owns | Does not own |
+| Layer | Owns | Boundary |
 | --- | --- | --- |
-| [communications](communications/README.md) | Headless intake, protected archive, general writing review and recovery | Static site or deferred healthcare tracking |
-| [data](data/README.md) | Authored text, actual dates, status, sends, responses, addressee data | Layout or application logic |
-| [parser](parser/README.md) | YAML conversion, Markdown AST, extraction and safe renderer output | Article ordering, publication state, templates |
-| [generator](generator/README.md) | Typed model, timestamp ordering, path validation, templates, JSON-LD | Reimplementing Markdown or serving HTTP |
-| [Zero Locus](web/src/README.md) | Components, spectrum, polar geometry and playback | Rendering correspondence or collecting traffic |
-| [web](web/README.md) | Build orchestration, Vite, static delivery, HTTP checks | Editing correspondence or interpreting its meaning |
+| [K₀](web/src/k-theory/k0.js) | Exact signed lengths and support | No clock, DOM or device |
+| [Zariski topology](web/src/k-theory/spec-z.js) | Generic point, closed points, opens, restriction and gluing | Arithmetic labels are independent of rendering order |
+| [Local coefficients](web/src/k-theory/prismatic.js) | Finite residues and a capped filtration index | Exact multiplicities stay in the source class |
+| [Affine kernel](affine/README.md) | Rust point validation, membership, spectral decoding and packing | The WebAssembly adapter copies outgoing records from its own instance |
+| [Dependency space](web/src/domain/dependency-space.js) | Reachability and readiness for finite inputs | This graph has its own topology |
+| [Presentation host](web/src/presentation.js) | Empty on boot, one fresh root and lifetime per mount | Each view owns its own controls and cleanup |
+| [Optional piano and helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | Available in source and tests only |
+| [Local monitor](web/monitor/README.md) | MIDI projection, export, loopback transport | Separate build and process |
+| [Generator](generator/README.md) | Static shell, metadata and offline document validation | Embedded templates, no application state |
+| [Web delivery](web/README.md) | Asset build, HTTP, health and the independent traffic report | One public HTML route |
 
-The parser emits protocol version 1. Rust fails closed if the version or
-typed schema is invalid. There is no shared-memory C++/Rust coupling or
-foreign-function interface. Process exit status, JSON stdout and diagnostic
-stderr are the cross-language contract. Explicit process boundaries also
-keep the C++ library details out of the Rust generator.
+## Independent workflows
 
-The separate three-argument generator command accepts an explicit Markdown
-fixture directory for offline rendering. The production command takes only
-an output directory and renders the homepage.
+The public generator uses `--homepage`. The [entry](web/src/main.js)
+registers an empty `<spec-z-app>`. Only the original static logo and its fixed
+footer remain visible. No presentation, input handler or analytics loads.
+The [web build](web/scripts/README.md) compiles the kernel for local use.
+The public distribution omits it, the spectral bank, workers and piano samples.
+The [Docker build](../Dockerfile) skips the offline parser and local monitor.
+The [verification suite](web/test/README.md) exercises those boundaries.
 
-## Find the right source file
+For [correspondence](data/README.md), the [C++ parser](parser/README.md)
+emits protocol version 1 as JSON on stdout. A nonzero exit and diagnostics
+on stderr report failure. The [typed Rust generator](generator/src/README.md)
+checks the schema, paths, dates and chronology before rendering offline
+fixtures. The [article directories](data/articles/README.md) and
+[addressee taxonomy](data/addressees/README.md) are separate inputs.
+[Offline writing](data/OFFLINE-WRITING.md) is a proposal.
 
-| Change | File or guide |
-| --- | --- |
-| Manage the headless communication system | [Operations #6](https://github.com/grwtsk/grwtsk.com/issues/6) and [communications](communications/README.md) |
-| Inspect the offline correspondence format | [data/README.md](data/README.md) |
-| Add a metadata field | [generator/src/README.md](generator/src/README.md) (typed model first, then template and tests) |
-| Change Markdown handling | [parser/src/README.md](parser/src/README.md) |
-| Change offline article chronology | [generator/src/main.rs](generator/src/main.rs) |
-| Change HTML semantics | [generator/templates/README.md](generator/templates/README.md) |
-| Change the player, controls or audio | [web/src/README.md](web/src/README.md) |
-| Change fallback or article styles | [generator/assets/README.md](generator/assets/README.md) |
-| Change generation or delivery | [web/scripts/README.md](web/scripts/README.md) and [web/README.md](web/README.md) |
-| Verify behavior | [web/test/README.md](web/test/README.md) |
+The [communications service](communications/README.md) handles protected
+intake, review and recovery. It has a separate deployment and test suite.
+Neither service supplies data to the arithmetic model.
 
-## Generated files are disposable
+## Generated directories
 
-The following directories are created by tools and ignored by Git:
-`parser/build/`, `generator/target/`, `web/node_modules/`,
-`web/.generated/`, `web/.generation-*/` and `web/dist/`.
-All are relative to this source directory. Do not put authored data there.
-A fresh checkout and the locked build should recreate them. If a build fails,
-repair the source or toolchain, not the generated output.
+Keep authored material out of `parser/build/`, `generator/target/`,
+`affine/target/`, `web/node_modules/`, `web/.generation-*/`, `web/.generated/`,
+`web/.monitor/` and `web/dist/`. The build also writes `web/public/affine.wasm`.
+Change the source and regenerate these outputs.
 
-See the [root guide](../README.md) for the daily operating instructions.
+[Root guide](../README.md) · [Publication workflows](../.github/workflows/README.md)

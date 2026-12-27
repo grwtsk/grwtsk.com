@@ -1,15 +1,47 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { createStaticServer } from '../server.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import sirv from 'sirv';
+import { build } from 'vite';
+import { createInstrument } from '../instrument.mjs';
 
-const { chromium } = await import(pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href);
-const server = createStaticServer(undefined, async () => ({ date: '2026-01-07', count: 1 }));
-server.listen(0, '127.0.0.1');
-await once(server, 'listening');
-const origin = 'http://127.0.0.1:' + server.address().port;
+const modulePath = process.env.PLAYWRIGHT_MODULE;
+assert.ok(modulePath, 'Set PLAYWRIGHT_MODULE to the installed playwright-core/index.mjs');
+const { chromium } = await import(pathToFileURL(resolve(modulePath)).href);
 
+// Extend the generated shell only for this test. Keep the normal entry,
+// public build directory and server completely independent of the helix.
+async function buildInstrument(outDir) {
+  const src = fileURLToPath(new URL('../src', import.meta.url));
+  await build({
+    configFile: false,
+    root: fileURLToPath(new URL('../.generated/', import.meta.url)),
+    publicDir: fileURLToPath(new URL('../public/', import.meta.url)),
+    resolve: { alias: { '/src': src } },
+    build: { outDir, copyPublicDir: true, emptyOutDir: true, assetsInlineLimit: 0 },
+    plugins: [{
+      name: 'test-helix',
+      enforce: 'pre',
+      transform(code, id) {
+        if (id !== join(src, 'main.js')) return;
+        return code + `
+          import { ChamberView } from './components/chamber-view.js';
+          import { LocusStage } from './components/locus-stage.js';
+          import paper from './paper.css?url';
+          customElements.define('locus-stage', LocusStage);
+          customElements.define('chamber-view', ChamberView);
+          document.querySelector('spec-z-app').present(() => document.createElement('chamber-view'), paper);
+        `;
+      },
+    }],
+  });
+}
+
+let origin;
 let sequence = 0;
 async function call(name, args = {}, rejected = false) {
   const id = ++sequence;
@@ -38,6 +70,12 @@ function monitor() {
   window.Date = class extends NativeDate {
     constructor(...args) { super(...(args.length ? args : [midnight])); }
     static now() { return midnight; }
+  };
+
+  const request = window.fetch;
+  window.fetch = (url, options) => {
+    if (url === '/instrument') window.pollSignal = options.signal;
+    return request.call(window, url, options);
   };
 
   // Follow the sampled root through decoding. The last bend returns to
@@ -73,7 +111,8 @@ function monitor() {
 
 async function sounding(page, prime) {
   const handle = await page.waitForFunction(p => {
-    const state = document.querySelector('locus-stage').inputState;
+    const root = document.querySelector('spec-z-app').firstElementChild.shadowRoot;
+    const state = root.querySelector('locus-stage').inputState;
     if (!state.running || state.prime !== p || !state.levels[p % 88]) return;
     const { mode, primes, levels, when, turn, progress, geometry } = state;
     const notes = window.notes.filter(note => note.when === when);
@@ -99,8 +138,25 @@ async function sounding(page, prime) {
   return state;
 }
 
-let browser;
+const outDir = mkdtempSync(join(tmpdir(), 'helix-browser-'));
+let browser, server;
 try {
+  await buildInstrument(outDir);
+  const instrument = createInstrument();
+  const assets = sirv(outDir);
+  server = createServer(async (req, res) => {
+    if (req.url === '/mcp') return instrument(req, res);
+    if (req.url === '/instrument') {
+      await instrument(req, res);
+      if (!res.writableEnded) server.emit('paired');
+      return;
+    }
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'");
+    assets(req, res);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  origin = 'http://127.0.0.1:' + server.address().port;
   const { url, session } = await call('open_instrument');
   const control = (name, args, rejected) => call(name, { session, ...args }, rejected);
   browser = await chromium.launch({ headless: true });
@@ -114,11 +170,13 @@ try {
     return route.abort();
   });
   await page.addInitScript(monitor);
-  await Promise.all([page.waitForRequest(origin + '/instrument'), page.goto(url)]);
-  const play = page.getByRole('button', { name: 'Play', exact: true });
-  await play.waitFor();
+  // Wait until the server accepts the poll before sending the first command.
+  await Promise.all([once(server, 'paired', { signal: AbortSignal.timeout(30000) }), page.goto(url)]);
+  await page.locator('chamber-view[data-ready] canvas').waitFor();
+  assert.equal(await page.locator('footer').count(), 1);
+  assert.equal(await page.locator('.footer-logo').count(), 1);
+  assert.equal(await page.locator('button, [role="button"], input').count(), 0);
   assert.ok(page.url() === origin + '/?instrument', 'the private fragment was cleared');
-  assert.equal(await page.locator('script[src*="googletagmanager"]').count(), 0);
   const initial = await control('get_state');
   assert.equal(initial.running, false);
   assert.equal(initial.mode, 'day');
@@ -135,7 +193,7 @@ try {
   assert.deepEqual(cue.keys, [1]);
   assert.equal(await page.evaluate(() => window.notes.length), 0, 'only a local gesture can enable audio');
 
-  await play.click();
+  await page.keyboard.press('Space');
   const first = await sounding(page, 89);
   const queued = await control('next_prime');
   assert.equal(queued.prime, 97);
@@ -146,7 +204,7 @@ try {
   const paused = await control('pause');
   assert.equal(paused.running, false);
   assert.equal(paused.prime, 97);
-  await play.waitFor();
+  await page.locator('chamber-view[data-ready]:not([data-playing])').waitFor();
   assert.equal(await page.evaluate(() => window.notes.length), 2, 'no extra notes in step mode');
   await control('follow_day');
   const day = await control('get_state');
@@ -154,10 +212,29 @@ try {
   assert.equal(day.prime, 2);
   assert.equal(day.running, false);
   assert.deepEqual(day.primes, initial.primes);
+  const cleared = await page.evaluate(() => {
+    const host = document.querySelector('spec-z-app');
+    const stage = host.firstElementChild.shadowRoot.querySelector('locus-stage');
+    const logo = document.querySelector('footer .footer-logo');
+    if (!window.pollSignal || window.pollSignal.aborted) return false;
+    host.clear();
+    const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    return !host.firstChild && !stage.inputState && !stage.querySelector('canvas') &&
+      window.pollSignal.aborted && logo.isConnected && document.body.dispatchEvent(space);
+  });
+  assert.ok(cleared, 'clearing the presentation releases its player, poll, canvas and keyboard handler');
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   console.log('Verified paired MCP selection, single-note playback, 3D rotation, pause and return to the day.');
 } finally {
-  server.closeAllConnections();
-  await Promise.all([browser?.close(), new Promise(resolve => server.close(resolve))]);
+  try {
+    if (server?.listening) {
+      const closed = new Promise(resolve => server.close(resolve));
+      server.closeAllConnections();
+      await closed;
+    }
+    await browser?.close();
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
 }

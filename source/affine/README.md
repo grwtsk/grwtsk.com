@@ -1,9 +1,59 @@
-# Affine state in the browser
+# K-theory and support on finite windows
 
-The [stage](../web/src/components/locus-stage.js) owns a Rust WebAssembly
-instance for decoding. The JavaScript prediction
-worker receives a copy of the ordinates. The player registers zero user
-inputs. The kernel supports additional slots for independent callers.
+The [state model](../web/src/k-theory/README.md) owns the additive data.
+The Rust kernel answers membership questions about its support. A caller
+can also use the [browser binding](../web/src/domain/affine.js) to decode
+a spectral bank or pack a selection. No projection requires a renderer,
+a clock or an audio device.
+
+## Restricting to a window of Spec ℤ
+
+Supply the labels of a finite window $W$. Label 0 denotes the generic
+point $(0)$ and each positive prime $p$ denotes the closed point $(p)$.
+The [binding](../web/src/domain/zariski.js) removes duplicate labels in
+first-seen order. It sends chunks of up to 4,096 points to
+[the Rust projector](src/scheme.rs) and returns a fresh array. Generators
+and labels must be JavaScript safe integers. Invalid labels reject the
+whole projection, even if they would be outside the requested subset.
+
+```js
+const W = [0, 2, 3, 5, 7];
+affine.zeroLocus(12, W);       // [2, 3]
+affine.principalOpen(12, W);   // [0, 5, 7]
+affine.zeroLocus(0, W);        // [0, 2, 3, 5, 7]
+affine.principalOpen(210, W);  // [0]
+```
+
+The [Zariski definition](https://stacks.math.columbia.edu/tag/00DY)
+puts $(p)$ in $V(n)$ exactly when $p$ divides $n$, and $(0)$ in $V(n)$
+exactly when $n=0$. On $W$, the principal open $D(n)$ is the complement
+of that locus. Restricting successively to $D(a)$ and $D(b)$ gives the
+same window as restricting once to $D(ab)$. Successive restriction also
+works when the product exceeds the safe-integer range.
+
+The distinction between support and multiplicity matters when changing
+views. For example, the finite module $\mathbb Z/12$ has two simple
+factors at 2 and one at 3. Its support equals that of $\mathbb Z/6$.
+The two arrays returned by `zeroLocus` therefore agree. A view that needs
+the multiplicities must read the additive state before projection.
+
+To include the generic point, pass 0 explicitly. A window consisting only
+of closed points has the discrete subspace topology. With the generic
+point present, the nonempty opens are exactly the subsets containing it.
+Each such subset comes from excluding finitely many closed points via
+successive restrictions. The full spectrum still has infinitely many points.
+
+Small-label validation uses a compile-time table for the frequently reused
+windows below 1,024. Larger labels use the [nine prime bases of Jiang and
+Deng](https://arxiv.org/abs/1207.0063) with exact widened products.
+These checks belong solely to the topology operation.
+
+## Spectral state
+
+The blank homepage never loads this module. The [optional instrument](../web/src/chamber/README.md)
+uses an instance to decode the bank and passes a copy of the ordinates
+to its prediction worker. The instrument registers zero user inputs.
+Other callers can reserve their own slots without modifying the scheme.
 
 ## Address width
 
@@ -47,7 +97,7 @@ There are exactly $2^U\prod_i(n_i+1)$ combinations in this model.
 Successive divisions by the radices recover the unique tuple. Fewer
 fixed-length bits cannot distinguish all those tuples. The implementation
 computes the bit length of the largest index without rounding a logarithm.
-For six million ordinates and the test pitch boundaries, the spectral
+For six million ordinates and the shipped pitch boundaries, the spectral
 digits take 247 bits or 31 bytes when no user slots are reserved.
 
 This bound assumes the decoder has the same bank, pitch boundaries,
@@ -63,8 +113,8 @@ preserves its address and changes the value in the snapshot.
 common prefix and discards removed values. Growing again creates inactive
 slots. `snapshot()` and `restore(state)` use structured-cloneable records.
 The decoder checks the count, width, digit range, padding, flags and
-numeric values before replacing the live input state. The mounted stage
-exposes a [read-only snapshot](../web/src/README.md#browser-state).
+numeric values before replacing the live input state. The optional stage
+exposes a read-only `inputState` getter.
 
 ## Weighted dependencies
 
@@ -74,32 +124,33 @@ both handle pairs and the cursor. The interval is strict. A flat profile
 produces silence. Each eligible occurrence contributes once when there
 are at most 640. Larger windows use 640 distinct ranks with at least one
 per nonempty pitch bin. A knot carries its global rank, ordinate, weight
-and pitch. This API remains available for independent kernel tests.
-The [player](../web/src/chamber/primitive.js) uses every positive-weight
-rank of the replayed prefix for both its arcs and tones. The independent
-kernel sampler does not participate in playback.
+and pitch. This bounds the size of the kernel's sample. The optional instrument
+calculates its full spectral trace independently from the decoded prefix.
 
-The [live predictor](../web/src/chamber/score/predictor.js) selects a
+The [spectral predictor](../web/src/chamber/score/predictor.js) selects a
 window and fractional precision. The Rust sampler applies the strict
 cut to source ranks before rounding their ordinates for weights and
 phases. The [direct probe](src/spectral.rs) provides an independent
-check and yields after 8,192 terms. The [table detector](src/scheme.rs)
-remains available for offline fixture checks. The tables do not select live events.
+check and yields after 8,192 terms. The [table detector](src/detector.rs)
+produces offline crossing candidates from numerical fixtures. Synthetic
+fixtures can produce composites. Keep candidate selection separate from
+label validation so that an arithmetic check cannot pick a crossing.
 
-## Scope of the mathematical results
+## Verification
 
-One-based rank addresses follow [ZetaMemory][rank] and explicit word widths
-follow [TensorWords][word]. The [description-cost results][cost] motivate
-specifying which data a decoder already knows. Their binary height-pair
-test bound has no established transfer to these spectral states. The
-[Schur construction][schur] indexes occurrences with multiplicity. The
-sampler preserves the occurrence indices in its input, so filling unused
-display positions cannot introduce extra copies.
+Run from the repository root.
 
-The [site tests](../web/test/README.md) check the native code and the
-emitted WebAssembly. The linked Lean proofs do not certify this program.
+```sh
+cargo test --locked --manifest-path source/affine/Cargo.toml
+npm --prefix source/web run generate
+node --test source/web/test/dependency-space.test.mjs source/web/test/spectrum.test.mjs
+```
 
-[rank]: https://github.com/grwtsk/math/blob/c7cd4eb97d7e59c39b77504cf7f3168d8d093f47/GRWTSK/ComputerScience/TheoryOfData/DataStructures/ZetaMemory/README.md
-[word]: https://github.com/grwtsk/math/blob/c7cd4eb97d7e59c39b77504cf7f3168d8d093f47/GRWTSK/OrderLatticesOrderedAlgebraicStructures/OrderedSets/DependencySpace/WeightedSelection/TensorWords/README.md
-[cost]: https://github.com/grwtsk/math/commit/d534ed7ce3461cc8496d7eabe21772b5130a8bce
-[schur]: https://github.com/grwtsk/math/commit/ba52256b82055be15c8a651cfda3dd6cc220aedc
+The [topology tests](../web/test/dependency-space.test.mjs) exercise the
+compiled module, including the generic point, invalid labels, restriction
+and windows that cross chunk boundaries. They also check the distinct
+[dependency space](../web/src/domain/dependency-space.js) used to model
+prerequisites. The [spectral tests](../web/test/spectrum.test.mjs) check
+recovery and compare numerical crossings to an independent sieve.
+These checks cover finite inputs. The bit bound concerns the specified
+codec and does not establish an optimal algorithm for all views.

@@ -1,12 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { createHash } from 'node:crypto';
 import { parse } from 'parse5';
 import { createStaticServer } from '../server.mjs';
 
@@ -28,6 +27,12 @@ function analyticsScripts(node, homepage = false) {
   const modules = all.filter(script => attr(script, 'type') === 'module');
   assert.equal(modules.length, homepage ? 1 : 0);
   const scripts = all.filter(script => attr(script, 'type') !== 'module');
+  if (homepage) {
+    assert.equal(scripts.length, 1);
+    assert.equal(attr(scripts[0], 'type'), 'application/ld+json');
+    assert.equal(attr(scripts[0], 'src'), undefined);
+    return { structured: scripts[0], entry: modules[0] };
+  }
   assert.equal(scripts.length, 3);
   const [bootstrap, loader, structured] = scripts;
   assert.equal(attr(bootstrap, 'src'), undefined);
@@ -75,37 +80,39 @@ function checkHomepage(doc) {
   assert.equal(attr(main, 'id'), 'main');
   assert.equal(attr(main, 'tabindex'), '-1');
   assert.equal(text(main).trim(), '');
-  assert.deepEqual(main.childNodes.filter(node => node.tagName).map(node => node.tagName), ['zero-locus-app']);
+  assert.deepEqual(main.childNodes.filter(node => node.tagName).map(node => node.tagName), ['spec-z-app']);
   assert.equal(elements(doc, 'nav').length, 0);
   assert.deepEqual(hrefs(doc), []);
+  assert.equal(elements(doc, 'footer').length, 1);
   const [footer] = elements(doc, 'footer');
-  assert.deepEqual(hrefs(footer), []);
-  const [logo] = select(footer, el => attr(el, 'class') === 'footer-logo');
-  assert.equal(logo.tagName, 'span');
-  assert.equal(attr(logo, 'role'), 'img');
-  assert.equal(attr(logo, 'aria-label'), 'GRWTSK logo');
-  assert.equal(attr(logo, 'tabindex'), undefined);
-  assert.equal(elements(footer, 'button').length, 0);
+  const [mark] = elements(footer, 'span');
+  assert.deepEqual(select(elements(doc, 'body')[0], node => node.tagName).map(node => node.tagName),
+    ['body', 'main', 'spec-z-app', 'footer', 'span']);
+  assert.equal(attr(mark, 'class'), 'footer-logo');
+  assert.equal(attr(mark, 'role'), 'img');
+  assert.equal(attr(mark, 'aria-label'), 'Logo');
+  assert.equal(text(footer).trim(), '');
+  assert.equal(elements(doc, 'img').length, 0);
   assert.equal(elements(doc, 'dialog').length, 0);
   assert.equal(elements(doc, 'select').length, 0);
   assert.equal(select(doc, el => attr(el, 'data-traffic-summary') !== undefined).length, 0);
-  const { bootstrap, structured, entry } = analyticsScripts(doc, true);
+  const { structured, entry } = analyticsScripts(doc, true);
   assert.equal(text(entry).trim(), '');
   const graph = JSON.parse(text(structured))['@graph'];
-  assert.ok(graph.some(entry => entry['@type'] === 'WebSite'));
+  assert.equal(graph.find(entry => entry['@type'] === 'WebSite').name, 'Spec ℤ');
   const page = graph.find(entry => entry['@id'] === 'https://grwtsk.com/');
   assert.equal(page['@type'], 'WebPage');
-  assert.equal(page.name, 'Unknown');
-  assert.equal(page.description, 'Explore the closed points of Spec ℤ through a 24-hour audiovisual composition of prime gaps and zeros of the Riemann zeta function.');
+  assert.equal(page.name, 'Spec ℤ');
+  assert.equal(page.description, 'Explore the closed points of Spec ℤ.');
   assert.equal(text(elements(doc, 'title')[0]), page.name);
   assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'property') === 'og:title'), 'content'), page.name);
   assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'name') === 'description'), 'content'), page.description);
   assert.ok(!graph.some(entry => entry['@type'] === 'Article'));
   assert.equal(attr(elements(doc, 'link').find(node => attr(node, 'rel') === 'canonical'), 'href'), 'https://grwtsk.com/');
-  return { bootstrap, src: attr(entry, 'src') };
+  return { src: attr(entry, 'src') };
 }
 
-test('Zero Locus homepage, complete article permalinks and response metadata', t => {
+test('Spec ℤ homepage, complete article permalinks and response metadata', t => {
   const dir = temporary(t), data = join(dir, 'data', 'articles'), out = join(dir, 'site');
   mkdirSync(join(dir, 'data', 'organizations'), { recursive: true });
   writeFileSync(join(dir, 'data', 'organizations', 'example.json'), '{"organization":"Synthetic test resource"}\n');
@@ -163,7 +170,7 @@ test('Zero Locus homepage, complete article permalinks and response metadata', t
   const graph = JSON.parse(text(analyticsScripts(articleDoc).structured))['@graph'];
   const articlePage = graph.find(entry => entry['@id'] === schema.url);
   assert.equal(articlePage.mainEntity['@id'], schema['@id']);
-  assert.ok(graph.some(entry => entry['@type'] === 'WebSite'));
+  assert.equal(graph.find(entry => entry['@type'] === 'WebSite').name, 'Spec ℤ');
   assert.equal(attr(elements(articleDoc, 'link').find(link => attr(link, 'rel') === 'canonical'), 'href'), schema.url);
 });
 
@@ -267,15 +274,13 @@ test('production serves only the homepage and its assets', async t => {
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   const origin = 'http://127.0.0.1:' + server.address().port;
-  const logoFiles = files.filter(file => /\.(?:png|jpe?g|webp|svg|gif|avif)$/i.test(file));
-  assert.equal(logoFiles.length, 1, 'the homepage ships one logo file');
-  assert.match(logoFiles[0], /\.webp$/i);
-  const logo = await fetch(new URL(logoFiles[0], origin));
-  assert.equal(logo.status, 200);
-  assert.match(logo.headers.get('content-type'), /image\/webp/);
-  assert.deepEqual(Buffer.from(await logo.arrayBuffer()),
-    readFileSync(join(source, 'generator', 'assets', 'GRWTSK Logo Sprite.webp')),
-    'the server returns the supplied sprite byte-for-byte');
+  const marks = files.filter(file => /(?:^|\/)mark[-.].*webp$/i.test(file));
+  assert.equal(marks.length, 1);
+  const mark = await fetch(new URL(marks[0], origin));
+  assert.equal(mark.status, 200);
+  assert.match(mark.headers.get('content-type'), /image\/webp/);
+  assert.deepEqual(Buffer.from(await mark.arrayBuffer()),
+    readFileSync(join(source, 'generator', 'assets', 'mark.webp')));
   const response = await fetch(origin + '/');
   assert.equal(response.status, 200);
   const policy = response.headers.get('content-security-policy');
@@ -283,66 +288,39 @@ test('production serves only the homepage and its assets', async t => {
   const html = await response.text();
   assert.doesNotMatch(html, /correspondence|\bletter archive\b|\/articles\//i);
   const home = parse(html);
-  const { bootstrap, src } = checkHomepage(home);
+  const { src } = checkHomepage(home);
   assert.match(src, /^\/assets\/[\w-]+\.js$/);
   const moduleResponse = await fetch(new URL(src, origin));
   assert.equal(moduleResponse.status, 200);
   assert.match(moduleResponse.headers.get('content-type'), /(?:text|application)\/javascript/);
-  assert.doesNotMatch(await moduleResponse.text(), /prime-cursor\.chamber|four-returns|AudioWorkletNode/);
-  assert.ok(!files.some(file => file.includes('.worklet')), 'the public score has no feedback worklet');
-  for (const kind of ['spectral', 'frame']) {
-    const workers = files.filter(file => file.includes(kind + '.worker') && file.endsWith('.js'));
-    assert.equal(workers.length, 1, 'expected one same-origin ' + kind + ' worker');
-    const worker = await fetch(new URL(workers[0], origin));
-    assert.equal(worker.status, 200);
-    assert.match(worker.headers.get('content-type'), /(?:text|application)\/javascript/);
-    await worker.body.cancel();
+  await moduleResponse.body.cancel();
+  assert.equal(files.filter(file => file.endsWith('.js')).length, 1);
+  assert.equal(files.filter(file => file.endsWith('.css')).length, 1);
+  assert.deepEqual(files.filter(file => !/^(?:index\.html|assets(?:\/[\w-]+\.(?:css|js|webp))?)$/.test(file)), []);
+  for (const path of ['/affine.wasm', '/spectrum/scores.bin', '/spectrum/freq-00.bin',
+    '/spectrum/freq-05.bin', '/piano/21.mp3', '/piano/LICENSE.txt', '/instrument', '/mcp']) {
+    assert.equal((await fetch(origin + path, { method: 'HEAD' })).status, 404, path);
   }
-  const wasm = await fetch(new URL('/affine.wasm', origin));
-  assert.equal(wasm.status, 200);
-  assert.equal(wasm.headers.get('content-type'), 'application/wasm');
-  await WebAssembly.compileStreaming(wasm.clone());
-  assert.deepEqual(Buffer.from(await wasm.arrayBuffer()),
-    readFileSync(join(source, 'affine/target/wasm32-unknown-unknown/release/affine.wasm')));
-  for (const name of ['scores.bin', 'cuts.bin', 'apertures.bin']) {
-    const data = await fetch(new URL('/spectrum/' + name, origin), { method: 'HEAD' });
-    assert.equal(data.status, 404);
+  for (const path of ['/?instrument#instrument=expired', '/?play=1#prime=2', '/index.html?reading=dark']) {
+    const oldLink = await fetch(origin + path);
+    assert.equal(oldLink.headers.get('cache-control'), 'no-store');
+    assert.equal(await oldLink.text(), html);
   }
-  for (const name of ['freq-00.bin', 'freq-05.bin']) {
-    const data = await fetch(new URL('/spectrum/' + name, origin), { method: 'HEAD' });
-    assert.equal(data.status, 200);
-    assert.match(data.headers.get('content-type'), /application\/octet-stream/);
-    assert.equal(Number(data.headers.get('content-length')), statSync(join(source, 'web/public/spectrum', name)).size);
-  }
-  for (const script of [bootstrap]) {
-    const digest = createHash('sha256').update(text(script)).digest('base64');
-    assert.ok(policy.includes("'sha256-" + digest + "'"), 'CSP must authorize the exact emitted script');
-  }
-  assert.match(policy, /script-src [^;]*https:\/\/www\.googletagmanager\.com/);
-  assert.match(policy, /script-src [^;]*'self'/);
-  assert.match(policy, /script-src [^;]*'wasm-unsafe-eval'/);
-  assert.match(policy, /worker-src 'self';/);
-  assert.match(policy, /connect-src [^;]*'self'/);
-  assert.match(policy, /connect-src [^;]*google-analytics\.com/);
-  assert.doesNotMatch(policy, /'unsafe-inline'|'unsafe-eval'|blob:/);
+  assert.match(policy, /script-src 'self';/);
+  assert.match(policy, /connect-src 'self';/);
+  assert.doesNotMatch(policy, /unsafe-|https:|blob:/);
   const styles = elements(home, 'link').filter(link => attr(link, 'rel') === 'stylesheet');
   assert.ok(styles.length > 0);
   for (const link of styles) {
     const stylesheet = await fetch(new URL(attr(link, 'href'), origin));
     assert.equal(stylesheet.status, 200);
     assert.match(stylesheet.headers.get('content-type'), /text\/css/);
-    assert.doesNotMatch(await stylesheet.text(), /\.(?:letter-body|entry-meta|send-history|responses|archive|return)\b/);
+    assert.doesNotMatch(await stylesheet.text(), /\.(?:home-reading|letter-body|entry-meta|send-history|responses|archive|return)\b/);
   }
-  const fonts = files.filter(file => file.endsWith('.woff2'));
-  assert.equal(fonts.length, 1);
-  const fontResponse = await fetch(new URL(fonts[0], origin));
-  assert.equal(fontResponse.status, 200);
-  assert.deepEqual(Buffer.from(await fontResponse.arrayBuffer()), readFileSync(join(source, 'generator', 'assets', 'google-sans-flex-latin-400-normal.woff2')));
-  assert.match(policy, /font-src 'self'/);
-  assert.match(await (await fetch(origin + '/Google-Sans-Flex-OFL.txt')).text(), /SIL OPEN FONT LICENSE/);
+  assert.deepEqual(files.filter(file => /(?:monitor|instrument|\.woff2$|OFL\.txt$)/i.test(file)), []);
   assert.equal((await fetch(origin + '/healthz')).status, 200);
   for (const path of [
-    '/not-a-route/', '/src/main.js', '/articles/', '/articles/retired/', '/articles/retired/index.html',
+    '/not-a-route/', '/src/main.js', '/monitor/', '/events', '/.monitor/', '/articles/', '/articles/retired/', '/articles/retired/index.html',
     '/source/data/README.md', '/source/data/articles/retired/article.md',
     '/source/data/organizations/outreach-registry.json', '/source/data/evidence/professional-evidence.json',
     '/articles/organizations/', '/articles/evidence/'

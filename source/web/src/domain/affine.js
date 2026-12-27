@@ -53,6 +53,8 @@ export function createAffine(module, { userCount = builtInCount } = {}) {
   function ordinates() {
     return new Float64Array(memory.buffer, wasm.ordinates_ptr(), length);
   }
+  // Offline detector crossings can include composites on synthetic input.
+  // The topology API independently checks the labels in its own window.
   function loadScore(samples, cuts, apertures) {
     if (cuts.length !== samples.length || !wasm.score_init(samples.length))
       throw new RangeError('Invalid spectral window');

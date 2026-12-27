@@ -2,7 +2,6 @@ import { defineConfig } from 'vite';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { roots } from './src/chamber/piano.js';
 
 const root = fileURLToPath(new URL('./.generated/', import.meta.url));
 const src = fileURLToPath(new URL('./src', import.meta.url));
@@ -14,22 +13,21 @@ export default defineConfig({
   plugins: [{
     name: 'bundle-spectral-inputs',
     generateBundle() {
-      // The offline verification fixtures must never enter the published site.
-      const inputs = ['affine.wasm', ...Array.from({ length: 6 }, (_, i) => `spectrum/freq-0${i}.bin`)];
-      inputs.push('piano/LICENSE.txt', ...roots.map(note => `piano/${note}.mp3`));
+      // Emit only assets whose readers survived the current entry's module graph.
+      // No static directory copy, so old views and offline fixtures stay out.
+      const included = name => this.getModuleInfo(join(src, 'domain', name))?.isIncluded;
+      const inputs = [];
+      if (included('affine.js')) inputs.push('affine.wasm');
+      if (included('spectrum.js'))
+        for (let i = 0; i < 6; i++) inputs.push(`spectrum/freq-0${i}.bin`);
       for (const fileName of inputs)
         this.emitFile({ type: 'asset', fileName, source: readFileSync(new URL('./public/' + fileName, import.meta.url)) });
-    }
-  }, {
-    name: 'bundle-font-license',
-    generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'Google-Sans-Flex-OFL.txt', source: readFileSync(join(root, 'Google-Sans-Flex-OFL.txt')) });
     }
   }],
   // One application at /, with a real 404 for unknown paths.
   appType: 'mpa',
   server: { host: '127.0.0.1', fs: { strict: true, allow: [root, src] } },
   preview: { host: '127.0.0.1' },
-  // Keep assets external under the same-origin Content Security Policy.
-  build: { outDir, copyPublicDir: false, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: join(root, 'index.html') } }
+  // The empty entry needs neither a module preload observer nor inline assets.
+  build: { outDir, modulePreload: false, copyPublicDir: false, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: join(root, 'index.html') } }
 });

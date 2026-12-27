@@ -6,15 +6,15 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, env, fs, path::{Path, PathBuf}, process::Command};
 use url::Url;
 
+#[cfg(test)]
 mod typing;
+#[cfg(test)]
+mod reading;
 
 const ORIGIN: &str = "https://grwtsk.com";
 const REPO: &str = "https://github.com/grwtsk/grwtsk.com/blob/main/source/data/articles";
-const SITE_TITLE: &str = "GRWTSK";
-const HOME_TITLE: &str = "Unknown";
-const DARK_SYLLABLES: &str = "A doc·tor tried to kill me. I bled so.";
-const LIGHT_SYLLABLES: &str = "A doc·tor tried to put out my light. How it poured from me.";
-const HOME_DESCRIPTION: &str = "Explore the closed points of Spec ℤ through a 24-hour audiovisual composition of prime gaps and zeros of the Riemann zeta function.";
+const HOME_TITLE: &str = "Spec ℤ";
+const HOME_DESCRIPTION: &str = "Explore the closed points of Spec ℤ.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -349,18 +349,13 @@ fn templates() -> Result<Environment<'static>> {
     env.add_template("layout.html", include_str!("../templates/layout.html"))?;
     env.add_template("full-article.html", include_str!("../templates/full-article.html"))?;
     env.add_template("homepage.html", include_str!("../templates/homepage.html"))?;
-    env.add_template("appearance.html", include_str!("../templates/appearance.html"))?;
-    env.add_template("preferences.html", include_str!("../templates/preferences.html"))?;
-    env.add_template("meaning.html", include_str!("../templates/meaning.html"))?;
-    env.add_template("communication.html", include_str!("../templates/communication.html"))?;
-    env.add_template("comparison.html", include_str!("../templates/comparison.html"))?;
     env.add_template("article.html", include_str!("../templates/article.html"))?;
     Ok(env)
 }
 
 fn website_schema() -> Value {
     json!({"@type":"WebSite","@id":format!("{ORIGIN}/#website"),"url":format!("{ORIGIN}/"),
-        "name":SITE_TITLE})
+        "name":HOME_TITLE})
 }
 
 fn page_schema(canonical: &str, title: &str, description: &str, language: &str,
@@ -374,52 +369,12 @@ fn page_schema(canonical: &str, title: &str, description: &str, language: &str,
     page
 }
 
-#[derive(Serialize)]
-struct SpeechFeatures {
-    syllables: usize,
-    onset_clusters: usize,
-    place_changes: usize,
-    total: usize,
-    per_syllable: String,
-}
-
-impl SpeechFeatures {
-    // The cluster and boundary annotations describe the author's two English readings.
-    fn new(syllables: usize, onset_clusters: usize, place_changes: usize) -> Self {
-        let total = syllables + onset_clusters + place_changes;
-        let per_syllable = format!("{:.2}", total as f64 / syllables as f64);
-        Self { syllables, onset_clusters, place_changes, total, per_syllable }
-    }
-}
-
-fn recommended_mode(light: (usize, u32), dark: (usize, u32)) -> &'static str {
-    let (light_speech, light_typing) = light;
-    let (dark_speech, dark_typing) = dark;
-    if dark_speech <= light_speech && dark_typing <= light_typing && dark != light {
-        "dark"
-    } else {
-        "light"
-    }
-}
-
 fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let env = templates()?;
     let mut pages = Vec::new();
     let home_url = format!("{ORIGIN}/");
     let home_page = page_schema(&home_url, HOME_TITLE, HOME_DESCRIPTION, "en", None);
-    let dark = typing::measure(DARK_SYLLABLES)?;
-    let light = typing::measure(LIGHT_SYLLABLES)?;
-    let light_speech = SpeechFeatures::new(light.typing.pauses, 2, 4);
-    let dark_speech = SpeechFeatures::new(dark.typing.pauses, 2, 2);
-    let recommendation = recommended_mode(
-        (light_speech.total, light.typing.score),
-        (dark_speech.total, dark.typing.score),
-    );
     let homepage = json!({
-        "home_words": dark.words, "light_home_words": light.words,
-        "light_speech": light_speech, "dark_speech": dark_speech,
-        "dark_typing": dark.typing, "light_typing": light.typing,
-        "recommended_mode": recommendation,
         "canonical": home_url, "page_type": "website",
         "page_title": HOME_TITLE, "description": HOME_DESCRIPTION, "language": "en",
         "structured": script_json(&json!({"@context":"https://schema.org","@graph":[website_schema(), home_page]}))?
@@ -438,8 +393,8 @@ fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
             env.get_template("article.html")?.render(TemplateValue::from_serialize(context))?));
     }
     pages.push((PathBuf::from("style.css"), include_str!("../assets/style.css").to_owned()));
-    pages.push((PathBuf::from("common.css"), include_str!("../assets/common.css").to_owned()));
     if !articles.is_empty() {
+        pages.push((PathBuf::from("common.css"), include_str!("../assets/common.css").to_owned()));
         pages.push((PathBuf::from("article.css"), include_str!("../assets/article.css").to_owned()));
     }
     Ok(pages)
@@ -456,9 +411,7 @@ fn generate(articles: &[Article], out: &Path) -> Result<()> {
         fs::create_dir_all(target.parent().context("output parent")?)?;
         fs::write(target, content)?;
     }
-    fs::write(out.join("GRWTSK Logo Sprite.webp"), include_bytes!("../assets/GRWTSK Logo Sprite.webp"))?;
-    fs::write(out.join("google-sans-flex-latin-400-normal.woff2"), include_bytes!("../assets/google-sans-flex-latin-400-normal.woff2"))?;
-    fs::write(out.join("Google-Sans-Flex-OFL.txt"), include_str!("../assets/Google-Sans-Flex-OFL.txt"))?;
+    fs::write(out.join("mark.webp"), include_bytes!("../assets/mark.webp"))?;
     println!("Generated {} article(s) and homepage", articles.len());
     Ok(())
 }
@@ -500,27 +453,19 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&encoded).unwrap(), original);
     }
     #[test]
-    fn recommendation_uses_both_model_totals() {
-        let light = (20, 107);
-        for dark in [(14, 63), (20, 63), (14, 107)] {
-            assert_eq!(recommended_mode(light, dark), "dark");
-        }
-        for dark in [(20, 107), (14, 108), (21, 63), (21, 108)] {
-            assert_eq!(recommended_mode(light, dark), "light");
-        }
-    }
-    #[test]
-    fn homepage_mounts_zero_locus_and_keeps_footer_logo() {
+    fn homepage_provides_a_single_empty_view_host() {
         let pages = render_site(&[]).unwrap();
         let (_, main) = pages[0].1.split_once("<main").unwrap();
         let (_, content) = main.split_once('>').unwrap();
         let (content, _) = content.split_once("</main>").unwrap();
-        assert_eq!(content.trim(), "<zero-locus-app></zero-locus-app>");
+        assert_eq!(content.trim(), "<spec-z-app></spec-z-app>");
         assert!(pages[0].1.contains("<script type=\"module\" src=\"/src/main.js\"></script>"));
         assert!(pages[0].1.contains(HOME_TITLE));
+        assert_eq!(pages[0].1.matches("<footer").count(), 1);
+        assert!(!pages[0].1.contains("<button"));
+        assert!(!pages[0].1.contains("googletagmanager"));
         assert!(pages[0].1.contains("class=\"footer-logo\""));
         assert!(!pages[0].1.contains("<dialog"));
-        assert!(!pages[0].1.contains("https://github.com/grwtsk/math"));
-        assert!(!pages[0].1.contains("<button"));
+        assert!(!pages[0].1.contains("<a "));
     }
 }

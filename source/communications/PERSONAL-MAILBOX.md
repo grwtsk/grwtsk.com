@@ -1,12 +1,24 @@
-# Personal mailbox: jacob@grwtsk.com
+# Personal mailbox
 
 The service is a headless mail intake, protected archive, and casework backend. GitHub is the user-facing workflow. It uses Resend as the SMTP transport/receiving provider rather than deploying an unaudited SMTP relay. The website is a separate application. The AI prepares editable drafts; it does not send autonomously, alter recipient authorization, or deploy self-modifications.
 
 ## Mail routing and configuration
 
-The example config sets MAIL_FROM and MAIL_PRIMARY_ADDRESS to jacob@grwtsk.com. MAIL_RECEIVE_DOMAIN is correspondence.grwtsk.com for unique case reply addresses. MAIL_PRIMARY_ALIAS is optional, for an existing mailbox host's verified forwarding route into the dedicated receiving domain.
+Set `MAIL_FROM` and `MAIL_PRIMARY_ADDRESS` to the same verified mailbox.
+Set `MAIL_RECEIVE_DOMAIN` to the dedicated domain for unique case reply addresses.
+The optional `MAIL_PRIMARY_ALIAS` identifies a verified forwarding route into that
+domain. The addresses in [.env.example](.env.example) are placeholders.
 
-Before changing DNS, inspect the current MX at grwtsk.com. If an existing provider hosts root-domain mail, retain its MX and create the actual jacob mailbox or alias there; configure a verified forwarding route to a dedicated receiving address, if supported. Forwarding can alter sender authentication: unverified messages stay in the archive and are not approved for automated casework use. If there is no existing mail service and all root-domain traffic can safely be handled by Resend, verify grwtsk.com and enable receiving there using the exact MX supplied by Resend. Root-domain MX changes affect every mailbox on that domain. Do not replace existing records without a migration and rollback plan. Enable and verify SPF, DKIM and DMARC according to the provider's domain-specific instructions; do not guess DNS values.
+Inspect the current MX records before changing DNS. Keep an existing provider's
+MX records and provision the mailbox or alias there. Use verified forwarding if
+the host supports it. Forwarding can affect sender authentication. The
+[admission rules](PUBLIC-RECORD.md) exclude unverified messages.
+
+If the domain has no mail service and Resend will receive all root-domain mail,
+verify the domain and use the provider's exact MX values. Have a migration and
+rollback plan before replacing any records, since the change affects every
+mailbox on that domain. Follow the provider's domain-specific instructions for
+SPF, DKIM and DMARC.
 
 Use the verified root domain for the From address, dedicated subdomain for case reply aliases, and a signed email.received webhook plus the supported delivery event webhooks. Use a dedicated provider account/project and the minimum token permissions needed. The provider's dashboard remains a fallback for original messages, attachment access and outage recovery. Turn off tracking pixels/click tracking. Confirm email identity, receiving, replies, delivery events and recovery with an address you own before going live.
 

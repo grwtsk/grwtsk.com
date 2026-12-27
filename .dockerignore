@@ -6,3 +6,5 @@ source/web/.generated
 source/web/.generation-*
 source/web/dist
 .secrets/
+
+source/web/.monitor

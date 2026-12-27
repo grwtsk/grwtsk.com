@@ -1,76 +1,12 @@
-/* The generator still supplies the scriptless page and offline articles. */
-:root:has(body.homepage zero-locus-app[data-ready]) {
-  color-scheme: light;
-  --logo-frame: right;
-}
-:root:has(body.homepage zero-locus-app[data-ready][data-dark]) {
-  color-scheme: dark;
-  --logo-frame: left;
-}
-body.homepage:has(zero-locus-app:defined) {
+/* All selectors are local to this presentation's shadow root. */
+:host, chamber-view, locus-stage, canvas {
   display: block;
-  background: var(--paper);
-  overflow: hidden;
-}
-body.homepage main:has(zero-locus-app:defined) {
-  display: block;
+  width: 100%;
   height: 100%;
-  padding: 0;
-  overflow: hidden;
-  background: var(--paper);
 }
-body.homepage:has(zero-locus-app:defined) footer {
-  display: none;
-}
-zero-locus-app {
-  --future: light-dark(#2737c8, #759aff);
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) var(--toolbar-height);
-  height: 100%;
+chamber-view {
   background: var(--paper);
   color: var(--ink);
   user-select: none;
   -webkit-user-select: none;
-}
-zero-locus-app locus-stage {
-  position: relative;
-  min-width: 0;
-}
-locus-stage canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-zero-locus-app .dock {
-  display: grid;
-  place-items: center;
-}
-zero-locus-app button {
-  appearance: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  cursor: pointer;
-  color: inherit;
-  background: transparent;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-zero-locus-app button:disabled {
-  cursor: progress;
-}
-zero-locus-app button:focus-visible {
-  outline: 2px solid var(--future);
-  outline-offset: 3px;
-}
-/* The opposite frame exposes the full disk. Only the inset mark needs
-   the optical offset supplied by the generator. */
-zero-locus-app [data-playing] .footer-logo::before {
-  background-position: left center;
-  transform: none;
-}
-zero-locus-app[data-dark] [data-playing] .footer-logo::before {
-  background-position: right center;
 }

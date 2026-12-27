@@ -1,3 +1,4 @@
+import { PUBLIC_REPOSITORY } from '../public-repository.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -36,9 +37,11 @@ test('public projection is deterministic, owner-only and contains no raw fields 
   for(const secret of [c.id,c.replyTo,c.office.email,c.incoming[0].id,c.incoming[0].providerId,c.outgoing[0].providerId,'Sensitive original','Private reply','other@example.org'])assert.ok(!j.includes(secret));
   assert.ok(p.receipts.every(r=>Object.keys(r).sort().join(',')==='day,direction,id,status'));
 });
-const issue_url='https://api.github.com/repos/grwtsk/grwtsk.com/issues/6',stamp='2026-01-01T00:03:00.000Z';
+const issue_url='https://api.github.com/repos/'+PUBLIC_REPOSITORY+'/issues/6',stamp='2026-01-01T00:03:00.000Z';
 const comment=(id,user,body,extra={})=>({id,user:{id:user},body,issue_url,created_at:stamp,updated_at:stamp,...extra});
 test('only immutable owner on exact issue controls policy; edited comments cannot enable',()=>{
+  const other = comment(1,176085483,'Pause routine replies',{issue_url:'https://api.github.com/repos/example/other/issues/6'});
+  assert.deepEqual(ownerControl([other],activation),{enabled:true,seen:null});
   assert.deepEqual(ownerControl([comment(1,99,'Pause routine replies')],activation),{enabled:true,seen:null});
   assert.equal(ownerControl([comment(2,176085483,'Pause routine replies'),comment(3,99,'Resume routine replies')],activation).enabled,false);
   assert.equal(ownerControl([comment(2,176085483,'Resume routine replies',{updated_at:at})],activation).enabled,false);
