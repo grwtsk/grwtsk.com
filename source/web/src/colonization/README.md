@@ -6,16 +6,18 @@ the same prime counts as one **collision** at that prime. These
 collisions determine the directions of growth and how strongly each
 target attracts a branch.
 
-All six million zeros occupy a single point at the physical center of
-the sphere. Each cubic Bézier curve connects a parent to its child.
+The zeros form 192 equal classes along the viewport perimeter. Their
+roots stay pinned while the interior responds to the rotation of a
+three-dimensional fluid. Each cubic Bézier curve connects a parent to
+its child.
 Grey buds mark terminal nodes. Their volumes reflect the weights of
 the prime targets that drove each final step. Each fork adds the raw
 RGB counts of its children. The display uses the luminance of the
 mixture to draw the tree in greyscale.
 
-The targets guide growth invisibly. At the center, votes for different
-source primes produce distinct directions. Away from the center each
-target can vote for and be captured by its nearest branch.
+The targets guide growth invisibly. Each target can vote for its
+nearest eligible branch. A bud's collision weight determines both
+its volume and how quickly the local flow can move it.
 
 The drawing has no visible labels or controls. Its background matches
 the [logo](../../../generator/assets/mark.webp) in light mode
@@ -37,8 +39,8 @@ and dependency licenses.
 | Replay from the roots | Double-click | R |
 
 The [camera](camera.js) holds a centered 3.6× close-up, including
-during orbit, resize and replay. The edges of the tree extend beyond
-the frame. The view opens 74% of the way through the recorded
+during orbit, resize and replay. Some branches extend beyond the
+frame while the zero roots remain visible. The view opens 74% of the way through the recorded
 generations. The remaining growth takes 12 seconds of animation time.
 Rotation continues after growth ends. Replay rewinds for 1.5 seconds,
 then shows the whole trace over 12 seconds. Damped motion smooths
@@ -138,9 +140,9 @@ $$
 Whenever $W_{pq}>0$, [collisionTargets](space.js) creates both $p\to q$ and
 $q\to p$ with weight $W_{pq}$. The six-million-row bank produces
 **14,028 unordered prime pairs and 28,056 directed targets**.
-A target $p\to q$ carries the label and collision counts of $p$. At the
-center it votes with other targets of $p$. The partner $q$ affects
-the target's weight and position.
+A target $p\to q$ carries the label and collision counts of $p$.
+The source $p$ determines which roots are eligible. The partner $q$
+affects the target's weight and position.
 
 The horizontal coordinates compare the shares for exactly two and at
 least three primes. The vertical coordinate measures the overlap of
@@ -164,25 +166,44 @@ resulting vector $v$, the target position is $v/\sqrt{1+\lVert v\rVert^2}$
 inside the unit ball. Reversing a pair mirrors the $x$ and $z$ coordinates
 and preserves $y$. The construction uses no ordering of the prime labels.
 
-### Central root and eligibility
+### Cyclic roots and eligibility
 
-The [compiler](compile.js) keeps all prime multiplicities, RGB counts and
-14,028 pair counts. The pair table stores the minimum once and encodes
-each excess in ten bits. The browser reconstructs all directed targets
-from this table. No surface coordinates or sample of zero rows is needed.
+Number the $N$ zero rows from 0. Choose the largest divisor $d$ of $N$
+up to 192. The [perimeter map](perimeter.js) is the quotient
 
-The [field](field.js) places every zero at $(0,0,0)$. Coincident roots
-share one point and the union of their selected primes. At this point
-the solver groups votes by source prime. Each group supplies its own
-weighted mean direction. Without that distinction, opposing votes from
-different primes can cancel. No prime ordering enters the angles.
+$$
+\mathbb Z/N\mathbb Z \longrightarrow \mathbb Z/d\mathbb Z,\qquad
+[i]_N \mapsto [i]_d.
+$$
+
+For the six banks this gives 192 cosets of 31,250 rows each. Every row
+contributes, including the last row in each bank. The generator of the
+quotient translates by one $d$-th of the perimeter clockwise. This action
+uses arc length on the closed path. It works on non-square viewports too.
+Class zero sits at the midpoint of the top edge. A half turn sends a
+class to its opposite edge.
+
+The [compiler](compile.js) keeps the exact union of selected primes at
+each root in a 4,032-byte bit table. It also keeps global multiplicities,
+RGB counts and the 14,028 pair counts. A target can only be captured by
+a root containing its source prime or a descendant of that root.
+All 192 classes in this bank contain all 168 primes. Smaller fixtures
+check the case where different roots contain different primes.
+
+The [field](field.js) records growth on a square in the $xy$ plane
+with half-side $1/\sqrt{6}$. Its diagonal equals the edge length of
+a cube inscribed in the unit ball. The [renderer](render.js) maps the
+same cyclic coordinates to the drawing area above the footer, inset
+by the root radius plus half a CSS pixel. It inverts the camera
+projection on the plane through the origin parallel to the screen.
+The roots stay attached to the viewport during orbit and resize.
+The reference field, prime positions and collision clock stay fixed.
 
 The influence radius is 2, the solver step is 0.05 and the capture radius
-is 0.075. From the first generation onward any non-root node can accept
-any nearby target. The solver groups contacts into boxes. Each generation
-sets a box's bound to the largest squared nearest distance of its active
-targets, with a rounding allowance. A node farther from the box cannot
-improve any of those distances.
+is 0.075. The solver groups contacts into boxes. Each generation sets a
+box's bound to the largest squared nearest distance of its active targets,
+with a rounding allowance. A node farther from the box cannot improve
+any of those distances.
 
 ### When the mean step is blocked
 
@@ -221,7 +242,7 @@ $$
 Thus the volume $\pi D_v^3/6$ grows linearly with collision weight and
 with the revealed fraction. Doubling the weight multiplies the diameter
 by $\sqrt[3]{2}$. The two renderers draw the circular silhouettes of
-these spheres. The shared center keeps a constant diameter of 1.5.
+these spheres. Each perimeter root has a constant diameter of 1.5.
 
 Visit the nodes in reverse birth order. A single child passes its
 counts straight through. At a fork, sum the children's integer vectors
@@ -242,7 +263,7 @@ $$
 
 If all weights coincide, use $u=0.5$. Every curve has width one CSS
 pixel. Opacity stays fixed along each branch during growth, replay,
-orbit and theme changes. The root and buds stay opaque.
+orbit and theme changes. Roots and buds stay opaque.
 Overlapping lines can appear denser as they blend.
 
 ### Make small differences visible
@@ -325,15 +346,14 @@ target's capture generation. Uncaptured targets retain an infinite capture
 time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
-All six million rows share a single center. Four targets are captured
-there before any growth. The center launches 168 branches. At generation
-18, 9,381 targets remain. The next six generations leave 4,670, 912, 75,
-11, 8 and finally zero.
+All 192 roots grow branches. The initial roots capture 208 targets
+and have 416 direct children. At generation 18, 580 targets remain.
+The next four generations leave 212, 28, 6 and finally zero.
 
-The complete trace contains 7,618 curves, 1,282 forks including the root,
-and 1,568 buds. All 168 primes reach terminal buds and 713 buds combine
-multiple primes. The run ends with `exhausted` at generation 24 with
-7,619 nodes, within the limits of 320 generations and 160,000 nodes.
+The complete trace contains 7,854 curves, 1,263 forks and 1,576 buds.
+All 168 primes reach terminal buds and 621 buds combine multiple primes.
+The run ends with `exhausted` at generation 22 with 8,046 nodes,
+within the limits of 320 generations and 160,000 nodes.
 
 After running `npm --prefix source/web run generate` at the repository
 root, reproduce the counts from `source/web/`.
@@ -372,7 +392,7 @@ positions and the capture clock before interpolation.
 
 ### Fibonacci joints
 
-Each branch leaving the center starts along its first chord. For each child,
+Each branch leaving a root starts along its first chord. For each child,
 bisect the parent's tangent and the unit direction of the new chord.
 An exact reversal uses the chord direction. A joint at depth $d$ has
 tangent $T_d$, solver step $s$ and handle vector
@@ -398,44 +418,72 @@ Replay restores the previous partial curves before evaluating a new cut.
 
 ### Rotation and viscosity
 
-The [camera](camera.js) measures angular displacement during automatic
-rotation, dragging, keyboard orbit and coast. Dividing by elapsed seconds
-gives the signed drive $\Omega$. Faster changes produce a larger lag.
-Space freezes both the clock and fluid state. Reduced motion shows the
-undistorted completed tree.
-
-The [flow solver](flow.js) uses axisymmetric swirl, a reduction of the
-[incompressible Navier–Stokes equations in cylindrical coordinates](https://ocw-camins.upc.edu/materials_guia/250952/2023/Chapter%2011.%20Newtonian%20Fluids%20v1.3.pdf#page=30).
-Let $r$ be distance from the spin axis and $u_\theta=r\omega$ the
-azimuthal speed. With zero radial and axial velocity, the radial pressure
-gradient balances centripetal acceleration, $\partial_r p=\rho r\omega^2$.
-The azimuthal equation reduces to
+The [camera](camera.js) reports actual angular displacement per second
+during idle rotation, drag, keyboard orbit and coast. This signed vector
+$\boldsymbol\Omega$ drives a unit-density [incompressible fluid](fluid.js).
 
 $$
-\partial_t\omega=\nu r^{-3}\partial_r(r^3\partial_r\omega).
+\partial_t\mathbf u+(\mathbf u\cdot\nabla)\mathbf u
+=-\nabla p + \nu\Delta\mathbf u
++8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf u),
+\qquad \nabla\cdot\mathbf u=0.
 $$
 
-Start the fluid at rest and drive the unit rim at $\omega(1,t)=\Omega(t)$.
-Integrating in time gives a direct equation for the relative angle
-$a(r,t)=\int_0^t (\Omega-\omega)\,ds$.
+The unit ball lies inside a periodic cube of side 2.5. The rotation
+acts as a body force. Its radial weight $\chi$ is one through radius
+0.9, decreases by cubic smoothstep to zero at 1.2 and stays zero
+near the periodic seams. The fluid starts at rest with normalized
+kinematic viscosity $\nu=0.035$.
+
+On a staggered $16^3$ grid, pressure lives at cell centers and the three
+velocity components on their corresponding faces. At each face,
+backtrace with all three components of velocity and interpolate the
+transported component trilinearly. Apply six-neighbor diffusion and
+the body force to obtain $\mathbf u^*$. For grid spacing $h$ the time
+step is at most $\min(1/60,h^2/(6\nu))$ seconds.
+
+The pressure step solves $\Delta_h q=\nabla_h\cdot\mathbf u^*$ for
+$q=\Delta t\,p$ using separable discrete Hartley transforms with zero
+mean pressure. Subtract $\nabla_h q$ at the faces. The matched
+divergence and gradient make the projected flux balance hold to
+roundoff. See [Bridson and Müller-Fischer, chapters 3 and 4](https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf)
+for advection and pressure projection. The solver retains nonlinear
+transport and pressure coupling across all three dimensions. The
+coarse grid and first-order time integration limit the scales it resolves.
+
+### Inertia of each prime bud
+
+Let $d=(f W_v/\bar w)^{1/3}$ be the diameter relative to a bud of mean
+weight. The [bud dynamics](flow.js) assume constant density, mass
+proportional to $d^3$ and linear drag proportional to $\nu d$. The
+resulting [Stokes relaxation time](https://pure.tue.nl/ws/portalfiles/portal/3658357/729780.pdf#page=23)
+scales with $d^2$. At equal local velocity a bud with eight times
+the volume has four times the relaxation time.
+
+For displacement $\mathbf s$ from terminal position $\mathbf X$ and
+bud velocity $\mathbf v$, the normalized attachment model is
 
 $$
-\partial_t a=\Omega+\nu r^{-3}\partial_r(r^3\partial_r a),
-\qquad \partial_r a(0,t)=0,\quad a(1,t)=0.
+\dot{\mathbf s}=\mathbf v,\qquad
+\tau\dot{\mathbf v}=\mathbf u(\mathbf X+\mathbf s,t)-\mathbf v
+-\frac{k\mathbf s}{1-\lVert\mathbf s\rVert/L}.
 $$
 
-The solver uses 48 radial intervals, a normalized kinematic viscosity
-of 0.035 and implicit Euler steps of at most 1/120 second. With steady
-drive the limiting angle is $\Omega(1-r^2)/(8\nu)$. With drive removed
-the lag diffuses away.
+Use $\tau=0.08d^2(0.035/\nu)$, $k=3.5d(0.035/\nu)$ and $L=0.2$.
+The tether's stiffness before division by drag scales with its cross
+section. Its force increases as displacement approaches four solver
+steps. Implicit integration keeps the displacement below that limit.
+The flow acts on the buds in one direction. They exert no reaction
+force on the grid. This is a model of attached particles, with
+normalized coefficients chosen for this presentation.
 
-The sphere is the observation volume. For multi-axis input, compose three
-cylindrical rotations in world-axis order. Each preserves volume and
-distance from the origin. This approximation omits pressure coupling
-between axes and secondary circulation. The solver advects the recorded
-joints and attached buds. A centered difference transports both handles
-at each joint together. Motion leaves the reference collision events,
-Fibonacci construction and capture times intact.
+Interior joints minimize the sum of squared displacement differences
+along edges, subject to the fixed screen roots and moving bud endpoints.
+Eliminate children in reverse birth order and substitute forward.
+The change in each chord adjusts its terminal handle in the same
+Fibonacci proportion. Each child uses the opposite handle at the fork,
+keeping a shared derivative. Space freezes the simulation. Reduced
+motion retains the edge constraints and disables fluid motion.
 
 ## Replace or remove the view
 

@@ -9,18 +9,18 @@ The homepage projects this state into a [three-dimensional wire drawing](source/
 Each of the six million stored zeta-zero ordinates selects five of the
 168 primes through 1,000. Two zeros selecting the same prime count as a
 collision there. When the same pair of zeros shares two primes, it links
-those primes. All six million zeros share the physical center.
-Each source prime casts its own first vote there. Together the branches
-reach every one of the 28,056 directed collision targets in 24 generations.
+those primes. A cyclic quotient places 192 equally sized classes of
+zeros around the viewport. The branches capture all 28,056 directed
+collision targets in 22 generations.
 
 The branches are one CSS pixel wide. Opacity increases from 13% to 87%
 with accumulated collision weight. A bud's volume is proportional to
 the weight of the targets that drove its final step. The display converts
 the additive RGB mixture to greyscale.
 
-A reduced Navier–Stokes model makes the branches lag as rotation speeds
-up and settle as it slows. The central root stays fixed. The simulation
-transports the Bézier joints and attached buds together.
+Rotation drives a three-dimensional incompressible Navier–Stokes solver.
+Each bud samples its local velocity. Larger buds respond more slowly.
+The Bézier branches flex between the moving buds and fixed edge roots.
 
 The camera stays at 3.6× magnification. Drag to orbit or focus the
 drawing and press Space to pause. Double-click or press R to replay growth.

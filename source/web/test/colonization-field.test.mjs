@@ -81,31 +81,33 @@ test('each directed target counts exactly the zero pairs sharing both labels', (
   }
 });
 
-test('all zero rows share one physical origin and retain their complete support', () => {
-  const selected = [...new Set(rows.flat())].sort((a, b) => a - b);
+test('each zero in the short prefix receives its own perimeter root and exact support', () => {
   assert.equal(field.ordinates, rows.length);
-  assert.deepEqual(field.roots, [[0, 0, 0]]);
-  assert.deepEqual(field.rootLabels, [selected]);
-  for (const { label, eligible } of field.attractors) {
-    assert.ok(selected.includes(label));
-    assert.deepEqual(eligible, [0]);
+  assert.equal(field.perimeter, true);
+  assert.equal(field.roots.length, rows.length);
+  assert.deepEqual(field.rootLabels, rows.map(row => row.toSorted((a, b) => a - b)));
+  for (const [x, y, z] of field.roots) {
+    near(Math.max(Math.abs(x), Math.abs(y)), 1 / Math.sqrt(6));
+    assert.equal(z, 0);
   }
+  for (const { label, eligible } of field.attractors)
+    assert.deepEqual(eligible, rows.flatMap((row, i) => row.includes(label) ? [i] : []));
 });
 
-test('coincident zeros preserve repeated selections, singleton labels and isolated primes', () => {
-  const data = selection([[2, 3], [2, 3], [2, 5], [2, 5], [2, 7], [3, 11], [3, 13], [11, 13]]);
-  const centered = treeField(data);
-  assert.equal(centered.ordinates, 8);
-  assert.deepEqual(centered.roots, [[0, 0, 0]]);
-  assert.deepEqual(centered.rootLabels, [[2, 3, 5, 7, 11, 13]]);
+test('perimeter roots preserve repeated selections, singleton labels and isolated primes', () => {
+  const inputs = [[2, 3], [2, 3], [2, 5], [2, 5], [2, 7], [3, 11], [3, 13], [11, 13]];
+  const field = treeField(selection(inputs));
+  assert.equal(field.ordinates, 8);
+  assert.equal(field.roots.length, inputs.length);
+  assert.deepEqual(field.rootLabels, inputs);
   // Five rows select 2, four select 3 and two each select 5, 11 and 13.
-  assert.equal(centered.collisions, pairs(5) + pairs(4) + 3 * pairs(2));
+  assert.equal(field.collisions, pairs(5) + pairs(4) + 3 * pairs(2));
   const colors = new Map([[2, [8, 2, 0]], [3, [5, 1, 0]], [5, [0, 1, 0]],
     [11, [1, 0, 0]], [13, [1, 0, 0]]]);
-  assert.deepEqual(new Set(centered.attractors.map(t => t.label)), new Set(colors.keys()));
-  for (const { label, color, eligible } of centered.attractors) {
+  assert.deepEqual(new Set(field.attractors.map(t => t.label)), new Set(colors.keys()));
+  for (const { label, color, eligible } of field.attractors) {
     assert.deepEqual(color, colors.get(label));
-    assert.deepEqual(eligible, [0]);
+    assert.deepEqual(eligible, inputs.flatMap((row, i) => row.includes(label) ? [i] : []));
   }
 });
 
@@ -173,7 +175,7 @@ test('rewiring the same class changes its geometry and constant axes stay finite
   const crossed = selection([[2, 3], [2, 5], [3, 7], [5, 7], [11, 13], [11, 13]]);
   assert.deepEqual(crossed.total, paired.total);
   const uniform = treeField(paired), split = treeField(crossed);
-  assert.deepEqual(uniform.roots, [[0, 0, 0]]);
+  assert.equal(uniform.roots.length, paired.frames.length);
   assert.deepEqual(split.roots, uniform.roots);
   assert.equal(uniform.attractors.length, 6);
   assert.equal(split.attractors.length, 6);
@@ -191,21 +193,27 @@ test('rewiring the same class changes its geometry and constant axes stay finite
   }
 });
 
-test('the prefix grows from the center and finishes within the solver limits', () => {
+test('the prefix grows only from eligible perimeter roots and finishes within the solver limits', () => {
   const colony = createColony(field);
-  const activeAtStart = field.attractors.map(({ position }) => Number(Math.hypot(...position) > field.kill));
+  const distance = (a, b) => Math.hypot(...a.map((x, j) => x - b[j]));
+  const activeAtStart = field.attractors.map(({ position, eligible }) =>
+    Number(eligible.every(i => distance(position, field.roots[i]) > field.kill)));
   assert.deepEqual([...colony.active], activeAtStart);
-  assert.deepEqual(colony.nodes, [{ position: [0, 0, 0], parent: -1, birth: 0 }]);
+  assert.deepEqual(colony.nodes, field.roots.map(position => ({ position, parent: -1, birth: 0 })));
   for (let i = 0; i < field.maxSteps && !colony.done; i++) colony.advance();
   assert.ok(colony.done);
   assert.equal(colony.reason, 'exhausted');
   assert.equal(colony.remaining, 0);
   assert.ok(colony.nodes.length > field.roots.length);
+  const roots = field.roots.map((_, i) => i);
   for (const [i, { position, parent }] of colony.nodes.entries()) {
-    if (!i) continue;
+    if (parent < 0) continue;
     assert.ok(parent >= 0 && parent < i);
-    if (parent === 0) near(Math.hypot(...position), field.step);
+    roots[i] = roots[parent];
+    near(distance(position, colony.nodes[parent].position), field.step);
   }
+  for (const { position, eligible } of field.attractors)
+    assert.ok(colony.nodes.some((node, i) => eligible.includes(roots[i]) && distance(position, node.position) <= field.kill));
   assert.equal(colony.remaining, colony.active.reduce((sum, v) => sum + v, 0));
 });
 

@@ -3,6 +3,7 @@ import {
   InstancedInterleavedBuffer, InterleavedBufferAttribute,
   Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
+import { perimeterPoint } from './perimeter.js';
 import { branchSignals, charcoal, displayColor, white } from './signals.js';
 
 // Seeking only affects the previous and current partial generations.
@@ -20,18 +21,32 @@ function markChanges(buffer, stride, previous, current, full = false) {
   if (buffer.updateRanges.length) buffer.needsUpdate = true;
 }
 
-// Transport each original joint once per flow version. The symmetric
-// difference maps its incoming handle and every opposite outgoing handle
-// to a single tangent, including where several children share a parent.
+// Transport each original joint once per flow version. Every incident
+// curve uses the same derivative, including where several children meet.
 function mappedCurves({ nodes, limbs, roots }) {
   const positions = new Float64Array(3 * nodes.length);
   const incoming = new Float64Array(3 * nodes.length);
   const opposite = [0, 0, 0], plus = [0, 0, 0], minus = [0, 0, 0];
   const start = [0, 0, 0], end = [0, 0, 0], control1 = [0, 0, 0], control2 = [0, 0, 0];
   const cubic = { start, control1, control2, end }, straight = { start, end };
-  let flow;
+  let flow, offsets;
 
-  function tangent(point, handle) {
+  function tangent(point, handle, i, neighbor) {
+    if (offsets) {
+      // Add the change in chord scaled by the joint's Fibonacci handle
+      // ratio. At forks the incoming chord defines the common tangent.
+      const other = nodes[neighbor].position;
+      let length2 = 0, span2 = 0;
+      for (let j = 0; j < 3; j++) {
+        length2 += (handle[j] - point[j]) ** 2;
+        span2 += (other[j] - point[j]) ** 2;
+      }
+      const ratio = span2 ? Math.sqrt(length2 / span2) : 0;
+      for (let j = 0; j < 3; j++)
+        plus[j] = handle[j] - point[j] + ratio * (offsets[3 * neighbor + j] - offsets[3 * i + j]);
+      return;
+    }
+    // For a continuous spatial map use a centered difference.
     for (let j = 0; j < 3; j++) opposite[j] = 2 * point[j] - handle[j];
     flow.map(handle, plus);
     flow.map(opposite, minus);
@@ -40,12 +55,14 @@ function mappedCurves({ nodes, limbs, roots }) {
 
   function refresh(next) {
     flow = next;
+    offsets = next.offsets;
     for (let i = 0; i < nodes.length; i++) {
       const point = nodes[i].position;
-      flow.map(point, plus);
-      for (let j = 0; j < 3; j++) positions[3 * i + j] = plus[j];
+      if (!offsets) flow.map(point, plus);
+      for (let j = 0; j < 3; j++)
+        positions[3 * i + j] = offsets ? point[j] + offsets[3 * i + j] : plus[j];
       if (i < roots || !limbs[i - roots].control2) continue;
-      tangent(point, limbs[i - roots].control2);
+      tangent(point, limbs[i - roots].control2, i, nodes[i].parent);
       for (let j = 0; j < 3; j++) incoming[3 * i + j] = plus[j];
     }
   }
@@ -60,7 +77,7 @@ function mappedCurves({ nodes, limbs, roots }) {
     }
     if (!limb.control1 || !limb.control2) return straight;
     const joint = parent >= roots && limbs[parent - roots].control2;
-    if (!joint) tangent(limb.start, limb.control1);
+    if (!joint) tangent(limb.start, limb.control1, parent, child);
     for (let j = 0; j < 3; j++) {
       control1[j] = start[j] + (joint ? -incoming[3 * parent + j] : plus[j]);
       control2[j] = end[j] + incoming[3 * child + j];
@@ -329,6 +346,20 @@ function budMaterial() {
 
 function unitSize(scale) {
   return Math.max(0.85, Math.min(3.4, scale / 118));
+}
+
+// Invert the camera projection on the plane through the origin normal
+// to the viewing direction. The same anchors drive WebGL and Canvas 2D.
+export function viewportRoots(camera, { width, height }, scale, out) {
+  const axes = camera.matrixWorld.elements;
+  const inset = Math.min(0.75 * unitSize(scale) + 0.5, Math.min(width, height) / 4);
+  const count = out.length / 3;
+  for (let i = 0; i < count; i++) {
+    const [x, y] = perimeterPoint(i, count, width, height, inset);
+    const right = (x - width / 2) / scale, up = (height / 2 - y) / scale;
+    for (let j = 0; j < 3; j++) out[3 * i + j] = axes[j] * right + axes[4 + j] * up;
+  }
+  return out;
 }
 
 function wireRenderer(canvas, context, trace) {

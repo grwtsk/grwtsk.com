@@ -3,7 +3,7 @@ import { treeField } from './field.js';
 import { growthTrace, visibleAt } from './trace.js';
 import { rotationFlow } from './flow.js';
 import { orbit } from './camera.js';
-import { createRenderer } from './render.js';
+import { createRenderer, viewportRoots } from './render.js';
 
 export function presentColony(host, state, { stylesheet, field = treeField, ...settings } = {}) {
   host.present(signal => {
@@ -17,14 +17,17 @@ export function presentColony(host, state, { stylesheet, field = treeField, ...s
         canvas.setAttribute('aria-description', 'Drag or use arrow keys to orbit. Space pauses. Double-click or press R to replay growth.');
         const advance = orbit(canvas, signal, invalidate, trace.duration);
         const renderer = createRenderer(canvas, trace);
-        let flow = rotationFlow(), reduced = false;
+        const anchors = trace.perimeter && new Float64Array(trace.roots * 3);
+        let flow = rotationFlow(trace), reduced = false;
         return {
           draw(frame) {
             const { camera, time, moving, scale, angularVelocity, paused } = advance(frame);
-            if (frame.reduced && !reduced) flow = rotationFlow();
+            if (frame.reduced && !reduced) flow = rotationFlow(trace);
             reduced = frame.reduced;
-            const settling = !paused && !reduced && flow.advance(frame.delta, angularVelocity);
-            renderer.draw(frame, camera, visibleAt(trace, time), scale, flow);
+            if (anchors) flow.pin(viewportRoots(camera, frame, scale, anchors));
+            const cut = visibleAt(trace, time);
+            const settling = !paused && !reduced && flow.advance(frame.delta, angularVelocity, cut);
+            renderer.draw(frame, camera, cut, scale, flow);
             return moving || settling;
           },
           dispose: renderer.dispose,

@@ -1,88 +1,135 @@
-// Axisymmetric incompressible swirl about a single axis, u_theta = r*w.
-// The centripetal acceleration balances the radial pressure gradient.
-// With bulk fluid initially at rest and angular boundary speed W(t), the
-// integrated lag a = integral(W-w) satisfies
-//   a_t = W + nu/r^3 * (r^3 a_r)_r,  a_r(0) = 0,  a(1) = 0.
-// Use a conservative radial stencil and implicit Euler for viscosity.
-function spinProfile(n, viscosity) {
-  const lag = new Float64Array(n + 1);
-  const lower = new Float64Array(n), upper = new Float64Array(n);
-  const rhs = new Float64Array(n), factor = new Float64Array(n);
-  let active = false;
-  for (let i = 0; i < n; i++) {
-    const left = Math.max(0, i - 0.5), right = i + 0.5;
-    const mass = (right ** 4 - left ** 4) / 4;
-    const flux = viscosity * n * n / mass;
-    lower[i] = flux * left ** 3;
-    upper[i] = flux * right ** 3;
-  }
+import { createFluid } from './fluid.js';
+import { branchSignals } from './signals.js';
 
-  function advance(h, speed) {
-    if (!speed && !active) return false;
-    // Eliminate the tridiagonal system in place. The last node stays fixed.
-    for (let i = 0; i < n; i++) {
-      const a = h * lower[i], b = h * upper[i];
-      const pivot = 1 + a + b - (i ? a * factor[i - 1] : 0);
-      factor[i] = b / pivot;
-      rhs[i] = (lag[i] + h * speed + (i ? a * rhs[i - 1] : 0)) / pivot;
-    }
-    let change = 0, amplitude = 0;
-    for (let i = n - 1; i >= 0; i--) {
-      const value = rhs[i] + factor[i] * lag[i + 1];
-      change = Math.max(change, Math.abs(value - lag[i]));
-      amplitude = Math.max(amplitude, Math.abs(value));
-      lag[i] = value;
-    }
-    active = amplitude > 1e-10;
-    if (!active) lag.fill(0);
-    return change > 1e-12;
-  }
+// With fixed density the mass scales as diameter cubed, Stokes drag
+// as diameter and the tether's cross section as diameter squared.
+// Dividing by drag leaves a relaxation time proportional to d² and
+// an elastic return rate proportional to d. Units are normalized to
+// one mean collision weight and one second.
+const referenceTime = 0.08;
+const referenceRate = 3.5;
+const maxExtension = 0.2;
 
-  function angle(radius) {
-    const s = Math.min(n, radius * n);
-    const i = Math.min(n - 1, Math.floor(s));
-    return lag[i] + (s - i) * (lag[i + 1] - lag[i]);
+// Implicit drag and a spring that stiffens as its extension approaches L.
+// Solve |b| = r(1 + a/(1-r/L)) for r < L, without subtractive cancellation.
+function integrate(offsets, velocity, j, u, d, dt, viscosity) {
+  const tau = referenceTime * d * d * (0.035 / viscosity);
+  const rate = referenceRate * d * (0.035 / viscosity);
+  const fraction = dt / (tau + dt);
+  const a = dt * fraction * rate;
+  let r2 = 0;
+  for (let k = j; k < j + 3; k++) {
+    const b = offsets[k] + dt * (velocity[k] + fraction * (u[k - j] - velocity[k]));
+    velocity[k] = b;
+    r2 += b * b;
   }
-  return { advance, angle, get active() { return active; } };
+  const q = Math.sqrt(r2) / maxExtension;
+  const factor = 2 / (1 + q + a + Math.sqrt((1 - q + a) ** 2 + 4 * q * a));
+  let moving = false;
+  for (let k = j; k < j + 3; k++) {
+    const next = velocity[k] * factor;
+    velocity[k] = (next - offsets[k]) / dt;
+    offsets[k] = next;
+    if (Math.abs(next) > 1e-9 || Math.abs(velocity[k]) > 1e-9) moving = true;
+  }
+  if (!moving) {
+    offsets.fill(0, j, j + 3);
+    velocity.fill(0, j, j + 3);
+  }
+  return moving;
 }
 
-// The sphere is the observation volume. Compose three signed cylindrical
-// swirl solutions for changes of axis. Each map preserves volume, radius
-// and the common origin. Mixed-axis pressure coupling is not modeled.
-export function rotationFlow({ cells = 48, viscosity = 0.035 } = {}) {
-  if (!Number.isInteger(cells) || cells < 2 || !Number.isFinite(viscosity) || viscosity <= 0)
-    throw new RangeError('Expected at least two cells and positive viscosity');
-  const profiles = Array.from({ length: 3 }, () => spinProfile(cells, viscosity));
-  let version = 0;
-  function advance(dt, angularVelocity) {
-    if (!Number.isFinite(dt) || dt < 0 || angularVelocity.length !== 3 ||
+// Minimize the sum of squared differences of neighboring displacements.
+// A tree admits exact elimination in reverse birth order and a forward
+// substitution. Root and bud positions are boundary data. The topology
+// never changes, so the diagonal factors only need to be computed once.
+function junctions({ nodes, roots }, signals) {
+  const inverse = new Float64Array(nodes.length);
+  for (let i = nodes.length - 1; i >= roots; i--) {
+    if (!signals[i].leaf) inverse[i] = 1 / (1 + inverse[i]);
+    inverse[nodes[i].parent] += 1 - inverse[i];
+  }
+  return offsets => {
+    for (let i = roots; i < nodes.length; i++) {
+      if (inverse[i]) offsets.fill(0, 3 * i, 3 * i + 3);
+    }
+    for (let i = nodes.length - 1; i >= roots; i--) {
+      const parent = nodes[i].parent;
+      if (parent < roots) continue;
+      const ratio = inverse[i] || 1;
+      for (let k = 0; k < 3; k++) offsets[3 * parent + k] += ratio * offsets[3 * i + k];
+    }
+    for (let i = roots; i < nodes.length; i++) {
+      if (!inverse[i]) continue;
+      const parent = nodes[i].parent;
+      for (let k = 0; k < 3; k++)
+        offsets[3 * i + k] = inverse[i] * (offsets[3 * i + k] + offsets[3 * parent + k]);
+    }
+  };
+}
+
+export function rotationFlow(trace, { cells = 16, viscosity = 0.035,
+  fluid = createFluid({ cells, viscosity }) } = {}) {
+  const { nodes, roots, weightUnit } = trace;
+  const signals = branchSignals(trace);
+  const buds = [];
+  for (let i = roots; i < nodes.length; i++) if (signals[i].leaf) buds.push(i);
+  const offsets = new Float64Array(3 * nodes.length);
+  const velocity = new Float64Array(offsets.length);
+  const solve = junctions(trace, signals);
+  const point = [0, 0, 0], u = [0, 0, 0];
+  let version = 0, solved = 0, moving = false;
+
+  function pin(positions) {
+    let changed = false;
+    for (let i = 0; i < roots; i++) {
+      for (let k = 0; k < 3; k++) {
+        const j = 3 * i + k, value = positions[j] - nodes[i].position[k];
+        if (offsets[j] !== value) changed = true;
+        offsets[j] = value;
+      }
+    }
+    if (changed) version++;
+  }
+
+  function advance(dt, angularVelocity, cut) {
+    if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid rotation step');
     if (!dt) return false;
-    const count = Math.ceil(dt * 120), h = dt / count;
+    const count = Math.ceil(dt * 60), h = dt / count;
     let changed = false;
-    for (let j = 0; j < count; j++)
-      for (let k = 0; k < 3; k++)
-        if (profiles[k].advance(h, angularVelocity[k])) changed = true;
+    for (let sub = 0; sub < count; sub++) {
+      const driven = fluid.step(h, angularVelocity);
+      if (!driven && !moving) break;
+      moving = false;
+      changed = true;
+      for (const i of buds) {
+        const j = 3 * i, edge = i - roots;
+        const fraction = !cut || edge < cut.complete ? 1 : edge < cut.edges ? cut.growth : 0;
+        if (!fraction) {
+          offsets.fill(0, j, j + 3);
+          velocity.fill(0, j, j + 3);
+          continue;
+        }
+        const diameter = Math.cbrt(fraction * signals[i].weight / weightUnit);
+        for (let k = 0; k < 3; k++) point[k] = nodes[i].position[k] + offsets[j + k];
+        fluid.sample(point, u);
+        if (integrate(offsets, velocity, j, u, diameter, h, viscosity)) moving = true;
+      }
+    }
     if (changed) version++;
     return changed;
   }
 
-  function map(point, out) {
-    out[0] = point[0];
-    out[1] = point[1];
-    out[2] = point[2];
-    for (let k = 0; k < 3; k++) {
-      const profile = profiles[k];
-      if (!profile.active) continue;
-      const i = (k + 1) % 3, j = (k + 2) % 3;
-      const a = out[i], b = out[j];
-      const angle = profile.angle(Math.sqrt(a * a + b * b));
-      const c = Math.cos(angle), s = Math.sin(angle);
-      out[i] = a * c - b * s;
-      out[j] = a * s + b * c;
-    }
-    return out;
-  }
-
-  return { advance, map, get version() { return version; } };
+  return {
+    advance, pin,
+    get version() { return version; },
+    get offsets() {
+      if (solved !== version) {
+        solve(offsets);
+        solved = version;
+      }
+      return offsets;
+    },
+  };
 }

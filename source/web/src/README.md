@@ -6,7 +6,8 @@ or a local coefficient at a chosen depth. Preserve the source class.
 Keep the input frames if a view needs to distinguish the observations
 behind each coefficient. For example, the active drawing uses pairs of
 zeros selecting the same two primes to position and weight its targets.
-All zeros share a central root. Each prime keeps its own first vote.
+A cyclic quotient distributes the rows among 192 roots around the
+drawing. The fluid grid, moving buds and Bézier joints belong to the view.
 Changing a projection should leave arithmetic, numerical inputs and
 offline records untouched.
 

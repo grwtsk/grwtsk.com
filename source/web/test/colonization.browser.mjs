@@ -106,7 +106,7 @@ const screens = [
 ];
 
 // Read composited pixels so WebGL need not preserve its drawing buffer.
-// Check the whole drawing for tint and the central area for moving branches.
+// Verify each perimeter class independently of the scene's coordinates.
 async function capture(page, dark, moving = false) {
   const canvas = page.locator('spec-z-app canvas');
   // Pause through the public keyboard control while Chromium composites
@@ -140,7 +140,6 @@ async function capture(page, dark, moving = false) {
     const tiles = new Float64Array(columns * Math.ceil(height / 32));
     const shades = new Set();
     const quadrants = [0, 0, 0, 0];
-    let hub = 0;
     let colored = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
@@ -157,7 +156,6 @@ async function capture(page, dark, moving = false) {
         if (ink > 6) {
           foreground++;
           quadrants[2 * Number(y >= height / 2) + Number(x >= width / 2)]++;
-          if (Math.abs(x - width / 2) < 2 && Math.abs(y - height / 2) < 2) hub++;
         }
         if (comparable && Math.max(
           Math.abs(prior.pixels[i] - r), Math.abs(prior.pixels[i + 1] - g), Math.abs(prior.pixels[i + 2] - b),
@@ -166,16 +164,33 @@ async function capture(page, dark, moving = false) {
     }
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
+    // The 3.6× camera reaches its 3.4 px point scale on all test screens.
+    // A root of diameter 1.5 units clears the canvas edge by half a pixel.
+    // Walk the inset rectangle clockwise from the top midpoint. Require
+    // an opaque core at each site so a crossing wire alone cannot pass.
+    const inset = 0.5 + 1.5 * 3.4 / 2;
+    const w = width - 2 * inset, h = height - 2 * inset;
+    const count = 192, perimeter = 2 * (w + h);
+    const missing = [];
+    for (let i = 0; i < count; i++) {
+      const s = (w / 2 + i * perimeter / count) % perimeter;
+      const x = Math.floor(inset + Math.max(0, Math.min(s, w, 2 * w + h - s)));
+      const y = Math.floor(inset + Math.max(0, Math.min(s - w, h, perimeter - s)));
+      let core = 0;
+      for (let j = y - 1; j <= y + 1; j++)
+        for (let k = x - 1; k <= x + 1; k++)
+          if (Math.abs(pixels[4 * (j * width + k)] - paper) > 60) core++;
+      if (core < 6) missing.push(i);
+    }
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { colored, shades: shades.size, background, foreground, quadrants, hub, changed, center, drift };
+    return { colored, shades: shades.size, background, foreground, quadrants, missing, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
   assert.equal(stats.colored, 0, 'a greyscale drawing must have equal channels in every pixel');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
   // The wide landscape fixture also exposes bare pixels at the sides.
   if (clip.width > 2 * clip.height) assert.ok(stats.background > 0, 'expected exposed logo paper');
-  // One-pixel curves cover a smaller fraction on larger displays. Check
-  // the physical center and the extent of growth in all four directions.
-  assert.ok(stats.hub > 0, 'the shared root must remain at the center');
+  assert.deepEqual(stats.missing, [], 'expected all 192 zero classes around the viewport');
+  // One-pixel curves cover a smaller fraction on larger displays.
   assert.ok(stats.quadrants.every(n => n > stats.center / 80), 'expected growth in each quadrant');
   return { png, ...stats };
 }
@@ -342,7 +357,7 @@ try {
   });
   await verifyPresentation(browser, false);
   await verifyPresentation(browser, true);
-  console.log('Verified WebGL2 and Canvas2D rendering, greyscale, canvas-only layout, motion and clean replacement.');
+  console.log('Verified WebGL2 and Canvas2D rendering, perimeter roots, greyscale, canvas-only layout, motion and clean replacement.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

@@ -1,7 +1,8 @@
-// The center pools all zero rows. The full selection multiplicities,
-// collision channels and pair counts are sufficient for growth.
+// Keep the exact support of each cyclic class separate from the global
+// multiplicities, collision channels and pair counts.
 import { selectBank } from './bank.js';
 import { bankCollisions } from './collisions.js';
+import { perimeterOrder } from './perimeter.js';
 import { pairsOf, pairSlot } from './space.js';
 
 // Store the upper triangle losslessly. All entries share the same offset
@@ -37,8 +38,21 @@ export function projectBank(bank) {
   for (const [i, a] of selected.entries())
     for (let j = 0; j < i; j++) links[pairSlot(i, j)] = support[pairSlot(a, selected[j])];
 
+  // One bit per (root, selected column). Repeated selections at the same
+  // root share a bit, but each still contributes to the global counts.
+  const order = perimeterOrder(heights.length);
+  const columns = new Uint32Array(labels.length);
+  selected.forEach((p, i) => { columns[p] = i; });
+  const bits = Buffer.alloc(Math.ceil(order * primes.length / 8));
+  for (let row = 0; row < heights.length; row++) {
+    const base = (row % order) * primes.length;
+    for (let j = 0; j < count; j++) {
+      const bit = base + columns[picks[row * count + j]];
+      bits[bit >>> 3] |= 1 << (bit & 7);
+    }
+  }
   return { ordinates: heights.length, first: heights[0], last: heights.at(-1), count,
-    primes, support: encodeSupport(links) };
+    primes, support: encodeSupport(links), incidence: bits.toString('base64') };
 }
 
 export function compileBank(chunks) {

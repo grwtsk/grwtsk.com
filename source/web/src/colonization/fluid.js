@@ -1,0 +1,176 @@
+// Unit-density incompressible Navier–Stokes on a periodic MAC grid.
+// Pressure is at each cell center. u, v, w live on its low x, y, z faces.
+// The unit observation ball sits inside this larger computational box.
+const width = 2.5;
+
+// Diagonalize the discrete periodic Laplacian in a real Fourier basis.
+// Each normalized Hartley matrix is its own inverse. A pass transforms
+// contiguous rows and cycles the axes so three passes restore xyz order.
+function poisson(n, h) {
+  const plane = n * n, size = plane * n;
+  const basis = new Float64Array(plane), eigenvalue = new Float64Array(n);
+  const inverse = new Float64Array(size), work = new Float64Array(size);
+  for (let k = 0; k < n; k++) {
+    eigenvalue[k] = -4 * (Math.sin(Math.PI * k / n) / h) ** 2;
+    for (let j = 0; j < n; j++) {
+      const a = 2 * Math.PI * (k * j % n) / n;
+      basis[k * n + j] = (Math.cos(a) + Math.sin(a)) / Math.sqrt(n);
+    }
+  }
+  // Leave the constant mode at zero to fix the pressure gauge.
+  for (let i = 1; i < size; i++)
+    inverse[i] = 1 / (eigenvalue[i % n] + eigenvalue[Math.floor(i / n) % n] + eigenvalue[Math.floor(i / plane)]);
+
+  function transform(src, dst) {
+    for (let row = 0; row < plane; row++) {
+      const start = row * n;
+      for (let k = 0; k < n; k++) {
+        let sum = 0;
+        for (let j = 0; j < n; j++) sum += basis[k * n + j] * src[start + j];
+        dst[k * plane + row] = sum;
+      }
+    }
+  }
+  return values => {
+    transform(values, work);
+    transform(work, values);
+    transform(values, work);
+    for (let i = 0; i < size; i++) work[i] *= inverse[i];
+    transform(work, values);
+    transform(values, work);
+    transform(work, values);
+  };
+}
+
+export function createFluid({ cells: n = 16, viscosity = 0.035 } = {}) {
+  if (!Number.isInteger(n) || n < 4 || n > 64 || !Number.isFinite(viscosity) || viscosity <= 0)
+    throw new RangeError('Expected 4 to 64 cells per axis and positive viscosity');
+  const h = width / n, plane = n * n, size = n ** 3;
+  const vectors = (Type = Float64Array) => Array.from({ length: 3 }, () => new Type(size));
+  const prev = vectors(Int32Array), next = vectors(Int32Array), center = vectors();
+  const velocity = vectors(), advected = vectors(), drive = vectors();
+  const potential = new Float64Array(size), solve = poisson(n, h);
+  const limit = Math.min(1 / 60, h * h / (6 * viscosity));
+  let active = false, before = 0, elapsed = 0;
+
+  for (let i = 0; i < size; i++) {
+    for (let k = 0; k < 3; k++) {
+      const stride = n ** k, j = Math.floor(i / stride) % n;
+      prev[k][i] = i + (j === 0 ? n - 1 : -1) * stride;
+      next[k][i] = i + (j === n - 1 ? 1 - n : 1) * stride;
+      center[k][i] = (j + 0.5) * h - width / 2;
+    }
+    for (let k = 0; k < 3; k++) {
+      const radius = Math.hypot(center[k][i] - h / 2, center[(k + 1) % 3][i], center[(k + 2) % 3][i]);
+      const t = Math.min(1, Math.max(0, (1.2 - radius) / 0.3));
+      drive[k][i] = 8 * t * t * (3 - 2 * t);
+    }
+  }
+
+  // Periodic trilinear interpolation in index coordinates on one face lattice.
+  const wrap = i => i - n * Math.floor(i / n);
+  function interpolate(a, x, y, z) {
+    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+    const fx = x - i, fy = y - j, fz = z - k;
+    const p = wrap(i) + n * wrap(j) + plane * wrap(k);
+    const q = next[1][p], r = next[2][p], s = next[2][q];
+    const px = a[p] + fx * (a[next[0][p]] - a[p]);
+    const qx = a[q] + fx * (a[next[0][q]] - a[q]);
+    const rx = a[r] + fx * (a[next[0][r]] - a[r]);
+    const sx = a[s] + fx * (a[next[0][s]] - a[s]);
+    return (1 - fz) * (px + fy * (qx - px)) + fz * (rx + fy * (sx - rx));
+  }
+
+  function sample(point, out) {
+    const x = point[0] / h + (n - 1) / 2;
+    const y = point[1] / h + (n - 1) / 2;
+    const z = point[2] / h + (n - 1) / 2;
+    out[0] = interpolate(velocity[0], x + 0.5, y, z);
+    out[1] = interpolate(velocity[1], x, y + 0.5, z);
+    out[2] = interpolate(velocity[2], x, y, z + 0.5);
+    return out;
+  }
+
+  // Backtrace each face using all three velocity components there. Average
+  // the four surrounding faces for each transverse component of velocity.
+  function transport(dt) {
+    const d = dt / h, [u, v, w] = velocity, [xp, yp, zp] = next;
+    for (let k = 0; k < 3; k++) {
+      const field = velocity[k], dest = advected[k], low = prev[k];
+      for (let i = 0; i < size; i++) {
+        const j = low[i];
+        const vx = k === 0 ? u[i] : (u[i] + u[j] + u[xp[i]] + u[xp[j]]) / 4;
+        const vy = k === 1 ? v[i] : (v[i] + v[j] + v[yp[i]] + v[yp[j]]) / 4;
+        const vz = k === 2 ? w[i] : (w[i] + w[j] + w[zp[i]] + w[zp[j]]) / 4;
+        dest[i] = interpolate(field, i % n - d * vx,
+          Math.floor(i / n) % n - d * vy, Math.floor(i / plane) - d * vz);
+      }
+    }
+  }
+
+  function diffuseAndForce(dt, omega) {
+    const alpha = viscosity * dt / (h * h);
+    const [xm, ym, zm] = prev, [xp, yp, zp] = next;
+    for (let k = 0; k < 3; k++) {
+      const a = (k + 1) % 3, b = (k + 2) % 3;
+      const v = advected[k], dest = velocity[k], rate = drive[k];
+      for (let i = 0; i < size; i++) {
+        const neighbors = v[xm[i]] + v[xp[i]] + v[ym[i]] + v[yp[i]] + v[zm[i]] + v[zp[i]];
+        const diffused = v[i] + alpha * (neighbors - 6 * v[i]);
+        const target = omega[a] * center[b][i] - omega[b] * center[a][i];
+        dest[i] = diffused + dt * rate[i] * (target - diffused);
+      }
+    }
+  }
+
+  function divergence(i) {
+    return (velocity[0][next[0][i]] - velocity[0][i] +
+      velocity[1][next[1][i]] - velocity[1][i] +
+      velocity[2][next[2][i]] - velocity[2][i]) / h;
+  }
+
+  // Solve Δ(dt p) = div(u*) and subtract the matching face gradient.
+  function project() {
+    before = 0;
+    for (let i = 0; i < size; i++) {
+      potential[i] = divergence(i);
+      before = Math.max(before, Math.abs(potential[i]));
+    }
+    solve(potential);
+    let speed = 0;
+    for (let k = 0; k < 3; k++) {
+      const v = velocity[k], low = prev[k];
+      for (let i = 0; i < size; i++) {
+        v[i] -= (potential[i] - potential[low[i]]) / h;
+        speed = Math.max(speed, Math.abs(v[i]));
+      }
+    }
+    active = speed > 1e-10;
+    if (!active) for (const v of velocity) v.fill(0);
+  }
+
+  function step(dt, angularVelocity) {
+    if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
+        !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid fluid step');
+    if (!dt || (!active && !angularVelocity.some(Boolean))) return false;
+    const steps = Math.ceil(dt / limit);
+    elapsed = dt / steps;
+    for (let s = 0; s < steps; s++) {
+      transport(elapsed);
+      diffuseAndForce(elapsed, angularVelocity);
+      project();
+    }
+    return true;
+  }
+
+  function diagnostics() {
+    let after = 0, energy = 0, pressure = 0;
+    for (let i = 0; i < size; i++) {
+      after = Math.max(after, Math.abs(divergence(i)));
+      for (let k = 0; k < 3; k++) energy += velocity[k][i] ** 2;
+      pressure += potential[i] ** 2;
+    }
+    return { before, after, energy: energy / (2 * size), rmsPressure: elapsed ? Math.sqrt(pressure / size) / elapsed : 0 };
+  }
+  return { step, sample, diagnostics };
+}

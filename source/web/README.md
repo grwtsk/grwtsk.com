@@ -2,13 +2,14 @@
 
 The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
 The build uses all six million zero ordinates in the frequency bank.
-All zeros share one point at the center. Each prime launches its own
-collision-weighted Bézier branch. Shared selections determine the
+A cyclic quotient places 192 groups of 31,250 zeros at equal distances
+along the viewport perimeter. Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
 Each fork sums its children's raw RGB counts before conversion to grey.
 Collision weights set bud volume and line opacity. Every branch is
 one CSS pixel wide. Rotation drives a [viscous flow](src/colonization/README.md#rotation-and-viscosity)
-that carries branches and buds together. The background matches the logo's
+in three dimensions. Collision volume sets each bud's inertia.
+The background matches the logo's
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
