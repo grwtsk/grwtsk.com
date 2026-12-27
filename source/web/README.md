@@ -5,10 +5,12 @@ The build uses all six million zero ordinates in the frequency bank.
 Shared selections determine the [directed targets](src/colonization/README.md#directed-targets).
 A branch can grow toward a target only if its root includes the
 target’s source prime. Buds mark terminal nodes. Their areas reflect the
-weights of the final votes. At each fork, the incoming branch carries
-the sum of its children’s RGB counts. A [fixed scale per channel](src/colonization/README.md#make-small-differences-visible)
-makes differences visible. The background matches the logo's white or
-charcoal according to the system color scheme.
+weights of the final votes. If a generation has no accepted steps, the
+solver tries separate directions from the same collision votes. At
+each fork the incoming branch carries the sum of its children’s RGB
+counts. The [greyscale display](src/colonization/README.md#make-small-differences-visible)
+uses the luminance of that mixture. The background matches the logo's
+white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
 all interaction. Use the [host contract](src/README.md) to replace or
@@ -211,7 +213,7 @@ does not display or request this report.
 1. Check the deployment ID, build result and routing against the tested commit.
 2. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Check
    that the drawing fills the space above the fixed footer. In both color
-   schemes, look for colored buds and wires without text overlays. Drag to orbit.
+   schemes, check for greyscale buds and wires without text overlays. Drag to orbit.
    Focus the drawing and press Space to pause. Enable reduced motion
    and check that the mature model holds still. The original logo should
    stay centered and static throughout.

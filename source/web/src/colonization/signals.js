@@ -40,14 +40,14 @@ export function stretchChannels(rgb, range) {
   });
 }
 
-// Use the same fixed scale for buds, wires and zeros. Only the display
-// adjusts luminance for contrast against the two logo backgrounds.
-export function displayColor(signal, dark, out = new Color(), range) {
-  const rgb = range ? stretchChannels(signal.rgb, range) : signal.rgb;
-  const peak = Math.max(...rgb);
-  if (!peak) return out.setHex(dark ? white : charcoal);
-  const y = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / peak;
-  const base = dark && y < 0.18 ? Math.max(floor, (0.18 - y) / (1 - y)) : floor;
-  const gain = (dark ? 1 - base : Math.min(1 - base, (0.24 - base) / y)) / peak;
-  return out.setRGB(base + gain * rgb[0], base + gain * rgb[1], base + gain * rgb[2]);
+// Project the summed signal to linear sRGB luminance only for display.
+// Both themes use the same channel scales. Higher luminance gives
+// brighter marks on charcoal and darker marks on white.
+export function displayColor({ rgb }, dark, out = new Color(), range) {
+  const total = rgb[0] + rgb[1] + rgb[2];
+  if (!total) return out.setHex(dark ? white : charcoal);
+  const [r, g, b] = range ? stretchChannels(rgb, range) : rgb.map(n => n / total);
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const grey = dark ? 0.18 + 0.82 * luminance : 0.24 - (0.24 - floor) * luminance;
+  return out.setScalar(grey);
 }

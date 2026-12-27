@@ -90,7 +90,7 @@ const screens = [
 ];
 
 // Read composited pixels so WebGL need not preserve its drawing buffer.
-// Check the whole drawing for color and the central area for moving branches.
+// Check the whole drawing for tint and the central area for moving branches.
 async function capture(page, dark) {
   const clip = await page.locator('spec-z-app canvas').boundingBox();
   const png = await page.screenshot({ clip });
@@ -108,25 +108,15 @@ async function capture(page, dark) {
     // Compare the amount of ink in each 32px square to detect a discontinuity.
     const columns = Math.ceil(width / 32);
     const tiles = new Float64Array(columns * Math.ceil(height / 32));
-    const channels = new Uint32Array(9);
+    const shades = new Set();
     let colored = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = 4 * (y * width + x);
         const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
         if (r === paper && g === paper && b === paper) background++;
-        // Check all six combinations of strongest and weakest RGB channel.
-        // Exclude ambiguous channel ties from antialiasing and quantization.
-        const high = Math.max(r, g, b), low = Math.min(r, g, b);
-        if (high - low >= 20) {
-          colored++;
-          const middle = r + g + b - high - low;
-          if (high - middle >= 3 && middle - low >= 3) {
-            const maxIndex = high === r ? 0 : high === g ? 1 : 2;
-            const minIndex = low === r ? 0 : low === g ? 1 : 2;
-            channels[3 * maxIndex + minIndex]++;
-          }
-        }
+        if (r !== g || g !== b) colored++;
+        if (Math.abs(r - paper) > 12) shades.add(r);
         if (x < width / 4 || x >= 3 * width / 4 || y < height / 6 || y >= 5 * height / 6) continue;
         center++;
         const ink = (Math.abs(r - paper) + Math.abs(g - paper) + Math.abs(b - paper)) / 3;
@@ -140,10 +130,10 @@ async function capture(page, dark) {
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { colored, combinations: channels.filter(n => n >= 4).length, background, foreground, changed, center, drift };
+    return { colored, shades: shades.size, background, foreground, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
-  assert.ok(stats.colored >= 256 && stats.combinations === 6,
-    'expected all six RGB channel combinations, got ' + JSON.stringify(stats));
+  assert.equal(stats.colored, 0, 'a greyscale drawing must have equal channels in every pixel');
+  assert.ok(stats.shades >= 16, 'expected visible tonal variation');
   assert.ok(stats.background > clip.width * clip.height / 4, 'expected #1e1e1e or #fff paper');
   assert.ok(stats.foreground > 32, 'visible branches in the center');
   return { png, ...stats };
@@ -303,7 +293,7 @@ try {
   });
   await verifyPresentation(browser, false);
   await verifyPresentation(browser, true);
-  console.log('Verified WebGL2 and Canvas2D rendering, prime colors, canvas-only layout, motion and clean replacement.');
+  console.log('Verified WebGL2 and Canvas2D rendering, greyscale, canvas-only layout, motion and clean replacement.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

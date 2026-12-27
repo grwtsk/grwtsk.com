@@ -18,16 +18,16 @@ from the current data. It parses the resulting DOM with parse5.
 | Area | Expected behavior |
 | --- | --- |
 | [K₀ and topology](k-theory.test.mjs) | Add and cancel classes, take closures, restrict and glue sections, compare JS and Wasm, and reduce local coordinates at different depths |
-| [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans and check target votes, cancellation, budgets and multiple roots. |
+| [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans and check target votes, blocked forks, cancellation, budgets and multiple roots. |
 | [Bank selection](colonization-bank.test.mjs) | Check the packed ordinate stream, prime choices and multiplicity counts. |
 | [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check collision levels, directed targets and weights. |
 | [Root projection](colonization-projection.test.mjs) | Compare eligible levels with exhaustive nearest-root search. Check that pruning preserves growth and relabeling preserves geometry. |
 | [Wire geometry](colonization-render.test.mjs) | Check recorded endpoints, partial generations, replay and projection of roots and terminal buds. |
-| [Collision colors](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
-| [Color inheritance](colonization-signals.test.mjs) | Check direct addition of terminal RGB counts and independent conservation of growth weight at each joint. |
+| [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
+| [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
 | [Camera](colonization-camera.test.mjs) | Check framing, orbit, zoom, timing and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
-| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Exclude them from `.shell/`. |
+| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Require all 28,056 targets to be captured. Exclude them from `.shell/`. |
 | [Alternate presentation](presentation-build.test.mjs) | Mount a different view in memory and check that the wire renderer, instrument assets and monitor stay out of its bundle. |
 | [Local MIDI](monitor.test.mjs) | Check distinct points on a shared key, timing, note release, stdio inspection and export. |
 | Homepage | The generator emits an empty `<spec-z-app>` and one fixed footer with a static `span.footer-logo`. The production module mounts the drawing inside the host. |
@@ -76,7 +76,7 @@ Chromium exercises two builds through the same HTTP server.
 - [colonization.browser.mjs](colonization.browser.mjs) serves `dist/`.
   It requires a live WebGL2 context under SwiftShader and repeats with
   WebGL2 disabled to exercise Canvas2D. It checks the logo backgrounds,
-  colored pixels, motion and a fixed reduced-motion image. Desktop,
+  equal channels in every drawing pixel, tonal variation, motion and a fixed reduced-motion image. Desktop,
   portrait and landscape views must show the drawing without labels or
   controls. Replacement must cancel pending frames and return observer
   counts to the scriptless control page's baseline. The original footer

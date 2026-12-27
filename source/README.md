@@ -18,17 +18,17 @@ flowchart TD
   K --> M["Collision counts per prime"]
   M --> A1["Root levels"]
   D --> A1
-  D --> C["RGB counts by intersection size"]
+  D --> C["Counts by intersection size"]
   D --> Q["Shared zero pairs per prime pair"]
   Q --> T["Directed targets"]
   C --> T
   A1 --> E["Nearest eligible roots"]
   T --> E
   E --> G["Growth trace with target votes"]
-  C --> R["Raw RGB sums at forks"]
+  C --> R["Collision sums at forks"]
   G --> R
-  C --> H["Fixed channel bounds"]
-  H --> V["Display colors"]
+  C --> H["Fixed share bounds"]
+  H --> V["Greyscale contrast"]
   R --> V
   L["Local decimal selection"] --> K
   L --> M["MIDI projection"]

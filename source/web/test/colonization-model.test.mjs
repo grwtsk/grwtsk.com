@@ -231,6 +231,51 @@ test('empty, unreachable, balanced and overshooting configurations stop without 
   assert.equal(duplicate.nodes.length, 3);
 });
 
+test('an occupied mean splits only after ordinary growth stops, with one vote per ray', () => {
+  // The mean points down the x axis. The first child is no closer than
+  // the root to either target, so the next mean repeats that child.
+  const field = { attractors: [site(0.5, 2), site(0.5, -2)], influence: 3, step: 1, kill: 1 };
+  const old = growthTrace(field);
+  assert.equal(old.reason, 'stalled');
+  assert.equal(old.remaining, 2);
+  const fork = growthTrace({ ...field, splitOnStall: true });
+  assert.deepEqual(fork.nodes.slice(0, old.nodes.length), old.nodes);
+  assert.equal(fork.reason, 'exhausted');
+  assert.equal(fork.remaining, 0);
+  assert.deepEqual(fork.votes[1], fork.targets);
+  for (const [k, target] of fork.targets.entries()) {
+    const child = fork.nodes[k + 2];
+    assert.equal(child.birth, 2);
+    assert.equal(child.parent, 0);
+    close(child.position, target.position.map(x => x / Math.hypot(...target.position)));
+    assert.deepEqual(fork.votes[k + 2], [target]);
+    assert.equal(target.death, 3);
+  }
+  assert.deepEqual(growthTrace({ ...field, splitOnStall: true }), fork);
+});
+
+test('split votes coalesce on a ray, preserve eligibility and obey both hard limits', () => {
+  const input = {
+    splitOnStall: true, roots: [[0, 0, 0], [0, 0.5, 0]], step: 1, kill: 1, influence: 3,
+    attractors: [site(2), site(3), site(-2, 0, 0, 2), { ...site(2), eligible: [] }],
+  };
+  const trace = growthTrace(input);
+  assert.deepEqual(trace.nodes.slice(2, 4).map(n => n.position), [[1, 0, 0], [-1, 0, 0]]);
+  assert.deepEqual(trace.votes[2].map(t => t.position[0]), [2, 3]);
+  assert.deepEqual(trace.votes[3].map(t => t.position[0]), [-2]);
+  assert.equal(trace.remaining, 1);
+  assert.equal(trace.reason, 'stalled');
+  assert.equal(trace.targets.at(-1).death, Infinity);
+  const limited = createColony({ ...input, maxNodes: 3 });
+  assert.equal(limited.advance(), 1);
+  assert.equal(limited.reason, 'maxNodes');
+  assert.equal(limited.advance(), 0);
+  const short = createColony({ ...input, maxSteps: 1 });
+  assert.equal(short.advance(), 2);
+  assert.equal(short.reason, 'maxSteps');
+  assert.throws(() => createColony({ ...input, splitOnStall: 1 }), /splitOnStall/);
+});
+
 test('hard budgets are deterministic and terminal, including mid-generation limits', () => {
   const input = { attractors: [site(1), site(4)], roots: [[0, 0, 0], [3, 0, 0]] };
   const limited = createColony({ ...input, maxNodes: 3 });

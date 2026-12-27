@@ -153,12 +153,28 @@ test('display scales the three shares linearly only after the integer merge', ()
   assert.deepEqual(joint.rgb, [24, 16, 8]);
   const scaled = stretchChannels(joint.rgb, range);
   for (let c = 0; c < 3; c++) near(scaled[c], [2 / 3, 1 / 3, 1 / 3][c]);
-  for (const dark of [false, true])
-    assert.deepEqual(displayColor(joint, dark, undefined, range), displayColor({ rgb: scaled }, dark));
+  for (const dark of [false, true]) {
+    const tone = rgb => displayColor({ rgb }, dark, undefined, range).r;
+    near(tone(joint.rgb), (2 * tone(a) + tone(b)) / 3);
+    assert.ok(dark ? tone(a) < tone(b) : tone(a) > tone(b));
+  }
   assert.deepEqual(joint.rgb, [24, 16, 8]);
   assert.deepEqual(stretchChannels([0, 0, 0], range), [0, 0, 0]);
   assert.deepEqual(stretchChannels(a, channelRanges([a])), [0.625, 0.25, 0.125]);
   assert.deepEqual(channelRanges([]), [[0, 1], [0, 1], [0, 1]]);
+});
+
+test('all three collision channels contribute to the grey level after addition', () => {
+  const primaries = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const range = channelRanges(primaries);
+  const floor = displayColor({ rgb: [0, 0, 0] }, false).r;
+  for (const dark of [false, true]) {
+    const tone = rgb => displayColor({ rgb }, dark, undefined, range).r;
+    const levels = primaries.map(tone);
+    for (const [i, y] of [0.2126, 0.7152, 0.0722].entries())
+      near(levels[i], dark ? 0.18 + 0.82 * y : 0.24 - (0.24 - floor) * y);
+    near(tone([2, 3, 5]), (2 * levels[0] + 3 * levels[1] + 5 * levels[2]) / 10);
+  }
 });
 
 test('all raw prime vectors set the display ranges before growth', () => {
@@ -182,6 +198,8 @@ test('the presentation bounds contrast on both backgrounds without changing the 
     for (const signal of [...signals, ...extremes]) {
       const color = displayColor(signal, dark).toArray();
       assert.ok(color.every(channel => channel >= 0 && channel <= 1 + Number.EPSILON));
+      assert.equal(color[0], color[1]);
+      assert.equal(color[1], color[2]);
       const ink = luminance(color);
       const contrast = (Math.max(ink, paper) + 0.05) / (Math.min(ink, paper) + 0.05);
       assert.ok(contrast >= 3.5);

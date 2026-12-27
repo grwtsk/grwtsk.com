@@ -53,7 +53,7 @@ function fromContacts({ primes, roots, minLevel, maxLevel, ordinates }, support)
     attractors, collisions, weightUnit, levels, rootLabels, ordinates,
     colorRange: channelRanges(primes.map(row => row[2])),
     roots: levels.map(level => [0, sourceY(level, minLevel, maxLevel), 0]),
-    influence, kill: 0.075, step: 0.05, maxSteps: 320, maxNodes: 100000,
+    influence, kill: 0.075, step: 0.05, maxSteps: 320, maxNodes: 100000, splitOnStall: true,
   };
 }
 

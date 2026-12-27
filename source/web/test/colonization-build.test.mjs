@@ -66,7 +66,8 @@ test('the compact projection covers every ordinate and every selected prime reac
   for (const dark of [false, true]) {
     const display = state.primes.map(([, , rgb]) =>
       displayColor({ rgb }, dark, undefined, field.colorRange).getHex());
-    assert.equal(new Set(display).size, primes.length);
+    for (const hex of display) assert.equal(hex, (hex & 255) * 0x010101);
+    assert.ok(new Set(display).size >= 32, 'the collision shares must produce distinct grey levels');
   }
   assert.equal(field.attractors.length, primes.length * (primes.length - 1));
   const contacts = new Set();
@@ -86,7 +87,26 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(contacts.size, field.attractors.length);
   assert.equal(octants.size, 8);
   const trace = growthTrace(field);
-  assert.ok(['stalled', 'exhausted'].includes(trace.reason), 'unexpected solver stop: ' + trace.reason);
+  assert.equal(trace.reason, 'exhausted');
+  assert.equal(trace.remaining, 0);
+  assert.equal(trace.targets.length, 28_056);
+  assert.ok(trace.iteration <= field.maxSteps && trace.nodes.length <= field.maxNodes);
+
+  // Witness every reported capture independently of the solver's grid.
+  // The capturing node must be born in the recorded generation and
+  // descend from an eligible root, including direct captures at birth 0.
+  const lineage = [];
+  const byRoot = field.roots.map(() => []);
+  for (const [i, { parent, birth, position }] of trace.nodes.entries()) {
+    const root = parent < 0 ? i : lineage[parent];
+    lineage.push(root);
+    (byRoot[root][birth] ??= []).push(position);
+  }
+  for (const { death, eligible, position: [x, y, z], label, partner } of trace.targets) {
+    assert.ok(Number.isInteger(death) && death >= 0 && death <= trace.duration);
+    assert.ok(eligible.some(root => byRoot[root][death]?.some(([a, b, c]) =>
+      Math.hypot(a - x, b - y, c - z) <= field.kill)), `unwitnessed capture ${label} to ${partner}`);
+  }
   const signals = branchSignals(trace);
   const buds = new Set();
   const terminal = [0, 0, 0];

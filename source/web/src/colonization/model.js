@@ -59,13 +59,15 @@ function eligibleRoots(indices, count) {
  * Omission permits all roots, [] permits none. The optional onGrowth
  * callback receives each accepted child index and the original indices of
  * all targets that voted for it at the start of that generation.
+ * With splitOnStall, a generation with no accepted mean steps can fork
+ * along the individual voter directions. Each vote belongs to one ray.
  * Treat nodes and active as read-only views.
  * advance() returns the number of new nodes, including the final generation.
  */
 export function createColony({
   attractors, roots = [[0, 0, 0]], influence = 1, kill = 0.04 * influence,
   step = 0.03 * influence, maxNodes = 16_384, maxSteps = 512,
-  inertia = 0, bias = [0, 0, 0], onGrowth,
+  inertia = 0, bias = [0, 0, 0], onGrowth, splitOnStall = false,
 }) {
   if (!Array.isArray(attractors) || !Array.isArray(roots) || !roots.length)
     throw new TypeError('Expected attractors and at least one root');
@@ -77,6 +79,7 @@ export function createColony({
     throw new RangeError('Invalid node or generation budget');
   if (onGrowth !== undefined && typeof onGrowth !== 'function')
     throw new TypeError('Expected an onGrowth function');
+  if (typeof splitOnStall !== 'boolean') throw new TypeError('Expected a boolean splitOnStall');
   const drift = vector(bias);
   if (!Number.isFinite(inertia) || inertia < 0 || !Number.isFinite(inertia + Math.hypot(...drift)))
     throw new RangeError('Invalid inertia or bias');
@@ -169,6 +172,37 @@ export function createColony({
   }
   let reason = limitReason();
 
+  function accept(parent, child, voters) {
+    const origin = nodes[parent].position;
+    const length = Math.hypot(...child.map((x, j) => x - origin[j]));
+    if (!Number.isFinite(length) || Math.abs(length - step) > step * 1e-7 || overlaps(child)) return;
+    insert(Object.freeze(child), parent);
+    onGrowth?.(nodes.length - 1, voters);
+  }
+
+  // Resolve a blocked mean using only its original voters. All assignments
+  // are from the same snapshot, even when a sibling captures a voter.
+  function split(parent, voters) {
+    if (voters.length < 2) return;
+    const origin = nodes[parent].position;
+    const rays = [];
+    for (const i of voters) {
+      const delta = points[i].position.map((x, j) => x - origin[j]);
+      const distance = Math.hypot(...delta);
+      // A direct step must strictly shorten the distance to its own target.
+      if (distance <= step / 2) continue;
+      const child = origin.map((x, j) => x + step * (delta[j] / distance));
+      const ray = rays.find(({ position: p }) =>
+        Math.hypot(p[0] - child[0], p[1] - child[1], p[2] - child[2]) <= step * 1e-7);
+      if (ray) ray.voters.push(i);
+      else rays.push({ position: child, voters: [i] });
+    }
+    for (const ray of rays) {
+      if (nodes.length >= maxNodes) break;
+      accept(parent, ray.position, ray.voters);
+    }
+  }
+
   function advance() {
     if (reason) return 0;
     iteration++;
@@ -177,7 +211,7 @@ export function createColony({
       const parent = owner[i];
       if (!active[i] || parent < 0) continue;
       if (!sums.has(parent)) sums.set(parent, {
-        direction: [0, 0, 0], scale: 0, mass: 0, voters: onGrowth ? [] : null,
+        direction: [0, 0, 0], scale: 0, mass: 0, voters: onGrowth || splitOnStall ? [] : null,
       });
       const sum = sums.get(parent);
       sum.voters?.push(i);
@@ -199,7 +233,8 @@ export function createColony({
     // Finish all votes before inserting anything. New nodes can capture
     // points immediately, but they can only cast a new branch next time.
     const start = nodes.length;
-    for (const parent of [...sums.keys()].sort((a, b) => a - b)) {
+    const parents = [...sums.keys()].sort((a, b) => a - b);
+    for (const parent of parents) {
       if (nodes.length >= maxNodes) break;
       const { position, parent: previous } = nodes[parent];
       const { direction, mass, voters } = sums.get(parent);
@@ -209,11 +244,13 @@ export function createColony({
       }
       const norm = Math.hypot(...direction);
       if (norm < 1e-12 || !Number.isFinite(norm)) continue;
-      const child = position.map((x, j) => x + step * (direction[j] / norm));
-      const length = Math.hypot(...child.map((x, j) => x - position[j]));
-      if (!Number.isFinite(length) || Math.abs(length - step) > step * 1e-7 || overlaps(child)) continue;
-      insert(Object.freeze(child), parent);
-      onGrowth?.(nodes.length - 1, voters);
+      accept(parent, position.map((x, j) => x + step * (direction[j] / norm)), voters);
+    }
+    if (splitOnStall && nodes.length === start) {
+      for (const parent of parents) {
+        if (nodes.length >= maxNodes) break;
+        split(parent, sums.get(parent).voters);
+      }
     }
     const count = nodes.length - start;
     reason = count ? limitReason() : 'stalled';

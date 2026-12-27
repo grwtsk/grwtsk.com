@@ -7,11 +7,10 @@ collisions determine where growth starts, where it goes and how
 strongly each target attracts a branch.
 
 Each wire connects a parent to its child. Points mark the participating
-roots. Colored buds mark terminal nodes. Each bud records which prime
+roots. Grey buds mark terminal nodes. Each bud records which prime
 targets drove its final growth step. Area reflects the strength of those
-votes. Color shows differences in how often pairs of zeros shared one,
-two or more primes. A fixed scale for each channel makes small differences
-visible. The raw counts add at every fork on the way back to the roots.
+votes. Each fork adds the raw RGB counts of its children. The display
+uses the luminance of the mixture to draw the tree in greyscale.
 
 The targets guide growth invisibly. Each target has a source prime.
 Only a root whose selections include that prime, or one of its
@@ -75,13 +74,13 @@ independently.
 The [collision counts](collisions.js) use all six million rows before
 the compiler projects the roots. For each pair of distinct zeros
 $i<j$, form their common selection $I_{ij}=P_i\cap P_j$. For every
-$p\in I_{ij}$, add one to exactly one channel of that prime.
+$p\in I_{ij}$, add one to exactly one category of that prime.
 
-| Channel | What the pair shared | Count across all primes |
+| Count | What the pair shared | Count across all primes |
 | --- | --- | ---: |
-| Red | Only $p$ | 2,429,328,678,287 |
-| Green | $p$ and exactly one other prime | 242,988,786,316 |
-| Blue | $p$ and at least two other primes | 6,848,451,525 |
+| $R_p$ | Only $p$ | 2,429,328,678,287 |
+| $G_p$ | $p$ and exactly one other prime | 242,988,786,316 |
+| $B_p$ | $p$ and at least two other primes | 6,848,451,525 |
 
 Writing $[A]$ for 1 when $A$ holds and 0 otherwise gives
 
@@ -92,7 +91,7 @@ C_p=(R_p,G_p,B_p)=
 $$
 
 Thus $R_p+G_p+B_p=\binom{m_p}{2}$. For example, a pair sharing exactly
-2 and 5 adds one green count to each of those primes. The compiled
+2 and 5 increments both $G_2$ and $G_5$. The compiled
 prime data and each target's `color` store these raw counts as
 `[r, g, b]`.
 
@@ -137,12 +136,13 @@ $$
 Whenever $W_{pq}>0$, [collisionTargets](space.js) creates both $p\to q$ and
 $q\to p$ with weight $W_{pq}$. The six-million-row bank produces
 **14,028 unordered prime pairs and 28,056 directed targets**.
-A target $p\to q$ carries the label and raw color of $p$. Its root
+A target $p\to q$ carries the label and collision counts of $p$. Its root
 needs to include $p$ among its selections. The partner $q$ affects
 the target's weight and position.
 
-Use the green and blue shares and the overlap of the two collision
-sets to form the raw coordinates.
+The horizontal coordinates compare the shares for exactly two and at
+least three primes. The vertical coordinate measures the overlap of
+the two collision sets.
 
 $$
 a_{pq}=\left(
@@ -189,57 +189,64 @@ minimum and packing each difference into ten bits.
 
 The influence radius is 2, the diameter of the ball. Every target can
 reach its nearest eligible root from the start. Each step spans 0.05
-units and the capture radius is 0.075. Growth can still stall if a
-node has no resulting direction or its proposed child coincides with
-an existing node.
+units and the capture radius is 0.075.
+
+### When the mean step is blocked
+
+A group of targets can pull in different directions while their weighted
+mean repeats a step that the parent already took. If a whole generation
+produces no new node, the collision field enables `splitOnStall`. Each
+parent with several votes tries a step toward each distinct direction
+among its own voters. Coincident proposals at that parent carry their
+votes together. A voter can contribute to only one such branch in that
+generation. Once growth resumes, the usual weighted means apply again.
+
+For a voter at distance $d>0.075$, a step on its own ray reduces the
+distance to $d-0.05$. The endpoint must still be unoccupied. The same eligibility
+and capture tests apply to the new node. No extra roots, target positions
+or random directions enter the calculation.
 
 ## Read a bud and trace its color
 
 Let $T_v$ be the targets that voted to create a terminal node $v$.
 Each target $t$ contributes its growth weight $w_t$ to bud size and its
-prime's [RGB counts](signals.js) directly to the color sum.
+prime's [collision counts](signals.js) directly to the sum.
 
 $$
 W_v=\sum_{t\in T_v}w_t,\qquad
 C_v=\sum_{t\in T_v}C_{p(t)}.
 $$
 
-A missing, null or all-zero vector adds no light. The area scale
+A missing, null or all-zero vector contributes no counts. The area scale
 divides the bud's growth weight by `weightUnit`, the mean target weight.
 At fixed magnification, doubling the growth weight multiplies the
 diameter by $\sqrt{2}$.
 
 Visit the nodes in reverse birth order. A single child passes its
-color straight through. At a fork, sum the children's integer vectors
-channel by channel. Each terminal vote contributes once along its path
+counts straight through. At a fork, sum the children's integer vectors
+component by component. Each terminal vote contributes once along its path
 to its root. These sums remain raw integers throughout the tree.
 
 ### Make small differences visible
 
-Single-prime overlaps account for about 90.7% of all counts. Without
-stretching, the channel proportions of all 168 primes round to the same
-8-bit display color. The renderer therefore stretches each channel
-linearly **after** adding the counts.
+Single-prime overlaps account for about 90.7% of all counts. To make
+small differences visible, stretch each channel separately after mixing.
+Divide the accumulated RGB counts by their sum. For each channel, map
+the smallest and largest shares over all primes with positive counts
+to 0 and 1. Clamp roundoff to that interval and leave constant shares
+unchanged. These three scales stay fixed through growth and replay.
 
-Before pruning the roots, take every selected prime with a positive
-total $M_p=R_p+G_p+B_p$. For each channel $c$, find the lowest and
-highest shares $f_{p,c}=C_{p,c}/M_p$ across those primes. Keep these
-bounds $L_c,H_c$ fixed through growth, orbit and replay.
-
-For a node with accumulated vector $S$ and positive total $t=\sum_c S_c$,
-the displayed channel starts from
+For the resulting linear RGB values $(r,g,b)$, compute luminance
 
 $$
-u_c=\begin{cases}
-\dfrac{S_c/t-L_c}{H_c-L_c} & H_c>L_c,\\
-S_c/t & H_c=L_c.
-\end{cases}
+Y=0.2126r+0.7152g+0.0722b.
 $$
 
-Clamp roundoff to $[0,1]$, then apply the usual peak normalization and
-contrast adjustment for the current background. A node with zero total
-uses the contrasting logo ink. The stretch affects only the displayed
-color. Growth, bud area and the data passed to each parent stay unchanged.
+On charcoal the display intensity is $0.18+0.82Y$. On white it is
+$0.24-(0.24-F)Y$, where $F$ is the linear intensity of `#1e1e1e`.
+All three displayed channels receive this same intensity. A node with
+no counts uses the contrasting logo ink. The conversion affects neither
+the original counts nor the geometry or bud sizes.
 
 ## Supply a different point cloud
 
@@ -282,6 +289,9 @@ Read `nodes` in birth order. Each node holds its position, parent index
 and birth generation. A parent index of −1 denotes a root. `active` uses
 the input order, and `remaining` counts unresolved targets. The stopping
 reason distinguishes complete capture, a stall, and either resource limit.
+The general solver defaults to `splitOnStall: false`. Even with splitting
+enabled, targets with no eligible parent or with every permitted endpoint
+occupied can remain active.
 
 Supply `onGrowth(childIndex, voterIndices)` to record the input targets
 that voted for each accepted child. A target can help create a child and
@@ -297,11 +307,16 @@ time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
 The full projection retains 878 root levels. Of these, 847 grow branches.
-The initial roots capture 41 targets. The solver draws 68,519 segments
-and 11,656 buds. All 168 primes reach terminal buds and 377 buds combine
-votes from multiple primes. The last birth occurs at generation 48.
-Growth stalls at iteration 49 with 770 targets left, within the limits
-of 320 generations and 100,000 nodes.
+The initial roots capture 41 targets. Through generation 48 the solver
+draws 68,519 segments. The remaining 770 targets belong to 385 parents
+with two votes each. Every mean proposes an occupied endpoint. The
+separate directions at generation 49 leave 170 targets active. The next
+five generations leave 40, 10, 7, 3 and finally zero.
+
+The complete trace contains 69,519 segments and 12,426 buds. All 168
+primes reach terminal buds and 377 buds combine votes from multiple
+primes. The run ends with `exhausted` at generation 54 with 70,397 nodes,
+within the limits of 320 generations and 100,000 nodes.
 
 After running `npm --prefix source/web run generate` at the repository
 root, reproduce the counts from `source/web/`.
@@ -342,7 +357,7 @@ only the speed along that line.
 
 [Rendering](render.js) uses Three.js line segments for the edges and
 points for the roots and terminal buds. Each edge already carries its
-inherited color when it appears. A bud grows as the final segment
+inherited grey level when it appears. A bud grows as the final segment
 completes. Seeking restores the previous partial edges before
 interpolating the new ones. The Canvas2D fallback projects the same
 vertices through the same perspective camera.

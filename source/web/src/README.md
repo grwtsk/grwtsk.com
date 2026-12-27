@@ -19,7 +19,7 @@ Only the fixed footer and original static logo are reserved. The
 [Vite](../vite.config.mjs) chooses the entry for each build. The
 [production entry](colonization/entry.js) imports [main.js](main.js) to
 register the host and mounts the [space colonization drawing](colonization/README.md).
-The canvas, prime colors, bud sizes, camera and input handlers all
+The canvas, grey levels, bud sizes, camera and input handlers all
 belong to this view. The verification build in `.shell/` loads the
 registration alone.
 
