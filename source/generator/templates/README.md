@@ -6,10 +6,13 @@ inside `main` and the original static `span.footer-logo` in a fixed footer.
 The [stylesheet](../assets/README.md) centers the mark with or without
 JavaScript. The logo has no click, keyboard or playback behavior.
 
-[main.js](../../web/src/main.js) registers the [presentation host](../../web/src/presentation.js)
-without mounting a view. No loading or analytics script runs on the homepage.
-The page title and structured data describe Spec ℤ. Presentation-specific
-elements, controls and styles belong inside a temporary mount. See the
+The template points to [main.js](../../web/src/main.js), which registers
+the [presentation host](../../web/src/presentation.js). For production,
+[Vite](../../web/vite.config.mjs) substitutes the [active entry](../../web/src/colonization/entry.js).
+It imports that registration and mounts the wire drawing. The verification
+build in `.shell/` retains the template entry. The page title and structured
+data describe Spec ℤ. Presentation-specific elements and styles belong
+inside the mount. See the
 [host contract](../../web/src/README.md) and [browser checks](../../web/test/README.md).
 
 ## Offline articles

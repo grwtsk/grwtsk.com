@@ -26,13 +26,23 @@ jobs:
       - name: Test generator, Vite build, and static HTTP serving
         working-directory: source/web
         run: npm test
-      - name: Check the active view in Chromium
+      - name: Install Chromium and check the bare shell
         working-directory: source/web
         run: |
           browser_tools="$RUNNER_TEMP/browser-tools"
           npm install --prefix "$browser_tools" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright-core@1.57.0
           node "$browser_tools/node_modules/playwright-core/cli.js" install --with-deps chromium
+          node_modules/.bin/vite build --mode shell
           PLAYWRIGHT_MODULE="$browser_tools/node_modules/playwright-core/index.mjs" LAYOUT_ARTIFACT_DIR="$RUNNER_TEMP/layout-previews" node test/layout.browser.mjs
+      - name: Check the production view in Chromium with WebGL and Canvas 2D
+        working-directory: source/web
+        run: |
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser-tools/node_modules/playwright-core/index.mjs" LAYOUT_ARTIFACT_DIR="$RUNNER_TEMP/layout-previews" node test/colonization.browser.mjs
+      - name: Verify the standalone export
+        working-directory: source/web
+        run: |
+          node_modules/.bin/vite build --mode colonization
+          node scripts/export-colonization.mjs
       - name: Upload layout previews
         uses: actions/upload-artifact@v4
         with:

@@ -1,9 +1,9 @@
 # Optional piano and helix
 
-The [public entry](../main.js) leaves the presentation host empty.
-This implementation remains in source for experiments and tests. The
-homepage includes none of its styles, workers, samples, spectrum or
-WebAssembly module. It exposes no instrument control or pairing endpoint.
+The [public entry](../colonization/entry.js) mounts a wire drawing.
+The piano and helix remain in source for experiments and tests. The
+homepage omits the instrument styles, workers, samples and WebAssembly
+module. It exposes no instrument control or pairing endpoint.
 For local MIDI and stdio inspection see the [monitor guide](../../monitor/README.md).
 
 ## State and ownership
@@ -26,8 +26,8 @@ The permanent footer and logo play no part in its lifecycle.
 The player's `snapshot()` returns a diagnostic record once a frame is
 available. It includes the current crossing, aperture, position, timing,
 geometry, voice labels and per-key levels. Reading `ordinates`, `trace`
-or `ranks` explicitly materializes diagnostic data. Neither startup nor
-the empty host requests a snapshot.
+or `ranks` explicitly materializes diagnostic data. Only an instrument
+consumer needs this snapshot.
 
 ## Numerical score
 
@@ -37,7 +37,8 @@ crossings are numerical candidates. A finite agreement check does not
 establish primality or prove a statement about all integers.
 
 The source data used by this optional implementation and its tests are
-listed below. None of these files ships with the blank homepage.
+listed below. The public drawing embeds the first 42 bytes of `freq-00.bin`
+and requests none of these files at runtime.
 
 | Files in [public/spectrum](../../public/spectrum/) | Encoding |
 | --- | --- |

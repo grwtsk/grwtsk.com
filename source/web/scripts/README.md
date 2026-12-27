@@ -3,6 +3,7 @@
 | Script | Purpose |
 | --- | --- |
 | [generate.mjs](generate.mjs) | Compile the native tools and Wasm. Stage a fresh public document. |
+| [export-colonization.mjs](export-colonization.mjs) | Inline the portable build, logo, styles and licenses into `.colonization/Space-Colonization.html`. |
 | [mcp.mjs](mcp.mjs) | Provide headless state inspection, MIDI export and the isolated [local monitor](../monitor/README.md). |
 | [generate-clock.mjs](generate-clock.mjs) | Regenerate the optional instrument's block timing from the offline reference. |
 | [prepare-piano.py](prepare-piano.py) | Prepare sample files for the optional instrument from the licensed source. |
@@ -20,12 +21,17 @@ and promotes it to `.generated/` after success. If promotion fails,
 the wrapper attempts to restore the previous directory. Keep authored
 files outside both paths.
 
-The [public build](../vite.config.mjs) registers the empty host in `dist/`.
-It includes only the document, host script, shell styles and logo. The
-kernel, data fixtures, sample library, workers and presentation styles
-stay outside the public output. The [monitor build](../monitor/vite.config.mjs)
-has its own HTML entry and writes `.monitor/`. Changing views requires
-no edit to the external publishing scripts.
+The [public build](../vite.config.mjs) writes the active
+[wire drawing](../src/colonization/README.md) to `dist/`. It includes the
+renderer, shell and view styles, logo and a 42-byte spectral prefix.
+The full bank, WebAssembly kernel, sample library and instrument workers
+stay outside the public output.
+
+Use `npm --prefix source/web run build:shell` to build the bare host in
+`.shell/` for verification. The `export:colonization` command builds the
+same drawing with relative asset paths and writes the standalone file in
+`.colonization/`. The [monitor build](../monitor/vite.config.mjs) has its
+own HTML entry and writes `.monitor/`.
 
 Generation and verification run locally. The traffic publisher is separate
 and can update the configured repository. For publication procedures see

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
@@ -10,7 +10,8 @@ assert.ok(modulePath, 'Set PLAYWRIGHT_MODULE to the installed playwright-core/in
 const { chromium } = await import(pathToFileURL(resolve(modulePath)).href);
 const output = resolve(process.env.LAYOUT_ARTIFACT_DIR ?? '.layout-check');
 mkdirSync(output, { recursive: true });
-const server = createStaticServer(undefined, async () => ({ date: '2026-12-01', count: 21 }));
+const shell = fileURLToPath(new URL('../.shell/', import.meta.url));
+const server = createStaticServer(shell, async () => ({ date: '2026-12-01', count: 21 }));
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
@@ -49,7 +50,7 @@ async function verifyShell(page, dark) {
   }));
   assert.deepEqual(snapshot, {
     tags: ['main', 'spec-z-app', 'footer', 'span'], text: '', size: [width, height],
-    colors: Array(5).fill(dark ? 'rgb(30, 30, 30)' : 'rgb(255, 255, 255)'), focusable: 0,
+    colors: Array(5).fill(dark ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)'), focusable: 0,
   });
 }
 

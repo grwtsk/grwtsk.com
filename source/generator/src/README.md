@@ -2,8 +2,9 @@
 
 [main.rs](main.rs) renders a neutral HTML shell shared by every public
 presentation. The title, description and structured data describe the
-underlying space. The public entry leaves the host empty. Keep view state
-out of generator constants, template variables and document attributes.
+underlying space. The [web build](../../web/vite.config.mjs) selects the
+view that fills the host. Keep view state out of generator constants,
+template variables and document attributes.
 
 | Symbol | Responsibility |
 | --- | --- |

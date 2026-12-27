@@ -1,8 +1,8 @@
 /* The shell owns the viewport and the reserved footer. */
 :root {
   color-scheme: light dark;
-  --paper: light-dark(#fff, #1e1e1e);
-  --ink: light-dark(#1e1e1e, #fff);
+  --paper: light-dark(#fff, #000);
+  --ink: light-dark(#000, #fff);
   --mark-frame: right;
   background: var(--paper);
 }

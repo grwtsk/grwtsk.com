@@ -12,9 +12,14 @@ flowchart TD
   Z --> A["Incidence for an optional projection"]
   Z --> I["Headless inspection"]
   P --> I
-  D["Decimal selection"] --> K
+  B["Spectral bank"] --> F["42-byte prefix"]
+  F --> D["Decimal selection"]
+  D --> K
+  K --> T["Weighted spatial targets"]
+  D -->|root selections and scores| T
+  T --> R["Wire drawing and callouts"]
   D --> M["MIDI projection"]
-  B["Spectral bank"] --> W["Optional piano and helix"]
+  B --> W["Optional piano and helix"]
 ```
 
 ## Responsibilities
@@ -26,7 +31,8 @@ flowchart TD
 | [Local coefficients](web/src/k-theory/prismatic.js) | Finite residues and a capped filtration index | Exact multiplicities stay in the source class |
 | [Affine kernel](affine/README.md) | Rust point validation, membership, spectral decoding and packing | The WebAssembly adapter copies outgoing records from its own instance |
 | [Dependency space](web/src/domain/dependency-space.js) | Reachability and readiness for finite inputs | This graph has its own topology |
-| [Presentation host](web/src/presentation.js) | Empty on boot, one fresh root and lifetime per mount | Each view owns its own controls and cleanup |
+| [Space colonization](web/src/colonization/README.md) | Prime collisions, weighted targets, recorded growth and wire drawing | Multiplicity counts selections. Frame records identify eligible roots. |
+| [Presentation host](web/src/presentation.js) | One fresh shadow root and lifetime per mount | Each view owns its own inputs and cleanup |
 | [Optional piano and helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | Available in source and tests only |
 | [Local monitor](web/monitor/README.md) | MIDI projection, export, loopback transport | Separate build and process |
 | [Generator](generator/README.md) | Static shell, metadata and offline document validation | Embedded templates, no application state |
@@ -34,11 +40,15 @@ flowchart TD
 
 ## Independent workflows
 
-The public generator uses `--homepage`. The [entry](web/src/main.js)
-registers an empty `<spec-z-app>`. Only the original static logo and its fixed
-footer remain visible. No presentation, input handler or analytics loads.
+The generator uses `--homepage` to emit a neutral shell. [Vite](web/vite.config.mjs)
+selects the [active entry](web/src/colonization/entry.js), which registers
+`<spec-z-app>` and mounts the wire drawing. The logo and footer live
+outside the mount. The verification build in `web/.shell/` exercises the
+same host without a view.
+
 The [web build](web/scripts/README.md) compiles the kernel for local use.
-The public distribution omits it, the spectral bank, workers and piano samples.
+Only the 42-byte prefix of the frequency bank enters the public bundle.
+The full bank, WebAssembly module, workers and piano samples stay separate.
 The [Docker build](../Dockerfile) skips the offline parser and local monitor.
 The [verification suite](web/test/README.md) exercises those boundaries.
 
@@ -58,7 +68,7 @@ Neither service supplies data to the arithmetic model.
 
 Keep authored material out of `parser/build/`, `generator/target/`,
 `affine/target/`, `web/node_modules/`, `web/.generation-*/`, `web/.generated/`,
-`web/.monitor/` and `web/dist/`. The build also writes `web/public/affine.wasm`.
+`web/.monitor/`, `web/.shell/`, `web/.colonization/` and `web/dist/`. The build also writes `web/public/affine.wasm`.
 Change the source and regenerate these outputs.
 
 [Root guide](../README.md) · [Publication workflows](../.github/workflows/README.md)

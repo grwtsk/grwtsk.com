@@ -50,7 +50,9 @@ These checks belong solely to the topology operation.
 
 ## Spectral state
 
-The blank homepage never loads this module. The [optional instrument](../web/src/chamber/README.md)
+The [wire drawing](../web/src/colonization/README.md) decodes its 42-byte
+prefix in JavaScript and loads no WebAssembly module. The
+[optional instrument](../web/src/chamber/README.md)
 uses an instance to decode the bank and passes a copy of the ordinates
 to its prediction worker. The instrument registers zero user inputs.
 Other callers can reserve their own slots without modifying the scheme.

@@ -1,11 +1,18 @@
 # Build, preview, publish and recover
 
-**The homepage is blank except for the original static logo centered in
-the fixed footer.** The [entry](src/main.js) leaves `<spec-z-app>` empty.
-There is no loading screen or action bound to the logo, Space or Enter.
-No presentation, audio, MIDI session or analytics starts.
+The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
+Each of 14 zero ordinates supplies a root. A branch can grow toward
+a prime-labelled target only if its root selected that prime. Lines
+show parent-child edges and points mark the roots and active targets.
+SVG leaders identify roots, a prime target and its eligible roots.
+Callouts report the generation, nodes, collisions and remaining targets.
+The drawing uses black on white or white on black according to the
+system color scheme.
 
-Use the [host contract](src/README.md) to mount or clear a view explicitly.
+The original logo stays centered in the fixed footer. The drawing owns
+all interaction. Use the [host contract](src/README.md) to replace or
+clear it. The bare host builds separately for verification. A portable
+HTML export of the drawing is also available.
 The [piano and helix](src/chamber/README.md) remain available in source.
 The [MIDI monitor and stdio MCP tools](monitor/README.md) are local only.
 The public server has no MCP endpoint. Its `/healthz` and `/traffic.json`
@@ -87,12 +94,14 @@ npm --prefix source/web run dev
 
 This compiles C++ and Rust, generates the HTML and CSS and builds
 [`source/affine`](../affine/) into `source/web/public/affine.wasm`.
-Local kernel tests use this file. The public build excludes the module
-and the spectral fixtures. Keep generated binaries out of Git. Open the address Vite prints in the
-terminal (normally http://localhost:5173/). Press Ctrl+C to stop it.
+Local kernel tests use this file. The public build embeds the first
+42 bytes of `freq-00.bin` and excludes the Wasm module and full spectral
+bank. Keep generated binaries out of Git. Open the address Vite prints
+in the terminal (normally http://localhost:5173/). Press Ctrl+C to stop it.
 
-Vite watches changes under `source/web/src/`. Rebuild the local monitor separately. Restart this command after
-changing either Rust crate, embedded templates or generator styles to
+Vite watches changes under `source/web/src/`. Rebuild the local monitor
+separately. Restart this command after changing either Rust crate,
+embedded templates, generator styles or the spectral prefix to
 refresh `.generated/` and `public/affine.wasm`.
 
 To inspect the public distribution locally, build it and start the Node server.
@@ -104,7 +113,7 @@ npm --prefix source/web start
 
 Open http://localhost:3000/. The server honors the PORT environment
 variable. `npm --prefix source/web run preview` is also available
-for Vite's local build preview; do not use that preview server in production.
+for local inspection of the Vite build. Use the Node server in production.
 
 ## Build commands
 
@@ -114,8 +123,13 @@ for Vite's local build preview; do not use that preview server in production.
 | npm --prefix source/web run generate | Build the native tools, homepage shell and affine.wasm |
 | npm --prefix source/web run dev | Generate and start local Vite |
 | npm --prefix source/web test | Build, run native tests for both Rust crates and run Node tests including optional instrument and HTTP checks |
-| npm --prefix source/web run build | Generate and build dist and the separate local monitor |
-| npm --prefix source/web run build:monitor | Build only the loopback monitor in .monitor |
+| npm --prefix source/web run build | Build the public drawing in `dist/` and the separate local monitor |
+| npm --prefix source/web run build:shell | Build the bare host, logo and footer in `.shell/` for verification |
+| npm --prefix source/web run build:monitor | Build only the loopback monitor in `.monitor/` |
+| npm --prefix source/web run dev:colonization | Start Vite in portable export mode |
+| npm --prefix source/web run build:colonization | Build the drawing with relative asset paths in `.colonization/` |
+| npm --prefix source/web run preview:colonization | Serve that portable build locally |
+| npm --prefix source/web run export:colonization | Build and inline `.colonization/Space-Colonization.html` |
 | npm --prefix source/web start | Serve the existing dist directory |
 | npm --prefix source/web run preview | Vite local production-build preview |
 
@@ -125,17 +139,19 @@ then compare the deployed HTML with that build.
 ## Publish and verify
 
 The repository workflow [Build and verify static site](../../.github/workflows/site.yml)
-runs on pull requests and main pushes. It uploads a static-site artifact
-when successful. See the [Actions page](https://github.com/grwtsk/grwtsk.com/actions)
-for the build result for the exact commit. A GitHub artifact is not a
-public deployment.
+runs on pull requests and main pushes. It checks the bare host and the
+production drawing in Chromium, verifies the portable export and uploads
+`static-site` and `layout-previews`. Check the exact commit on the
+[Actions page](https://github.com/grwtsk/grwtsk.com/actions). Confirm
+the live deployment separately.
 
 ### Hosting configuration (one-time setup)
 
 The [Dockerfile](../../Dockerfile) generates the shell with `--homepage`.
-The static build bundles the host registration and shell assets. The
-runtime stage serves the public distribution and independent traffic
-snapshot. The offline C++ parser and local monitor are separate tools.
+The static build bundles the active entry, Three.js, spectral prefix
+and shell assets. The runtime stage serves the public distribution
+and independent traffic snapshot. The offline C++ parser and local
+monitor are separate tools.
 
 ```sh
 docker build -t spec-z .
@@ -190,13 +206,16 @@ does not display or request this report.
 ### Confirm the public website after every publication
 
 1. Check the deployment ID, build result and routing against the tested commit.
-2. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Verify
-   that the entire area above the fixed footer is empty. Switch color
-   schemes and confirm the original logo remains centered and static.
-   Clicking it or pressing Space must leave the page unchanged.
-3. Inspect the built files and network requests. The page needs only HTML,
-   shell CSS, the logo and the host registration module. There should be
-   no analytics, sample, spectrum, worker, WebAssembly or monitor requests.
+2. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Check
+   that the drawing fills the space above the fixed footer. Generation
+   and node count should stay legible in both color schemes. Drag to orbit.
+   Focus the drawing and press Space to pause. Enable reduced motion
+   and check that the mature model holds still. The original logo should
+   stay centered and static throughout.
+3. Inspect the built files and network requests. Expect the document, shell
+   and view stylesheets, logo and bundled module. The 42-byte prefix is
+   embedded. There should be no analytics, sample, spectrum, worker,
+   WebAssembly or monitor requests.
 4. Compare the served HTML with the tested build. Confirm one HTML page,
    successful health and traffic responses, and a 404 for unknown paths.
 
@@ -218,8 +237,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://grwtsk.com/unpublished-page/
 | CMake cannot find a library | Native packages and [parser instructions](../parser/README.md) |
 | Cargo or npm dependency mismatch | Installed versions and checked-in lockfiles; do not regenerate locks casually |
 | Local preview shows old content | Stop dev, regenerate with run dev, verify the correct local port |
-| Only the background and logo appear | Expected. The public entry leaves the presentation host empty. |
-| A stale canvas, controls or audio appear | Check the served commit and cached page, then compare the entry module and assets with the clean build. |
+| Only the background and logo appear | Check that scripts are enabled, the server points to `dist/` and the active module and view stylesheet loaded. This is expected with scripts disabled or when testing `.shell/`. |
+| An old view, controls or audio remain after replacement | Check the served commit, browser cache, active entry and abort handling in the outgoing view. |
 | A local instrument is unavailable | Use the [monitor instructions](monitor/README.md) and check the separate loopback process. |
 | Vite missing HTML entry | Check .generated and the generator error; build before preview |
 | Public page shows old content | Compare host source commit and actual served HTML, then request a fresh build of the intended source |
@@ -240,8 +259,9 @@ build must not be deployed. Review the diagnostic before rebuilding.
   generation staging.
 - [vite.config.mjs](vite.config.mjs) uses `.generated/` as the HTML root.
   The `/src` alias resolves to the browser source. The build writes hashed
-  bundles to `dist/assets/`. The empty entry excludes the numerical
-  kernel, workers, optional styles, recordings and spectral chunks.
+  bundles to `dist/assets/`. The [active entry](src/colonization/entry.js)
+  imports the host registration and passes the decoded prefix to the
+  drawing. The shell verification build skips this entry entirely.
 - [server.mjs](server.mjs) serves the homepage, traffic summary, health endpoint
   and built assets. It supports GET and HEAD, returns 404 for unknown paths
   and 405 for other methods, and sends security headers.

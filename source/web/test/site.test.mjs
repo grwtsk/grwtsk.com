@@ -293,9 +293,10 @@ test('production serves only the homepage and its assets', async t => {
   const moduleResponse = await fetch(new URL(src, origin));
   assert.equal(moduleResponse.status, 200);
   assert.match(moduleResponse.headers.get('content-type'), /(?:text|application)\/javascript/);
-  await moduleResponse.body.cancel();
-  assert.equal(files.filter(file => file.endsWith('.js')).length, 1);
-  assert.equal(files.filter(file => file.endsWith('.css')).length, 1);
+  const entryCode = await moduleResponse.text();
+  assert.doesNotMatch(entryCode, /__SPECTRAL_PREFIX__|requestMIDIAccess|AudioContext|\/spectrum\/freq-/);
+  const sheets = files.filter(file => file.endsWith('.css'));
+  assert.equal(sheets.length, 2);
   assert.deepEqual(files.filter(file => !/^(?:index\.html|assets(?:\/[\w-]+\.(?:css|js|webp))?)$/.test(file)), []);
   for (const path of ['/affine.wasm', '/spectrum/scores.bin', '/spectrum/freq-00.bin',
     '/spectrum/freq-05.bin', '/piano/21.mp3', '/piano/LICENSE.txt', '/instrument', '/mcp']) {
@@ -310,17 +311,26 @@ test('production serves only the homepage and its assets', async t => {
   assert.match(policy, /connect-src 'self';/);
   assert.doesNotMatch(policy, /unsafe-|https:|blob:/);
   const styles = elements(home, 'link').filter(link => attr(link, 'rel') === 'stylesheet');
-  assert.ok(styles.length > 0);
-  for (const link of styles) {
-    const stylesheet = await fetch(new URL(attr(link, 'href'), origin));
+  assert.equal(styles.length, 1, 'only shell styles apply globally');
+  const shell = attr(styles[0], 'href');
+  assert.ok(sheets.some(file => '/' + file === shell));
+  for (const file of sheets) {
+    const stylesheet = await fetch(new URL(file, origin));
     assert.equal(stylesheet.status, 200);
     assert.match(stylesheet.headers.get('content-type'), /text\/css/);
-    assert.doesNotMatch(await stylesheet.text(), /\.(?:home-reading|letter-body|entry-meta|send-history|responses|archive|return)\b/);
+    const css = await stylesheet.text();
+    assert.doesNotMatch(css, /\.(?:home-reading|letter-body|entry-meta|send-history|responses|archive|return)\b/);
+    if ('/' + file === shell) assert.match(css, /\.footer-logo/);
+    else {
+      assert.match(css, /canvas/);
+      assert.doesNotMatch(css, /footer/);
+    }
   }
   assert.deepEqual(files.filter(file => /(?:monitor|instrument|\.woff2$|OFL\.txt$)/i.test(file)), []);
   assert.equal((await fetch(origin + '/healthz')).status, 200);
   for (const path of [
-    '/not-a-route/', '/src/main.js', '/monitor/', '/events', '/.monitor/', '/articles/', '/articles/retired/', '/articles/retired/index.html',
+    '/not-a-route/', '/src/main.js', '/src/colonization/entry.js', '/.shell/', '/.colonization/',
+    '/monitor/', '/events', '/.monitor/', '/articles/', '/articles/retired/', '/articles/retired/index.html',
     '/source/data/README.md', '/source/data/articles/retired/article.md',
     '/source/data/organizations/outreach-registry.json', '/source/data/evidence/professional-evidence.json',
     '/articles/organizations/', '/articles/evidence/'

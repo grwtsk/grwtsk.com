@@ -18,9 +18,15 @@ from the current data. It parses the resulting DOM with parse5.
 | Area | Expected behavior |
 | --- | --- |
 | [K₀ and topology](k-theory.test.mjs) | Add and cancel classes, take closures, restrict and glue sections, compare JS and Wasm, and reduce local coordinates at different depths |
-| [Presentation build](presentation-build.test.mjs) | Verify one host entry, one shell stylesheet and the original logo. Exclude view CSS, Wasm, spectral data, samples, workers and the monitor. |
+| [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans, test symmetric cancellation, budgets and multiple roots. |
+| [Attraction field](colonization-field.test.mjs) | Compare prefix decoding to Wasm and check root spacing, prime selections, collisions and weighted target allocation. |
+| [Wire geometry](colonization-render.test.mjs) | Check recorded endpoints, partial generations, replay and projection of roots and active targets. |
+| [Camera](colonization-camera.test.mjs) | Check framing, orbit, zoom, timing and reduced motion. |
+| [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
+| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and 42-byte prefix in public and portable builds. Exclude them from `.shell/`. |
+| [Alternate presentation](presentation-build.test.mjs) | Mount a different view in memory and check that the wire renderer, instrument assets and monitor stay out of its bundle. |
 | [Local MIDI](monitor.test.mjs) | Check distinct points on a shared key, timing, note release, stdio inspection and export. |
-| Homepage | Both generator modes emit an empty `<spec-z-app>` and one static `span.footer-logo` in a fixed footer. The host remains empty after startup. |
+| Homepage | The generator emits an empty `<spec-z-app>` and one fixed footer with a static `span.footer-logo`. The production module mounts the drawing inside the host. |
 | [Dependency space](dependency-space.test.mjs) | Verify zero loci and principal opens, dependency closure, readiness and cycles |
 | [Input words](../../affine/src/state.rs) | Check dynamic widths, mixed-radix decoding, invalid frames and live controls during a resize |
 | [Optional projection](primitive.test.mjs) | Check full-rank contributions, overlapping windows, threshold crossings and incomplete replies. |
@@ -38,7 +44,7 @@ from the current data. It parses the resulting DOM with parse5.
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files. Response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
-| Real site | The production build has exactly one HTML page. The server serves the shell and its assets. Archive paths, instrument assets and MCP routes are absent. |
+| Real site | The production build has exactly one HTML page. The server serves the drawing and its assets. Archive paths, instrument assets and MCP routes are absent. |
 | Visual layout | Verify the fixed footer and static logo across replacement, both color schemes and scriptless fallback. |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
@@ -58,35 +64,44 @@ locally. Check the public HTML after deployment using the
 
 ## Browser layout regression
 
-[layout.browser.mjs](layout.browser.mjs) runs Chromium against the built
-distribution through the production server. Check the blank page on desktop
-and mobile in both color schemes, with and without scripts. There must be
-no canvas, status, controls or playback actions. A test view can mount a
-plain element without a `toggle()` method. Clearing it must release its
-signal, subtree and stylesheet while preserving the original footer and
-logo nodes. See the [presentation guide](../src/README.md).
+Chromium exercises two builds through the same HTTP server.
 
-CI installs the explicitly pinned playwright-core test tool in an isolated
-temporary directory and provisions its Chromium version. It is not a
-dependency of the production service. To run the same check locally
-after a successful build, from the repository root:
+- [layout.browser.mjs](layout.browser.mjs) serves `.shell/`. It checks
+  the bare host and static footer with and without scripts, then replaces
+  and clears test views to verify stylesheet isolation and cleanup.
+- [colonization.browser.mjs](colonization.browser.mjs) serves `dist/`.
+  It requires a live WebGL2 context under SwiftShader and repeats with
+  WebGL2 disabled to exercise Canvas2D. It compares rendered pixels for
+  monochrome motion and a fixed reduced-motion image. It checks SVG
+  leaders, label bounds, text overlap and the original footer and logo
+  across desktop, portrait and landscape sizes. Replacement must cancel
+  pending frames, disconnect observers and remove the previous drawing.
+
+CI installs the pinned playwright-core tool in a temporary directory
+and provisions its Chromium version. After `npm --prefix source/web test`,
+run both browser checks from the repository root.
 
 ```sh
 browser_tools="$(mktemp -d)"
 npm install --prefix "$browser_tools" --no-save --package-lock=false --ignore-scripts playwright-core@1.57.0
 node "$browser_tools/node_modules/playwright-core/cli.js" install chromium
-PLAYWRIGHT_MODULE="$browser_tools/node_modules/playwright-core/index.mjs" \
-  LAYOUT_ARTIFACT_DIR="$browser_tools/previews" node source/web/test/layout.browser.mjs
+npm --prefix source/web run build:shell
+export PLAYWRIGHT_MODULE="$browser_tools/node_modules/playwright-core/index.mjs"
+export LAYOUT_ARTIFACT_DIR="$browser_tools/previews"
+node source/web/test/layout.browser.mjs
+node source/web/test/colonization.browser.mjs
+npm --prefix source/web run export:colonization
 ```
 
-Open the screenshot directory printed by your terminal variable
-`$browser_tools/previews` for visual inspection. In GitHub Actions,
-download the layout-previews artifact. A passing layout test is not
-evidence that the public host has deployed the build.
+Inspect the images in `$LAYOUT_ARTIFACT_DIR` or download `layout-previews`
+in GitHub Actions. The export command separately builds the self-contained
+`source/web/.colonization/Space-Colonization.html`. Confirm the deployed
+revision with the [web guide](../README.md#publish-and-verify).
 
 ## Public script checks
 
 The public homepage has no inline analytics bootstrap or external tag
-loader. Its module registers the empty host, and JSON-LD carries page
+loader. Its module registers the host and mounts the
+[wire drawing](../src/colonization/README.md). JSON-LD carries page
 metadata. Inspect the distribution for stale imports whenever the
 default entry changes.

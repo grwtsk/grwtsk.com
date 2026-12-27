@@ -2,32 +2,73 @@ import { defineConfig } from 'vite';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { checkpoints } from './src/chamber/score/apertures.js';
 
 const root = fileURLToPath(new URL('./.generated/', import.meta.url));
 const src = fileURLToPath(new URL('./src', import.meta.url));
-const outDir = fileURLToPath(new URL('./dist/', import.meta.url));
-export default defineConfig({
-  root,
-  publicDir: fileURLToPath(new URL('./public/', import.meta.url)),
-  resolve: { alias: { '/src': src } },
-  plugins: [{
-    name: 'bundle-spectral-inputs',
-    generateBundle() {
-      // Emit only assets whose readers survived the current entry's module graph.
-      // No static directory copy, so old views and offline fixtures stay out.
-      const included = name => this.getModuleInfo(join(src, 'domain', name))?.isIncluded;
-      const inputs = [];
-      if (included('affine.js')) inputs.push('affine.wasm');
-      if (included('spectrum.js'))
-        for (let i = 0; i < 6; i++) inputs.push(`spectrum/freq-0${i}.bin`);
-      for (const fileName of inputs)
-        this.emitFile({ type: 'asset', fileName, source: readFileSync(new URL('./public/' + fileName, import.meta.url)) });
-    }
-  }],
-  // One application at /, with a real 404 for unknown paths.
-  appType: 'mpa',
-  server: { host: '127.0.0.1', fs: { strict: true, allow: [root, src] } },
-  preview: { host: '127.0.0.1' },
-  // The empty entry needs neither a module preload observer nor inline assets.
-  build: { outDir, modulePreload: false, copyPublicDir: false, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input: join(root, 'index.html') } }
+const colonization = {
+  entry: '/src/colonization/entry.js',
+  licenses: ['three/LICENSE', 'decimal.js/LICENCE.md'],
+  define() {
+    // The smallest aperture needs only 14 packed 24-bit deltas.
+    const bank = readFileSync(new URL('./public/spectrum/freq-00.bin', import.meta.url));
+    return { __SPECTRAL_PREFIX__: JSON.stringify([...bank.subarray(0, 3 * checkpoints.at(-1)[1])]) };
+  },
+};
+
+// Choose the public presentation here. The generator always emits the bare host.
+function targetFor(mode) {
+  if (mode === 'shell') return { directory: '.shell' };
+  if (mode === 'colonization') return { directory: '.colonization', view: colonization, base: './' };
+  return { directory: 'dist', view: colonization };
+}
+
+function presentationEntry(entry) {
+  return {
+    name: 'presentation-entry',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html) {
+        const original = 'src="/src/main.js"';
+        if (!html.includes(original)) throw new Error('Expected the generated homepage module');
+        return html.replace(original, `src="${entry}"`);
+      },
+    },
+  };
+}
+
+function notices(licenses) {
+  const texts = licenses.map(file => readFileSync(new URL('./node_modules/' + file, import.meta.url), 'utf8'));
+  return '/*!\n' + texts.join('\n') + '\n*/';
+}
+
+export default defineConfig(({ mode }) => {
+  const { directory, view, base = '/' } = targetFor(mode);
+  return {
+    root,
+    base,
+    define: view?.define(),
+    plugins: [view && presentationEntry(view.entry)],
+    // Keep the full spectral bank and local fixtures out of development and production.
+    publicDir: false,
+    esbuild: { legalComments: 'inline' },
+    resolve: { alias: { '/src': src } },
+    // One application at /, with a real 404 for unknown paths.
+    appType: 'mpa',
+    server: { host: '127.0.0.1', fs: { strict: true, allow: [root, src] } },
+    preview: { host: '127.0.0.1' },
+    build: {
+      outDir: fileURLToPath(new URL('./' + directory + '/', import.meta.url)),
+      ...(view && { chunkSizeWarningLimit: 600 }),
+      modulePreload: false,
+      copyPublicDir: false,
+      emptyOutDir: true,
+      assetsInlineLimit: 0,
+      rollupOptions: {
+        input: join(root, 'index.html'),
+        // The standalone exporter adds its own notices when inlining the script.
+        output: view?.licenses && base === '/' ? { banner: notices(view.licenses) } : {},
+      },
+    },
+  };
 });

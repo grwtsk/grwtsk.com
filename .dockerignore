@@ -8,3 +8,5 @@ source/web/dist
 .secrets/
 
 source/web/.monitor
+source/web/.colonization
+source/web/.shell

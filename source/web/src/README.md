@@ -3,6 +3,9 @@
 Begin with the [arithmetic state](k-theory/README.md). For each closed
 point, decide whether your projection needs multiplicity, support alone
 or a local coefficient at a chosen depth. Preserve the source class.
+Keep the input frames if a view needs to distinguish the observations
+behind each coefficient. For example, the active drawing checks which
+roots selected a given prime before it assigns targets.
 Changing a projection should leave arithmetic, numerical inputs and
 offline records untouched.
 
@@ -10,10 +13,14 @@ offline records untouched.
 
 Only the fixed footer and original static logo are reserved. The
 [template](../../generator/templates/homepage.html) places them outside
-`<spec-z-app>`. [main.js](main.js) registers that element and leaves it
-empty. There is no loading screen, canvas, control panel, automatic
-selection, playback handler or keyboard shortcut. The logo is a
-`span.footer-logo` with no interactive behavior.
+`<spec-z-app>`. The logo is a static `span.footer-logo`.
+
+[Vite](../vite.config.mjs) chooses the entry for each build. The
+[production entry](colonization/entry.js) imports [main.js](main.js) to
+register the host and mounts the [space colonization drawing](colonization/README.md).
+The canvas, SVG leaders, measurements, camera and input handlers all
+belong to this view. The verification build in `.shell/` loads the
+registration alone.
 
 The [host](presentation.js) gives each mount a new shadow root and
 `AbortSignal`. A replacement first clears the old mount. Clearing aborts
@@ -28,8 +35,8 @@ The factory receives the signal and returns a fresh detached element.
 The stylesheet URL is optional. A plain element works. The host requires
 no `toggle()` method, playback events or particular control scheme.
 
-For example, this isolated test briefly mounts a surface and releases
-it. The public entry performs neither operation at startup.
+This example replaces any current view with a surface that tracks
+its own width, then clears the host. Run it in a local preview.
 
 ```js
 const host = document.querySelector('spec-z-app');
@@ -53,11 +60,18 @@ host.clear();
 | Dispose | Bind listeners and requests to the signal. Stop timers, animation, workers and media on abort. Ignore stale completions and make repeated cleanup safe. |
 | Remount | Recreate state from explicit inputs. Never transfer a cursor, controls or learned state implicitly through global objects or storage. |
 
-The [public build](../vite.config.mjs) excludes the
-[optional piano and helix](chamber/README.md), their styles, workers, samples
-and spectral bank. The [local MIDI monitor](../monitor/README.md) has
-its own entry and build output. The [browser check](../test/layout.browser.mjs)
-exercises the public shell.
+To change the default view, define its entry and build inputs in
+[targetFor](../vite.config.mjs). Import the host registration in that
+entry. Keep view CSS inside the shadow root. For a canvas,
+[canvasStage](components/canvas-stage.js) handles resizing, visibility,
+frame scheduling, color scheme, reduced motion and cleanup.
+
+The public build embeds a 42-byte spectral prefix. The full bank,
+[optional piano and helix](chamber/README.md), their styles, workers
+and samples stay separate. The [local MIDI monitor](../monitor/README.md)
+has its own entry and output. Browser tests cover the
+[bare host](../test/layout.browser.mjs) and
+[active presentation](../test/colonization.browser.mjs).
 
 ## Dependency space
 
@@ -81,7 +95,8 @@ the equivalence on every directed relation on three nodes.
 
 ## Browser state
 
-The empty host has no frame, cursor, bank or audio state. To inspect a
+The view owns its growth trace and camera. Clearing the host drops the
+mount without writing presentation state to storage. To inspect a
 class without a presentation, use the [K₀ example](k-theory/README.md#worked-example)
 or the [local inspection tool](../monitor/README.md#local-mcp). Neither
 requires a running visual projection.

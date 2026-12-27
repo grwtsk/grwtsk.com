@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createColony } from '../src/colonization/model.js';
+
+const site = (x, y = 0, z = 0, weight = 1) => ({ position: [x, y, z], weight });
+const distance = (a, b) => Math.hypot(...a.map((x, j) => x - b[j]));
+const close = (a, b) => assert.ok(distance(a, b) < 1e-10, `${a} differs from ${b}`);
+
+test('capture includes roots and both radius boundaries, preserving the input order', () => {
+  const attractors = [site(3), site(-0.25), site(0), site(3)];
+  const colony = createColony({ attractors, influence: 3, step: 1, kill: 0.25 });
+  assert.deepEqual(colony.active, Uint8Array.of(1, 0, 0, 1));
+  assert.equal(colony.remaining, 2);
+  assert.equal(colony.reason, null);
+  assert.equal(colony.done, false);
+  for (let i = 1; i <= 3; i++) {
+    assert.equal(colony.advance(), 1);
+    assert.deepEqual(colony.nodes[i], { position: [i, 0, 0], parent: i - 1, birth: i });
+  }
+  assert.equal(colony.reason, 'exhausted');
+  assert.equal(colony.remaining, 0);
+  assert.deepEqual(colony.active, new Uint8Array(4));
+  assert.equal(colony.advance(), 0);
+  assert.equal(colony.iteration, 3);
+});
+
+test('ties choose the earliest node and both parents vote before either captures', () => {
+  const roots = [[0, 0, 0], [2, 0, 0]];
+  const tie = createColony({ roots, attractors: [site(1)], influence: 1, step: 1, kill: 0 });
+  assert.equal(tie.advance(), 1);
+  assert.deepEqual(tie.nodes[2], { position: [1, 0, 0], parent: 0, birth: 1 });
+  assert.equal(tie.reason, 'exhausted');
+
+  const pair = createColony({ roots, attractors: [site(1.1), site(0.85)], step: 1.2, kill: 0.15 });
+  assert.equal(pair.advance(), 2);
+  assert.deepEqual(pair.nodes.slice(2).map(n => n.parent), [0, 1]);
+  assert.equal(pair.reason, 'exhausted');
+});
+
+test('changing incidence alone redirects branches at fixed weights and multiplicities', () => {
+  const roots = [[-1, 0, 0], [1, 0, 0], [0, 3, 0]];
+  const targets = [site(-0.5, 1), site(0.5, -1), site(0, 2.75)];
+  // Every target admits two roots and every root has two votes available.
+  // Only the assignment of the first two targets changes.
+  function grow(incidence) {
+    const attractors = targets.map((point, i) => ({ ...point, eligible: incidence[i] }));
+    const colony = createColony({ roots, attractors, influence: 2.5, step: 0.5, kill: 0.05 });
+    assert.equal(colony.advance(), 2);
+    const children = colony.nodes.slice(roots.length);
+    assert.deepEqual(children.map(child => child.parent), [0, 1]);
+    return children;
+  }
+  const direct = grow([[0, 2], [1, 2], [0, 1]]);
+  const crossed = grow([[1, 2], [0, 2], [0, 1]]);
+  assert.ok(direct[0].position[1] > 0 && direct[1].position[1] < 0);
+  assert.ok(crossed[0].position[1] < 0 && crossed[1].position[1] > 0);
+});
+
+test('an ineligible lineage cannot capture coincident targets at any depth', () => {
+  const roots = [[0, 0, 0], [8, 0, 0]];
+  const first = [0], second = [1];
+  const attractors = [
+    { ...site(3), eligible: first },
+    ...[0, 1, 2, 3].map(x => ({ ...site(x), eligible: second })),
+    { ...site(8), eligible: [] },
+  ];
+  const colony = createColony({ roots, attractors, influence: 3, step: 1, kill: 0 });
+  first[0] = 1;
+  second[0] = 0;
+  assert.equal(colony.remaining, attractors.length);
+  for (let step = 1; step <= 3; step++) {
+    assert.equal(colony.advance(), 1);
+    assert.deepEqual(colony.nodes.at(-1), {
+      parent: step === 1 ? 0 : step, position: [step, 0, 0], birth: step,
+    });
+  }
+  assert.deepEqual(colony.active, Uint8Array.of(0, 1, 1, 1, 1, 1));
+  assert.equal(colony.advance(), 0);
+  assert.equal(colony.reason, 'stalled');
+});
+
+test('eligibility is a set of valid root indices and preserves earliest-node ties', () => {
+  const roots = [[-1, 0, 0], [1, 0, 0]];
+  const grow = eligible => createColony({ roots, attractors: [{ ...site(0), eligible }],
+    influence: 1, kill: 0, step: 1 });
+  for (const invalid of [null, '0', 1, new Set([0]), [2], [0, -1], [0.5], [NaN], ['0'], Array(1)])
+    assert.throws(() => grow(invalid), /eligible root/);
+  const all = grow(undefined);
+  const reversed = grow([1, 0, 1]);
+  const restricted = grow([1]);
+  for (const colony of [all, reversed, restricted]) {
+    assert.equal(colony.advance(), 1);
+    assert.equal(colony.reason, 'exhausted');
+  }
+  assert.deepEqual(all.nodes, reversed.nodes);
+  assert.equal(reversed.nodes.at(-1).parent, 0);
+  assert.equal(restricted.nodes.at(-1).parent, 1);
+});
+
+test('unit directions receive weights independent of distance, with optional drift and inertia', () => {
+  const weighted = createColony({
+    attractors: [site(2, 0, 0, 3), site(0, 4, 0, 4)], influence: 4, step: 0.5,
+  });
+  weighted.advance();
+  close(weighted.nodes[1].position, [0.3, 0.4, 0]);
+  const large = createColony({
+    attractors: [site(1, 0, 0, Number.MAX_VALUE), site(0, 1, 0, Number.MAX_VALUE)],
+    bias: [0, 0, 0.5], step: Math.sqrt(3),
+  });
+  large.advance();
+  close(large.nodes[1].position, [1, 1, 1]);
+  const bent = createColony({ attractors: [site(1), site(1, 1)], step: 1, inertia: 1 });
+  bent.advance();
+  bent.advance();
+  close(bent.nodes[2].position, [1 + Math.SQRT1_2, Math.SQRT1_2, 0]);
+});
+
+test('empty, unreachable, balanced and overshooting configurations stop without random growth', () => {
+  const empty = createColony({ attractors: [] });
+  assert.equal(empty.reason, 'exhausted');
+  assert.equal(empty.advance(), 0);
+  assert.equal(empty.iteration, 0);
+  for (const attractors of [[site(1.001)], [site(1), site(-1)]]) {
+    const colony = createColony({ attractors });
+    assert.equal(colony.advance(), 0);
+    assert.equal(colony.nodes.length, 1);
+    assert.equal(colony.reason, 'stalled');
+    assert.equal(colony.remaining, attractors.length);
+  }
+  // A second growth would land on the root.
+  const cycle = createColony({ attractors: [site(0.7)], step: 1, kill: 0 });
+  assert.equal(cycle.advance(), 1);
+  assert.equal(cycle.advance(), 0);
+  assert.equal(cycle.reason, 'stalled');
+  assert.equal(cycle.nodes.length, 2);
+  // Two parents propose exactly the same new position.
+  const duplicate = createColony({
+    attractors: [site(-0.3), site(0.3)], roots: [[-1, 0, 0], [1, 0, 0]], step: 1, kill: 0,
+  });
+  assert.equal(duplicate.advance(), 1);
+  assert.equal(duplicate.advance(), 0);
+  assert.equal(duplicate.nodes.length, 3);
+});
+
+test('hard budgets are deterministic and terminal, including mid-generation limits', () => {
+  const input = { attractors: [site(1), site(4)], roots: [[0, 0, 0], [3, 0, 0]] };
+  const limited = createColony({ ...input, maxNodes: 3 });
+  assert.equal(limited.advance(), 1);
+  assert.equal(limited.nodes.at(-1).parent, 0);
+  assert.equal(limited.reason, 'maxNodes');
+  assert.equal(limited.advance(), 0);
+  assert.equal(limited.iteration, 1);
+  const short = createColony({ ...input, maxSteps: 1 });
+  assert.equal(short.advance(), 2);
+  assert.equal(short.reason, 'maxSteps');
+  assert.equal(short.advance(), 0);
+  assert.equal(short.iteration, 1);
+  assert.equal(createColony({ ...input, maxSteps: 0 }).reason, 'maxSteps');
+  assert.equal(createColony({ ...input, maxNodes: 2 }).reason, 'maxNodes');
+});
+
+test('incremental nearest assignment agrees with a full Euclidean scan on each generation', () => {
+  const attractors = Array.from({ length: 120 }, (_, i) =>
+    site(0.85 * Math.sin(1.3 * i), Math.cos(2.1 * i), 0.7 * Math.sin(3.5 * i), 1 + i % 5));
+  const config = { attractors, roots: [[-0.4, 0, 0], [0.4, 0, 0]], influence: 0.9,
+    step: 0.1, kill: 0.13, maxSteps: 24 };
+  const colony = createColony(config);
+  const replay = createColony(config);
+  while (!colony.done) {
+    const sums = new Map();
+    for (const [i, { position, weight }] of attractors.entries()) {
+      const distances = colony.nodes.map(node => distance(position, node.position));
+      const d = Math.min(...distances);
+      assert.equal(colony.active[i], Number(d > config.kill));
+      if (!colony.active[i] || d > config.influence) continue;
+      const parent = distances.indexOf(d);
+      const origin = colony.nodes[parent].position;
+      if (!sums.has(parent)) sums.set(parent, [0, 0, 0]);
+      const sum = sums.get(parent);
+      for (let j = 0; j < 3; j++) sum[j] += weight * (position[j] - origin[j]) / d;
+    }
+    const before = colony.nodes.length;
+    assert.equal(colony.advance(), replay.advance());
+    assert.deepEqual(colony.nodes, replay.nodes);
+    assert.equal(colony.remaining, colony.active.reduce((a, b) => a + b, 0));
+    const expected = [];
+    for (const [parent, sum] of [...sums.entries()].sort(([a], [b]) => a - b)) {
+      const norm = Math.hypot(...sum);
+      if (norm < 1e-12) continue;
+      const next = colony.nodes[parent].position.map((x, j) => x + config.step * sum[j] / norm);
+      if (colony.nodes.slice(0, before).some(node => distance(next, node.position) < 1e-8) ||
+          expected.some(node => distance(next, node.position) < 1e-8)) continue;
+      expected.push({ parent, position: next });
+    }
+    assert.equal(colony.nodes.length, before + expected.length);
+    for (const [i, node] of colony.nodes.slice(before).entries()) {
+      assert.equal(node.parent, expected[i].parent);
+      assert.ok(node.parent < before);
+      assert.equal(node.birth, colony.iteration);
+      assert.ok(node.position.every(Number.isFinite));
+      close(node.position, expected[i].position);
+      assert.ok(Math.abs(distance(node.position, colony.nodes[node.parent].position) - config.step) < 1e-12);
+    }
+  }
+  assert.ok(colony.nodes.length > 50);
+});
+
+test('inputs are copied, invalid data is rejected and overflow cannot create invalid geometry', () => {
+  for (const options of [
+    { influence: 0 }, { step: -1 }, { kill: NaN }, { kill: -1 }, { kill: 2 },
+    { bias: [0, 2] }, { bias: [0, Infinity, 0] }, { inertia: -1 }, { maxSteps: 1.5 },
+    { maxSteps: -1 }, { maxNodes: 0 }, { maxNodes: Infinity }, { roots: [] },
+    { roots: [[0, 0, 0], [0, 0, 0]] }, { roots: [[0, 0, NaN]] },
+    { attractors: [site(0, 1, 2, null)] }, { attractors: [site(1, 2, 3, 0)] },
+    { attractors: [site(Infinity)] }, { attractors: [site(1, 0, 0, Infinity)] },
+    { attractors: [{ position: Array(3) }] },
+  ]) assert.throws(() => createColony({ attractors: [], ...options }));
+  const roots = [[0, 0, 0]], attractors = [{ position: [0, 0, 1] }], bias = [0, 0, 0];
+  const colony = createColony({ roots, attractors, bias, step: 1 });
+  roots[0][0] = attractors[0].position[0] = bias[0] = 3;
+  colony.advance();
+  assert.deepEqual(colony.nodes[1].position, [0, 0, 1]);
+  const huge = createColony({
+    roots: [[1e308, 0, 0]], attractors: [site(1.5e308)], influence: 1e308, step: 1e308,
+  });
+  assert.equal(huge.advance(), 0);
+  assert.equal(huge.reason, 'stalled');
+});

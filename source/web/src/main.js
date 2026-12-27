@@ -1,4 +1,4 @@
 import { PresentationHost } from './presentation.js';
 
-// There is deliberately no default presentation.
+// Register the empty host. The selected entry owns the presentation.
 customElements.define('spec-z-app', PresentationHost);

@@ -5,10 +5,20 @@ at prime ideals. Its support determines a closed set in Spec ℤ. The same
 state can be restricted to an open set, inspected at a prime or projected
 into a presentation.
 
-**The homepage is intentionally blank except for the original logo in its
-fixed footer.** The logo is static. The page has no controls, loading state
-or playback, and the presentation host starts empty. The arithmetic model
-remains available independently of the page.
+The homepage projects this state into a [three-dimensional wire drawing](source/web/src/colonization/README.md).
+Fourteen observed zero ordinates supply the roots. When two roots select
+the same prime, that pair counts as a collision at the prime. These
+selections determine which branches can grow toward each target and how
+strongly it attracts them. Each line joins a parent to a child. Points
+mark the roots and active targets.
+
+Drag to orbit, scroll to zoom or focus the drawing and press Space to
+pause. Callouts show the current generation and node count, the zeta
+roots, a target prime and its eligible roots, and the totals for collisions
+and active targets.
+
+Only the original logo and its fixed footer persist across presentations.
+The arithmetic model can also run without a browser.
 
 ## Where to work
 
@@ -16,6 +26,7 @@ remains available independently of the page.
 | --- | --- |
 | Change the arithmetic or inspect an example | [K₀, support, restrictions and local coefficients](source/web/src/k-theory/README.md) |
 | Mount or clear a presentation | [Mounting and teardown](source/web/src/README.md) |
+| Change the wire drawing, target field or camera | [Space colonization](source/web/src/colonization/README.md) |
 | Inspect the optional piano and helix source | [Spectral data, geometry and timing](source/web/src/chamber/README.md) |
 | Change packed state or the WebAssembly projector | [Affine kernel](source/affine/README.md) |
 | Inspect state over stdio, play through Logic or export MIDI | [Local tools](source/web/monitor/README.md) |
@@ -34,8 +45,9 @@ npm --prefix source/web run dev
 ```
 
 The public site has one page. Only `source/web/dist/` is deployed as static
-content. The optional piano, helix and spectral assets stay outside this build.
-The [local monitor](source/web/monitor/README.md) builds separately.
+content. The active view embeds 42 bytes from the spectral bank. The full
+bank, optional piano and helix stay outside this build. The
+[local monitor](source/web/monitor/README.md) builds separately.
 A passing build checks the source. Verify the served revision separately.
 
 ## Correspondence

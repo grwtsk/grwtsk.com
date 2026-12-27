@@ -1,5 +1,6 @@
 import { createPlayer } from '../chamber/index.js';
 import { draw } from '../chamber/polar.js';
+import { watchCanvas } from './canvas-stage.js';
 
 export class LocusStage extends HTMLElement {
   connectedCallback() {
@@ -27,12 +28,16 @@ export class LocusStage extends HTMLElement {
     const empty = new Float64Array(88);
     const dark = matchMedia('(prefers-color-scheme: dark)');
     const redraw = () => {
-      if (signal.aborted) return;
       if (this.engine) this.engine.refresh();
       else draw(field, empty, dark.matches);
     };
-    this.observer = new ResizeObserver(redraw);
-    this.observer.observe(field);
+    watchCanvas(field, {
+      signal, resize: redraw,
+      dispose: () => {
+        this.release();
+        field.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+      },
+    });
     redraw();
   }
   perform(name, prime) {
@@ -57,11 +62,6 @@ export class LocusStage extends HTMLElement {
   }
   disconnectedCallback() {
     this.life.abort();
-    this.observer.disconnect();
-    this.release();
-    const field = this.querySelector('canvas');
-    field.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
-    field.width = field.height = 0;
-    field.remove();
+    this.querySelector('canvas').remove();
   }
 }

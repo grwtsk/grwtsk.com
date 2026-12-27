@@ -108,7 +108,12 @@ are outside its scope.
   each frame and contributes one copy of each selected point. Repeating a
   frame adds its class again. Rounded decimal weights stay separate from
   multiplicity. The immutable result supports [inspection](inspect.js)
-  and [MIDI](../score.js) independently.
+  and [MIDI](../score.js) independently. The [wire drawing](../colonization/README.md)
+  uses the multiplicity $m_p$ to allocate spatial targets. Each frame
+  contributes at most once per prime, so $m_p(m_p-1)/2$ counts the
+  pairs of distinct frames selecting $p$. To identify the roots allowed
+  to approach a target, the view also needs the individual frame
+  selections. The total class alone cannot recover their identities.
 - The [dependency graph](../domain/dependency-space.js) expands only
   requested prerequisites and visits each reachable vertex once. Its
   Alexandrov opens encode computation. They do not replace $D(n)$.

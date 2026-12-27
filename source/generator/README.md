@@ -2,9 +2,10 @@
 
 The [K-theory model](../web/src/README.md) defines the state a view can use.
 The generator supplies an empty `<spec-z-app>` in the main landmark.
-The fixed footer contains the original static `span.footer-logo`. These two
-nodes remain in place when a view is removed. The homepage starts with
-no view, controls, loading indicator, media or analytics.
+The fixed footer contains the original static `span.footer-logo`. Both
+remain in place when a view is removed. The browser mounts the
+[space colonization drawing](../web/src/colonization/README.md) in the
+host. With scripts disabled, only the footer and logo are visible.
 
 ## Build and verify
 
@@ -18,8 +19,9 @@ npm --prefix source/web test
 
 Generation invokes `site-generator --homepage <new-output-dir>` and stages
 the shell in `source/web/.generated/`. This command accepts no authored
-input. Vite bundles the host registration and emits the production
-distribution in `source/web/dist/`. Keep generated output out of Git.
+input. [Vite](../web/vite.config.mjs) selects the presentation and builds
+`source/web/dist/`. Its `shell` mode builds the host alone for verification.
+Keep generated output out of Git.
 
 | Change | Source |
 | --- | --- |

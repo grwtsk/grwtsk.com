@@ -3,10 +3,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
-// Swap the composition root for this in-memory build. Do not touch the deployed entry.
-test('an unrelated presentation ships no spectral bank, worker, chamber CSS or monitor', async () => {
+// Start from the bare host and mount a different presentation in memory.
+test('an unrelated presentation excludes the public renderer and other view assets', async () => {
   const entry = fileURLToPath(new URL('../src/main.js', import.meta.url));
   const { output } = await build({
+    mode: 'shell',
     configFile: fileURLToPath(new URL('../vite.config.mjs', import.meta.url)),
     logLevel: 'silent',
     build: { write: false },
@@ -30,5 +31,7 @@ test('an unrelated presentation ships no spectral bank, worker, chamber CSS or m
   const code = output.find(item => item.type === 'chunk' && item.isEntry).code;
   assert.match(code, /spec-z-app/);
   assert.match(code, /aside/);
-  assert.doesNotMatch(code, /chamber-view|Connect MIDI|requestMIDIAccess|AudioContext/);
+  assert.doesNotMatch(code, /chamber-view|Connect MIDI|requestMIDIAccess|AudioContext|WebGLRenderer|__SPECTRAL_PREFIX__/);
+  const modules = output.filter(item => item.type === 'chunk').flatMap(chunk => chunk.moduleIds);
+  assert.ok(!modules.some(id => /\/src\/colonization\/|\/node_modules\/three\//.test(id)));
 });

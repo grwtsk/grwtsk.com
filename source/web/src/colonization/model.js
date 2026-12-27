@@ -1,0 +1,207 @@
+// Fixed-width cells in three dimensions. A ball of radius at most the cell
+// width intersects only the containing cell and its 26 neighbours.
+function grid(width) {
+  const cells = new Map();
+  const cell = x => Math.floor(x / width);
+
+  function insert([x, y, z], index) {
+    const a = cell(x), b = cell(y), c = cell(z);
+    if (!cells.has(a)) cells.set(a, new Map());
+    const rows = cells.get(a);
+    if (!rows.has(b)) rows.set(b, new Map());
+    const layers = rows.get(b);
+    if (!layers.has(c)) layers.set(c, []);
+    layers.get(c).push(index);
+  }
+
+  function visit([x, y, z], callback) {
+    const a = cell(x), b = cell(y), c = cell(z);
+    for (let i = -1; i <= 1; i++) {
+      const rows = cells.get(a + i);
+      if (!rows) continue;
+      for (let j = -1; j <= 1; j++) {
+        const layers = rows.get(b + j);
+        if (!layers) continue;
+        for (let k = -1; k <= 1; k++) {
+          const bucket = layers.get(c + k);
+          if (bucket) for (const index of bucket) if (callback(index)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  return { insert, visit };
+}
+
+function vector(value) {
+  if (!Array.isArray(value) || value.length !== 3 || !Array.from(value).every(Number.isFinite))
+    throw new TypeError('Expected three finite coordinates');
+  return Object.freeze([...value]);
+}
+
+function eligibleRoots(indices, count) {
+  if (indices === undefined) return null;
+  if (!Array.isArray(indices)) throw new TypeError('Expected an array of eligible roots');
+  const roots = new Set();
+  for (const index of indices) {
+    if (!Number.isInteger(index) || index < 0 || index >= count)
+      throw new RangeError('Invalid eligible root index');
+    roots.add(index);
+  }
+  return roots;
+}
+
+/**
+ * Grow a forest in synchronous generations. Roots have birth 0. All nodes
+ * remain eligible for branching. An attractor's optional eligible array
+ * restricts ownership and capture to descendants of those zero-based roots.
+ * Omission permits all roots, [] permits none. Treat nodes and active as
+ * read-only views.
+ * advance() returns the number of new nodes, including the final generation.
+ */
+export function createColony({
+  attractors, roots = [[0, 0, 0]], influence = 1, kill = 0.04 * influence,
+  step = 0.03 * influence, maxNodes = 16_384, maxSteps = 512,
+  inertia = 0, bias = [0, 0, 0],
+}) {
+  if (!Array.isArray(attractors) || !Array.isArray(roots) || !roots.length)
+    throw new TypeError('Expected attractors and at least one root');
+  if (![influence, kill, step].every(Number.isFinite) ||
+      influence <= 0 || step <= 0 || kill < 0 || kill > influence)
+    throw new RangeError('Expected positive step and influence with 0 ≤ kill ≤ influence');
+  if (!Number.isSafeInteger(maxNodes) || maxNodes < roots.length || maxNodes > 0x7fff_ffff ||
+      !Number.isSafeInteger(maxSteps) || maxSteps < 0)
+    throw new RangeError('Invalid node or generation budget');
+  const drift = vector(bias);
+  if (!Number.isFinite(inertia) || inertia < 0 || !Number.isFinite(inertia + Math.hypot(...drift)))
+    throw new RangeError('Invalid inertia or bias');
+
+  // Restricted points are indexed once per eligible root. Unrestricted
+  // points need only one index, even for forests with many roots.
+  const fields = new Array(roots.length);
+  let shared;
+  const occupied = grid(step);
+  const points = Array.from(attractors, (point, i) => {
+    const position = vector(point.position);
+    const weight = point.weight === undefined ? 1 : point.weight;
+    if (!Number.isFinite(weight) || weight <= 0) throw new RangeError('Expected a positive weight');
+    const eligible = eligibleRoots(point.eligible, roots.length);
+    if (!eligible || eligible.size === roots.length) {
+      (shared ??= grid(influence)).insert(position, i);
+    } else {
+      for (const root of eligible) (fields[root] ??= grid(influence)).insert(position, i);
+    }
+    return { position, weight };
+  });
+  const nodes = [];
+  const ancestry = [];
+  const active = new Uint8Array(points.length).fill(1);
+  const owner = new Int32Array(points.length).fill(-1);
+  const nearest = new Float64Array(points.length).fill(influence);
+  let iteration = 0, remaining = points.length;
+
+  // Positions never move. Only a newly inserted node can improve the nearest
+  // distance. Processing in index order makes the earliest node win ties.
+  function insert(position, parent) {
+    const index = nodes.length;
+    // Roots are inserted in input order before the first growth step.
+    const root = parent < 0 ? index : ancestry[parent];
+    ancestry.push(root);
+    nodes.push(Object.freeze({ position, parent, birth: iteration }));
+    occupied.insert(position, index);
+    function consider(i) {
+      if (!active[i]) return;
+      const p = points[i].position;
+      const dx = p[0] - position[0], dy = p[1] - position[1], dz = p[2] - position[2];
+      const limit = nearest[i];
+      if (Math.abs(dx) > limit || Math.abs(dy) > limit || Math.abs(dz) > limit) return;
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance <= kill) {
+        active[i] = 0;
+        remaining--;
+      } else if (distance < limit || (owner[i] === -1 && distance <= limit)) {
+        owner[i] = index;
+        nearest[i] = distance;
+      }
+    }
+    shared?.visit(position, consider);
+    fields[root]?.visit(position, consider);
+  }
+
+  function overlaps([x, y, z]) {
+    return occupied.visit([x, y, z], i => {
+      const p = nodes[i].position;
+      return Math.hypot(x - p[0], y - p[1], z - p[2]) <= step * 1e-7;
+    });
+  }
+
+  for (const root of roots) {
+    const position = vector(root);
+    if (overlaps(position)) throw new RangeError('Coincident roots');
+    insert(position, -1);
+  }
+
+  function limitReason() {
+    if (!remaining) return 'exhausted';
+    if (nodes.length >= maxNodes) return 'maxNodes';
+    if (iteration >= maxSteps) return 'maxSteps';
+    return null;
+  }
+  let reason = limitReason();
+
+  function advance() {
+    if (reason) return 0;
+    iteration++;
+    const sums = new Map();
+    for (let i = 0; i < points.length; i++) {
+      const parent = owner[i];
+      if (!active[i] || parent < 0) continue;
+      if (!sums.has(parent)) sums.set(parent, { direction: [0, 0, 0], scale: 0, mass: 0 });
+      const sum = sums.get(parent);
+      const { position, weight } = points[i];
+      const origin = nodes[parent].position;
+      // Scale by the largest weight seen at this parent to avoid overflow.
+      if (weight > sum.scale) {
+        const ratio = sum.scale / weight;
+        for (let j = 0; j < 3; j++) sum.direction[j] *= ratio;
+        sum.mass *= ratio;
+        sum.scale = weight;
+      }
+      const w = weight / sum.scale;
+      for (let j = 0; j < 3; j++)
+        sum.direction[j] += w * ((position[j] - origin[j]) / nearest[i]);
+      sum.mass += w;
+    }
+
+    // Finish all votes before inserting anything. New nodes can capture
+    // points immediately, but they can only cast a new branch next time.
+    const start = nodes.length;
+    for (const parent of [...sums.keys()].sort((a, b) => a - b)) {
+      if (nodes.length >= maxNodes) break;
+      const { position, parent: previous } = nodes[parent];
+      const { direction, mass } = sums.get(parent);
+      for (let j = 0; j < 3; j++) {
+        const tangent = previous < 0 ? 0 : (position[j] - nodes[previous].position[j]) / step;
+        direction[j] = direction[j] / mass + inertia * tangent + drift[j];
+      }
+      const norm = Math.hypot(...direction);
+      if (norm < 1e-12 || !Number.isFinite(norm)) continue;
+      const child = position.map((x, j) => x + step * (direction[j] / norm));
+      const length = Math.hypot(...child.map((x, j) => x - position[j]));
+      if (!Number.isFinite(length) || Math.abs(length - step) > step * 1e-7 || overlaps(child)) continue;
+      insert(Object.freeze(child), parent);
+    }
+    const count = nodes.length - start;
+    reason = count ? limitReason() : 'stalled';
+    return count;
+  }
+
+  return {
+    nodes, active, advance,
+    get done() { return reason !== null; },
+    get reason() { return reason; },
+    get iteration() { return iteration; },
+    get remaining() { return remaining; },
+  };
+}
