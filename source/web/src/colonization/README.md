@@ -32,15 +32,16 @@ and dependency licenses.
 | Action | Pointer | Keyboard with the drawing focused |
 | --- | --- | --- |
 | Orbit | Drag | Arrow keys |
-| Zoom | Scroll | Plus or minus |
 | Pause or resume | Hold a drag to suspend automatic motion | Space |
 | Replay from the roots | Double-click | R |
 
-The [camera](camera.js) opens 74% of the way through the recorded
+The [camera](camera.js) holds a centered 3.6× close-up, including
+during orbit, resize and replay. The edges of the tree extend beyond
+the frame. The view opens 74% of the way through the recorded
 generations. The remaining growth takes 12 seconds of animation time.
 Rotation continues after growth ends. Replay rewinds for 1.5 seconds,
 then shows the whole trace over 12 seconds. Damped motion smooths
-changes in orbit and zoom. With reduced motion enabled the drawing opens
+the orbit. With reduced motion enabled the drawing opens
 fully grown, holds still and responds directly to camera input.
 
 ## From zero ordinates to roots and prime targets

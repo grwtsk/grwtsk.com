@@ -134,8 +134,10 @@ async function capture(page, dark) {
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
   assert.equal(stats.colored, 0, 'a greyscale drawing must have equal channels in every pixel');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
-  assert.ok(stats.background > clip.width * clip.height / 4, 'expected #1e1e1e or #fff paper');
-  assert.ok(stats.foreground > 32, 'visible branches in the center');
+  // The close-up crops the outer silhouette. Check the paper between
+  // wires and require dense coverage in the center instead of a margin.
+  assert.ok(stats.background > 0, 'expected #1e1e1e or #fff paper between wires');
+  assert.ok(stats.foreground > stats.center / 4, 'expected a close-up of the branches');
   return { png, ...stats };
 }
 
@@ -274,6 +276,10 @@ async function verifyPresentation(browser, force2D) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await verifyLayout(page, dark);
       const still = await capture(page, dark);
+      await canvas.evaluate(el => {
+        el.dispatchEvent(new WheelEvent('wheel', { deltaY: 900 }));
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: '-' }));
+      });
       await page.evaluate(() => window.probe.frames(6));
       assert.ok(still.png.equals((await capture(page, dark)).png), name + ' reduced motion should be still');
       assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);

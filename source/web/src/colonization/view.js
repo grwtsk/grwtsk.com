@@ -13,7 +13,7 @@ export function presentColony(host, state, { stylesheet, field = treeField, ...s
       signal,
       setup(canvas, invalidate) {
         canvas.tabIndex = 0;
-        canvas.setAttribute('aria-description', 'Drag or use arrow keys to orbit. Scroll or use plus and minus to zoom. Space pauses. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'Drag or use arrow keys to orbit. Space pauses. Double-click or press R to replay growth.');
         const advance = orbit(canvas, signal, invalidate, trace.duration);
         const renderer = createRenderer(canvas, trace);
         return {

@@ -1,15 +1,16 @@
 import { PerspectiveCamera } from 'three';
 
 const distance = 5.8;
+const magnification = 3.6;
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 const growthSeconds = 12;
 const rewindSeconds = 1.5;
 const ease = t => t * t * (3 - 2 * t);
 
-// Fit the silhouette of the unit sphere. Its tangent circle projects slightly
-// larger than the equator, where the renderer measures pixels per world unit.
-export function frameCamera(camera, width, height, yaw, elevation, zoom) {
-  const diameter = Math.min(0.77 * height, 0.72 * width) * zoom;
+// Magnify the same unit-sphere framing on each viewport. Its tangent
+// circle projects slightly larger than the equator at the center.
+export function frameCamera(camera, width, height, yaw, elevation) {
+  const diameter = Math.min(0.77 * height, 0.72 * width) * magnification;
   const scale = 0.5 * diameter * Math.sqrt(1 - 1 / distance ** 2);
   camera.aspect = width / height;
   camera.fov = 360 / Math.PI * Math.atan(height / (2 * scale * distance));
@@ -54,7 +55,6 @@ export function orbit(canvas, signal, invalidate, duration) {
   const options = { signal };
   const yaw = axis(0.22, 30);
   const elevation = axis(0.075, 30, -1.43, 1.43);
-  const logZoom = axis(0, 20, Math.log(0.62), Math.log(3.6));
   const spin = 0.045;
   let angle = 0, speed = spin, drag = null, paused = false;
   let start = duration * 0.74, time = start, elapsed = 0, rewindFrom = 0;
@@ -87,12 +87,6 @@ export function orbit(canvas, signal, invalidate, duration) {
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     canvas.addEventListener(type, release, options);
-  canvas.addEventListener('wheel', e => {
-    if (e.ctrlKey || e.metaKey) return;
-    e.preventDefault();
-    logZoom.shift(-e.deltaY * (e.deltaMode ? 0.035 : 0.0015));
-    invalidate();
-  }, { signal, passive: false });
 
   function replay() {
     rewindFrom = time;
@@ -109,15 +103,12 @@ export function orbit(canvas, signal, invalidate, duration) {
       case 'ArrowRight': yaw.shift(0.1); break;
       case 'ArrowUp': elevation.shift(0.1); break;
       case 'ArrowDown': elevation.shift(-0.1); break;
-      case '+': case '=': logZoom.shift(Math.log(1.1)); break;
-      case '-': logZoom.shift(-Math.log(1.1)); break;
       case ' ':
         if (event.repeat) return event.preventDefault();
         paused = !paused;
         if (paused) {
           yaw.hold();
           elevation.hold();
-          logZoom.hold();
           speed = 0;
         }
         break;
@@ -149,8 +140,8 @@ export function orbit(canvas, signal, invalidate, duration) {
       speed += change;
     }
     const scale = frameCamera(camera, width, height, angle + yaw.advance(delta, reduced),
-      elevation.advance(delta, reduced), Math.exp(logZoom.advance(delta, reduced)));
-    const moving = running || yaw.moving || elevation.moving || logZoom.moving;
+      elevation.advance(delta, reduced));
+    const moving = running || yaw.moving || elevation.moving;
     return { camera, scale, time, moving };
   };
 }

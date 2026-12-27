@@ -18,8 +18,8 @@ along their own directions. This captures all 28,056 targets in 54
 generations. Each fork adds its children's RGB collision counts. The
 display converts the resulting mixture to greyscale.
 
-Drag to orbit, scroll to zoom or focus the drawing and press Space to
-pause. Double-click or press R to replay growth.
+The camera stays at 3.6× magnification. Drag to orbit or focus the
+drawing and press Space to pause. Double-click or press R to replay growth.
 
 Only the original logo and its fixed footer persist across presentations.
 The arithmetic model can also run without a browser.

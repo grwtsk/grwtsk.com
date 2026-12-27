@@ -48,12 +48,12 @@ test('the wire is exactly one pair per recorded edge, including on rewind', () =
 test('camera aspect preserves circles and orbit keeps the origin centered', () => {
   const camera = new PerspectiveCamera();
   for (const [w, h] of [[1400, 800], [390, 740], [845, 300]]) {
-    const scale = frameCamera(camera, w, h, 0, 0, 1);
+    const scale = frameCamera(camera, w, h, 0, 0);
     const a = new Vector3(1, 0, 0).project(camera);
     const b = new Vector3(0, 1, 0).project(camera);
     assert.ok(Math.abs(a.x * w - b.y * h) < 1e-8);
     assert.ok(Math.abs(a.x * w / 2 - scale) < 1e-8);
-    frameCamera(camera, w, h, 2.4, -1.1, 1.8);
+    frameCamera(camera, w, h, 2.4, -1.1);
     const c = new Vector3().project(camera);
     assert.ok(Math.hypot(c.x, c.y) < 1e-10);
   }
@@ -69,8 +69,9 @@ test('camera controls are local, pause holds time, replay resets and reduced mot
   press(' ');
   assert.equal(tick(frame).time, start.time);
   assert.equal(tick(frame).moving, false);
-  press('+');
-  assert.ok(tick(frame).scale > start.scale);
+  press('-');
+  assert.equal(tick(frame).scale, start.scale);
+  assert.equal(updates, 1);
   press('r');
   assert.equal(tick({ ...frame, delta: 0 }).time, start.time);
   const rewinding = tick(frame).time;
@@ -82,7 +83,7 @@ test('camera controls are local, pause holds time, replay resets and reduced mot
   assert.equal(finished.moving, false);
   life.abort();
   press(' ');
-  assert.equal(updates, 3);
+  assert.equal(updates, 2);
 });
 
 test('the fallback projects the same growth trace and responds to pixel density', () => {
@@ -95,7 +96,7 @@ test('the fallback projects the same growth trace and responds to pixel density'
   const canvas = { getContext: () => ctx };
   const renderer = projectedRenderer(canvas, trace);
   const camera = new PerspectiveCamera();
-  const scale = frameCamera(camera, 350, 460, 0.5, 0.1, 1);
+  const scale = frameCamera(camera, 350, 460, 0.5, 0.1);
   renderer.draw({ width: 350, height: 460, ratio: 2, dark: true },
     camera, visibleAt(trace, trace.duration), scale);
   assert.equal(canvas.width, 700);
