@@ -420,3 +420,17 @@ test('tightening target bounds preserves the complete one-label growth history',
   assert.equal(baseline.reason, 'exhausted');
   assert.deepEqual(growthTrace({ ...field, splitRootByLabel: true }), baseline);
 });
+
+test('dense contact bounds respect overlapping, sparse and empty lineage restrictions', () => {
+  const roots = Array.from({ length: 16 }, (_, i) => [i / 8 - 1, 0, 0]);
+  const groups = [undefined, [0, 1, 7, 9], [5, 6, 7, 9, 11], [13], []];
+  const attractors = Array.from({ length: 1024 }, (_, i) => ({
+    ...site(Math.sin(i), Math.cos(i * 7), Math.sin(i * 13)), eligible: groups[i % groups.length],
+  }));
+  const field = { roots, attractors, step: 0.1, kill: 0.13, influence: 2, maxSteps: 12 };
+  // Both runs hit the budget before any stall, so splitting is immaterial.
+  const baseline = growthTrace(field);
+  assert.equal(baseline.reason, 'maxSteps');
+  assert.ok(baseline.remaining < attractors.length);
+  assert.deepEqual(growthTrace({ ...field, splitOnStall: true }), baseline);
+});

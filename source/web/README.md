@@ -2,7 +2,9 @@
 
 The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
 The build uses all six million zero ordinates in the frequency bank.
-The zeros form 192 equal groups around a circle centered on the canvas.
+Shared prime pairs group the zeros into 501 roots, equally spaced
+around a circle centered on the canvas. Reordering the zeros leaves
+the groups and the growth trace unchanged.
 The full circle encloses 61.8% of the canvas area, even when some of
 the transparent roots fall outside the viewport.
 Shared selections determine the

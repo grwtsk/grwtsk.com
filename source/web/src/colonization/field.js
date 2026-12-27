@@ -2,7 +2,8 @@ import { k0 } from '../k-theory/k0.js';
 import { selectState } from '../k-theory/selection.js';
 import { decodePrefix } from '../domain/spectral-prefix.js';
 import { channelRanges, collisionColors } from './collisions.js';
-import { circleOrder, circlePoint, referenceRadius } from './circle.js';
+import { circlePoint, referenceRadius } from './circle.js';
+import { collisionGroups } from './groups.js';
 import { collisionTargets, countLinks, pairsOf, influence } from './space.js';
 
 export function prefixState(bytes) {
@@ -30,8 +31,20 @@ function decodeSupport({ base, bits, data }, width) {
   return support;
 }
 
-function decodeIncidence({ ordinates, primes, incidence }) {
-  const order = circleOrder(ordinates);
+function decodeIncidence({ ordinates, primes, groups, incidence }) {
+  if (!Array.isArray(groups) || !groups.length || typeof incidence !== 'string')
+    throw new RangeError('Invalid root groups');
+  let previous = -1, total = 0;
+  for (const group of groups) {
+    if (!Array.isArray(group) || group.length !== 2) throw new RangeError('Invalid root group');
+    const [score, size] = group;
+    if (!Number.isSafeInteger(score) || score <= previous || score >= ordinates ||
+        !Number.isSafeInteger(size) || size < 1) throw new RangeError('Invalid root group');
+    previous = score;
+    total += size;
+  }
+  if (total !== ordinates) throw new RangeError('Invalid root group sizes');
+  const order = groups.length;
   const bytes = atob(incidence);
   if (bytes.length !== Math.ceil(order * primes.length / 8))
     throw new RangeError('Invalid root incidence table');
@@ -41,7 +54,7 @@ function decodeIncidence({ ordinates, primes, incidence }) {
   }));
 }
 
-function fromContacts({ primes, ordinates }, support, rootLabels) {
+function fromContacts({ primes, ordinates, groups }, support, rootLabels) {
   let collisions = 0;
   for (const [, m, color] of primes) {
     const mass = pairsOf(m);
@@ -60,9 +73,10 @@ function fromContacts({ primes, ordinates }, support, rootLabels) {
   });
   const all = roots.map((_, i) => i);
   for (const [p, m] of primes) {
-    const n = eligible.get(p).length;
-    if (n > m || n * (ordinates / roots.length) < m) throw new RangeError('Invalid root support');
-    if (n === roots.length) eligible.set(p, all);
+    const indices = eligible.get(p);
+    const capacity = indices.reduce((sum, i) => sum + groups[i][1], 0);
+    if (indices.length > m || capacity < m) throw new RangeError('Invalid root support');
+    if (indices.length === roots.length) eligible.set(p, all);
   }
   const attractors = collisionTargets(primes, support);
   for (const point of attractors) point.eligible = eligible.get(point.label);
@@ -70,7 +84,7 @@ function fromContacts({ primes, ordinates }, support, rootLabels) {
     ? attractors.reduce((sum, point) => sum + point.weight, 0) / attractors.length : 1;
   return {
     attractors, collisions, weightUnit, ordinates,
-    roots, rootLabels, circular: true,
+    roots, rootLabels, groups, circular: true,
     colorRange: channelRanges(primes.map(row => row[2])),
     influence, kill: 0.075, step: 0.05, maxSteps: 320, maxNodes: 160000, splitOnStall: true,
   };
@@ -97,11 +111,9 @@ export function treeField(state) {
   if (counts.includes(0)) throw new RangeError('Missing point observation');
   const colors = collisionColors(terms.length, rows);
   const primes = terms.map(([p], i) => [p, counts[i], colors[i]]);
-  const classes = Array.from({ length: circleOrder(rows.length) }, () => new Set());
-  rows.forEach((row, i) => {
-    const group = classes[i % classes.length];
-    for (const j of row) group.add(j);
-  });
-  const rootLabels = classes.map(group => primes.flatMap(([p], i) => group.has(i) ? [p] : []));
-  return fromContacts({ primes, ordinates: rows.length }, countLinks(terms.length, rows), rootLabels);
+  const support = countLinks(terms.length, rows);
+  const classes = collisionGroups(support, rows);
+  const groups = classes.map(({ score, size }) => [score, size]);
+  const rootLabels = classes.map(({ columns }) => primes.flatMap(([p], i) => columns.has(i) ? [p] : []));
+  return fromContacts({ primes, ordinates: rows.length, groups }, support, rootLabels);
 }

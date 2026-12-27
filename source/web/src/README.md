@@ -6,8 +6,9 @@ or a local coefficient at a chosen depth. Preserve the source class.
 Keep the input frames if a view needs to distinguish the observations
 behind each coefficient. For example, the active drawing uses pairs of
 zeros selecting the same two primes to position and weight its targets.
-The zero indices modulo 192 determine the transparent roots around
-a circle enclosing 61.8% of the canvas area. The fluid grid,
+[Group the zeros](colonization/groups.js) by the largest number of
+other zeros sharing a pair of their selections. One transparent root
+per group sits on a circle enclosing 61.8% of the canvas area. The fluid grid,
 two-way coupling, moving buds and Bézier joints belong to the view.
 Changing a projection should leave arithmetic, numerical inputs and
 offline records untouched.

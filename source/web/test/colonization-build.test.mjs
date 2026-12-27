@@ -20,7 +20,7 @@ function checkProjection(config) {
 test('the compact projection covers every ordinate and every selected prime reaches a bud', () => {
   const text = readFileSync(projection, 'utf8');
   const state = JSON.parse(text);
-  assert.ok(Buffer.byteLength(text) < 64 * 1024, 'the quotient needs no per-ordinate position table');
+  assert.ok(Buffer.byteLength(text) < 64 * 1024, 'the collision groups need no per-ordinate position table');
   assert.equal(state.ordinates, 6_000_000);
   assert.equal(state.count, 5);
   assert.equal(state.first, 14.134725570678711);
@@ -39,34 +39,36 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(total, state.ordinates * state.count);
   assert.equal(new Set(state.primes.map(row => row[2].join(','))).size, primes.length);
 
-  // The cyclic action continues across bank boundaries.
   let ticks = 0, rank = 0;
-  const rows = new Uint32Array(192);
   for (let file = 0; file < 6; file++) {
     const bytes = readFileSync(new URL('../public/spectrum/freq-0' + file + '.bin', import.meta.url));
-    for (let i = 0; i < bytes.length; i += 3, rank++) {
-      ticks += bytes.readUIntLE(i, 3);
-      rows[rank % rows.length]++;
-    }
+    for (let i = 0; i < bytes.length; i += 3, rank++) ticks += bytes.readUIntLE(i, 3);
   }
   assert.equal(rank, state.ordinates);
   assert.equal(ticks / 524288, state.last);
   const mass = new Map(state.primes.map(([p, m]) => [p, m * (m - 1) / 2]));
   const field = treeField(state);
   assert.equal(field.circular, true);
-  assert.equal(field.roots.length, rows.length);
-  assert.equal(new Set(field.roots.map(p => p.join())).size, rows.length);
+  const { groups } = field;
+  assert.equal(groups.length, 501);
+  assert.deepEqual(groups[0], [4130, 1]);
+  assert.deepEqual(groups.at(-1), [4761, 4762]);
+  assert.equal(groups.reduce((sum, [, n]) => sum + n, 0), state.ordinates);
+  assert.ok(groups.every(([score], i) => !i || groups[i - 1][0] < score));
+  assert.equal(field.roots.length, groups.length);
+  assert.equal(new Set(field.roots.map(p => p.join())).size, groups.length);
   // Every successor, including the wrap to the first class, turns by one generator.
-  const turn = 2 * Math.PI / rows.length;
+  const turn = 2 * Math.PI / groups.length;
   for (const [i, [x, y, z]] of field.roots.entries()) {
-    const [nextX, nextY] = field.roots[(i + 1) % rows.length];
+    const [nextX, nextY] = field.roots[(i + 1) % groups.length];
     assert.equal(z, 0);
     assert.ok(Math.abs(Math.PI * (x * x + y * y) - 0.618) < 1e-12);
     assert.ok(Math.abs(Math.atan2(y * nextX - x * nextY, x * nextX + y * nextY) - turn) < 1e-12);
   }
-  assert.ok(rows.every(n => n === 31_250));
-  assert.equal(Buffer.from(state.incidence, 'base64').length, rows.length * primes.length / 8);
-  assert.deepEqual(field.rootLabels, field.roots.map(() => primes));
+  assert.equal(Buffer.from(state.incidence, 'base64').length, groups.length * primes.length / 8);
+  const permitted = new Map(primes.map(p => [p, field.rootLabels.flatMap((labels, i) =>
+    labels.includes(p) ? [i] : [])]));
+  for (const indices of permitted.values()) assert.ok(indices.length > 0 && indices.length < groups.length);
   assert.equal(field.ordinates, state.ordinates);
   assert.equal(field.collisions, pairs);
   const channels = [0, 1, 2].map(c => state.primes.reduce((sum, row) => sum + row[2][c], 0));
@@ -81,19 +83,20 @@ test('the compact projection covers every ordinate and every selected prime reac
   const contacts = new Set();
   const octants = new Set();
   const all = field.roots.map((_, i) => i);
-  const commonRoots = field.attractors[0].eligible;
-  assert.deepEqual(commonRoots, all);
+  const scores = new Set();
   let shared = 0;
   for (const { label, partner, position, weight, eligible } of field.attractors) {
     assert.ok(mass.has(label) && mass.has(partner) && label !== partner);
     contacts.add(label + '/' + partner);
-    assert.equal(eligible, commonRoots);
+    assert.deepEqual(eligible, permitted.get(label));
     assert.ok(Math.hypot(...position) < 1);
     octants.add(position.map(x => x > 0).join());
     const common = (1 + Math.sqrt(1 + 8 * weight)) / 2;
     assert.ok(Number.isSafeInteger(common) && common >= 2);
+    scores.add(common - 1);
     shared += common;
   }
+  assert.ok(groups.every(([score]) => scores.has(score)));
   assert.equal(shared, state.ordinates * state.count * (state.count - 1));
   assert.equal(contacts.size, field.attractors.length);
   assert.equal(octants.size, 8);

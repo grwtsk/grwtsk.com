@@ -72,7 +72,7 @@ test('the compiled palette follows incidence through relabeling and projection',
   const expected = colors(original);
   assert.equal(expected.size, primes.length);
   assert.equal(original.ordinates, bank.heights.length);
-  assert.equal(treeField(original).roots.length, 128);
+  assert.equal(treeField(original).roots.length, original.groups.length);
   const rows = Array.from(bank.heights, (_, i) =>
     picks.subarray(i * bank.count, (i + 1) * bank.count));
   const direct = collisionColors(primes.length, rows);
@@ -83,6 +83,10 @@ test('the compiled palette follows incidence through relabeling and projection',
     picks: picks.map(i => primes.length - 1 - i),
   });
   assert.deepEqual(colors(reversed), expected);
-  const renamed = colors(projectBank({ ...bank, primes: primes.toReversed() }));
-  assert.deepEqual(primes.toReversed().map(p => renamed.get(p)), primes.map(p => expected.get(p)));
+  assert.deepEqual(reversed.groups, original.groups);
+  const renamed = projectBank({ ...bank, primes: primes.toReversed() });
+  assert.deepEqual(renamed.groups, original.groups);
+  assert.equal(renamed.incidence, original.incidence);
+  const palette = colors(renamed);
+  assert.deepEqual(primes.toReversed().map(p => palette.get(p)), primes.map(p => expected.get(p)));
 });

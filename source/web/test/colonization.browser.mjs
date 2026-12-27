@@ -14,7 +14,7 @@ const server = createStaticServer(fileURLToPath(new URL('../dist/', import.meta.
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
-const zeroCount = 192;
+const zeroCount = 501;
 
 // Record browser resources without coupling the test to the renderer or model.
 // Test waits use the original frame scheduler and never enter the pending set.
@@ -376,7 +376,7 @@ async function verifyPresentation(browser, force2D) {
         assert.equal(draw.zeros, 0, 'Canvas must omit all zero dots');
       } else {
         assert.equal(draw.first, zeroCount, 'WebGL must skip every zero in the point pass');
-        assert.equal(draw.count, 1656, 'WebGL must draw all mature terminal buds');
+        assert.equal(draw.count, 2134, 'WebGL must draw all mature terminal buds');
         assert.ok(draw.error < 0.001, name + ' maximum zero projection error in CSS pixels: ' + draw.error);
       }
       await canvas.evaluate(el => {

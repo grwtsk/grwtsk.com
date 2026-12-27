@@ -9,10 +9,12 @@ The homepage projects this state into a [three-dimensional wire drawing](source/
 Each of the six million stored zeta-zero ordinates selects five of the
 168 primes through 1,000. Two zeros selecting the same prime count as a
 collision there. When the same pair of zeros shares two primes, it links
-those primes. The six million zeros form 192 equal groups on a circle that
-encloses 61.8% of the drawing canvas area. Each group supplies one
-transparent root. The branches reach all 28,056 directed collision
-targets in 22 generations.
+those primes. For each zero, count how many other zeros selected each
+of its ten prime pairs. Zeros with the same largest count form one
+[group](source/web/src/colonization/README.md#collision-groups-and-eligibility).
+The 501 transparent roots are equally spaced around a circle enclosing
+61.8% of the canvas area. The branches reach all 28,056 directed
+collision targets in 25 generations.
 
 The branches are one CSS pixel wide. Opacity increases from 13% to 87%
 with accumulated collision weight. A bud's volume is proportional to

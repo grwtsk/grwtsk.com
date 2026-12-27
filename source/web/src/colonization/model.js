@@ -126,8 +126,11 @@ export function createColony({
   if (!Number.isFinite(inertia) || inertia < 0 || !Number.isFinite(inertia + Math.hypot(...drift)))
     throw new RangeError('Invalid inertia or bias');
 
-  // Targets with the same eligibility list share a single group. Each
-  // restricted root scans just its groups. Unrestricted points use the grid.
+  // Dense fields share spatial bounds across lineages. A byte per root
+  // gives constant-time eligibility checks for a whole list of targets.
+  // Retain direct scans for sparse lists to bound storage by list size.
+  const dense = splitOnStall && attractors.length >= 1024;
+  const masks = new Array(attractors.length);
   const fields = new Array(roots.length);
   const groups = new Map();
   let shared;
@@ -145,18 +148,23 @@ export function createColony({
     if (!group) {
       const eligible = eligibleRoots(point.eligible, roots.length);
       if (!eligible || eligible.size === roots.length) {
-        // Large collision fields share the same boxes across many roots,
-        // even when each root launches a single mean direction.
-        const dense = splitRootByLabel || (splitOnStall && attractors.length >= 1024);
-        group = shared ??= (dense ? contactBuckets(influence / 8) : grid(influence));
+        group = {};
+      } else if (dense && eligible.size * 8 >= roots.length) {
+        const mask = new Uint8Array(roots.length);
+        for (const root of eligible) mask[root] = 1;
+        group = { mask };
       } else {
-        group = [];
-        for (const root of eligible) (fields[root] ??= []).push(group);
+        group = { indices: [] };
+        for (const root of eligible) (fields[root] ??= []).push(group.indices);
       }
       groups.set(point.eligible, group);
     }
-    if (group === shared) group.insert(position, i);
-    else group.push(i);
+    if (group.indices) group.indices.push(i);
+    else {
+      shared ??= dense || splitRootByLabel ? contactBuckets(influence / 8) : grid(influence);
+      shared.insert(position, i);
+      masks[i] = group.mask;
+    }
     return { position, weight, label: point.label };
   });
   const nodes = [];
@@ -186,6 +194,7 @@ export function createColony({
       const offset = 3 * i;
       const dx = xyz[offset] - x, dy = xyz[offset + 1] - y, dz = xyz[offset + 2] - z;
       if (dx * dx + dy * dy + dz * dz > bounds[i]) return;
+      if (masks[i] && !masks[i][root]) return;
       const limit = nearest[i];
       const distance = Math.hypot(dx, dy, dz);
       if (distance <= kill) {

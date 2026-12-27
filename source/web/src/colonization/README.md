@@ -6,8 +6,8 @@ the same prime counts as one **collision** at that prime. These
 collisions determine the directions of growth and how strongly each
 target attracts a branch.
 
-The zero indices fall into 192 equal groups around a circle centered
-on the canvas. The disk encloses 61.8% of the canvas area. The circle
+Sharing pairs of primes groups the zeros into 501 roots. These roots
+are equally spaced around a circle centered on the canvas. The disk encloses 61.8% of the canvas area. The circle
 and its roots are invisible. The branches begin on its circumference.
 
 Each cubic Bézier curve connects a parent to its child. Grey buds
@@ -167,14 +167,30 @@ resulting vector $v$, the target position is $v/\sqrt{1+\lVert v\rVert^2}$
 inside the unit ball. Reversing a pair mirrors the $x$ and $z$ coordinates
 and preserves $y$. The construction uses no ordering of the prime labels.
 
-### Cyclic roots and eligibility
+### Collision groups and eligibility
 
-Index the $N$ rows from zero in bank order. The [circle](circle.js)
-uses the quotient $C_N\to C_d$ given by $i\mapsto i\bmod d$, where $d$
-is the largest divisor of $N$ at most 192. Each class has $N/d$ rows.
-For the full bank, $d=192$ and each root represents 31,250 zeros.
-Advancing one class rotates the root clockwise by $2\pi/d$ from the
-top of the circle. No prime order enters this rotation.
+For each of the ten unordered pairs in $P_i$, count the **other**
+zeros that selected both primes. The [grouping rule](groups.js) uses
+the largest of those counts.
+
+$$
+n_{pq}=|S_p\cap S_q|,\qquad
+g(i)=\max_{\{p,q\}\subseteq P_i}(n_{pq}-1).
+$$
+
+The subtraction removes zero $i$ itself. Use zero for a selection with
+fewer than two primes. The same $n_{pq}$ sets the target weight
+$W_{pq}=\binom{n_{pq}}{2}$. A zero belongs to exactly one group, even
+when several pairs attain the maximum. Different pairs with the same
+maximum give the same group. Permuting the rows, reordering the five
+selections or renaming the primes preserves group membership.
+
+Sort the distinct observed scores in increasing order. The
+[rotation](circle.js) of $C_d$ places the first group at the top and
+moves clockwise by $2\pi/d$ per group, where $d$ is the number of
+distinct scores. The full bank yields 501 scores from 4,130 to 4,761.
+Group sizes range from 1 to 34,183. Changing the bank can change
+both the number of roots and their membership.
 
 For a canvas of CSS width $W$ and height $H$ above the footer, the
 radius and position of root $j$ in screen coordinates are
@@ -191,17 +207,19 @@ onto the plane through the model origin perpendicular to the camera
 axis. The [joint solver](flow.js) enforces those positions without
 recomputing the growth trace or changing the zoom.
 
-The [compiler](compile.js) records one bit per class and prime, or
-4,032 bytes for the full bank. A bit is set if any row in that class
-selected the prime. The [field](field.js) allows a target $p\to q$ to
-vote for or be captured by a root or its descendants only when that
-root supports $p$. All 192 classes in the full bank contain all 168
-primes. Smaller banks can have different supports. Global multiplicities,
-RGB counts and pair counts retain every row's contribution. The 14,028
-pair counts use a common minimum and ten bits per excess.
+The [compiler](compile.js) stores each score and group size, plus
+one bit per group and prime. The full support table takes 10,521 bytes.
+A bit is set if any member selected the prime. The [field](field.js)
+allows a target $p\to q$ to vote for or be captured by a root or its
+descendants only when that root supports $p$. In the full bank every
+prime occurs in some groups and is absent from others. Global
+multiplicities, RGB counts and pair counts retain every row's
+contribution. The 14,028 pair counts use a common minimum and ten bits
+per excess.
 
 The influence radius is 2, the solver step is 0.05 and the capture
-radius is 0.075. The solver groups unrestricted contacts into boxes.
+radius is 0.075. The solver groups dense contacts into boxes. Each
+distinct list of eligible roots has a mask for checking descendants.
 Each generation sets a box's bound to the largest squared nearest
 distance of its active targets, with a rounding allowance. A node
 farther from the box cannot improve any of those distances.
@@ -325,8 +343,8 @@ weight, adds optional inertia along its incoming tangent and a bias
 vector, then takes one fixed step along that result. All parents vote
 before any child enters the next generation. The kill radius includes
 its boundary. Only new nodes can improve nearest distances. The solver
-groups targets that share an eligibility list and uses a spatial grid
-for unrestricted targets.
+groups targets that share an eligibility list. For sparse lists it
+scans only the targets assigned to the current lineage.
 
 Read `nodes` in birth order. Each node holds its position, parent index
 and birth generation. A parent index of −1 denotes a root. `active` uses
@@ -349,14 +367,14 @@ target's capture generation. Uncaptured targets retain an infinite capture
 time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
-The 192 roots capture 164 targets before any growth. Every root grows
-in the first generation. At generation 18, 602 targets remain. The
-next four generations leave 222, 28, 8 and finally zero.
+The 501 roots capture 156 targets before any growth. Every root grows
+in the first generation. At generation 18, 724 targets remain. The
+next seven generations leave 312, 90, 33, 20, 18, 1 and finally zero.
 
-The complete trace contains 8,327 curves, 1,332 forks including
-branching roots, and 1,656 buds. All 168 primes reach terminal buds
-and 681 buds combine multiple primes. The run ends with `exhausted`
-at generation 22 with 8,519 nodes, within the limits of 320 generations
+The complete trace contains 13,108 curves, 1,545 forks including
+branching roots, and 2,134 buds. All 168 primes reach terminal buds
+and 724 buds combine multiple primes. The run ends with `exhausted`
+at generation 25 with 13,609 nodes, within the limits of 320 generations
 and 160,000 nodes.
 
 After running `npm --prefix source/web run generate` at the repository

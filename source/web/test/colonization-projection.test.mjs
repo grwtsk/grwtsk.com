@@ -23,25 +23,45 @@ const frames = rows.map(row => ({
 }));
 const reference = treeField({ frames, total: add(...frames.map(frame => frame.value)) });
 
+// Count other zeros directly, without the compiler's triangular pair table.
+// Overlaps at different pairs can have the same neighbors. Only the
+// largest neighborhood matters, and a row contributes exactly once.
+const neighborhoods = new Map();
+for (const [i, row] of rows.entries()) {
+  let largest = 0;
+  for (const [k, p] of row.entries()) {
+    for (const q of row.slice(0, k)) {
+      const others = rows.filter((other, j) => i !== j && other.includes(p) && other.includes(q));
+      largest = Math.max(largest, others.length);
+    }
+  }
+  if (!neighborhoods.has(largest)) neighborhoods.set(largest, []);
+  neighborhoods.get(largest).push(row);
+}
+const groups = [...neighborhoods].sort(([a], [b]) => a - b);
+const classes = groups.map(([, members]) => new Set(members.flat()));
+const expectedGroups = groups.map(([score, members]) => [score, members.length]);
+
 function checkRoots(field, original = p => p) {
   assert.equal(field.ordinates, rows.length);
-  assert.equal(field.roots.length, 128);
-  const classes = field.roots.map((_, i) =>
-    new Set(rows.flatMap((row, j) => j % 128 === i ? row : [])));
+  assert.deepEqual(field.groups, expectedGroups);
+  assert.equal(field.roots.length, classes.length);
   assert.deepEqual(field.rootLabels.map(row => row.map(original).sort(ascending)),
     classes.map(group => [...group].sort(ascending)));
   for (const { label, eligible } of field.attractors)
     assert.deepEqual(eligible, classes.flatMap((group, i) => group.has(original(label)) ? [i] : []));
 }
 
-test('the compact bit table recovers each cyclic class and each prime’s eligible roots', () => {
+test('the compact bit table recovers each collision group and each prime’s eligible roots', () => {
   assert.equal(projection.ordinates, rows.length);
   assert.equal(projection.count, bank.count);
   assert.equal(projection.first, bank.heights[0]);
   assert.equal(projection.last, bank.heights.at(-1));
   for (const key of ['roots', 'minLevel', 'meanLevel', 'maxLevel', 'balance', 'origin'])
     assert.ok(!Object.hasOwn(projection, key), key);
-  assert.equal(Buffer.from(projection.incidence, 'base64').length, 128 * bank.primes.length / 8);
+  assert.deepEqual(projection.groups, expectedGroups);
+  assert.equal(Buffer.from(projection.incidence, 'base64').length,
+    Math.ceil(classes.length * bank.primes.length / 8));
   checkRoots(compact);
   checkRoots(reference);
   assert.deepEqual(compact.roots, reference.roots);
@@ -121,7 +141,7 @@ test('serialized collision counts preserve growth, captures and the colors of al
   assert.deepEqual(history(reference), baseline);
 });
 
-test('geometry is invariant under relabeling, within-class reordering and rescoring', () => {
+test('geometry is invariant under relabeling, column permutations and rescoring', () => {
   const n = bank.primes.length;
   // Two independent bijections on the 25-column fixture. The new prime
   // at a column need not have the same numerical rank as the column.
@@ -136,7 +156,6 @@ test('geometry is invariant under relabeling, within-class reordering and rescor
       sums: Float64Array.from(columns, i => bank.sums[i]),
       picks: bank.picks.map(i => columns.indexOf(i)),
     }],
-    [{ picks: bank.picks.map((_, i) => bank.picks[(i + 128 * bank.count) % bank.picks.length]) }],
     [{ picks: bank.picks.map((_, i) => bank.picks[i + bank.count - 1 - 2 * (i % bank.count)]) }],
     [{
       heights: bank.heights.map((_, i) => (i + 1) ** 2),
@@ -151,14 +170,45 @@ test('geometry is invariant under relabeling, within-class reordering and rescor
   }
 });
 
-test('a cyclic row shift translates root support and preserves the collision targets', () => {
-  const picks = bank.picks.map((_, i) => bank.picks[(i + 17 * bank.count) % bank.picks.length]);
-  const shifted = treeField(projectBank({ ...bank, picks }));
-  assert.deepEqual(shifted.roots, compact.roots);
-  assert.deepEqual(shifted.rootLabels, compact.rootLabels.map((_, i) =>
-    compact.rootLabels[(i + 17) % compact.roots.length]));
-  const targets = field => field.attractors.map(({ eligible, ...target }) => target);
-  assert.deepEqual(targets(shifted), targets(compact));
+test('permuting zeros and their selections preserves every projected byte and the growth trace', () => {
+  // 73 is coprime to 512. This mixes the groups and moves both height extrema.
+  const order = frames.map((_, i) => (73 * i + 17) % frames.length);
+  const heights = Float64Array.from(order, i => bank.heights[i]);
+  const picks = bank.picks.map((_, i) => {
+    const row = Math.floor(i / bank.count);
+    return bank.picks[order[row] * bank.count + (i + row) % bank.count];
+  });
+  const shuffled = projectBank({ ...bank, heights, picks });
+  assert.equal(JSON.stringify(shuffled), JSON.stringify(projection));
+  assert.deepEqual(history(treeField(shuffled)), baseline);
+  const reordered = treeField({ frames: order.map(i => frames[i]), total: add(...frames.map(f => f.value)) });
+  assert.deepEqual(reordered, reference);
+  assert.deepEqual(history(reordered), baseline);
+});
+
+test('group metadata must describe a strictly increasing partition of all zeros', () => {
+  const [[score, size], [, second], ...rest] = expectedGroups;
+  for (const groups of [undefined, [], [[score, size], [score, second], ...rest],
+    expectedGroups.toReversed(), [[-1, size], ...expectedGroups.slice(1)],
+    [[score + 0.5, size], ...expectedGroups.slice(1)],
+    [...expectedGroups.slice(0, -1), [rows.length, expectedGroups.at(-1)[1]]],
+    [[score, 0], ...expectedGroups.slice(1)], [[score, size + 1], ...expectedGroups.slice(1)]]) {
+    assert.throws(() => treeField({ ...projection, groups }), RangeError);
+  }
+});
+
+test('removing unused columns retains ties, support bits and unequal group capacities', () => {
+  const input = {
+    heights: [1, 2, 3, 4, 5], count: 3,
+    primes: [2, 3, 5, 7, 11, 13, 17, 19], counts: [3, 0, 4, 3, 2, 1, 1, 1],
+    picks: Uint8Array.of(0, 2, 3, 0, 2, 4, 2, 3, 4, 3, 2, 0, 5, 6, 7),
+  };
+  const state = projectBank(input);
+  assert.deepEqual(state.groups, [[0, 1], [2, 4]]);
+  assert.deepEqual(treeField(state).rootLabels, [[13, 17, 19], [2, 5, 7, 11]]);
+  // All four occurrences of 5 must fit in the second group.
+  assert.throws(() => treeField({ ...state, groups: [[0, 2], [2, 3]] }), /Invalid root support/);
+  assert.throws(() => projectBank({ ...input, heights: input.heights.slice(1) }), RangeError);
 });
 
 test('invalid support lengths and empty root or column incidence are rejected', () => {
@@ -179,8 +229,9 @@ test('symmetric contacts coincide without a label-based displacement', () => {
   const state = projectBank(bank);
   assert.equal(state.support.bits, 0);
   const field = treeField(JSON.parse(JSON.stringify(state)));
-  assert.equal(field.roots.length, 2);
-  assert.deepEqual(field.rootLabels, [bank.primes, bank.primes]);
+  assert.equal(field.roots.length, 1);
+  assert.deepEqual(field.groups, [[1, 2]]);
+  assert.deepEqual(field.rootLabels, [bank.primes]);
   assert.equal(field.attractors.length, 6);
   for (const point of field.attractors) {
     assert.deepEqual(point.position, [0, 0, 0]);
@@ -191,7 +242,8 @@ test('symmetric contacts coincide without a label-based displacement', () => {
   }));
   assert.equal(empty.attractors.length, 0);
   assert.equal(empty.ordinates, 2);
-  assert.deepEqual(empty.rootLabels, [[7], [2]]);
+  assert.deepEqual(empty.groups, [[0, 2]]);
+  assert.deepEqual(empty.rootLabels, [[7, 2]]);
   assert.deepEqual(empty.roots, field.roots);
   assert.equal(growthTrace(empty).reason, 'exhausted');
 });

@@ -2,18 +2,16 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { frameCamera } from '../src/colonization/camera.js';
-import { circleAnchors, circleOrder, circlePoint, referenceRadius } from '../src/colonization/circle.js';
+import { circleAnchors, circlePoint, referenceRadius } from '../src/colonization/circle.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { drawingGeometry } from '../src/colonization/render.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 
-test('the rotation quotient has equal fibers and closes after one turn', () => {
-  for (const [n, order] of [[1, 1], [14, 14], [193, 1], [294, 147], [6000000, 192]]) {
-    assert.equal(circleOrder(n), order);
-    assert.equal(n % order, 0);
+test('the rotations close after one turn for any number of collision groups', () => {
+  for (const order of [1, 2, 14, 193, 294, 501]) {
     for (let i = 0; i < order; i++) {
       const point = circlePoint(i, order, 1);
-      assert.deepEqual(circlePoint(i + n, order, 1), point);
+      assert.deepEqual(circlePoint(i + order, order, 1), point);
       assert.deepEqual(circlePoint(i - order, order, 1), point);
       if (order % 2 === 0) {
         const opposite = circlePoint(i + order / 2, order, 1);
@@ -21,11 +19,11 @@ test('the rotation quotient has equal fibers and closes after one turn', () => {
       }
     }
   }
-  assert.throws(() => circleOrder(0), RangeError);
+  assert.throws(() => circlePoint(0, 0, 1), RangeError);
 });
 
 test('transparent branch starts enclose 61.8% of the canvas through orbit and resize', () => {
-  const count = 192;
+  const count = 501;
   const roots = Array.from({ length: count }, (_, i) => circlePoint(i, count, referenceRadius));
   const attractors = roots.map(([x, y], i) => ({ position: [x, y, 0.12], eligible: [i] }));
   const trace = growthTrace({ roots, attractors, step: 0.05, kill: 0.03 });

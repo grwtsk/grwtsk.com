@@ -1,12 +1,3 @@
-// Quotient C_N -> C_d. Each residue has exactly N/d representatives.
-export function circleOrder(ordinates) {
-  if (!Number.isSafeInteger(ordinates) || ordinates < 1)
-    throw new RangeError('Expected a positive number of ordinates');
-  let d = Math.min(192, ordinates);
-  while (ordinates % d) d--;
-  return d;
-}
-
 // The generator rotates clockwise from the top by one d-th of a turn.
 // Compute each point directly so repeated rotations cannot accumulate drift.
 export function circlePoint(index, count, radius) {

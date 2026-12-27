@@ -4,7 +4,6 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileBank } from '../src/colonization/compile.js';
-import { circleOrder } from '../src/colonization/circle.js';
 
 const output = process.argv[2] ?? fileURLToPath(new URL('../.generated/', import.meta.url));
 const chunks = Array.from({ length: 6 }, (_, i) => {
@@ -16,4 +15,4 @@ const chunks = Array.from({ length: 6 }, (_, i) => {
 const state = compileBank(chunks);
 writeFileSync(join(output, 'colony.json'), JSON.stringify(state));
 console.log('Projected', state.ordinates, 'ordinates onto', state.primes.length, 'primes across',
-  circleOrder(state.ordinates), 'circular roots.');
+  state.groups.length, 'collision groups.');

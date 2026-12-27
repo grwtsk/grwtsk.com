@@ -113,8 +113,10 @@ are outside its scope.
   of six million ordinates. Each ordinate contributes once to each of
   five primes, so the total class has length 30 million. A coefficient
   $m_p$ gives $m_p(m_p-1)/2$ pairs of distinct zeros selecting $p$.
-  The [cyclic roots](../colonization/README.md#cyclic-roots-and-eligibility)
-  use the support of each class of row indices modulo 192.
+  Each [root](../colonization/README.md#collision-groups-and-eligibility)
+  collects zeros with the same largest number of neighbors at a prime
+  pair. Its support is the union of their selections. Group membership
+  is invariant under permutations of the rows.
   The individual rows also determine how many pairs of zeros selected
   both $p$ and $q$. These counts weight the [directed targets](../colonization/README.md#directed-targets).
   The total class determines the sum of the [three RGB channels](../colonization/README.md#how-shared-selections-determine-rgb)

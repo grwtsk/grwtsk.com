@@ -1,8 +1,8 @@
-// Keep the exact support of each cyclic class separate from the global
+// Keep the exact support of each collision group separate from the global
 // multiplicities, collision channels and pair counts.
 import { selectBank } from './bank.js';
 import { bankCollisions } from './collisions.js';
-import { circleOrder } from './circle.js';
+import { collisionGroups } from './groups.js';
 import { pairsOf, pairSlot } from './space.js';
 
 // Store the upper triangle losslessly. All entries share the same offset
@@ -38,21 +38,30 @@ export function projectBank(bank) {
   for (const [i, a] of selected.entries())
     for (let j = 0; j < i; j++) links[pairSlot(i, j)] = support[pairSlot(a, selected[j])];
 
-  // One bit per (root, selected column). Repeated selections at the same
-  // root share a bit, but each still contributes to the global counts.
-  const order = circleOrder(heights.length);
-  const columns = new Uint32Array(labels.length);
-  selected.forEach((p, i) => { columns[p] = i; });
-  const bits = Buffer.alloc(Math.ceil(order * primes.length / 8));
-  for (let row = 0; row < heights.length; row++) {
-    const base = (row % order) * primes.length;
-    for (let j = 0; j < count; j++) {
-      const bit = base + columns[picks[row * count + j]];
+  if (heights.length * count !== picks.length) throw new RangeError('Invalid row count');
+  // Heights provide range metadata only. Grouping reads selections alone.
+  let first = Infinity, last = -Infinity;
+  for (const height of heights) {
+    first = Math.min(first, height);
+    last = Math.max(last, height);
+  }
+  function* rows() {
+    for (let i = 0; i < picks.length; i += count) yield picks.subarray(i, i + count);
+  }
+  const classes = collisionGroups(support, rows());
+  // Pack columns in the projection's order, independent of which row
+  // first introduced a prime to its group.
+  const bits = Buffer.alloc(Math.ceil(classes.length * primes.length / 8));
+  const groups = classes.map(({ score, size, columns }, i) => {
+    for (let j = 0; j < selected.length; j++) {
+      if (!columns.has(selected[j])) continue;
+      const bit = i * primes.length + j;
       bits[bit >>> 3] |= 1 << (bit & 7);
     }
-  }
-  return { ordinates: heights.length, first: heights[0], last: heights.at(-1), count,
-    primes, support: encodeSupport(links), incidence: bits.toString('base64') };
+    return [score, size];
+  });
+  return { ordinates: heights.length, first, last, count, primes,
+    support: encodeSupport(links), groups, incidence: bits.toString('base64') };
 }
 
 export function compileBank(chunks) {
