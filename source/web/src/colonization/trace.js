@@ -1,5 +1,42 @@
 import { createColony } from './model.js';
 
+// The ratio at depth d is F_(d+1) / F_(d+2). Advancing by 1/(1+r)
+// gives 1, 1/2, 2/3, 3/5, ... without storing growing integers.
+// One vector at a joint supplies both adjacent cubic handles, including
+// every outgoing handle at a fork. This makes their derivatives agree.
+function jointedCurves(nodes, roots, step, spherical) {
+  const ratios = new Float64Array(nodes.length);
+  const handles = new Array(nodes.length);
+  const limbs = [];
+  for (let i = 0; i < roots; i++) {
+    ratios[i] = 1;
+    const point = nodes[i].position;
+    const norm = Math.hypot(...point);
+    if (spherical && norm) handles[i] = point.map(x => -x * step / (2 * norm));
+  }
+  for (let i = roots; i < nodes.length; i++) {
+    const { parent, position: end, birth } = nodes[i];
+    const start = nodes[parent].position;
+    const chord = end.map((x, j) => x - start[j]);
+    const incoming = handles[parent] ?? chord.map(x => x / 2);
+    ratios[i] = 1 / (1 + ratios[parent]);
+    // Bisect the inherited tangent and the new collision-directed step.
+    // In an exact reversal use the new chord, avoiding a zero derivative.
+    const sum = chord.map((x, j) => x + 2 * incoming[j] / ratios[parent]);
+    const length = Math.hypot(...sum);
+    const outgoing = length > step * 1e-12
+      ? sum.map(x => x * step * ratios[i] / (2 * length))
+      : chord.map(x => x * ratios[i] / 2);
+    handles[i] = outgoing;
+    limbs.push({
+      start, end, birth,
+      control1: start.map((x, j) => x + incoming[j]),
+      control2: end.map((x, j) => x - outgoing[j]),
+    });
+  }
+  return limbs;
+}
+
 // Preserve generations and target consumption independently of the frame rate.
 // Every wire corresponds to one recorded parent-child pair.
 export function growthTrace(field) {
@@ -36,12 +73,9 @@ export function growthTrace(field) {
     recordCaptures();
   }
   const { nodes, reason, remaining, iteration } = colony;
-  const limbs = [];
-  let roots = 0;
-  for (const { position, parent, birth } of nodes) {
-    if (parent < 0) roots++;
-    else limbs.push({ start: nodes[parent].position, end: position, birth });
-  }
+  const roots = field.roots?.length ?? 1;
+  const step = field.step ?? 0.03 * (field.influence ?? 1);
+  const limbs = jointedCurves(nodes, roots, step, field.spherical);
   targets.sort((a, b) => a.death - b.death);
   return { nodes, roots, limbs, targets, votes, iteration, remaining, reason,
     colorRange: field.colorRange?.map(pair => pair.slice()),
@@ -61,8 +95,7 @@ export function visibleAt(trace, time) {
     return lo;
   }
   const t = Math.min(trace.duration, Math.max(0, time));
-  // Ease only the ends of each step. The moving vertex stays on the
-  // segment and reaches each recorded endpoint with zero velocity.
+  // Ease the Bézier parameter at each end, keeping the collision clock.
   const u = t - Math.floor(t);
   const ramp = 0.1;
   const ease = v => v * v / (2 * ramp * (1 - ramp));

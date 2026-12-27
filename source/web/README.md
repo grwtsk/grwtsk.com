@@ -2,7 +2,8 @@
 
 The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
 The build uses all six million zero ordinates in the frequency bank.
-Zero collision levels span the polar diameter with their mean at the center.
+Collision levels place the zeros on the unit sphere. Cubic Bézier branches
+grow inward, with handle lengths set by consecutive Fibonacci ratios.
 Shared selections determine the [directed targets](src/colonization/README.md#directed-targets).
 A branch can grow toward a target only if its root includes the
 target’s source prime. Buds mark terminal nodes. Their areas reflect the

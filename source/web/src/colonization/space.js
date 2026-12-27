@@ -106,12 +106,66 @@ export function sourceAxis(levels) {
     area = updated;
   }
   if (Math.abs(sum) < area) axis.balance = sum / area;
+  axis.origin = longitudeOrigin(sorted, axis);
   return axis;
 }
 
 export function sourceY(level, axis) {
   const t = relativeLevel(level, axis);
   return t - axis.balance * correction(t);
+}
+
+// Each unit of collision mass advances longitude by the golden angle.
+// Phase uses the integer level directly and never a prime or row index.
+const turn = (3 - Math.sqrt(5)) / 2;
+const phase = (level, axis) => 2 * Math.PI * (((level - axis.minLevel) * turn) % 1);
+
+// Keep every latitude fixed. The weighted geometric median of the unit
+// directions makes the sum of their recentered unit vectors, each weighted
+// by its parallel's radius, zero. Newton steps solve these two equations.
+// A singular or unbalanceable small field keeps its original longitudes.
+function longitudeOrigin(levels, axis) {
+  const rows = new Float64Array(3 * levels.length);
+  let size = 0;
+  for (const level of levels) {
+    const y = sourceY(level, axis);
+    if (Math.abs(y) === 1) continue;
+    const angle = phase(level, axis);
+    rows[size++] = Math.cos(angle);
+    rows[size++] = Math.sin(angle);
+    rows[size++] = Math.sqrt(1 - y * y);
+  }
+  let a = 0, b = 0;
+  for (let step = 0; step < 12; step++) {
+    let x = 0, z = 0, xx = 0, xz = 0, zz = 0;
+    for (let i = 0; i < size; i += 3) {
+      const dx = rows[i] - a, dz = rows[i + 1] - b;
+      const square = dx * dx + dz * dz;
+      const weight = rows[i + 2] / Math.sqrt(square);
+      x += weight * dx;
+      z += weight * dz;
+      xx += weight * dz * dz / square;
+      xz -= weight * dx * dz / square;
+      zz += weight * dx * dx / square;
+    }
+    if (Math.hypot(x, z) <= levels.length * 1e-14) return [a, b];
+    const det = xx * zz - xz * xz;
+    if (!(det > 0)) break;
+    a += (zz * x - xz * z) / det;
+    b += (xx * z - xz * x) / det;
+    if (!(a * a + b * b < 1)) break;
+  }
+  return [0, 0];
+}
+
+export function sourcePosition(level, axis) {
+  if (axis.minLevel === axis.maxLevel) return [0, 0, 0];
+  const y = sourceY(level, axis);
+  if (Math.abs(y) === 1) return [0, y, 0];
+  const angle = phase(level, axis);
+  const x = Math.cos(angle) - axis.origin[0], z = Math.sin(angle) - axis.origin[1];
+  const scale = Math.sqrt((1 - y * y) / (x * x + z * z));
+  return [x * scale, y, z * scale];
 }
 
 // Every eligible branch in the unit ball can respond to a contact.

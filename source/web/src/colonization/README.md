@@ -6,8 +6,8 @@ the same prime counts as one **collision** at that prime. These
 collisions determine where growth starts, where it goes and how
 strongly each target attracts a branch.
 
-Each wire connects a parent to its child. Points mark the participating
-roots. Grey buds mark terminal nodes. Each bud records which prime
+Each cubic Bézier curve connects a parent to its child. Points mark
+the retained surface roots. Grey buds mark terminal nodes. Each bud records which prime
 targets drove its final growth step. Area reflects the strength of those
 votes. Each fork adds the raw RGB counts of its children. The display
 uses the luminance of the mixture to draw the tree in greyscale.
@@ -166,7 +166,7 @@ and preserves $y$. The construction uses no ordering of the prime labels.
 ### Root levels and eligibility
 
 Each zero has a collision level $\ell_i=\sum_{p\in P_i}M_p$ and a
-position $(0,y_i,0)$ on the polar diameter. Compute the minimum $a$,
+vertical coordinate $y_i$ on the unit sphere. Compute the minimum $a$,
 mean $\mu$ and maximum $b$ over all six million rows before combining
 coincident levels. Normalize each side of the mean separately.
 
@@ -189,27 +189,49 @@ y_i=t_i-c\,g(t_i).
 $$
 
 Here $c$ is about $-0.560102$. The map preserves order and sends
-$a,\mu,b$ to $-1,0,1$. The sum of the corrected positions vanishes.
+$a,\mu,b$ to $-1,0,1$. The sum of the corrected heights vanishes.
 For other banks, if the denominator is zero or $|c|\ge 1$, use $c=0$
 to preserve the three anchors and ordering. A single level sits at zero.
 
-Zeros at the same level share one root and pool their selected primes.
+The longitude advances by the golden angle per unit of collision
+mass. Put $\tau=(3-\sqrt{5})/2$, $\theta_i=2\pi\{\tau(\ell_i-a)\}$
+and $u_i=(\cos\theta_i,\sin\theta_i)$. Braces denote fractional part.
+The radius of the corresponding parallel is $r_i=\sqrt{1-y_i^2}$.
+To center both horizontal coordinates, solve for the weighted geometric
+median $o$ of the directions.
+
+$$
+\sum_i r_i\frac{u_i-o}{\lVert u_i-o\rVert}=0,\qquad
+(x_i,z_i)=r_i\frac{u_i-o}{\lVert u_i-o\rVert}.
+$$
+
+The full population has centroid zero and each root has radius one.
+The poles have $x=z=0$. Both height and longitude depend on collision
+mass, so changing prime labels or row order leaves positions unchanged.
+If a small fixture cannot balance, the original directions remain.
+A constant level has no preferred direction and collapses to the origin.
+
+Zeros at the same level share a root and pool their selected primes.
 For each directed target the [compiler](compile.js) searches the sorted
-levels eligible for its source prime. Since every root has $x=z=0$,
-only the two neighbors of the target's height can win. Ties favor the
-lower level. A losing root can never become closer as new nodes appear.
-The browser retains the winning levels and both poles. The axis stays
-calibrated to the complete population.
+levels eligible for its source prime. The closest surface root to a
+nonzero target is also closest to its unit direction. The search starts
+at the latitude of that direction and scans both ways until the vertical
+gap alone exceeds the best chord length. Equal distances favor the lower
+level. A losing root cannot win later because the original winner stays
+fixed and new nodes can only reduce the minimum distance.
+
+The browser retains the winning levels and both poles. The centering
+calculation includes all six million rows before this reduction.
 
 The [build](../../vite.config.mjs) embeds `.generated/colony.json` in the drawing.
 The [browser](field.js) reconstructs each level from five one-byte
-column indices and the per-prime collision counts. It reads the 40
+column indices and the per-prime collision counts. It reads the 37
 levels with multiple distinct selections from a separate table. The
 14,028 shared counts use ten bits each after subtracting their common
 minimum.
 
 The influence radius is 2, the diameter of the ball. Every target can
-reach its nearest eligible root from the start. Each step spans 0.05
+reach its nearest eligible root from the start. Each solver chord spans 0.05
 units and the capture radius is 0.075.
 
 ### When the mean step is blocked
@@ -346,15 +368,15 @@ target's capture generation. Uncaptured targets retain an infinite capture
 time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
-The full projection retains 26,556 root levels, of which 26,426 grow
-branches. The roots directly capture 169 targets. By generation 20,
-79 remain active. The next six generations leave 78, 77, 29, 5, 1
-and finally zero.
+The surface projection retains 24,268 root levels. Of these, 21,760
+grow branches. The roots directly capture 2,720 targets. At generation
+20, 83 targets remain. The next six generations leave 83, 83, 82, 12,
+2 and finally zero.
 
-The complete trace contains 308,956 segments and 26,692 buds. All 168
-primes reach terminal buds and 453 buds combine votes from multiple
-primes. The run ends with `exhausted` at generation 26 with 335,512
-nodes, within the limits of 320 generations and 400,000 nodes.
+The complete trace contains 86,303 curves, 433 forks and 22,249 buds.
+All 168 primes reach terminal buds and 93 buds combine multiple primes.
+The run ends with `exhausted` at generation 26 with 110,571 nodes,
+within the limits of 320 generations and 160,000 nodes.
 
 After running `npm --prefix source/web run generate` at the repository
 root, reproduce the counts from `source/web/`.
@@ -388,19 +410,35 @@ JS
 ```
 
 `visibleAt(trace, time)` selects completed edges, the fraction of the
-next generation to draw and the number of captured targets. During a
-step, a child advances along the straight segment from its recorded
-parent to its recorded endpoint. Easing at the ends of the step changes
-only the speed along that line.
+next generation to draw and the number of captured targets. The solver fixes the
+positions and the capture clock before interpolation.
 
-[Rendering](render.js) draws each branch as a screen-space strip centered
-on its recorded segment. WebGL instances a single quad, and Canvas 2D
-strokes the same endpoints at the same width. Points mark the roots
-and terminal buds. Each edge already carries its
-inherited grey level when it appears. A bud grows as the final segment
-completes. Seeking restores the previous partial edges before
-interpolating the new ones. The Canvas2D fallback projects the same
-vertices through the same perspective camera.
+### Fibonacci joints
+
+Each surface root starts with an inward unit tangent. For each child,
+bisect the parent's tangent and the unit direction of the new chord.
+An exact reversal uses the chord direction. A joint at depth $d$ has
+tangent $T_d$, solver step $s$ and handle vector
+
+$$
+H_d=\frac{s}{2}\frac{F_{d+1}}{F_{d+2}}T_d,\qquad F_1=F_2=1.
+$$
+
+The ratios start at $1,1/2,2/3,3/5,5/8$. Depth counts parent links,
+including branches born after a stalled step. For an edge from $P$ to
+$Q$, the cubic has controls $P,P+H_P,Q-H_Q,Q$. Both endpoints stay at
+their collision coordinates. Every incident curve has derivative $3H$
+at the joint, including at forks. Handle lengths follow the ratios.
+The resulting arc lengths depend on the shape of each turn. The complete
+control hull lies in the unit ball on the production bank. Later turns
+can follow targets toward the surface after the initial inward step.
+
+[Rendering](render.js) uses de Casteljau subdivision to reveal a growing
+curve. The bud follows the exact tip. WebGL evaluates each cubic at six
+parameter values and draws a strip perpendicular to its projected tangent.
+Canvas 2D uses a screen cubic with matching projected endpoint derivatives.
+The two renderers share widths, opacities, point positions and the camera.
+Replay restores the previous partial curves before evaluating a new cut.
 
 ## Replace or remove the view
 

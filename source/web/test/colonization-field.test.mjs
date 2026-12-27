@@ -4,7 +4,7 @@ import test from 'node:test';
 import { checkpoints } from '../src/chamber/score/apertures.js';
 import { prefixState, treeField } from '../src/colonization/field.js';
 import { createColony } from '../src/colonization/model.js';
-import { sourceAxis, sourceY } from '../src/colonization/space.js';
+import { sourceAxis, sourcePosition, sourceY } from '../src/colonization/space.js';
 import { createAffine } from '../src/domain/affine.js';
 import { decodePrefix } from '../src/domain/spectral-prefix.js';
 import { add, pointClass, primesThrough } from '../src/k-theory/k0.js';
@@ -82,7 +82,7 @@ test('each directed target counts exactly the zero pairs sharing both labels', (
   }
 });
 
-test('the zero axis places both poles, the mean and the full centroid with repeated levels', () => {
+test('zero latitudes keep both poles, the equator and the vertical centroid with repeated levels', () => {
   const data = selection([[2, 3], [2, 3], [2, 5], [2, 5], [2, 7], [3, 11], [3, 13], [11, 13]]);
   const levels = [16, 16, 11, 11, 10, 7, 7, 2];
   const axis = sourceAxis(levels);
@@ -97,10 +97,12 @@ test('the zero axis places both poles, the mean and the full centroid with repea
   assert.deepEqual(distinct, [...expected.keys()]);
   for (const [i, level] of distinct.entries()) {
     const [x, y, z] = roots[i];
-    assert.deepEqual([x, z], [0, 0]);
+    assert.deepEqual(roots[i], sourcePosition(level, axis));
+    near(Math.hypot(x, y, z), 1);
     near(y, expected.get(level));
     near(sourceY(level, axis), expected.get(level));
   }
+  near(Math.hypot(roots[2][0], roots[2][2]), 1);
   near(levels.reduce((sum, level) => sum + roots[distinct.indexOf(level)][1], 0) / levels.length, 0);
 });
 
@@ -132,9 +134,9 @@ test('roots combine equal collision levels and eligibility follows the source la
   assert.deepEqual(field.roots[0], [0, -1, 0]);
   assert.deepEqual(field.roots.at(-1), [0, 1, 0]);
   for (const [i, [x, y, z]] of field.roots.entries()) {
-    assert.equal(x, 0);
+    assert.deepEqual(field.roots[i], sourcePosition(levels[i], axis));
+    near(Math.hypot(x, y, z), 1);
     near(y, sourceY(levels[i], axis));
-    assert.equal(z, 0);
   }
   for (const { label, eligible } of field.attractors) {
     const expected = levels.flatMap((level, i) => groups.get(level).has(label) ? [i] : []);
@@ -234,6 +236,10 @@ test('the prefix grows from eligible levels and finishes within the solver limit
   assert.ok(colony.done);
   assert.ok(['stalled', 'exhausted'].includes(colony.reason));
   assert.ok(colony.nodes.length > field.roots.length);
+  for (const { position, parent } of colony.nodes) {
+    if (parent >= 0 && parent < field.roots.length)
+      assert.ok(Math.hypot(...position) < 1, 'a root step must enter the sphere');
+  }
   assert.equal(colony.remaining, colony.active.reduce((sum, v) => sum + v, 0));
 });
 

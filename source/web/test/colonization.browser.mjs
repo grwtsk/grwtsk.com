@@ -120,8 +120,9 @@ async function capture(page, dark, moving = false) {
     assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
   }
   const clip = await canvas.boundingBox();
-  const png = await page.screenshot({ clip });
   assert.equal(await canvas.evaluate(el => window.probe.paper(el)), dark ? '#1e1e1e' : '#ffffff');
+  // A software WebGL driver may still have queued frames after pause.
+  const png = await page.screenshot({ clip, timeout: 120_000 });
   if (moving) await toggle();
   const stats = await page.evaluate(async ({ encoded, paper }) => {
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
@@ -250,6 +251,7 @@ async function verifyPresentation(browser, force2D) {
   const page = await browser.newPage({
     viewport: { width: 800, height: 600 }, colorScheme: 'light', reducedMotion: 'no-preference',
   });
+  page.setDefaultTimeout(120_000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {

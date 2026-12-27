@@ -2,7 +2,7 @@ import { k0 } from '../k-theory/k0.js';
 import { selectState } from '../k-theory/selection.js';
 import { decodePrefix } from '../domain/spectral-prefix.js';
 import { channelRanges, collisionColors } from './collisions.js';
-import { collisionTargets, countLinks, pairsOf, sourceAxis, sourceY, influence } from './space.js';
+import { collisionTargets, countLinks, pairsOf, sourceAxis, sourcePosition, influence } from './space.js';
 
 export function prefixState(bytes) {
   const frames = decodePrefix(bytes).map(height => [height]);
@@ -73,8 +73,8 @@ function fromContacts(state, support) {
   return {
     attractors, collisions, weightUnit, levels, rootLabels, ordinates,
     colorRange: channelRanges(primes.map(row => row[2])),
-    roots: levels.map(level => [0, sourceY(level, state), 0]),
-    influence, kill: 0.075, step: 0.05, maxSteps: 320, maxNodes: 400000, splitOnStall: true,
+    roots: levels.map(level => sourcePosition(level, state)),
+    spherical: true, influence, kill: 0.075, step: 0.05, maxSteps: 320, maxNodes: 160000, splitOnStall: true,
   };
 }
 

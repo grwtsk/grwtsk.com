@@ -2,7 +2,7 @@
 // and both poles. The source bank stays offline.
 import { selectBank } from './bank.js';
 import { bankCollisions } from './collisions.js';
-import { collisionTargets, pairsOf, pairSlot, sourceAxis, sourceY } from './space.js';
+import { collisionTargets, pairsOf, pairSlot, sourceAxis, sourcePosition, sourceY } from './space.js';
 
 // Store the upper triangle losslessly. All entries share the same offset
 // and bit width. In the production bank this costs 10 bits per pair.
@@ -26,6 +26,36 @@ function encodeSupport(support) {
   }
   if (used) bytes[index] = word;
   return { base, bits, data: bytes.toString('base64') };
+}
+
+// For a nonzero target, nearest surface roots also minimize distance to
+// its unit direction. Search out from that latitude, stopping on each side
+// once vertical distance alone exceeds the best chord found on the sphere.
+function nearestLevel(column, axis, [x, y, z]) {
+  const length = Math.hypot(x, y, z);
+  if (!length || axis.minLevel === axis.maxLevel) return column[0];
+  const u = x / length, v = y / length, w = z / length;
+  let lo = 0, hi = column.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sourceY(column[mid], axis) < v) lo = mid + 1;
+    else hi = mid;
+  }
+  let best = Infinity, winner = Infinity;
+  for (const direction of [-1, 1]) {
+    for (let i = direction < 0 ? lo - 1 : lo; i >= 0 && i < column.length; i += direction) {
+      const level = column[i];
+      const dy = sourceY(level, axis) - v;
+      if (dy * dy > best + 32 * Number.EPSILON) break;
+      const [a, , c] = sourcePosition(level, axis);
+      const distance = (a - u) ** 2 + dy * dy + (c - w) ** 2;
+      if (distance < best || (distance === best && level < winner)) {
+        best = distance;
+        winner = level;
+      }
+    }
+  }
+  return winner;
 }
 
 export function projectBank(bank) {
@@ -55,19 +85,9 @@ export function projectBank(bank) {
   const axis = sourceAxis(levels);
   const byLabel = new Map(labels.map((p, i) => [p, columns[i].sort()]));
   const winners = new Map([[axis.minLevel, new Set()], [axis.maxLevel, new Set()]]);
-  // All sources lie on the polar axis. Only the eligible levels immediately
-  // bracketing the target's y can win. The lower level wins an exact tie.
-  for (const { label, position: [, y] } of collisionTargets(primes, links)) {
-    const column = byLabel.get(label);
-    let lo = 0, hi = column.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (sourceY(column[mid], axis) < y) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo && (lo === column.length ||
-        y - sourceY(column[lo - 1], axis) <= sourceY(column[lo], axis) - y)) lo--;
-    winners.set(column[lo], new Set());
+  for (const { label, position } of collisionTargets(primes, links)) {
+    const level = nearestLevel(byLabel.get(label), axis, position);
+    winners.set(level, new Set());
   }
   // Nonwinning sources cannot win later. Retain both poles even if dormant,
   // and recover the full union of labels at each retained level.

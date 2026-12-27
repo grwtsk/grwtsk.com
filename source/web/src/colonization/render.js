@@ -1,7 +1,7 @@
 import {
   BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferAttribute,
   InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
-  Mesh, Points, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderer,
+  Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
 import { branchSignals, charcoal, displayColor, white } from './signals.js';
 
@@ -16,18 +16,47 @@ function markChanges(buffer, stride, previous, current) {
   if (buffer.updateRanges.length) buffer.needsUpdate = true;
 }
 
-// One pair of endpoints per actual growth step. The only vertices
-// that change are those entering or leaving a partial generation.
+// Write the left part of a cubic split at t. Its two controls and tip
+// are the left diagonal of de Casteljau's interpolation triangle.
+function writeCurve({ start, control1, control2, end }, t, xyz, handles, offset) {
+  if (t === 1 && control1 && control2) {
+    handles.set(control1, offset);
+    handles.set(control2, offset + 3);
+    xyz.set(end, offset + 3);
+    return;
+  }
+  for (let j = 0; j < 3; j++) {
+    const a = start[j], d = end[j], k = offset + j;
+    if (!control1 || !control2) {
+      // A straight segment has its controls at the two trisection points.
+      const length = (d - a) * t;
+      handles[k] = a + length / 3;
+      handles[k + 3] = a + 2 * length / 3;
+      xyz[k + 3] = t === 1 ? d : a + length;
+      continue;
+    }
+    const b = control1[j], c = control2[j];
+    const ab = a + (b - a) * t, bc = b + (c - b) * t, cd = c + (d - c) * t;
+    const abc = ab + (bc - ab) * t, bcd = bc + (cd - bc) * t;
+    handles[k] = ab;
+    handles[k + 3] = abc;
+    xyz[k + 3] = abc + (bcd - abc) * t;
+  }
+}
+
+// One cubic per recorded growth step. Only partial generations change.
 export function wireGeometry(limbs) {
   const geometry = new BufferGeometry();
   const xyz = new Float32Array(6 * limbs.length);
+  const handles = new Float32Array(6 * limbs.length);
   const position = new BufferAttribute(xyz, 3).setUsage(DynamicDrawUsage);
   const endpoints = new InstancedInterleavedBuffer(xyz, 6).setUsage(DynamicDrawUsage);
+  const controls = new InstancedInterleavedBuffer(handles, 6).setUsage(DynamicDrawUsage);
   geometry.setAttribute('position', position);
   geometry.setDrawRange(0, 0);
-  limbs.forEach(({ start, end }, i) => {
-    xyz.set(start, 6 * i);
-    xyz.set(end, 6 * i + 3);
+  limbs.forEach((limb, i) => {
+    xyz.set(limb.start, 6 * i);
+    writeCurve(limb, 1, xyz, handles, 6 * i);
   });
   let last;
   function update(cut) {
@@ -35,31 +64,36 @@ export function wireGeometry(limbs) {
     // Restore only last frame's moving vertices. All others are already
     // correct, including after a seek past many generations in either direction.
     if (last) for (let i = last.begin; i < last.end; i++)
-      xyz.set(limbs[i].end, 6 * i + 3);
-    for (let i = cut.complete; i < cut.edges; i++) {
-      const limb = limbs[i];
-      for (let j = 0; j < 3; j++)
-        xyz[6 * i + 3 + j] = limb.start[j] + (limb.end[j] - limb.start[j]) * cut.growth;
-    }
+      writeCurve(limbs[i], 1, xyz, handles, 6 * i);
+    for (let i = cut.complete; i < cut.edges; i++)
+      writeCurve(limbs[i], cut.growth, xyz, handles, 6 * i);
     const current = { begin: cut.complete, end: cut.edges, time: cut.time };
     markChanges(position, 6, last, current);
     markChanges(endpoints, 6, last, current);
+    markChanges(controls, 6, last, current);
     geometry.setDrawRange(0, cut.edges * 2);
     last = current;
   }
-  return { geometry, endpoints, update };
+  return { geometry, endpoints, controls, update };
 }
 
-// One quad per edge. The two views of each interleaved buffer share the
-// original centerline and RGBA arrays with the Canvas 2D projection.
-function branchQuads(endpoints, colors, widths) {
+// Each growth step instances the same strip of (curve parameter, side)
+// pairs. All subdivisions share the original controls and RGBA endpoints.
+function branchQuads({ endpoints, controls }, colors, widths) {
   const geometry = new InstancedBufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array([
-    0, -1, 0,  1, -1, 0,  0, 1, 0,  1, 1, 0,
-  ]), 3));
-  geometry.setIndex([0, 1, 2, 2, 1, 3]);
+  const divisions = 5;
+  const vertices = [], triangles = [];
+  for (let j = 0; j <= divisions; j++) {
+    const t = j / divisions, i = 2 * j;
+    vertices.push(t, -1, 0, t, 1, 0);
+    if (j < divisions) triangles.push(i, i + 2, i + 1, i + 1, i + 2, i + 3);
+  }
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(vertices), 3));
+  geometry.setIndex(triangles);
   geometry.setAttribute('branchStart', new InterleavedBufferAttribute(endpoints, 3, 0));
   geometry.setAttribute('branchEnd', new InterleavedBufferAttribute(endpoints, 3, 3));
+  geometry.setAttribute('control1', new InterleavedBufferAttribute(controls, 3, 0));
+  geometry.setAttribute('control2', new InterleavedBufferAttribute(controls, 3, 3));
   geometry.setAttribute('color', new InterleavedBufferAttribute(colors, 4, 0));
   geometry.setAttribute('endColor', new InterleavedBufferAttribute(colors, 4, 4));
   geometry.setAttribute('branchWidth', widths);
@@ -90,7 +124,7 @@ export function drawingGeometry(trace) {
   const edgeColors = new BufferAttribute(new Float32Array(8 * trace.limbs.length), 4);
   const colors = new InstancedInterleavedBuffer(edgeColors.array, 8);
   const widths = new InstancedBufferAttribute(new Float32Array(trace.limbs.length), 1);
-  const quads = branchQuads(wires.endpoints, colors, widths);
+  const quads = branchQuads(wires, colors, widths);
   for (let i = 0; i < trace.limbs.length; i++) {
     const fraction = maxWeight === minWeight ? 0.5
       : (signals[trace.roots + i].weight - minWeight) / (maxWeight - minWeight);
@@ -165,19 +199,26 @@ function branchMaterial() {
     uniforms: { viewportCss: { value: new Vector2() } },
     vertexShader: `
       uniform vec2 viewportCss;
-      attribute vec3 branchStart, branchEnd;
+      attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
       attribute float branchWidth;
       varying vec4 ink;
       void main() {
-        vec4 a = projectionMatrix * modelViewMatrix * vec4(branchStart, 1.0);
-        vec4 b = projectionMatrix * modelViewMatrix * vec4(branchEnd, 1.0);
-        vec2 axis = (b.xy / b.w - a.xy / a.w) * viewportCss;
+        float t = position.x;
+        vec3 middle = mix(control1, control2, t);
+        vec3 a = mix(mix(branchStart, control1, t), middle, t);
+        vec3 b = mix(middle, mix(control2, branchEnd, t), t);
+        vec3 tangent = b - a;
+        if (dot(tangent, tangent) < 1e-16) tangent = branchEnd - branchStart;
+        vec4 clip = projectionMatrix * modelViewMatrix * vec4(mix(a, b, t), 1.0);
+        vec4 delta = projectionMatrix * modelViewMatrix * vec4(tangent, 0.0);
+        // Differentiate the perspective divide. Its positive denominator
+        // cancels when normalizing the perpendicular in screen space.
+        vec2 axis = (delta.xy * clip.w - clip.xy * delta.w) * viewportCss;
         vec2 side = vec2(-axis.y, axis.x) / max(length(axis), 1e-7);
-        vec4 clip = mix(a, b, position.x);
         clip.xy += position.y * side * branchWidth * clip.w / viewportCss;
         gl_Position = clip;
-        ink = mix(color, endColor, position.x);
+        ink = mix(color, endColor, t);
       }`,
     fragmentShader: `
       varying vec4 ink;
@@ -275,8 +316,11 @@ export function projectedRenderer(canvas, trace) {
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('A canvas rendering context is required');
   const drawing = drawingGeometry(trace);
-  const point = new Vector3();
-  const { edges, points } = drawing;
+  const { edges, points, quads } = drawing;
+  const xyz = edges.attributes.position.array;
+  const handles = quads.attributes.control1.data.array;
+  const matrix = new Matrix4();
+  const a = new Vector4(), b = new Vector4(), c = new Vector4(), d = new Vector4();
   let theme, paint;
   return {
     draw({ width, height, ratio, dark }, camera, cut, scale) {
@@ -286,6 +330,12 @@ export function projectedRenderer(canvas, trace) {
       ctx.fillStyle = dark ? '#1e1e1e' : '#fff';
       ctx.fillRect(0, 0, width, height);
       drawing.update(cut, dark);
+      matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      function project(out, array, offset) {
+        out.set(array[offset], array[offset + 1], array[offset + 2], 1).applyMatrix4(matrix);
+        out.x = (1 + out.x / out.w) * width / 2;
+        out.y = (1 - out.y / out.w) * height / 2;
+      }
       if (theme !== dark) {
         theme = dark;
         paint = paintGroups(drawing);
@@ -296,9 +346,8 @@ export function projectedRenderer(canvas, trace) {
         ctx.lineWidth = lineWidth;
         ctx.globalAlpha = alpha;
         ctx.beginPath();
-        // Preserve the original paint batches as the camera moves. Reject
-        // a segment only when both ends miss the same side of the view,
-        // allowing for its half-width and one antialiasing pixel.
+        // The cubic stays inside its control hull. Preserve the original
+        // paint batches and allow for stroke width and antialiasing.
         const pad = lineWidth / 2 + 1 / ratio;
         let count = 0, dirty = false;
         for (const i of indices) {
@@ -308,14 +357,19 @@ export function projectedRenderer(canvas, trace) {
             ctx.beginPath();
             dirty = false;
           }
-          point.fromBufferAttribute(edges.attributes.position, i).project(camera);
-          const x = (1 + point.x) * width / 2, y = (1 - point.y) * height / 2;
-          point.fromBufferAttribute(edges.attributes.position, i + 1).project(camera);
-          const u = (1 + point.x) * width / 2, v = (1 - point.y) * height / 2;
-          if ((x < -pad && u < -pad) || (x > width + pad && u > width + pad) ||
-              (y < -pad && v < -pad) || (y > height + pad && v > height + pad)) continue;
-          ctx.moveTo(x, y);
-          ctx.lineTo(u, v);
+          const offset = i * 3;
+          project(a, xyz, offset);
+          project(b, handles, offset);
+          project(c, handles, offset + 3);
+          project(d, xyz, offset + 3);
+          // Canvas takes an ordinary cubic. Scale its handles by the
+          // clip-weight ratios to match both projected endpoint tangents.
+          const bx = a.x + (b.x - a.x) * b.w / a.w, by = a.y + (b.y - a.y) * b.w / a.w;
+          const cx = d.x + (c.x - d.x) * c.w / d.w, cy = d.y + (c.y - d.y) * c.w / d.w;
+          if (Math.max(a.x, bx, cx, d.x) < -pad || Math.min(a.x, bx, cx, d.x) > width + pad ||
+              Math.max(a.y, by, cy, d.y) < -pad || Math.min(a.y, by, cy, d.y) > height + pad) continue;
+          ctx.moveTo(a.x, a.y);
+          ctx.bezierCurveTo(bx, by, cx, cy, d.x, d.y);
           dirty = true;
         }
         if (dirty) ctx.stroke();
@@ -323,8 +377,8 @@ export function projectedRenderer(canvas, trace) {
       ctx.globalAlpha = 1;
       const unit = unitSize(scale);
       for (let i = 0; i < points.drawRange.count; i++) {
-        point.fromBufferAttribute(points.attributes.position, i).project(camera);
-        const x = (1 + point.x) * width / 2, y = (1 - point.y) * height / 2;
+        project(a, points.attributes.position.array, i * 3);
+        const { x, y } = a;
         const radius = points.attributes.diameter.getX(i) * unit / 2;
         const pad = radius + 1 / ratio;
         if (x < -pad || x > width + pad || y < -pad || y > height + pad) continue;

@@ -360,3 +360,29 @@ test('inputs are copied, invalid data is rejected and overflow cannot create inv
   assert.equal(huge.advance(), 0);
   assert.equal(huge.reason, 'stalled');
 });
+
+test('Fibonacci handles share a derivative at every joint and leave the surface inward', () => {
+  const field = {
+    roots: [[1, 0, 0]], spherical: true, step: 0.1, kill: 0.06, influence: 2,
+    splitOnStall: true, attractors: [site(0.2, 0.5), site(0.2, -0.5)],
+  };
+  const trace = growthTrace(field);
+  const straight = createColony(field);
+  while (!straight.done) straight.advance();
+  assert.deepEqual(trace.nodes, straight.nodes);
+  assert.ok(trace.limbs.length > 6);
+  const children = new Map();
+  const depth = [0], fib = [1, 1];
+  for (const [i, limb] of trace.limbs.entries()) {
+    const { start, control1, control2, end } = limb;
+    const { parent } = trace.nodes[i + 1];
+    const d = depth[parent] + 1;
+    depth.push(d);
+    children.set(parent, 1 + (children.get(parent) ?? 0));
+    if (fib.length <= d + 1) fib.push(fib[d] + fib[d - 1]);
+    assert.ok(Math.abs(distance(end, control2) - 0.05 * fib[d] / fib[d + 1]) < 1e-12);
+    if (parent === 0) close(control1, [0.95, 0, 0]);
+    else close(control1, start.map((x, j) => 2 * x - trace.limbs[parent - 1].control2[j]));
+  }
+  assert.ok([...children.values()].some(n => n > 1));
+});

@@ -26,8 +26,9 @@ test('a time cut hides captured targets and reveals each new edge before its chi
   assert.equal(trace.targets.at(-1).death, Infinity);
 });
 
-test('the wire is exactly one pair per recorded edge, including on rewind', () => {
-  const { geometry, update } = wireGeometry(trace.limbs);
+test('limbs without handles stay straight, including on rewind', () => {
+  const plain = trace.limbs.map(({ start, end }) => ({ start, end }));
+  const { geometry, controls, update } = wireGeometry(plain);
   const { position } = geometry.attributes;
   assert.deepEqual(Object.keys(geometry.attributes), ['position']);
   assert.equal(position.count, 2 * trace.limbs.length);
@@ -40,9 +41,54 @@ test('the wire is exactly one pair per recorded edge, including on rewind', () =
       const t = i < cut.complete ? 1 : cut.growth;
       const endpoint = end.map((x, j) => start[j] + (x - start[j]) * t);
       assert.deepEqual(position.array.slice(i * 6, i * 6 + 6), new Float32Array([...start, ...endpoint]));
+      for (let j = 0; j < 6; j++) {
+        const k = j % 3;
+        const expected = start[k] + (endpoint[k] - start[k]) * (j < 3 ? 1 : 2) / 3;
+        assert.ok(Math.abs(controls.array[i * 6 + j] - expected) < 1e-7);
+      }
     }
   }
   geometry.dispose();
+});
+
+function singleCurve(start, control1, control2, end) {
+  const nodes = [{ position: start, parent: -1, birth: 0 }, { position: end, parent: 0, birth: 1 }];
+  return {
+    roots: 1, nodes, limbs: [{ start, control1, control2, end, birth: 1 }],
+    targets: [], votes: [[], [{ weight: 1 }]], weightUnit: 1, duration: 1,
+  };
+}
+
+test('a partial strip traces the original cubic up to its growing bud, even after rewind', () => {
+  const curve = singleCurve([-0.5, 0, 0], [-0.5, 1, 0.25], [0.5, 1, -0.25], [0.5, 0, 0]);
+  const drawing = drawingGeometry(curve);
+  const { branchStart, control1, control2, branchEnd } = drawing.quads.attributes;
+  assert.equal(control1.data, control2.data);
+  assert.equal(control1.data.stride, 6);
+  const { start, end, control1: b, control2: c } = curve.limbs[0];
+  function evaluate(a, b, c, d, t) {
+    const s = 1 - t;
+    return a.map((v, j) => s ** 3 * v + 3 * s * s * t * b[j] + 3 * s * t * t * c[j] + t ** 3 * d[j]);
+  }
+  for (const time of [0.05, 0.5, 1, 0.75, 0, 0.25, 1]) {
+    const cut = visibleAt(curve, time);
+    drawing.update(cut, false);
+    assert.equal(drawing.quads.instanceCount, cut.edges);
+    assert.equal(drawing.points.drawRange.count, 1 + cut.edges);
+    if (!time) continue;
+    const fraction = cut.complete ? 1 : cut.growth;
+    const controls = [branchStart, control1, control2, branchEnd].map(attr =>
+      new Vector3().fromBufferAttribute(attr, 0).toArray());
+    for (const t of [0, 0.2, 0.5, 0.8, 1]) {
+      const original = evaluate(start, b, c, end, t * fraction);
+      const partial = evaluate(...controls, t);
+      assert.ok(original.every((x, j) => Math.abs(x - partial[j]) < 1e-7));
+    }
+    const bud = new Vector3().fromBufferAttribute(drawing.points.attributes.position, 1);
+    assert.deepEqual(bud.toArray(), controls[3]);
+    assert.equal(drawing.points.attributes.diameter.getX(1), Math.fround(fraction));
+  }
+  drawing.dispose();
 });
 
 test('camera aspect preserves circles and orbit keeps the origin centered', () => {
@@ -90,7 +136,7 @@ test('the fallback projects the same growth trace and responds to pixel density'
   const lines = [], points = [];
   const ctx = {
     setTransform() {}, beginPath() {}, moveTo() {}, stroke() {}, fillRect(...rect) { points.push(rect); },
-    lineTo(x, y) { lines.push([x, y]); },
+    bezierCurveTo(...curve) { lines.push(curve); },
     arc(x, y, r) { points.push([x, y, r]); }, fill() {},
   };
   const canvas = { getContext: () => ctx };
@@ -150,7 +196,13 @@ test('branch width and opacity use the same full range of descendant weights thr
   const rgba = drawing.edges.attributes.color;
   const { branchWidth, branchStart, branchEnd, color, endColor } = drawing.quads.attributes;
   assert.equal(drawing.quads.isInstancedBufferGeometry, true);
-  assert.equal(drawing.quads.index.count, 6);
+  assert.equal(drawing.quads.index.count, 30);
+  const strip = drawing.quads.attributes.position;
+  assert.equal(strip.count, 12);
+  for (let i = 0; i < strip.count; i++) {
+    assert.equal(strip.getX(i), Math.fround(Math.floor(i / 2) / 5));
+    assert.equal(strip.getY(i), i % 2 ? 1 : -1);
+  }
   assert.equal(branchWidth.isInstancedBufferAttribute, true);
   assert.equal(branchWidth.count, limbs.length);
   assert.equal(branchStart.data.array, drawing.edges.attributes.position.array);
@@ -198,6 +250,7 @@ test('seeking only uploads the two moving generations and releases the instanced
   assert.deepEqual(xyz.updateRanges, [
     { start: 6, count: 6 }, { start: 6 * (trace.limbs.length - 1), count: 6 },
   ]);
+  assert.deepEqual(quads.attributes.control1.data.updateRanges, xyz.updateRanges);
   assert.deepEqual(points.attributes.diameter.updateRanges, [{ start: trace.roots, count: 1 }]);
   assert.equal(rgba.version, version);
   assert.equal(quads.attributes.branchWidth.version, 0);
@@ -265,7 +318,7 @@ test('Canvas 2D separates equal greys by weight and restores opacity for buds an
   const ctx = {
     globalAlpha: 1,
     setTransform(x, _xy, _yx, y) { assert.equal(x, y); this.density = x; },
-    beginPath() {}, moveTo() {}, lineTo() {}, arc() {},
+    beginPath() {}, moveTo() {}, bezierCurveTo() {}, arc() {},
     stroke() { strokes.push([this.globalAlpha, this.lineWidth * this.density]); },
     fill() { fills.push(this.globalAlpha); },
     fillRect() { fills.push(this.globalAlpha); },
@@ -295,7 +348,7 @@ test('Canvas 2D culls outside strokes but retains crossings and grazing edges', 
   let dots = 0;
   const ctx = {
     setTransform() {}, fillRect() {}, beginPath() {}, moveTo() {}, stroke() {}, fill() {},
-    lineTo(x, y) { ends.push([x, y]); },
+    bezierCurveTo(...curve) { ends.push(curve.slice(-2)); },
     arc() { dots++; },
   };
   const renderer = projectedRenderer({ getContext: () => ctx }, field);
@@ -308,5 +361,44 @@ test('Canvas 2D culls outside strokes but retains crossings and grazing edges', 
   assert.deepEqual(ends[0], [150, 50]);
   assert.ok(Math.abs(ends[1][1] + 0.5) < 1e-5);
   assert.equal(dots, 0);
+  renderer.dispose();
+});
+
+test('Canvas retains a curve entering the view even when both endpoints are offscreen', () => {
+  const curve = singleCurve([-0.5, 1.5, 0], [-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 1.5, 0]);
+  const paths = [], dots = [];
+  const ctx = {
+    setTransform() {}, fillRect() {}, beginPath() {}, stroke() {}, fill() {},
+    moveTo(...start) { paths.push(start); },
+    bezierCurveTo(...rest) { paths.at(-1).push(...rest); },
+    arc(x, y) { dots.push([x, y]); },
+  };
+  const renderer = projectedRenderer({ getContext: () => ctx }, curve);
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 2;
+  camera.updateMatrixWorld();
+  for (const time of [1, 0.5, 1])
+    renderer.draw({ width: 100, height: 100, ratio: 2, dark: false }, camera, visibleAt(curve, time), 100);
+  const full = [25, -25, 25, 75, 75, 75, 75, -25];
+  assert.deepEqual(paths, [full, [25, -25, 25, 25, 37.5, 50, 50, 50], full]);
+  assert.deepEqual(dots, [[50, 50]]);
+  renderer.dispose();
+});
+
+test('Canvas perspective handles preserve the projected tangents at both joints', () => {
+  const curve = singleCurve([-1, 0, 0], [-1, 1, 0.5], [1, 1, -0.5], [1, 0, 0]);
+  const path = [];
+  const ctx = {
+    setTransform() {}, fillRect() {}, beginPath() {}, stroke() {}, fill() {}, arc() {},
+    moveTo(...start) { path.push(...start); },
+    bezierCurveTo(...rest) { path.push(...rest); },
+  };
+  const renderer = projectedRenderer({ getContext: () => ctx }, curve);
+  const camera = new PerspectiveCamera(90, 1, 0.1, 10);
+  camera.position.z = 2;
+  camera.updateMatrixWorld();
+  renderer.draw({ width: 100, height: 100, ratio: 1, dark: true }, camera, visibleAt(curve, 1), 100);
+  // Both joints have depth 2. The controls have depths 1.5 and 2.5.
+  assert.deepEqual(path.map(Math.fround), [25, 50, 18.75, 25, 68.75, 25, 75, 50]);
   renderer.dispose();
 });

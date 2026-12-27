@@ -4,7 +4,7 @@ import test from 'node:test';
 import { selectBank } from '../src/colonization/bank.js';
 import { packProjection, projectBank } from '../src/colonization/compile.js';
 import { treeField, unpackRoots } from '../src/colonization/field.js';
-import { sourceAxis, sourceY } from '../src/colonization/space.js';
+import { sourceAxis, sourcePosition, sourceY } from '../src/colonization/space.js';
 import { growthTrace } from '../src/colonization/trace.js';
 
 const prefix = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url)).subarray(0, 3 * 512);
@@ -75,7 +75,7 @@ test('each directed pair carries its shared zero pairs and admits every root for
   }
 });
 
-test('the full zero population determines the axis before pruning or merging levels', () => {
+test('the full zero population determines spherical positions before pruning or merging levels', () => {
   const axis = sourceAxis(rowLevels);
   const mean = rowLevels.reduce((sum, level) => sum + level, 0) / rows.length;
   assert.equal(axis.meanLevel, mean);
@@ -84,29 +84,45 @@ test('the full zero population determines the axis before pruning or merging lev
   for (const field of [full, compact]) {
     assert.deepEqual(field.roots[0], [0, -1, 0]);
     assert.deepEqual(field.roots.at(-1), [0, 1, 0]);
+    for (const c of [0, 2]) {
+      assert.ok(field.roots.some(point => point[c] < 0));
+      assert.ok(field.roots.some(point => point[c] > 0));
+    }
     for (const [i, level] of field.levels.entries()) {
-      assert.deepEqual(field.roots[i], [0, sourceY(level, axis), 0]);
+      const point = field.roots[i];
+      assert.deepEqual(point, sourcePosition(level, axis));
+      assert.ok(Math.abs(Math.hypot(...point) - 1) < 1e-12);
+      assert.equal(point[1], sourceY(level, axis));
       if (i) assert.ok(field.roots[i - 1][1] < field.roots[i][1]);
     }
   }
-  const y = new Map(full.levels.map((level, i) => [level, full.roots[i][1]]));
-  const centroid = rowLevels.reduce((sum, level) => sum + y.get(level), 0) / rowLevels.length;
-  assert.ok(Math.abs(centroid) < 1e-12);
+  // Repeated rows contribute repeatedly to the centroid, even though they
+  // share a root in the drawing. This fixture needs a longitude correction.
+  assert.ok(Math.hypot(...axis.origin) > 0);
+  const positions = new Map(full.levels.map((level, i) => [level, full.roots[i]]));
+  for (const c of [0, 1, 2]) {
+    const mean = rowLevels.reduce((sum, level) => sum + positions.get(level)[c], 0) / rowLevels.length;
+    assert.ok(Math.abs(mean) < 1e-12);
+  }
 });
 
-test('pruning retains both poles and exactly the exhaustive nearest eligible winners', () => {
+test('pruning retains both poles and exactly the nearest eligible winners in three dimensions', () => {
   const winners = new Set();
+  let horizontalDecisions = 0;
   for (const { position, eligible } of full.attractors) {
-    let best = Infinity, winner;
+    let best = Infinity, winner, minVertical = Infinity;
     for (const i of eligible) {
+      minVertical = Math.min(minVertical, Math.abs(position[1] - full.roots[i][1]));
       const distance = Math.hypot(...position.map((x, j) => x - full.roots[i][j]));
       if (distance < best || (distance === best && full.levels[i] < full.levels[winner])) {
         winner = i;
         best = distance;
       }
     }
+    if (Math.abs(position[1] - full.roots[winner][1]) > minVertical) horizontalDecisions++;
     if (best <= full.influence) winners.add(winner);
   }
+  assert.ok(horizontalDecisions > 0, 'the fixture distinguishes 3D assignment from height alone');
   assert.ok(winners.size > 0 && winners.size < roots.length);
   winners.add(0);
   winners.add(roots.length - 1);

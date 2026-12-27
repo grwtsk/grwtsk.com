@@ -9,9 +9,12 @@ The homepage projects this state into a [three-dimensional wire drawing](source/
 Each of the six million stored zeta-zero ordinates selects five of the
 168 primes through 1,000. Two zeros selecting the same prime count as a
 collision there. When the same pair of zeros shares two primes, it links
-those primes. The zeros lie on the polar diameter. Their minimum and
-maximum collision levels mark the poles, and their mean marks the
-center. Shared selections place and weight 28,056 directed targets.
+those primes. The zeros lie on the unit sphere. Their minimum and maximum
+collision levels mark the poles, and the mean level marks the equator.
+The full population is centered at the origin. Cubic Bézier branches
+leave the surface along inward normals. Consecutive Fibonacci ratios set
+the handle lengths at every joint. Shared selections place and weight
+28,056 directed targets.
 A bud marks the end of a branch. Its area reflects the combined
 weight of the prime targets that drove the last step. If all proposed
 steps are blocked, the targets at a fork can send out separate branches

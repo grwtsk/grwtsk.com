@@ -73,7 +73,8 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.deepEqual(field.roots[0], [0, -1, 0]);
   assert.deepEqual(field.roots.at(-1), [0, 1, 0]);
   for (const [i, [x, y, z]] of field.roots.entries()) {
-    assert.ok(x === 0 && z === 0 && (!i || field.roots[i - 1][1] < y));
+    assert.ok(Math.abs(Math.hypot(x, y, z) - 1) < 1e-12);
+    assert.ok(!i || field.roots[i - 1][1] < y);
   }
   assert.equal(field.collisions, pairs);
   const channels = [0, 1, 2].map(c => state.primes.reduce((sum, row) => sum + row[2][c], 0));
@@ -106,6 +107,28 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(trace.remaining, 0);
   assert.equal(trace.targets.length, 28_056);
   assert.ok(trace.iteration <= field.maxSteps && trace.nodes.length <= field.maxNodes);
+
+  // The control hull proves the entire continuous curve stays in the ball.
+  // The fixed solver steps supply chords. Ratios count actual joint depth.
+  const depth = new Uint32Array(trace.nodes.length);
+  const fib = [1, 1];
+  for (let i = trace.roots; i < trace.nodes.length; i++) {
+    const { parent, position } = trace.nodes[i];
+    const d = depth[i] = depth[parent] + 1;
+    if (fib.length <= d + 1) fib.push(fib[d] + fib[d - 1]);
+    const { start, end, control1, control2 } = trace.limbs[i - trace.roots];
+    assert.equal(start, trace.nodes[parent].position);
+    assert.equal(end, position);
+    assert.ok(Math.hypot(...control1) <= 1 && Math.hypot(...control2) <= 1);
+    if (parent < trace.roots) assert.ok(Math.hypot(...end) < 1);
+    const before = trace.limbs[parent - trace.roots];
+    for (let j = 0; j < 3; j++) {
+      const tangent = before ? start[j] - before.control2[j] : -start[j] * field.step / 2;
+      assert.ok(Math.abs(control1[j] - start[j] - tangent) < 1e-12);
+    }
+    const handle = Math.hypot(...end.map((x, j) => x - control2[j]));
+    assert.ok(Math.abs(handle - field.step * fib[d] / (2 * fib[d + 1])) < 1e-12);
+  }
 
   // Witness every reported capture independently of the solver's grid.
   // The capturing node must be born in the recorded generation and
