@@ -25,6 +25,19 @@ test('capture includes roots and both radius boundaries, preserving the input or
   assert.equal(colony.iteration, 3);
 });
 
+test('the distance filter preserves inclusive 3D boundaries across numeric scales', () => {
+  for (const scale of [1, 1e-160, 1e-200, 1e160]) {
+    const radius = Math.hypot(scale, scale, scale);
+    // Squaring the radius can round down, underflow or overflow.
+    const targets = [site(scale, scale, scale), site(scale, scale, scale * 1.01)];
+    const colony = createColony({
+      attractors: targets, influence: radius, step: scale, kill: radius,
+    });
+    assert.deepEqual(colony.active, Uint8Array.of(0, 1));
+    assert.equal(colony.advance(), 0);
+  }
+});
+
 test('ties choose the earliest node and both parents vote before either captures', () => {
   const roots = [[0, 0, 0], [2, 0, 0]];
   const tie = createColony({ roots, attractors: [site(1)], influence: 1, step: 1, kill: 0 });

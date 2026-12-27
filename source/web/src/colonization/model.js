@@ -85,9 +85,14 @@ export function createColony({
   // points need only one index, even for forests with many roots.
   const fields = new Array(roots.length);
   let shared;
-  const occupied = grid(step);
+  // The coincidence test uses a much smaller radius than a growth step.
+  // Subdivide step-sized cells to keep dense roots out of most queries.
+  const occupied = grid(step / 8 || step);
+  // Keep the coordinates contiguous for the repeated nearest-node tests.
+  const xyz = new Float64Array(3 * attractors.length);
   const points = Array.from(attractors, (point, i) => {
     const position = vector(point.position);
+    xyz.set(position, 3 * i);
     const weight = point.weight === undefined ? 1 : point.weight;
     if (!Number.isFinite(weight) || weight <= 0) throw new RangeError('Expected a positive weight');
     const eligible = eligibleRoots(point.eligible, roots.length);
@@ -103,6 +108,11 @@ export function createColony({
   const active = new Uint8Array(points.length).fill(1);
   const owner = new Int32Array(points.length).fill(-1);
   const nearest = new Float64Array(points.length).fill(influence);
+  // A loose outer bound rejects distant candidates before Math.hypot.
+  // Leave room for rounding in the products and sums, even at subnormal
+  // scales. Only the original distance test decides capture and ties.
+  const outerSquare = r => r * r * (1 + 16 * Number.EPSILON) + 4 * Number.MIN_VALUE;
+  const bounds = new Float64Array(points.length).fill(outerSquare(influence));
   let iteration = 0, remaining = points.length;
 
   // Positions never move. Only a newly inserted node can improve the nearest
@@ -114,12 +124,13 @@ export function createColony({
     ancestry.push(root);
     nodes.push(Object.freeze({ position, parent, birth: iteration }));
     occupied.insert(position, index);
+    const [x, y, z] = position;
     function consider(i) {
       if (!active[i]) return;
-      const p = points[i].position;
-      const dx = p[0] - position[0], dy = p[1] - position[1], dz = p[2] - position[2];
+      const offset = 3 * i;
+      const dx = xyz[offset] - x, dy = xyz[offset + 1] - y, dz = xyz[offset + 2] - z;
+      if (dx * dx + dy * dy + dz * dz > bounds[i]) return;
       const limit = nearest[i];
-      if (Math.abs(dx) > limit || Math.abs(dy) > limit || Math.abs(dz) > limit) return;
       const distance = Math.hypot(dx, dy, dz);
       if (distance <= kill) {
         active[i] = 0;
@@ -127,6 +138,7 @@ export function createColony({
       } else if (distance < limit || (owner[i] === -1 && distance <= limit)) {
         owner[i] = index;
         nearest[i] = distance;
+        bounds[i] = outerSquare(distance);
       }
     }
     shared?.visit(position, consider);
@@ -134,9 +146,12 @@ export function createColony({
   }
 
   function overlaps([x, y, z]) {
+    const tolerance = step * 1e-7;
     return occupied.visit([x, y, z], i => {
       const p = nodes[i].position;
-      return Math.hypot(x - p[0], y - p[1], z - p[2]) <= step * 1e-7;
+      const dx = x - p[0];
+      if (Math.abs(dx) > tolerance) return false;
+      return Math.hypot(dx, y - p[1], z - p[2]) <= tolerance;
     });
   }
 
