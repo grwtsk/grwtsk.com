@@ -1,14 +1,18 @@
 import {
-  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferAttribute,
-  InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
+  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferGeometry,
+  InstancedInterleavedBuffer, InterleavedBufferAttribute,
   Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
 import { branchSignals, charcoal, displayColor, white } from './signals.js';
 
 // Seeking only affects the previous and current partial generations.
 // The complete vertices between them already occupy their final positions.
-function markChanges(buffer, stride, previous, current) {
+function markChanges(buffer, stride, previous, current, full = false) {
   buffer.clearUpdateRanges();
+  if (full) {
+    buffer.needsUpdate = true;
+    return;
+  }
   for (const span of [previous, current]) {
     if (span && span.end > span.begin)
       buffer.addUpdateRange(stride * span.begin, stride * (span.end - span.begin));
@@ -16,13 +20,65 @@ function markChanges(buffer, stride, previous, current) {
   if (buffer.updateRanges.length) buffer.needsUpdate = true;
 }
 
+// Transport each original joint once per flow version. The symmetric
+// difference maps its incoming handle and every opposite outgoing handle
+// to a single tangent, including where several children share a parent.
+function mappedCurves({ nodes, limbs, roots }) {
+  const positions = new Float64Array(3 * nodes.length);
+  const incoming = new Float64Array(3 * nodes.length);
+  const opposite = [0, 0, 0], plus = [0, 0, 0], minus = [0, 0, 0];
+  const start = [0, 0, 0], end = [0, 0, 0], control1 = [0, 0, 0], control2 = [0, 0, 0];
+  const cubic = { start, control1, control2, end }, straight = { start, end };
+  let flow;
+
+  function tangent(point, handle) {
+    for (let j = 0; j < 3; j++) opposite[j] = 2 * point[j] - handle[j];
+    flow.map(handle, plus);
+    flow.map(opposite, minus);
+    for (let j = 0; j < 3; j++) plus[j] = (plus[j] - minus[j]) / 2;
+  }
+
+  function refresh(next) {
+    flow = next;
+    for (let i = 0; i < nodes.length; i++) {
+      const point = nodes[i].position;
+      flow.map(point, plus);
+      for (let j = 0; j < 3; j++) positions[3 * i + j] = plus[j];
+      if (i < roots || !limbs[i - roots].control2) continue;
+      tangent(point, limbs[i - roots].control2);
+      for (let j = 0; j < 3; j++) incoming[3 * i + j] = plus[j];
+    }
+  }
+
+  // Reuse the scratch vectors. The caller immediately packs each result.
+  function read(i) {
+    const child = roots + i, parent = nodes[child].parent;
+    const limb = limbs[i];
+    for (let j = 0; j < 3; j++) {
+      start[j] = positions[3 * parent + j];
+      end[j] = positions[3 * child + j];
+    }
+    if (!limb.control1 || !limb.control2) return straight;
+    const joint = parent >= roots && limbs[parent - roots].control2;
+    if (!joint) tangent(limb.start, limb.control1);
+    for (let j = 0; j < 3; j++) {
+      control1[j] = start[j] + (joint ? -incoming[3 * parent + j] : plus[j]);
+      control2[j] = end[j] + incoming[3 * child + j];
+    }
+    return cubic;
+  }
+  return { positions, refresh, read };
+}
+
 // Write the left part of a cubic split at t. Its two controls and tip
 // are the left diagonal of de Casteljau's interpolation triangle.
 function writeCurve({ start, control1, control2, end }, t, xyz, handles, offset) {
   if (t === 1 && control1 && control2) {
-    handles.set(control1, offset);
-    handles.set(control2, offset + 3);
-    xyz.set(end, offset + 3);
+    for (let j = 0; j < 3; j++) {
+      handles[offset + j] = control1[j];
+      handles[offset + j + 3] = control2[j];
+      xyz[offset + j + 3] = end[j];
+    }
     return;
   }
   for (let j = 0; j < 3; j++) {
@@ -44,7 +100,8 @@ function writeCurve({ start, control1, control2, end }, t, xyz, handles, offset)
   }
 }
 
-// One cubic per recorded growth step. Only partial generations change.
+// One cubic per recorded growth step. At a fixed flow only partial
+// generations change. A new flow remaps the entire trace before cutting.
 export function wireGeometry(limbs) {
   const geometry = new BufferGeometry();
   const xyz = new Float32Array(6 * limbs.length);
@@ -54,23 +111,29 @@ export function wireGeometry(limbs) {
   const controls = new InstancedInterleavedBuffer(handles, 6).setUsage(DynamicDrawUsage);
   geometry.setAttribute('position', position);
   geometry.setDrawRange(0, 0);
-  limbs.forEach((limb, i) => {
-    xyz.set(limb.start, 6 * i);
-    writeCurve(limb, 1, xyz, handles, 6 * i);
-  });
+  const original = i => limbs[i];
+  function fill(read) {
+    for (let i = 0; i < limbs.length; i++) {
+      const limb = read(i);
+      for (let j = 0; j < 3; j++) xyz[6 * i + j] = limb.start[j];
+      writeCurve(limb, 1, xyz, handles, 6 * i);
+    }
+  }
+  fill(original);
   let last;
-  function update(cut) {
-    if (cut.time === last?.time) return;
+  function update(cut, read = original, full = false) {
+    if (!full && cut.time === last?.time) return;
     // Restore only last frame's moving vertices. All others are already
     // correct, including after a seek past many generations in either direction.
-    if (last) for (let i = last.begin; i < last.end; i++)
-      writeCurve(limbs[i], 1, xyz, handles, 6 * i);
+    if (full) fill(read);
+    else if (last) for (let i = last.begin; i < last.end; i++)
+      writeCurve(read(i), 1, xyz, handles, 6 * i);
     for (let i = cut.complete; i < cut.edges; i++)
-      writeCurve(limbs[i], cut.growth, xyz, handles, 6 * i);
+      writeCurve(read(i), cut.growth, xyz, handles, 6 * i);
     const current = { begin: cut.complete, end: cut.edges, time: cut.time };
-    markChanges(position, 6, last, current);
-    markChanges(endpoints, 6, last, current);
-    markChanges(controls, 6, last, current);
+    markChanges(position, 6, last, current, full);
+    markChanges(endpoints, 6, last, current, full);
+    markChanges(controls, 6, last, current, full);
     geometry.setDrawRange(0, cut.edges * 2);
     last = current;
   }
@@ -79,7 +142,7 @@ export function wireGeometry(limbs) {
 
 // Each growth step instances the same strip of (curve parameter, side)
 // pairs. All subdivisions share the original controls and RGBA endpoints.
-function branchQuads({ endpoints, controls }, colors, widths) {
+function branchQuads({ endpoints, controls }, colors) {
   const geometry = new InstancedBufferGeometry();
   const divisions = 5;
   const vertices = [], triangles = [];
@@ -96,7 +159,6 @@ function branchQuads({ endpoints, controls }, colors, widths) {
   geometry.setAttribute('control2', new InterleavedBufferAttribute(controls, 3, 3));
   geometry.setAttribute('color', new InterleavedBufferAttribute(colors, 4, 0));
   geometry.setAttribute('endColor', new InterleavedBufferAttribute(colors, 4, 4));
-  geometry.setAttribute('branchWidth', widths);
   geometry.instanceCount = 0;
   return geometry;
 }
@@ -123,29 +185,26 @@ export function drawingGeometry(trace) {
   const diameter = new BufferAttribute(new Float32Array(indices.length), 1).setUsage(DynamicDrawUsage);
   const edgeColors = new BufferAttribute(new Float32Array(8 * trace.limbs.length), 4);
   const colors = new InstancedInterleavedBuffer(edgeColors.array, 8);
-  const widths = new InstancedBufferAttribute(new Float32Array(trace.limbs.length), 1);
-  const quads = branchQuads(wires, colors, widths);
+  const quads = branchQuads(wires, colors);
   for (let i = 0; i < trace.limbs.length; i++) {
     const fraction = maxWeight === minWeight ? 0.5
       : (signals[trace.roots + i].weight - minWeight) / (maxWeight - minWeight);
     const alpha = 0.13 + 0.74 * fraction;
     edgeColors.setW(2 * i, alpha);
     edgeColors.setW(2 * i + 1, alpha);
-    widths.setX(i, 1 + 3 * fraction);
   }
   const pointColors = new BufferAttribute(new Float32Array(3 * indices.length), 3);
   edges.setAttribute('color', edgeColors);
   points.setAttribute('position', position);
   points.setAttribute('diameter', diameter);
   points.setAttribute('color', pointColors);
-  // Area, not diameter, is proportional to collision-weighted mass.
-  const size = i => i < trace.roots ? 1.5 : Math.sqrt(signals[i].weight / trace.weightUnit);
-  function restore(j) {
-    const i = indices[j];
+  // A sphere's volume is proportional to the cube of its diameter.
+  const size = (i, growth = 1) => i < trace.roots ? 1.5
+    : 1.5 * Math.cbrt(growth * signals[i].weight / trace.weightUnit);
+  indices.forEach((i, j) => {
     position.array.set(trace.nodes[i].position, j * 3);
     diameter.setX(j, size(i));
-  }
-  for (let j = 0; j < indices.length; j++) restore(j);
+  });
 
   function pointCount(edges) {
     let lo = trace.roots, hi = indices.length;
@@ -157,9 +216,9 @@ export function drawingGeometry(trace) {
     return lo;
   }
 
-  let dark, last;
+  let dark, last, mapped;
   const color = new Color();
-  function update(cut, isDark) {
+  function update(cut, isDark, flow) {
     if (dark !== isDark) {
       dark = isDark;
       for (let i = 0; i < trace.limbs.length; i++) {
@@ -172,26 +231,39 @@ export function drawingGeometry(trace) {
         displayColor(signals[i], dark, color, trace.colorRange).toArray(pointColors.array, 3 * j));
       colors.needsUpdate = edgeColors.needsUpdate = pointColors.needsUpdate = true;
     }
-    if (cut.time === last?.time) return;
-    wires.update(cut);
+    const changed = flow !== last?.flow || flow?.version !== last?.version;
+    if (!changed && cut.time === last?.time) return;
+    if (changed && flow) (mapped ??= mappedCurves(trace)).refresh(flow);
+    wires.update(cut, flow ? mapped.read : undefined, changed);
     quads.instanceCount = cut.edges;
-    const current = { begin: pointCount(cut.complete), end: pointCount(cut.edges), time: cut.time };
-    if (last) for (let j = last.begin; j < last.end; j++) restore(j);
-    for (let j = current.begin; j < current.end; j++) {
-      const i = indices[j];
-      position.copyAt(j, edges.attributes.position, 2 * (i - trace.roots) + 1);
-      diameter.setX(j, size(i) * cut.growth);
+    const current = { begin: pointCount(cut.complete), end: pointCount(cut.edges),
+      time: cut.time, flow, version: flow?.version };
+    if (changed) {
+      if (flow) position.array.set(mapped.positions.subarray(0, 3 * trace.roots));
+      else for (let j = 0; j < trace.roots; j++) position.array.set(trace.nodes[j].position, 3 * j);
     }
+    // Read terminal points directly from the final (possibly cut) curves.
+    function attach(begin, end) {
+      for (let j = begin; j < end; j++)
+        position.copyAt(j, edges.attributes.position, 2 * (indices[j] - trace.roots) + 1);
+    }
+    if (changed) attach(trace.roots, indices.length);
+    else {
+      if (last) attach(last.begin, last.end);
+      attach(current.begin, current.end);
+    }
+    if (last) for (let j = last.begin; j < last.end; j++) diameter.setX(j, size(indices[j]));
+    for (let j = current.begin; j < current.end; j++) diameter.setX(j, size(indices[j], cut.growth));
     points.setDrawRange(0, current.end);
-    markChanges(position, 3, last, current);
+    markChanges(position, 3, last, current, changed);
     markChanges(diameter, 1, last, current);
     last = current;
   }
   return { edges, quads, points, update, dispose() { edges.dispose(); quads.dispose(); points.dispose(); } };
 }
 
-// Extrude perpendicular to the projected centerline in CSS pixels. A
-// half-width becomes a full width in normalized coordinates (span 2).
+// Extrude half a CSS pixel to either side of the projected centerline.
+// Normalized coordinates span two units across the viewport.
 // Multiplication by clip.w cancels the perspective divide for this offset.
 function branchMaterial() {
   return new ShaderMaterial({
@@ -201,7 +273,6 @@ function branchMaterial() {
       uniform vec2 viewportCss;
       attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
-      attribute float branchWidth;
       varying vec4 ink;
       void main() {
         float t = position.x;
@@ -216,7 +287,7 @@ function branchMaterial() {
         // cancels when normalizing the perpendicular in screen space.
         vec2 axis = (delta.xy * clip.w - clip.xy * delta.w) * viewportCss;
         vec2 side = vec2(-axis.y, axis.x) / max(length(axis), 1e-7);
-        clip.xy += position.y * side * branchWidth * clip.w / viewportCss;
+        clip.xy += position.y * side * clip.w / viewportCss;
         gl_Position = clip;
         ink = mix(color, endColor, t);
       }`,
@@ -229,7 +300,7 @@ function branchMaterial() {
   });
 }
 
-// A prime bud is a disk at a leaf, with diameter in screen units.
+// A prime bud shows its sphere's circular silhouette in screen units.
 function budMaterial() {
   return new ShaderMaterial({
     vertexColors: true,
@@ -273,7 +344,7 @@ function wireRenderer(canvas, context, trace) {
   scene.add(edges, buds);
   let width, height, ratio;
   return {
-    draw(frame, camera, cut, scale) {
+    draw(frame, camera, cut, scale, flow) {
       if (width !== frame.width || height !== frame.height || ratio !== frame.ratio) {
         ({ width, height, ratio } = frame);
         renderer.setPixelRatio(ratio);
@@ -282,7 +353,7 @@ function wireRenderer(canvas, context, trace) {
       }
       renderer.setClearColor(frame.dark ? charcoal : white);
       buds.material.uniforms.unit.value = unitSize(scale) * ratio;
-      drawing.update(cut, frame.dark);
+      drawing.update(cut, frame.dark, flow);
       renderer.render(scene, camera);
     },
     dispose() {
@@ -295,16 +366,15 @@ function wireRenderer(canvas, context, trace) {
   };
 }
 
-// Batch only edges with identical ink, opacity and width in Canvas 2D.
-function paintGroups({ edges, quads, points }) {
+// Batch only edges with identical ink and opacity in Canvas 2D.
+function paintGroups({ edges, points }) {
   const groups = new Map();
   const color = new Color();
   for (let i = 0; i < edges.attributes.color.count; i += 2) {
     const ink = color.fromBufferAttribute(edges.attributes.color, i).getStyle();
     const alpha = edges.attributes.color.getW(i);
-    const width = quads.attributes.branchWidth.getX(i / 2);
-    const key = ink + '/' + alpha + '/' + width;
-    if (!groups.has(key)) groups.set(key, { ink, alpha, width, indices: [] });
+    const key = ink + '/' + alpha;
+    if (!groups.has(key)) groups.set(key, { ink, alpha, indices: [] });
     groups.get(key).indices.push(i);
   }
   const dots = Array.from({ length: points.attributes.color.count }, (_, i) =>
@@ -323,13 +393,13 @@ export function projectedRenderer(canvas, trace) {
   const a = new Vector4(), b = new Vector4(), c = new Vector4(), d = new Vector4();
   let theme, paint;
   return {
-    draw({ width, height, ratio, dark }, camera, cut, scale) {
+    draw({ width, height, ratio, dark }, camera, cut, scale, flow) {
       const w = Math.round(width * ratio), h = Math.round(height * ratio);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.fillStyle = dark ? '#1e1e1e' : '#fff';
       ctx.fillRect(0, 0, width, height);
-      drawing.update(cut, dark);
+      drawing.update(cut, dark, flow);
       matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       function project(out, array, offset) {
         out.set(array[offset], array[offset + 1], array[offset + 2], 1).applyMatrix4(matrix);
@@ -340,15 +410,15 @@ export function projectedRenderer(canvas, trace) {
         theme = dark;
         paint = paintGroups(drawing);
       }
-      for (const { ink, alpha, width: lineWidth, indices } of paint.groups.values()) {
+      ctx.lineWidth = 1;
+      const pad = 0.5 + 1 / ratio;
+      for (const { ink, alpha, indices } of paint.groups.values()) {
         if (indices[0] >= edges.drawRange.count) break;
         ctx.strokeStyle = ink;
-        ctx.lineWidth = lineWidth;
         ctx.globalAlpha = alpha;
         ctx.beginPath();
         // The cubic stays inside its control hull. Preserve the original
         // paint batches and allow for stroke width and antialiasing.
-        const pad = lineWidth / 2 + 1 / ratio;
         let count = 0, dirty = false;
         for (const i of indices) {
           if (i >= edges.drawRange.count) break;

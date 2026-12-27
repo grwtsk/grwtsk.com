@@ -34,6 +34,45 @@ function grid(width) {
   return { insert, visit };
 }
 
+// A large shared field would scan every contact for every new joint.
+// Each fixed bucket keeps an upper bound on its current capture or
+// improvement radius. Existing nearest distances can only shrink.
+function contactBuckets(width) {
+  const bins = new Map();
+  function insert([x, y, z], index) {
+    const key = [x, y, z].map(v => Math.floor(v / width)).join('/');
+    let b = bins.get(key);
+    if (!b) {
+      b = { x, y, z, highX: x, highY: y, highZ: z, limit: Infinity, indices: [] };
+      bins.set(key, b);
+    }
+    b.x = Math.min(b.x, x);
+    b.y = Math.min(b.y, y);
+    b.z = Math.min(b.z, z);
+    b.highX = Math.max(b.highX, x);
+    b.highY = Math.max(b.highY, y);
+    b.highZ = Math.max(b.highZ, z);
+    b.indices.push(index);
+  }
+  function visit([x, y, z], consider) {
+    for (const b of bins.values()) {
+      const dx = Math.max(0, b.x - x, x - b.highX);
+      const dy = Math.max(0, b.y - y, y - b.highY);
+      const dz = Math.max(0, b.z - z, z - b.highZ);
+      if (dx * dx + dy * dy + dz * dz > b.limit) continue;
+      for (const i of b.indices) consider(i);
+    }
+  }
+  function tighten(active, bounds) {
+    for (const b of bins.values()) {
+      let limit = -1;
+      for (const i of b.indices) if (active[i]) limit = Math.max(limit, bounds[i]);
+      b.limit = limit;
+    }
+  }
+  return { insert, visit, tighten };
+}
+
 function vector(value) {
   if (!Array.isArray(value) || value.length !== 3 || !Array.from(value).every(Number.isFinite))
     throw new TypeError('Expected three finite coordinates');
@@ -61,13 +100,15 @@ function eligibleRoots(indices, count) {
  * all targets that voted for it at the start of that generation.
  * With splitOnStall, a generation with no accepted mean steps can fork
  * along the individual voter directions. Each vote belongs to one ray.
+ * With splitRootByLabel, the first step from a shared origin is voted
+ * separately for each source label. All later nodes pool their votes.
  * Treat nodes and active as read-only views.
  * advance() returns the number of new nodes, including the final generation.
  */
 export function createColony({
   attractors, roots = [[0, 0, 0]], influence = 1, kill = 0.04 * influence,
   step = 0.03 * influence, maxNodes = 16_384, maxSteps = 512,
-  inertia = 0, bias = [0, 0, 0], onGrowth, splitOnStall = false,
+  inertia = 0, bias = [0, 0, 0], onGrowth, splitOnStall = false, splitRootByLabel = false,
 }) {
   if (!Array.isArray(attractors) || !Array.isArray(roots) || !roots.length)
     throw new TypeError('Expected attractors and at least one root');
@@ -80,6 +121,7 @@ export function createColony({
   if (onGrowth !== undefined && typeof onGrowth !== 'function')
     throw new TypeError('Expected an onGrowth function');
   if (typeof splitOnStall !== 'boolean') throw new TypeError('Expected a boolean splitOnStall');
+  if (typeof splitRootByLabel !== 'boolean') throw new TypeError('Expected a boolean splitRootByLabel');
   const drift = vector(bias);
   if (!Number.isFinite(inertia) || inertia < 0 || !Number.isFinite(inertia + Math.hypot(...drift)))
     throw new RangeError('Invalid inertia or bias');
@@ -103,7 +145,7 @@ export function createColony({
     if (!group) {
       const eligible = eligibleRoots(point.eligible, roots.length);
       if (!eligible || eligible.size === roots.length) {
-        group = shared ??= grid(influence);
+        group = shared ??= (splitRootByLabel ? contactBuckets(influence / 8) : grid(influence));
       } else {
         group = [];
         for (const root of eligible) (fields[root] ??= []).push(group);
@@ -112,7 +154,7 @@ export function createColony({
     }
     if (group === shared) group.insert(position, i);
     else group.push(i);
-    return { position, weight };
+    return { position, weight, label: point.label };
   });
   const nodes = [];
   const ancestry = [];
@@ -216,14 +258,24 @@ export function createColony({
   function advance() {
     if (reason) return 0;
     iteration++;
-    const sums = new Map();
+    shared?.tighten?.(active, bounds);
+    const sums = new Map(), launches = new Map();
     for (let i = 0; i < points.length; i++) {
       const parent = owner[i];
       if (!active[i] || parent < 0) continue;
-      if (!sums.has(parent)) sums.set(parent, {
-        direction: [0, 0, 0], scale: 0, mass: 0, voters: onGrowth || splitOnStall ? [] : null,
+      // Coincident zero sources share one physical origin. At that node
+      // each prime can launch its own collision-weighted growth direction.
+      let key = parent;
+      if (splitRootByLabel && nodes[parent].parent < 0) {
+        if (!launches.has(parent)) launches.set(parent, new Map());
+        const labels = launches.get(parent);
+        if (!labels.has(points[i].label)) labels.set(points[i].label, -i - 1);
+        key = labels.get(points[i].label);
+      }
+      if (!sums.has(key)) sums.set(key, {
+        parent, direction: [0, 0, 0], scale: 0, mass: 0, voters: onGrowth || splitOnStall ? [] : null,
       });
-      const sum = sums.get(parent);
+      const sum = sums.get(key);
       sum.voters?.push(i);
       const { position, weight } = points[i];
       const origin = nodes[parent].position;
@@ -243,11 +295,10 @@ export function createColony({
     // Finish all votes before inserting anything. New nodes can capture
     // points immediately, but they can only cast a new branch next time.
     const start = nodes.length;
-    const parents = [...sums.keys()].sort((a, b) => a - b);
-    for (const parent of parents) {
+    const proposals = [...sums.values()].sort((a, b) => a.parent - b.parent);
+    for (const { parent, direction, mass, voters } of proposals) {
       if (nodes.length >= maxNodes) break;
       const { position, parent: previous } = nodes[parent];
-      const { direction, mass, voters } = sums.get(parent);
       for (let j = 0; j < 3; j++) {
         const tangent = previous < 0 ? 0 : (position[j] - nodes[previous].position[j]) / step;
         direction[j] = direction[j] / mass + inertia * tangent + drift[j];
@@ -257,9 +308,9 @@ export function createColony({
       accept(parent, position.map((x, j) => x + step * (direction[j] / norm)), voters);
     }
     if (splitOnStall && nodes.length === start) {
-      for (const parent of parents) {
+      for (const { parent, voters } of proposals) {
         if (nodes.length >= maxNodes) break;
-        split(parent, sums.get(parent).voters);
+        split(parent, voters);
       }
     }
     const count = nodes.length - start;

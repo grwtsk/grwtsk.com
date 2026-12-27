@@ -2,132 +2,89 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { selectBank } from '../src/colonization/bank.js';
-import { packProjection, projectBank } from '../src/colonization/compile.js';
-import { treeField, unpackRoots } from '../src/colonization/field.js';
-import { sourceAxis, sourcePosition, sourceY } from '../src/colonization/space.js';
+import { projectBank } from '../src/colonization/compile.js';
+import { treeField } from '../src/colonization/field.js';
 import { growthTrace } from '../src/colonization/trace.js';
+import { add, pointClass } from '../src/k-theory/k0.js';
 
 const prefix = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url)).subarray(0, 3 * 512);
 const bank = selectBank([prefix], { limit: 97 });
 const pairs = n => n * (n - 1) / 2;
 const ascending = (a, b) => a - b;
 
-// Reconstruct the unpruned support from the original rows alone. Two
-// different selections can have the same level and enable different primes.
+// Reconstruct every selection directly from the original row indices.
 const rows = Array.from(bank.heights, (_, i) => Array.from(
   bank.picks.subarray(i * bank.count, (i + 1) * bank.count), j => bank.primes[j]));
 const support = new Map(bank.primes.map(p => [p, rows.filter(row => row.includes(p))]));
-const groups = new Map();
-const rowLevels = [];
-for (const row of rows) {
-  const level = row.reduce((sum, p) => sum + pairs(support.get(p).length), 0);
-  rowLevels.push(level);
-  if (!groups.has(level)) groups.set(level, new Set());
-  for (const p of row) groups.get(level).add(p);
-}
-const roots = [...groups.keys()].sort(ascending).map(level => [level, ...[...groups.get(level)].sort(ascending)]);
 const projection = projectBank(bank);
-const full = treeField({ ...projection, roots });
-const packed = JSON.parse(JSON.stringify(packProjection(projection)));
-const compact = treeField(packed);
+const compact = treeField(JSON.parse(JSON.stringify(projection)));
+const frames = rows.map(row => ({
+  weights: row.map(p => ({ p, weight: '0' })), value: pointClass(row),
+}));
+const reference = treeField({ frames, total: add(...frames.map(frame => frame.value)) });
 
-test('packed selections and merged levels reproduce every retained source', () => {
-  assert.deepEqual(unpackRoots(packed), projection.roots);
-  assert.ok(packed.roots.merged.length > 0);
-  assert.ok(packed.roots.merged.length < projection.roots.length);
+function checkOrigin(field, original = p => p) {
+  assert.equal(field.ordinates, rows.length);
+  assert.deepEqual(field.roots, [[0, 0, 0]]);
+  const labels = [...support].filter(([, selected]) => selected.length).map(([p]) => p).sort(ascending);
+  assert.deepEqual(field.rootLabels.map(row => row.map(original).sort(ascending)), [labels]);
+  for (const point of field.attractors) assert.deepEqual(point.eligible, [0]);
+}
+
+test('only collision data and multiplicities are needed for the common origin', () => {
+  assert.equal(projection.ordinates, rows.length);
+  assert.equal(projection.count, bank.count);
+  assert.equal(projection.first, bank.heights[0]);
+  assert.equal(projection.last, bank.heights.at(-1));
+  for (const key of ['roots', 'minLevel', 'meanLevel', 'maxLevel', 'balance', 'origin'])
+    assert.ok(!Object.hasOwn(projection, key), key);
+  checkOrigin(compact);
+  checkOrigin(reference);
+  assert.equal(projection.primes.reduce((sum, [, n]) => sum + n, 0), rows.length * bank.count);
+  assert.deepEqual(compact.attractors, reference.attractors);
+  assert.deepEqual(compact.colorRange, reference.colorRange);
+  assert.equal(compact.weightUnit, reference.weightUnit);
 });
 
-function rootRows(field, original = p => p) {
-  return field.levels.map((level, i) => [level, ...Array.from(field.rootLabels[i], original).sort(ascending)]);
-}
-
-test('each directed pair carries its shared zero pairs and admits every root for its source', () => {
-  assert.equal(projection.ordinates, rows.length);
-  assert.ok(roots.some(row => row.length > bank.count + 1), 'the fixture merges distinct selections');
-  assert.equal(projection.minLevel, roots[0][0]);
-  assert.equal(projection.maxLevel, roots.at(-1)[0]);
-  assert.deepEqual(rootRows(full), roots);
-  const colors = new Map();
+test('every overlap contributes its exact RGB counts and directed target weights', () => {
+  const colors = new Map(bank.primes.map(p => [p, [0, 0, 0]]));
+  // Enumerate all zero pairs independently of the compiler's subset counts.
+  for (let i = 0; i < rows.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const common = rows[i].filter(p => rows[j].includes(p));
+      for (const p of common) colors.get(p)[Math.min(2, common.length - 1)]++;
+    }
+  }
+  let collisions = 0;
   for (const [p, m, rgb] of projection.primes) {
     assert.equal(m, support.get(p).length);
+    assert.deepEqual(rgb, colors.get(p));
     assert.equal(rgb.reduce((a, b) => a + b, 0), pairs(m));
-    colors.set(p, rgb);
+    collisions += pairs(m);
   }
   const expected = new Map();
   for (const [p, selected] of support) {
+    const before = expected.size;
     for (const q of bank.primes) {
       if (p === q) continue;
       const weight = pairs(selected.filter(row => row.includes(q)).length);
       if (weight) expected.set([p, q].join(), weight);
     }
+    if (expected.size === before && selected.length > 1)
+      expected.set([p, null].join(), pairs(selected.length));
   }
-  for (const field of [full, compact]) {
+  for (const field of [reference, compact]) {
+    assert.equal(field.collisions, collisions);
     const unseen = new Map(expected);
-    for (const { label, partner, weight, color, eligible } of field.attractors) {
+    for (const { label, partner, weight, color, position } of field.attractors) {
       const key = [label, partner].join();
       assert.equal(weight, unseen.get(key), key);
       assert.ok(unseen.delete(key));
       assert.deepEqual(color, colors.get(label));
-      const indices = field.levels.flatMap((level, i) => groups.get(level).has(label) ? [i] : []);
-      assert.deepEqual(eligible, indices);
+      assert.ok(Math.hypot(...position) < 1);
     }
     assert.equal(unseen.size, 0);
   }
-});
-
-test('the full zero population determines spherical positions before pruning or merging levels', () => {
-  const axis = sourceAxis(rowLevels);
-  const mean = rowLevels.reduce((sum, level) => sum + level, 0) / rows.length;
-  assert.equal(axis.meanLevel, mean);
-  assert.equal(sourceY(mean, axis), 0);
-  assert.ok(Math.abs(axis.balance) > 0 && Math.abs(axis.balance) < 1);
-  for (const field of [full, compact]) {
-    assert.deepEqual(field.roots[0], [0, -1, 0]);
-    assert.deepEqual(field.roots.at(-1), [0, 1, 0]);
-    for (const c of [0, 2]) {
-      assert.ok(field.roots.some(point => point[c] < 0));
-      assert.ok(field.roots.some(point => point[c] > 0));
-    }
-    for (const [i, level] of field.levels.entries()) {
-      const point = field.roots[i];
-      assert.deepEqual(point, sourcePosition(level, axis));
-      assert.ok(Math.abs(Math.hypot(...point) - 1) < 1e-12);
-      assert.equal(point[1], sourceY(level, axis));
-      if (i) assert.ok(field.roots[i - 1][1] < field.roots[i][1]);
-    }
-  }
-  // Repeated rows contribute repeatedly to the centroid, even though they
-  // share a root in the drawing. This fixture needs a longitude correction.
-  assert.ok(Math.hypot(...axis.origin) > 0);
-  const positions = new Map(full.levels.map((level, i) => [level, full.roots[i]]));
-  for (const c of [0, 1, 2]) {
-    const mean = rowLevels.reduce((sum, level) => sum + positions.get(level)[c], 0) / rowLevels.length;
-    assert.ok(Math.abs(mean) < 1e-12);
-  }
-});
-
-test('pruning retains both poles and exactly the nearest eligible winners in three dimensions', () => {
-  const winners = new Set();
-  let horizontalDecisions = 0;
-  for (const { position, eligible } of full.attractors) {
-    let best = Infinity, winner, minVertical = Infinity;
-    for (const i of eligible) {
-      minVertical = Math.min(minVertical, Math.abs(position[1] - full.roots[i][1]));
-      const distance = Math.hypot(...position.map((x, j) => x - full.roots[i][j]));
-      if (distance < best || (distance === best && full.levels[i] < full.levels[winner])) {
-        winner = i;
-        best = distance;
-      }
-    }
-    if (Math.abs(position[1] - full.roots[winner][1]) > minVertical) horizontalDecisions++;
-    if (best <= full.influence) winners.add(winner);
-  }
-  assert.ok(horizontalDecisions > 0, 'the fixture distinguishes 3D assignment from height alone');
-  assert.ok(winners.size > 0 && winners.size < roots.length);
-  winners.add(0);
-  winners.add(roots.length - 1);
-  assert.deepEqual(rootRows(compact), roots.filter((_, i) => winners.has(i)));
-  assert.deepEqual(compact.roots, full.roots.filter((_, i) => winners.has(i)));
 });
 
 // Compare each directed target after undoing a relabeling. Ordering within
@@ -137,10 +94,9 @@ function history(field, original = p => p) {
   const targets = list => list.map(({ label, partner, position, weight, color, death }) => ({
     label: original(label), partner: original(partner), position, weight, color, death,
   })).sort((a, b) => a.label - b.label || a.partner - b.partner);
-  // A root's identity is its level. Child indices are relative to the first
-  // non-root node so removing dormant roots has no effect on this comparison.
-  const parents = trace.nodes.slice(trace.roots).map(({ parent }) =>
-    parent < trace.roots ? ['root', field.levels[parent]] : ['child', parent - trace.roots]);
+  assert.equal(trace.roots, 1);
+  assert.deepEqual(trace.nodes[0], { position: [0, 0, 0], parent: -1, birth: 0 });
+  const parents = trace.nodes.map(({ parent }) => parent);
   return {
     parents, limbs: trace.limbs, reason: trace.reason, remaining: trace.remaining,
     iteration: trace.iteration, captures: targets(trace.targets), votes: trace.votes.slice(trace.roots).map(targets),
@@ -149,11 +105,14 @@ function history(field, original = p => p) {
 }
 
 const baseline = history(compact);
-test('pruning preserves growth, captures and the colors of all voting targets', () => {
+test('serialized collision counts preserve growth, captures and the colors of all votes', () => {
   assert.ok(baseline.limbs.length > 0);
-  assert.ok(baseline.captures.some(t => Number.isFinite(t.death)));
+  assert.equal(baseline.reason, 'exhausted');
+  assert.equal(baseline.remaining, 0);
+  assert.equal(baseline.captures.length, compact.attractors.length);
+  assert.ok(baseline.captures.every(t => Number.isFinite(t.death)));
   assert.ok(baseline.votes.some(row => row.some(t => t.color?.length === 3)));
-  assert.deepEqual(history(full), baseline);
+  assert.deepEqual(history(reference), baseline);
 });
 
 test('geometry depends only on incidence, independent of labels, storage order, heights and scores', () => {
@@ -181,8 +140,7 @@ test('geometry depends only on incidence, independent of labels, storage order, 
   ];
   for (const [changes, original] of variants) {
     const field = treeField(projectBank({ ...bank, ...changes }));
-    assert.deepEqual(rootRows(field, original), rootRows(compact));
-    assert.deepEqual(field.roots, compact.roots);
+    checkOrigin(field, original);
     assert.deepEqual(history(field, original), baseline);
   }
 });
@@ -205,6 +163,8 @@ test('symmetric contacts coincide without a label-based displacement', () => {
     heights: [1, 2], primes: [7, 2], counts: [1, 1], picks: Uint8Array.of(0, 1), count: 1,
   }));
   assert.equal(empty.attractors.length, 0);
+  assert.equal(empty.ordinates, 2);
+  assert.deepEqual(empty.rootLabels.map(labels => labels.toSorted(ascending)), [[2, 7]]);
   assert.deepEqual(empty.roots, [[0, 0, 0]]);
   assert.equal(growthTrace(empty).reason, 'exhausted');
 });

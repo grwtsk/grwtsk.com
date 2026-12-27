@@ -63,8 +63,7 @@ export default defineConfig(({ mode }) => {
     preview: { host: '127.0.0.1' },
     build: {
       outDir: fileURLToPath(new URL('./' + directory + '/', import.meta.url)),
-      // The view includes the polar axis selections alongside Three.js.
-      ...(view && { chunkSizeWarningLimit: 800 }),
+      ...(view && { chunkSizeWarningLimit: 600 }),
       modulePreload: false,
       copyPublicDir: false,
       emptyOutDir: true,

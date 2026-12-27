@@ -3,18 +3,19 @@
 All six million stored zeta-zero ordinates contribute to the drawing.
 Each ordinate selects five primes. A pair of distinct zeros choosing
 the same prime counts as one **collision** at that prime. These
-collisions determine where growth starts, where it goes and how
-strongly each target attracts a branch.
+collisions determine the directions of growth and how strongly each
+target attracts a branch.
 
-Each cubic Bézier curve connects a parent to its child. Points mark
-the retained surface roots. Grey buds mark terminal nodes. Each bud records which prime
-targets drove its final growth step. Area reflects the strength of those
-votes. Each fork adds the raw RGB counts of its children. The display
-uses the luminance of the mixture to draw the tree in greyscale.
+All six million zeros occupy a single point at the physical center of
+the sphere. Each cubic Bézier curve connects a parent to its child.
+Grey buds mark terminal nodes. Their volumes reflect the weights of
+the prime targets that drove each final step. Each fork adds the raw
+RGB counts of its children. The display uses the luminance of the
+mixture to draw the tree in greyscale.
 
-The targets guide growth invisibly. Each target has a source prime.
-Only a root whose selections include that prime, or one of its
-descendants, can receive the target's vote or capture it.
+The targets guide growth invisibly. At the center, votes for different
+source primes produce distinct directions. Away from the center each
+target can vote for and be captured by its nearest branch.
 
 The drawing has no visible labels or controls. Its background matches
 the [logo](../../../generator/assets/mark.webp) in light mode
@@ -73,7 +74,7 @@ independently.
 ## How shared selections determine RGB
 
 The [collision counts](collisions.js) use all six million rows before
-the compiler projects the roots. For each pair of distinct zeros
+the compiler pools the sources. For each pair of distinct zeros
 $i<j$, form their common selection $I_{ij}=P_i\cap P_j$. For every
 $p\in I_{ij}$, add one to exactly one category of that prime.
 
@@ -137,8 +138,8 @@ $$
 Whenever $W_{pq}>0$, [collisionTargets](space.js) creates both $p\to q$ and
 $q\to p$ with weight $W_{pq}$. The six-million-row bank produces
 **14,028 unordered prime pairs and 28,056 directed targets**.
-A target $p\to q$ carries the label and collision counts of $p$. Its root
-needs to include $p$ among its selections. The partner $q$ affects
+A target $p\to q$ carries the label and collision counts of $p$. At the
+center it votes with other targets of $p$. The partner $q$ affects
 the target's weight and position.
 
 The horizontal coordinates compare the shares for exactly two and at
@@ -163,76 +164,25 @@ resulting vector $v$, the target position is $v/\sqrt{1+\lVert v\rVert^2}$
 inside the unit ball. Reversing a pair mirrors the $x$ and $z$ coordinates
 and preserves $y$. The construction uses no ordering of the prime labels.
 
-### Root levels and eligibility
+### Central root and eligibility
 
-Each zero has a collision level $\ell_i=\sum_{p\in P_i}M_p$ and a
-vertical coordinate $y_i$ on the unit sphere. Compute the minimum $a$,
-mean $\mu$ and maximum $b$ over all six million rows before combining
-coincident levels. Normalize each side of the mean separately.
+The [compiler](compile.js) keeps all prime multiplicities, RGB counts and
+14,028 pair counts. The pair table stores the minimum once and encodes
+each excess in ten bits. The browser reconstructs all directed targets
+from this table. No surface coordinates or sample of zero rows is needed.
 
-$$
-t_i=\begin{cases}
-(\ell_i-\mu)/(\mu-a) & \ell_i<\mu,\\
-0 & \ell_i=\mu,\\
-(\ell_i-\mu)/(b-\mu) & \ell_i>\mu.
-\end{cases}
-$$
+The [field](field.js) places every zero at $(0,0,0)$. Coincident roots
+share one point and the union of their selected primes. At this point
+the solver groups votes by source prime. Each group supplies its own
+weighted mean direction. Without that distinction, opposing votes from
+different primes can cancel. No prime ordering enters the angles.
 
-The two halves generally have different lengths in collision units.
-To center the mean of the positions as well, [sourceAxis](space.js)
-computes a correction that vanishes at both poles and at the mean.
-
-$$
-g(t)=|t|(1-|t|),\qquad
-c=\frac{\sum_i t_i}{\sum_i g(t_i)},\qquad
-y_i=t_i-c\,g(t_i).
-$$
-
-Here $c$ is about $-0.560102$. The map preserves order and sends
-$a,\mu,b$ to $-1,0,1$. The sum of the corrected heights vanishes.
-For other banks, if the denominator is zero or $|c|\ge 1$, use $c=0$
-to preserve the three anchors and ordering. A single level sits at zero.
-
-The longitude advances by the golden angle per unit of collision
-mass. Put $\tau=(3-\sqrt{5})/2$, $\theta_i=2\pi\{\tau(\ell_i-a)\}$
-and $u_i=(\cos\theta_i,\sin\theta_i)$. Braces denote fractional part.
-The radius of the corresponding parallel is $r_i=\sqrt{1-y_i^2}$.
-To center both horizontal coordinates, solve for the weighted geometric
-median $o$ of the directions.
-
-$$
-\sum_i r_i\frac{u_i-o}{\lVert u_i-o\rVert}=0,\qquad
-(x_i,z_i)=r_i\frac{u_i-o}{\lVert u_i-o\rVert}.
-$$
-
-The full population has centroid zero and each root has radius one.
-The poles have $x=z=0$. Both height and longitude depend on collision
-mass, so changing prime labels or row order leaves positions unchanged.
-If a small fixture cannot balance, the original directions remain.
-A constant level has no preferred direction and collapses to the origin.
-
-Zeros at the same level share a root and pool their selected primes.
-For each directed target the [compiler](compile.js) searches the sorted
-levels eligible for its source prime. The closest surface root to a
-nonzero target is also closest to its unit direction. The search starts
-at the latitude of that direction and scans both ways until the vertical
-gap alone exceeds the best chord length. Equal distances favor the lower
-level. A losing root cannot win later because the original winner stays
-fixed and new nodes can only reduce the minimum distance.
-
-The browser retains the winning levels and both poles. The centering
-calculation includes all six million rows before this reduction.
-
-The [build](../../vite.config.mjs) embeds `.generated/colony.json` in the drawing.
-The [browser](field.js) reconstructs each level from five one-byte
-column indices and the per-prime collision counts. It reads the 37
-levels with multiple distinct selections from a separate table. The
-14,028 shared counts use ten bits each after subtracting their common
-minimum.
-
-The influence radius is 2, the diameter of the ball. Every target can
-reach its nearest eligible root from the start. Each solver chord spans 0.05
-units and the capture radius is 0.075.
+The influence radius is 2, the solver step is 0.05 and the capture radius
+is 0.075. From the first generation onward any non-root node can accept
+any nearby target. The solver groups contacts into boxes. Each generation
+sets a box's bound to the largest squared nearest distance of its active
+targets, with a rounding allowance. A node farther from the box cannot
+improve any of those distances.
 
 ### When the mean step is blocked
 
@@ -260,10 +210,18 @@ W_v=\sum_{t\in T_v}w_t,\qquad
 C_v=\sum_{t\in T_v}C_{p(t)}.
 $$
 
-A missing, null or all-zero vector contributes no counts. The area scale
-divides the bud's growth weight by `weightUnit`, the mean target weight.
-At fixed magnification, doubling the growth weight multiplies the
-diameter by $\sqrt{2}$.
+A missing, null or all-zero vector contributes no counts. Let $\bar w$
+be the mean target weight and $f$ the fraction of the last growth step
+already displayed. The sphere diameter in point units is
+
+$$
+D_v=1.5\sqrt[3]{f W_v/\bar w}.
+$$
+
+Thus the volume $\pi D_v^3/6$ grows linearly with collision weight and
+with the revealed fraction. Doubling the weight multiplies the diameter
+by $\sqrt[3]{2}$. The two renderers draw the circular silhouettes of
+these spheres. The shared center keeps a constant diameter of 1.5.
 
 Visit the nodes in reverse birth order. A single child passes its
 counts straight through. At a fork, sum the children's integer vectors
@@ -279,13 +237,12 @@ edge weights across the complete trace. For an edge of weight $W$,
 
 $$
 u=\frac{W-W_{\min}}{W_{\max}-W_{\min}},\qquad
-\text{width in CSS pixels}=1+3u,\qquad
 \alpha=0.13+0.74u.
 $$
 
-If all weights coincide, use $u=0.5$. Both endpoints of each edge
-have the same width and opacity. These values stay fixed during growth,
-replay, orbit and theme changes. Roots and buds stay opaque.
+If all weights coincide, use $u=0.5$. Every curve has width one CSS
+pixel. Opacity stays fixed along each branch during growth, replay,
+orbit and theme changes. The root and buds stay opaque.
 Overlapping lines can appear denser as they blend.
 
 ### Make small differences visible
@@ -368,15 +325,15 @@ target's capture generation. Uncaptured targets retain an infinite capture
 time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
-The surface projection retains 24,268 root levels. Of these, 21,760
-grow branches. The roots directly capture 2,720 targets. At generation
-20, 83 targets remain. The next six generations leave 83, 83, 82, 12,
-2 and finally zero.
+All six million rows share a single center. Four targets are captured
+there before any growth. The center launches 168 branches. At generation
+18, 9,381 targets remain. The next six generations leave 4,670, 912, 75,
+11, 8 and finally zero.
 
-The complete trace contains 86,303 curves, 433 forks and 22,249 buds.
-All 168 primes reach terminal buds and 93 buds combine multiple primes.
-The run ends with `exhausted` at generation 26 with 110,571 nodes,
-within the limits of 320 generations and 160,000 nodes.
+The complete trace contains 7,618 curves, 1,282 forks including the root,
+and 1,568 buds. All 168 primes reach terminal buds and 713 buds combine
+multiple primes. The run ends with `exhausted` at generation 24 with
+7,619 nodes, within the limits of 320 generations and 160,000 nodes.
 
 After running `npm --prefix source/web run generate` at the repository
 root, reproduce the counts from `source/web/`.
@@ -415,7 +372,7 @@ positions and the capture clock before interpolation.
 
 ### Fibonacci joints
 
-Each surface root starts with an inward unit tangent. For each child,
+Each branch leaving the center starts along its first chord. For each child,
 bisect the parent's tangent and the unit direction of the new chord.
 An exact reversal uses the chord direction. A joint at depth $d$ has
 tangent $T_d$, solver step $s$ and handle vector
@@ -426,12 +383,11 @@ $$
 
 The ratios start at $1,1/2,2/3,3/5,5/8$. Depth counts parent links,
 including branches born after a stalled step. For an edge from $P$ to
-$Q$, the cubic has controls $P,P+H_P,Q-H_Q,Q$. Both endpoints stay at
-their collision coordinates. Every incident curve has derivative $3H$
-at the joint, including at forks. Handle lengths follow the ratios.
+$Q$, the cubic has controls $P,P+H_P,Q-H_Q,Q$. In the reference geometry, every
+incident curve at a non-root joint shares derivative $3H$, including at
+forks. Handle lengths follow the ratios.
 The resulting arc lengths depend on the shape of each turn. The complete
-control hull lies in the unit ball on the production bank. Later turns
-can follow targets toward the surface after the initial inward step.
+reference control hull lies in the unit ball on the production bank.
 
 [Rendering](render.js) uses de Casteljau subdivision to reveal a growing
 curve. The bud follows the exact tip. WebGL evaluates each cubic at six
@@ -439,6 +395,47 @@ parameter values and draws a strip perpendicular to its projected tangent.
 Canvas 2D uses a screen cubic with matching projected endpoint derivatives.
 The two renderers share widths, opacities, point positions and the camera.
 Replay restores the previous partial curves before evaluating a new cut.
+
+### Rotation and viscosity
+
+The [camera](camera.js) measures angular displacement during automatic
+rotation, dragging, keyboard orbit and coast. Dividing by elapsed seconds
+gives the signed drive $\Omega$. Faster changes produce a larger lag.
+Space freezes both the clock and fluid state. Reduced motion shows the
+undistorted completed tree.
+
+The [flow solver](flow.js) uses axisymmetric swirl, a reduction of the
+[incompressible Navier–Stokes equations in cylindrical coordinates](https://ocw-camins.upc.edu/materials_guia/250952/2023/Chapter%2011.%20Newtonian%20Fluids%20v1.3.pdf#page=30).
+Let $r$ be distance from the spin axis and $u_\theta=r\omega$ the
+azimuthal speed. With zero radial and axial velocity, the radial pressure
+gradient balances centripetal acceleration, $\partial_r p=\rho r\omega^2$.
+The azimuthal equation reduces to
+
+$$
+\partial_t\omega=\nu r^{-3}\partial_r(r^3\partial_r\omega).
+$$
+
+Start the fluid at rest and drive the unit rim at $\omega(1,t)=\Omega(t)$.
+Integrating in time gives a direct equation for the relative angle
+$a(r,t)=\int_0^t (\Omega-\omega)\,ds$.
+
+$$
+\partial_t a=\Omega+\nu r^{-3}\partial_r(r^3\partial_r a),
+\qquad \partial_r a(0,t)=0,\quad a(1,t)=0.
+$$
+
+The solver uses 48 radial intervals, a normalized kinematic viscosity
+of 0.035 and implicit Euler steps of at most 1/120 second. With steady
+drive the limiting angle is $\Omega(1-r^2)/(8\nu)$. With drive removed
+the lag diffuses away.
+
+The sphere is the observation volume. For multi-axis input, compose three
+cylindrical rotations in world-axis order. Each preserves volume and
+distance from the origin. This approximation omits pressure coupling
+between axes and secondary circulation. The solver advects the recorded
+joints and attached buds. A centered difference transports both handles
+at each joint together. Motion leaves the reference collision events,
+Fibonacci construction and capture times intact.
 
 ## Replace or remove the view
 

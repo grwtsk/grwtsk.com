@@ -20,9 +20,10 @@ from the current data. It parses the resulting DOM with parse5.
 | [K₀ and topology](k-theory.test.mjs) | Add and cancel classes, take closures, restrict and glue sections, compare JS and Wasm, and reduce local coordinates at different depths |
 | [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans and check target votes, blocked forks, Fibonacci handle lengths, joint continuity, budgets and multiple roots. |
 | [Bank selection](colonization-bank.test.mjs) | Check the packed ordinate stream, prime choices and multiplicity counts. |
-| [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check collision levels, directed targets and weights. |
-| [Root projection](colonization-projection.test.mjs) | Check spherical coordinates, both poles and the full centroid. Compare packed levels with exhaustive nearest-root search. Check that pruning preserves growth and relabeling preserves geometry. |
-| [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, partial curves, replay, collision-weighted width and opacity, and projection of buds in both renderers. |
+| [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check the common origin, directed targets and weights. |
+| [Root projection](colonization-projection.test.mjs) | Check every selection count and directed target against an exhaustive fixture. Verify the shared center, complete capture and relabeling invariance. |
+| [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, shared tangents, uniform width, collision opacity and bud volume in both renderers. |
+| [Viscous rotation](colonization-flow.test.mjs) | Check the analytical steady lag, speed reversal, viscosity, centering, volume conservation and camera input. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
 | [Camera](colonization-camera.test.mjs) | Check fixed 3.6× magnification, orbit, timing and reduced motion. |

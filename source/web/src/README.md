@@ -6,7 +6,7 @@ or a local coefficient at a chosen depth. Preserve the source class.
 Keep the input frames if a view needs to distinguish the observations
 behind each coefficient. For example, the active drawing uses pairs of
 zeros selecting the same two primes to position and weight its targets.
-Zeros at equal collision levels share a root and pool their selections.
+All zeros share a central root. Each prime keeps its own first vote.
 Changing a projection should leave arithmetic, numerical inputs and
 offline records untouched.
 

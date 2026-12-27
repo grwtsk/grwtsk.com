@@ -4,8 +4,7 @@ import { basename } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build, createServer } from 'vite';
-import { treeField, unpackRoots } from '../src/colonization/field.js';
-import { sourceY } from '../src/colonization/space.js';
+import { treeField } from '../src/colonization/field.js';
 import { growthTrace } from '../src/colonization/trace.js';
 import { branchSignals, displayColor } from '../src/colonization/signals.js';
 import { primesThrough } from '../src/k-theory/k0.js';
@@ -21,11 +20,7 @@ function checkProjection(config) {
 test('the compact projection covers every ordinate and every selected prime reaches a bud', () => {
   const text = readFileSync(projection, 'utf8');
   const state = JSON.parse(text);
-  const roots = unpackRoots(state);
-  const metadata = { ...state, roots: { merged: state.roots.merged } };
-  assert.ok(Buffer.byteLength(JSON.stringify(metadata)) < 64 * 1024);
-  assert.equal(state.roots.data.length, 4 * Math.ceil(roots.length * state.count / 3));
-  assert.ok(Buffer.byteLength(text) < 256 * 1024, 'bound the projection including both hemispheres');
+  assert.ok(Buffer.byteLength(text) < 64 * 1024, 'the pooled origin needs no surface position table');
   assert.equal(state.ordinates, 6_000_000);
   assert.equal(state.count, 5);
   assert.equal(state.first, 14.134725570678711);
@@ -44,8 +39,7 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(total, state.ordinates * state.count);
   assert.equal(new Set(state.primes.map(row => row[2].join(','))).size, primes.length);
 
-  // All six banks still participate. The compiled source axis now contains
-  // collision levels alone, with no ordinate or score in the geometry.
+  // The center includes all six banks, even though it draws one point.
   let ticks = 0, rank = 0;
   for (let file = 0; file < 6; file++) {
     const bytes = readFileSync(new URL('../public/spectrum/freq-0' + file + '.bin', import.meta.url));
@@ -54,28 +48,10 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(rank, state.ordinates);
   assert.equal(ticks / 524288, state.last);
   const mass = new Map(state.primes.map(([p, m]) => [p, m * (m - 1) / 2]));
-  let previous = -1;
-  const totalLevels = state.primes.reduce((s, [p, n]) => s + BigInt(mass.get(p)) * BigInt(n), 0n);
-  const size = BigInt(state.ordinates);
-  assert.equal(state.meanLevel, Number(totalLevels / size) + Number(totalLevels % size) / state.ordinates);
-  assert.equal(sourceY(state.meanLevel, state), 0);
-  assert.ok(Math.abs(state.balance) < 1);
-  for (const [level, ...labels] of roots) {
-    assert.ok(previous < level && state.minLevel <= level && level <= state.maxLevel);
-    assert.equal(new Set(labels).size, labels.length);
-    assert.ok(labels.length >= state.count && labels.every(p => mass.has(p)));
-    if (labels.length === state.count)
-      assert.equal(level, labels.reduce((sum, p) => sum + mass.get(p), 0));
-    previous = level;
-  }
-
   const field = treeField(state);
-  assert.deepEqual(field.roots[0], [0, -1, 0]);
-  assert.deepEqual(field.roots.at(-1), [0, 1, 0]);
-  for (const [i, [x, y, z]] of field.roots.entries()) {
-    assert.ok(Math.abs(Math.hypot(x, y, z) - 1) < 1e-12);
-    assert.ok(!i || field.roots[i - 1][1] < y);
-  }
+  assert.deepEqual(field.roots, [[0, 0, 0]]);
+  assert.deepEqual(field.rootLabels, [primes]);
+  assert.equal(field.ordinates, state.ordinates);
   assert.equal(field.collisions, pairs);
   const channels = [0, 1, 2].map(c => state.primes.reduce((sum, row) => sum + row[2][c], 0));
   assert.deepEqual(channels, [2429328678287, 242988786316, 6848451525]);
@@ -92,7 +68,7 @@ test('the compact projection covers every ordinate and every selected prime reac
   for (const { label, partner, position, weight, eligible } of field.attractors) {
     assert.ok(mass.has(label) && mass.has(partner) && label !== partner);
     contacts.add(label + '/' + partner);
-    assert.ok(eligible.length > 0);
+    assert.deepEqual(eligible, [0]);
     assert.ok(Math.hypot(...position) < 1);
     octants.add(position.map(x => x > 0).join());
     const common = (1 + Math.sqrt(1 + 8 * weight)) / 2;
@@ -120,10 +96,13 @@ test('the compact projection covers every ordinate and every selected prime reac
     assert.equal(start, trace.nodes[parent].position);
     assert.equal(end, position);
     assert.ok(Math.hypot(...control1) <= 1 && Math.hypot(...control2) <= 1);
-    if (parent < trace.roots) assert.ok(Math.hypot(...end) < 1);
+    if (parent < trace.roots) {
+      assert.ok(Math.abs(Math.hypot(...end) - field.step) < 1e-12);
+      assert.equal(new Set(trace.votes[i].map(t => t.label)).size, 1);
+    }
     const before = trace.limbs[parent - trace.roots];
     for (let j = 0; j < 3; j++) {
-      const tangent = before ? start[j] - before.control2[j] : -start[j] * field.step / 2;
+      const tangent = before ? start[j] - before.control2[j] : (end[j] - start[j]) / 2;
       assert.ok(Math.abs(control1[j] - start[j] - tangent) < 1e-12);
     }
     const handle = Math.hypot(...end.map((x, j) => x - control2[j]));

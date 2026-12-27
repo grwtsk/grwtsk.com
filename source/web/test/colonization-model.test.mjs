@@ -386,3 +386,37 @@ test('Fibonacci handles share a derivative at every joint and leave the surface 
   }
   assert.ok([...children.values()].some(n => n > 1));
 });
+
+test('one physical origin launches a weighted step per prime without ordering labels', () => {
+  const initial = [
+    { ...site(1, 0, 0, 3), label: 13 },
+    { ...site(-1), label: 3 },
+    { ...site(0, 1), label: 13 },
+  ];
+  const field = { roots: [[0, 0, 0]], attractors: initial, step: 0.1,
+    influence: 1, kill: 0.05, splitRootByLabel: true, maxSteps: 1 };
+  const trace = growthTrace(field);
+  assert.equal(trace.roots, 1);
+  assert.equal(trace.nodes.length, 3);
+  close(trace.nodes[1].position, [0.3 / Math.sqrt(10), 0.1 / Math.sqrt(10), 0]);
+  close(trace.nodes[2].position, [-0.1, 0, 0]);
+  assert.deepEqual(trace.votes[1].map(t => t.label), [13, 13]);
+  assert.deepEqual(trace.votes[2].map(t => t.label), [3]);
+  assert.deepEqual(growthTrace({ ...field, attractors: initial.map(t =>
+    ({ ...t, label: 20 - t.label })) }).nodes, trace.nodes);
+  assert.equal(growthTrace({ ...field, splitRootByLabel: false }).nodes.length, 2);
+  assert.throws(() => createColony({ ...field, splitRootByLabel: 1 }), TypeError);
+});
+
+test('tightening target bounds preserves the complete one-label growth history', () => {
+  const field = {
+    attractors: Array.from({ length: 250 }, (_, i) => ({
+      label: 2, weight: i % 5 + 1,
+      position: [Math.sin(i * 13), Math.cos(i * 7), Math.sin(i * 3)],
+    })),
+    step: 0.075, kill: 0.1, influence: 2, splitOnStall: true,
+  };
+  const baseline = growthTrace(field);
+  assert.equal(baseline.reason, 'exhausted');
+  assert.deepEqual(growthTrace({ ...field, splitRootByLabel: true }), baseline);
+});

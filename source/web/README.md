@@ -2,17 +2,13 @@
 
 The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
 The build uses all six million zero ordinates in the frequency bank.
-Collision levels place the zeros on the unit sphere. Cubic Bézier branches
-grow inward, with handle lengths set by consecutive Fibonacci ratios.
-Shared selections determine the [directed targets](src/colonization/README.md#directed-targets).
-A branch can grow toward a target only if its root includes the
-target’s source prime. Buds mark terminal nodes. Their areas reflect the
-weights of the final votes. If a generation has no accepted steps, the
-solver tries separate directions from the same collision votes. At
-each fork the incoming branch carries the sum of its children’s RGB
-counts. The [greyscale display](src/colonization/README.md#make-small-differences-visible)
-uses the luminance of that mixture. The same accumulated weights set each
-branch’s width and opacity. The background matches the logo's
+All zeros share one point at the center. Each prime launches its own
+collision-weighted Bézier branch. Shared selections determine the
+[directed targets](src/colonization/README.md#directed-targets).
+Each fork sums its children's raw RGB counts before conversion to grey.
+Collision weights set bud volume and line opacity. Every branch is
+one CSS pixel wide. Rotation drives a [viscous flow](src/colonization/README.md#rotation-and-viscosity)
+that carries branches and buds together. The background matches the logo's
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns

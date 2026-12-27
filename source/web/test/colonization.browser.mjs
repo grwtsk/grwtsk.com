@@ -139,6 +139,8 @@ async function capture(page, dark, moving = false) {
     const columns = Math.ceil(width / 32);
     const tiles = new Float64Array(columns * Math.ceil(height / 32));
     const shades = new Set();
+    const quadrants = [0, 0, 0, 0];
+    let hub = 0;
     let colored = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
@@ -152,7 +154,11 @@ async function capture(page, dark, moving = false) {
         const ink = (Math.abs(r - paper) + Math.abs(g - paper) + Math.abs(b - paper)) / 3;
         tiles[(y >> 5) * columns + (x >> 5)] += ink;
         // Count a half-covered pixel on a 13% opaque, antialiased wire.
-        if (ink > 6) foreground++;
+        if (ink > 6) {
+          foreground++;
+          quadrants[2 * Number(y >= height / 2) + Number(x >= width / 2)]++;
+          if (Math.abs(x - width / 2) < 2 && Math.abs(y - height / 2) < 2) hub++;
+        }
         if (comparable && Math.max(
           Math.abs(prior.pixels[i] - r), Math.abs(prior.pixels[i + 1] - g), Math.abs(prior.pixels[i + 2] - b),
         ) > 8) changed++;
@@ -161,13 +167,16 @@ async function capture(page, dark, moving = false) {
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { colored, shades: shades.size, background, foreground, changed, center, drift };
+    return { colored, shades: shades.size, background, foreground, quadrants, hub, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
   assert.equal(stats.colored, 0, 'a greyscale drawing must have equal channels in every pixel');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
   // The wide landscape fixture also exposes bare pixels at the sides.
   if (clip.width > 2 * clip.height) assert.ok(stats.background > 0, 'expected exposed logo paper');
-  assert.ok(stats.foreground > stats.center / 4, 'expected a close-up of the branches');
+  // One-pixel curves cover a smaller fraction on larger displays. Check
+  // the physical center and the extent of growth in all four directions.
+  assert.ok(stats.hub > 0, 'the shared root must remain at the center');
+  assert.ok(stats.quadrants.every(n => n > stats.center / 80), 'expected growth in each quadrant');
   return { png, ...stats };
 }
 

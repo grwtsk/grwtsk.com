@@ -71,7 +71,8 @@ test('the compiled palette follows incidence through relabeling and projection',
   const original = projectBank(bank);
   const expected = colors(original);
   assert.equal(expected.size, primes.length);
-  assert.ok(original.roots.length < bank.heights.length);
+  assert.equal(original.ordinates, bank.heights.length);
+  assert.deepEqual(treeField(original).roots, [[0, 0, 0]]);
   const rows = Array.from(bank.heights, (_, i) =>
     picks.subarray(i * bank.count, (i + 1) * bank.count));
   const direct = collisionColors(primes.length, rows);

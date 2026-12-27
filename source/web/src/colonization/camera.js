@@ -57,6 +57,7 @@ export function orbit(canvas, signal, invalidate, duration) {
   const elevation = axis(0.075, 30, -1.43, 1.43);
   const spin = 0.045;
   let angle = 0, speed = spin, drag = null, paused = false;
+  let previousYaw = 0.22, previousElevation = 0.075;
   let start = duration * 0.74, time = start, elapsed = 0, rewindFrom = 0;
 
   canvas.addEventListener('pointerdown', e => {
@@ -139,9 +140,18 @@ export function orbit(canvas, signal, invalidate, duration) {
       angle += spin * delta - 0.6 * change;
       speed += change;
     }
-    const scale = frameCamera(camera, width, height, angle + yaw.advance(delta, reduced),
-      elevation.advance(delta, reduced));
+    // Measure the angle actually traversed, including the damped drag,
+    // keyboard orbit and coast. Tilt rotates about the camera's right axis.
+    const azimuth = angle + yaw.advance(delta, reduced);
+    const tilt = elevation.advance(delta, reduced);
+    const scale = frameCamera(camera, width, height, azimuth, tilt);
+    const middle = (azimuth + previousYaw) / 2;
+    const turn = delta ? (azimuth - previousYaw) / delta : 0;
+    const pitch = delta ? (tilt - previousElevation) / delta : 0;
+    const angularVelocity = [-Math.cos(middle) * pitch, turn, Math.sin(middle) * pitch];
+    previousYaw = azimuth;
+    previousElevation = tilt;
     const moving = running || yaw.moving || elevation.moving;
-    return { camera, scale, time, moving };
+    return { camera, scale, time, moving, angularVelocity, paused };
   };
 }

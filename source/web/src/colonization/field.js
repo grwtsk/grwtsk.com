@@ -2,7 +2,7 @@ import { k0 } from '../k-theory/k0.js';
 import { selectState } from '../k-theory/selection.js';
 import { decodePrefix } from '../domain/spectral-prefix.js';
 import { channelRanges, collisionColors } from './collisions.js';
-import { collisionTargets, countLinks, pairsOf, sourceAxis, sourcePosition, influence } from './space.js';
+import { collisionTargets, countLinks, pairsOf, influence } from './space.js';
 
 export function prefixState(bytes) {
   const frames = decodePrefix(bytes).map(height => [height]);
@@ -29,52 +29,28 @@ function decodeSupport({ base, bits, data }, width) {
   return support;
 }
 
-export function unpackRoots({ roots, primes, count }) {
-  if (Array.isArray(roots)) return roots;
-  const bytes = atob(roots.data);
-  if (!Number.isInteger(count) || count <= 0 || bytes.length % count)
-    throw new RangeError('Invalid source table');
-  const merged = new Map(roots.merged);
-  return Array.from({ length: bytes.length / count }, (_, i) => {
-    if (merged.has(i)) return merged.get(i);
-    const row = [0];
-    for (let j = 0; j < count; j++) {
-      const prime = primes[bytes.charCodeAt(i * count + j)];
-      if (!prime) throw new RangeError('Invalid source column');
-      row[0] += pairsOf(prime[1]);
-      row.push(prime[0]);
-    }
-    return row;
-  });
-}
-
-function fromContacts(state, support) {
-  const { primes, ordinates } = state;
-  const roots = unpackRoots(state);
+function fromContacts({ primes, ordinates }, support) {
   let collisions = 0;
-  const eligible = new Map();
-  for (const [p, m, color] of primes) {
+  for (const [, m, color] of primes) {
     const mass = pairsOf(m);
     if (!Array.isArray(color) || color.length !== 3 ||
         !color.every(n => Number.isSafeInteger(n) && n >= 0) ||
         color[0] + color[1] + color[2] !== mass)
       throw new RangeError('Invalid collision counts');
     collisions += mass;
-    eligible.set(p, []);
   }
-  const levels = roots.map(row => row[0]);
-  const rootLabels = roots.map(row => row.slice(1));
-  for (const [i, labels] of rootLabels.entries())
-    for (const p of labels) eligible.get(p).push(i);
+  // All zero rows coincide. Pool their labels without losing the counts
+  // that determine each directed target's position, votes and color.
+  const eligible = [0];
   const attractors = collisionTargets(primes, support);
-  for (const point of attractors) point.eligible = eligible.get(point.label);
+  for (const point of attractors) point.eligible = eligible;
   const weightUnit = attractors.length
     ? attractors.reduce((sum, point) => sum + point.weight, 0) / attractors.length : 1;
   return {
-    attractors, collisions, weightUnit, levels, rootLabels, ordinates,
+    attractors, collisions, weightUnit, ordinates,
+    roots: [[0, 0, 0]], rootLabels: [primes.map(([p]) => p)], splitRootByLabel: true,
     colorRange: channelRanges(primes.map(row => row[2])),
-    roots: levels.map(level => sourcePosition(level, state)),
-    spherical: true, influence, kill: 0.075, step: 0.05, maxSteps: 320, maxNodes: 160000, splitOnStall: true,
+    influence, kill: 0.075, step: 0.05, maxSteps: 320, maxNodes: 160000, splitOnStall: true,
   };
 }
 
@@ -82,8 +58,7 @@ export function treeField(state) {
   if (state.ordinates !== undefined)
     return fromContacts(state, decodeSupport(state.support, state.primes.length));
 
-  // The reference field keeps every distinct source level. Only membership
-  // survives selection: neither spectral scores nor zero heights set geometry.
+  // The reference field computes the same counts directly from the rows.
   const terms = k0(state.total);
   if (!terms.length || terms.some(([, n]) => BigInt(n) < 0n))
     throw new RangeError('Expected a nonempty effective class');
@@ -100,15 +75,5 @@ export function treeField(state) {
   if (counts.includes(0)) throw new RangeError('Missing point observation');
   const colors = collisionColors(terms.length, rows);
   const primes = terms.map(([p], i) => [p, counts[i], colors[i]]);
-  const sources = new Map();
-  const levels = rows.map(row => {
-    const level = row.reduce((sum, i) => sum + pairsOf(counts[i]), 0);
-    if (!sources.has(level)) sources.set(level, new Set());
-    for (const i of row) sources.get(level).add(primes[i][0]);
-    return level;
-  });
-  const roots = Array.from(sources, ([level, points]) => [level, ...points]).sort((a, b) => a[0] - b[0]);
-  return fromContacts({
-    primes, roots, ...sourceAxis(levels), ordinates: rows.length,
-  }, countLinks(terms.length, rows));
+  return fromContacts({ primes, ordinates: rows.length }, countLinks(terms.length, rows));
 }

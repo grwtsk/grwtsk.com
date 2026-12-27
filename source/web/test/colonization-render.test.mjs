@@ -86,7 +86,7 @@ test('a partial strip traces the original cubic up to its growing bud, even afte
     }
     const bud = new Vector3().fromBufferAttribute(drawing.points.attributes.position, 1);
     assert.deepEqual(bud.toArray(), controls[3]);
-    assert.equal(drawing.points.attributes.diameter.getX(1), Math.fround(fraction));
+    assert.equal(drawing.points.attributes.diameter.getX(1), Math.fround(1.5 * Math.cbrt(fraction)));
   }
   drawing.dispose();
 });
@@ -156,7 +156,7 @@ test('the fallback projects the same growth trace and responds to pixel density'
   renderer.dispose();
 });
 
-test('a constant branch weight gives 2.5 px width and half opacity without dimming the logo ink', () => {
+test('a constant branch weight gives half opacity without dimming the logo ink', () => {
   const drawing = drawingGeometry(trace);
   const { edges, points } = drawing;
   assert.equal(edges.attributes.color.itemSize, 4);
@@ -171,13 +171,13 @@ test('a constant branch weight gives 2.5 px width and half opacity without dimmi
     }
     const rgba = edges.attributes.color;
     for (let i = 0; i < rgba.count; i++) assert.equal(rgba.getW(i), 0.5);
-    assert.ok(drawing.quads.attributes.branchWidth.array.every(width => width === 2.5));
-    assert.equal(points.attributes.diameter.getX(trace.roots), 1);
+    assert.equal(drawing.quads.attributes.branchWidth, undefined);
+    assert.equal(points.attributes.diameter.getX(trace.roots), 1.5);
   }
   drawing.dispose();
 });
 
-test('branch width and opacity use the same full range of descendant weights throughout growth', () => {
+test('only branch opacity uses the full range of descendant weights throughout growth', () => {
   // The roots carry 8 and 0. Neither belongs to the edge range [1, 5].
   const nodes = [
     { position: [0, 0, 0], parent: -1, birth: 0 },
@@ -194,7 +194,7 @@ test('branch width and opacity use the same full range of descendant weights thr
   const fork = { nodes, limbs, votes, roots: 2, targets: [], duration: 2, weightUnit: 1 };
   const drawing = drawingGeometry(fork);
   const rgba = drawing.edges.attributes.color;
-  const { branchWidth, branchStart, branchEnd, color, endColor } = drawing.quads.attributes;
+  const { branchStart, branchEnd, color, endColor } = drawing.quads.attributes;
   assert.equal(drawing.quads.isInstancedBufferGeometry, true);
   assert.equal(drawing.quads.index.count, 30);
   const strip = drawing.quads.attributes.position;
@@ -203,8 +203,7 @@ test('branch width and opacity use the same full range of descendant weights thr
     assert.equal(strip.getX(i), Math.fround(Math.floor(i / 2) / 5));
     assert.equal(strip.getY(i), i % 2 ? 1 : -1);
   }
-  assert.equal(branchWidth.isInstancedBufferAttribute, true);
-  assert.equal(branchWidth.count, limbs.length);
+  assert.equal(drawing.quads.attributes.branchWidth, undefined);
   assert.equal(branchStart.data.array, drawing.edges.attributes.position.array);
   assert.equal(branchStart.data, branchEnd.data);
   assert.equal(color.data.array, rgba.array);
@@ -218,7 +217,6 @@ test('branch width and opacity use the same full range of descendant weights thr
       drawing.update(cut, dark);
       assert.equal(drawing.edges.drawRange.count, 2 * cut.edges);
       assert.equal(drawing.quads.instanceCount, cut.edges);
-      assert.deepEqual(Array.from(branchWidth.array), [4, 2.5, 1, 3.25]);
       const colors = [[1, 0, 1], [0, 1, 0], [1, 0, 0], [0, 0, 1]];
       const opacity = [0.87, 0.5, 0.13, 0.685];
       for (let edge = 0; edge < cut.edges; edge++) {
@@ -253,7 +251,6 @@ test('seeking only uploads the two moving generations and releases the instanced
   assert.deepEqual(quads.attributes.control1.data.updateRanges, xyz.updateRanges);
   assert.deepEqual(points.attributes.diameter.updateRanges, [{ start: trace.roots, count: 1 }]);
   assert.equal(rgba.version, version);
-  assert.equal(quads.attributes.branchWidth.version, 0);
   const before = xyz.version;
   drawing.update(visibleAt(trace, time), false);
   assert.equal(xyz.version, before);
@@ -264,7 +261,86 @@ test('seeking only uploads the two moving generations and releases the instanced
   assert.equal(released, 1);
 });
 
-test('bud area follows growth weight while fork colors inherit collision counts', () => {
+test('flow transports a shared fork tangent and attached buds from the original trace', () => {
+  const nodes = [
+    { parent: -1, birth: 0, position: [-0.5, 0, 0] },
+    { parent: 0, birth: 1, position: [0.25, 0, 0] },
+    { parent: 1, birth: 2, position: [0.75, 0.5, 0.25] },
+    { parent: 1, birth: 2, position: [0.75, -0.5, -0.25] },
+  ];
+  const limbs = nodes.slice(1).map(({ parent, position: end, birth }) => ({
+    birth, start: nodes[parent].position, end,
+    control1: parent ? [0.375, 0.125, 0] : [-0.375, 0, 0],
+    control2: parent ? [0.625, end[1], end[2]] : [0.125, -0.125, 0],
+  }));
+  const votes = [[], [], [{ weight: 1, color: [1, 0, 0] }], [{ weight: 8, color: [0, 1, 0] }]];
+  const fork = { nodes, limbs, votes, duration: 2, weightUnit: 1, roots: 1, targets: [] };
+  const before = structuredClone(fork);
+  const drawing = drawingGeometry(fork);
+  const { branchStart, branchEnd, control1, control2 } = drawing.quads.attributes;
+  const { position, diameter } = drawing.points.attributes;
+  const view = (attr, i) => new Vector3().fromBufferAttribute(attr, i);
+  const snapshot = () => [branchStart.data, control1.data, position, diameter,
+    drawing.edges.attributes.color].map(attr => attr.array.slice());
+  const full = visibleAt(fork, 2), partial = visibleAt(fork, 1.5);
+  drawing.update(full, true);
+  const original = snapshot();
+  let strength = 0.5, calls = 0;
+  const flow = {
+    version: 0,
+    map([x, y, z], out) {
+      calls++;
+      out[0] = x;
+      out[1] = y + strength * x * x;
+      out[2] = z;
+    },
+  };
+  drawing.update(full, true, flow);
+  const deformed = snapshot();
+  assert.deepEqual(view(position, 0), new Vector3(-0.5, 0.125, 0));
+  assert.deepEqual(view(branchStart, 0), view(position, 0));
+  const joint = view(branchEnd, 0);
+  const tangent = joint.clone().sub(view(control2, 0));
+  assert.deepEqual(tangent, new Vector3(0.125, 0.15625, 0));
+  for (const i of [1, 2]) {
+    assert.deepEqual(view(branchStart, i), joint);
+    assert.deepEqual(view(control1, i).sub(joint), tangent);
+    assert.deepEqual(view(branchEnd, i), view(position, i));
+  }
+  assert.deepEqual(Array.from(diameter.array), [1.5, 1.5, 3]);
+  const count = calls;
+  drawing.update(full, false, flow);
+  assert.equal(calls, count);
+  drawing.update(partial, true, flow);
+  for (const i of [1, 2]) {
+    assert.deepEqual(view(control1, i).sub(joint), tangent.clone().multiplyScalar(0.5));
+    assert.deepEqual(view(branchEnd, i), view(position, i));
+  }
+  strength = -0.5;
+  flow.version++;
+  drawing.update(partial, true, flow);
+  assert.deepEqual(view(position, 0), new Vector3(-0.5, -0.125, 0));
+  assert.deepEqual(view(branchEnd, 1), view(position, 1));
+  // Evaluate the remapped cubic at t = 1/2 using its four y coordinates.
+  assert.equal(view(branchEnd, 1).y, (-1 + 3 * 2 + 3 * 10 + 7) / (32 * 8));
+  strength = 0.5;
+  flow.version++;
+  drawing.update(full, true, flow);
+  assert.deepEqual(snapshot(), deformed);
+  strength = -0.5;
+  const replacement = { ...flow };
+  drawing.update(full, true, replacement);
+  assert.deepEqual(view(position, 0), new Vector3(-0.5, -0.125, 0));
+  const paused = [calls, branchStart.data.version, control1.data.version, position.version];
+  drawing.update(full, true, replacement);
+  assert.deepEqual([calls, branchStart.data.version, control1.data.version, position.version], paused);
+  drawing.update(full, true);
+  assert.deepEqual(snapshot(), original);
+  assert.deepEqual(fork, before);
+  drawing.dispose();
+});
+
+test('bud volume follows collision weight and growth while forks inherit collision counts', () => {
   const fork = growthTrace({
     roots: [[0, 0, 0]], influence: 2, step: 0.25, kill: 0.1,
     attractors: [
@@ -272,6 +348,7 @@ test('bud area follows growth weight while fork colors inherit collision counts'
       { position: [0.5, 1, 0], color: [0, 1, 0], weight: 4 },
     ],
   });
+  fork.weightUnit = 2.5;
   const drawing = drawingGeometry(fork);
   const { edges, points } = drawing;
   const children = new Set(fork.nodes.map(n => n.parent));
@@ -283,6 +360,7 @@ test('bud area follows growth weight while fork colors inherit collision counts'
       drawing.update(cut, dark);
       const expected = rgb => displayColor({ rgb }, dark).toArray().map(Math.fround);
       assert.deepEqual(Array.from(points.attributes.color.array.slice(0, 3)), expected([5, 1, 1]));
+      assert.equal(points.attributes.diameter.getX(0), 1.5);
       let index = 1;
       for (const i of leaves) {
         if (i > cut.edges) continue;
@@ -293,7 +371,7 @@ test('bud area follows growth weight while fork colors inherit collision counts'
         assert.deepEqual(Array.from(points.attributes.color.array.slice(offset, offset + 3)), expected(rgb));
         const fraction = i <= cut.complete ? 1 : cut.growth;
         const length = points.attributes.diameter.getX(index);
-        assert.ok(Math.abs(length ** 2 - weight * fraction ** 2) < 1e-5);
+        assert.ok(Math.abs((length / 1.5) ** 3 - weight * fraction / fork.weightUnit) < 1e-6);
         for (const attr of ['position', 'color']) {
           const xyz = new Vector3().fromBufferAttribute(points.attributes[attr], index);
           assert.deepEqual(xyz, new Vector3().fromBufferAttribute(edges.attributes[attr], 2 * i - 1));
@@ -306,7 +384,7 @@ test('bud area follows growth weight while fork colors inherit collision counts'
   drawing.dispose();
 });
 
-test('Canvas 2D separates equal greys by weight and restores opacity for buds and paper', () => {
+test('Canvas 2D keeps one CSS pixel at every opacity and restores opaque buds and paper', () => {
   const pair = growthTrace({
     roots: [[-1, 0, 0], [1, 0, 0]], step: 0.25, kill: 0.1,
     attractors: [
@@ -331,7 +409,7 @@ test('Canvas 2D separates equal greys by weight and restores opacity for buds an
     for (const ratio of [1, 1.5, 2]) {
       renderer.draw({ width: 640, height: 480, ratio, dark },
         camera, visibleAt(pair, pair.duration), scale);
-      assert.deepEqual(strokes.splice(0), [[Math.fround(0.13), ratio], [Math.fround(0.87), 4 * ratio]]);
+      assert.deepEqual(strokes.splice(0), [[Math.fround(0.13), ratio], [Math.fround(0.87), ratio]]);
       assert.deepEqual(fills.splice(0), [1, 1, 1, 1, 1]);
     }
   }
@@ -361,6 +439,32 @@ test('Canvas 2D culls outside strokes but retains crossings and grazing edges', 
   assert.deepEqual(ends[0], [150, 50]);
   assert.ok(Math.abs(ends[1][1] + 0.5) < 1e-5);
   assert.equal(dots, 0);
+  renderer.dispose();
+});
+
+test('Canvas 2D moves the root and the spherical bud with the growing curve', () => {
+  const curve = singleCurve([-0.5, 0, 0], [-0.5, 0.5, 0], [0.5, 0.5, 0], [0.5, 0, 0]);
+  curve.votes[1][0].weight = 8;
+  const dots = [], path = [];
+  const ctx = {
+    setTransform() {}, fillRect() {}, beginPath() {}, stroke() {}, fill() {},
+    moveTo(x, y) { path.push([x, y]); },
+    bezierCurveTo(...rest) { path.push(rest.slice(-2)); },
+    arc(x, y, r) { dots.push([x, y, r]); },
+  };
+  const renderer = projectedRenderer({ getContext: () => ctx }, curve);
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 2;
+  camera.updateMatrixWorld();
+  const flow = {
+    version: 1,
+    map([x, y, z], out) { out[0] = x + 0.125; out[1] = y; out[2] = z; },
+  };
+  renderer.draw({ width: 100, height: 100, ratio: 2, dark: false }, camera, visibleAt(curve, 0.5), 118, flow);
+  assert.deepEqual(path, [[31.25, 50], [56.25, 31.25]]);
+  assert.deepEqual(dots.map(dot => dot.slice(0, 2)), path);
+  assert.equal(dots[0][2], 0.75);
+  assert.ok(Math.abs((dots[1][2] / 0.75) ** 3 - 4) < 1e-6);
   renderer.dispose();
 });
 

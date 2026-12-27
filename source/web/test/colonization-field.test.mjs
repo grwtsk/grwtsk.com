@@ -4,7 +4,6 @@ import test from 'node:test';
 import { checkpoints } from '../src/chamber/score/apertures.js';
 import { prefixState, treeField } from '../src/colonization/field.js';
 import { createColony } from '../src/colonization/model.js';
-import { sourceAxis, sourcePosition, sourceY } from '../src/colonization/space.js';
 import { createAffine } from '../src/domain/affine.js';
 import { decodePrefix } from '../src/domain/spectral-prefix.js';
 import { add, pointClass, primesThrough } from '../src/k-theory/k0.js';
@@ -82,65 +81,31 @@ test('each directed target counts exactly the zero pairs sharing both labels', (
   }
 });
 
-test('zero latitudes keep both poles, the equator and the vertical centroid with repeated levels', () => {
-  const data = selection([[2, 3], [2, 3], [2, 5], [2, 5], [2, 7], [3, 11], [3, 13], [11, 13]]);
-  const levels = [16, 16, 11, 11, 10, 7, 7, 2];
-  const axis = sourceAxis(levels);
-  assert.equal(axis.minLevel, 2);
-  assert.equal(axis.meanLevel, 10);
-  assert.equal(axis.maxLevel, 16);
-  // Before balancing, the two interior coordinates are -3/8 and 1/6.
-  // Including multiplicities gives a sum of 7/12 and a correction divisor of 215/288.
-  near(axis.balance, 168 / 215);
-  const expected = new Map([[2, -1], [7, -24 / 43], [10, 0], [11, 5 / 86], [16, 1]]);
-  const { roots, levels: distinct } = treeField(data);
-  assert.deepEqual(distinct, [...expected.keys()]);
-  for (const [i, level] of distinct.entries()) {
-    const [x, y, z] = roots[i];
-    assert.deepEqual(roots[i], sourcePosition(level, axis));
-    near(Math.hypot(x, y, z), 1);
-    near(y, expected.get(level));
-    near(sourceY(level, axis), expected.get(level));
-  }
-  near(Math.hypot(roots[2][0], roots[2][2]), 1);
-  near(levels.reduce((sum, level) => sum + roots[distinct.indexOf(level)][1], 0) / levels.length, 0);
-});
-
-test('the source axis stays monotone when balancing would collapse or reverse levels', () => {
-  for (const levels of [[4, 4, 4], [1, 1, 2, 4], [1, 1, 2, 6]]) {
-    const axis = sourceAxis(levels);
-    assert.equal(axis.balance, 0);
-    assert.equal(sourceY(axis.meanLevel, axis), 0);
-    const positions = [...new Set(levels)].map(level => sourceY(level, axis));
-    assert.ok(positions.every((y, i) => Math.abs(y) <= 1 && (!i || y > positions[i - 1])));
-  }
-});
-
-test('roots combine equal collision levels and eligibility follows the source label', () => {
-  const groups = new Map();
-  const rowLevels = [];
-  for (const row of rows) {
-    const level = row.reduce((n, p) => n + masses.get(p), 0);
-    rowLevels.push(level);
-    if (!groups.has(level)) groups.set(level, new Set());
-    for (const p of row) groups.get(level).add(p);
-  }
-  const levels = [...groups.keys()].sort((a, b) => a - b);
-  assert.ok(levels.length < rows.length);
-  assert.deepEqual(field.levels, levels);
-  assert.deepEqual(field.rootLabels.map(labels => new Set(labels)), levels.map(level => groups.get(level)));
-  assert.equal(field.roots.length, levels.length);
-  const axis = sourceAxis(rowLevels);
-  assert.deepEqual(field.roots[0], [0, -1, 0]);
-  assert.deepEqual(field.roots.at(-1), [0, 1, 0]);
-  for (const [i, [x, y, z]] of field.roots.entries()) {
-    assert.deepEqual(field.roots[i], sourcePosition(levels[i], axis));
-    near(Math.hypot(x, y, z), 1);
-    near(y, sourceY(levels[i], axis));
-  }
+test('all zero rows share one physical origin and retain their complete support', () => {
+  const selected = [...new Set(rows.flat())].sort((a, b) => a - b);
+  assert.equal(field.ordinates, rows.length);
+  assert.deepEqual(field.roots, [[0, 0, 0]]);
+  assert.deepEqual(field.rootLabels, [selected]);
   for (const { label, eligible } of field.attractors) {
-    const expected = levels.flatMap((level, i) => groups.get(level).has(label) ? [i] : []);
-    assert.deepEqual(eligible, expected);
+    assert.ok(selected.includes(label));
+    assert.deepEqual(eligible, [0]);
+  }
+});
+
+test('coincident zeros preserve repeated selections, singleton labels and isolated primes', () => {
+  const data = selection([[2, 3], [2, 3], [2, 5], [2, 5], [2, 7], [3, 11], [3, 13], [11, 13]]);
+  const centered = treeField(data);
+  assert.equal(centered.ordinates, 8);
+  assert.deepEqual(centered.roots, [[0, 0, 0]]);
+  assert.deepEqual(centered.rootLabels, [[2, 3, 5, 7, 11, 13]]);
+  // Five rows select 2, four select 3 and two each select 5, 11 and 13.
+  assert.equal(centered.collisions, pairs(5) + pairs(4) + 3 * pairs(2));
+  const colors = new Map([[2, [8, 2, 0]], [3, [5, 1, 0]], [5, [0, 1, 0]],
+    [11, [1, 0, 0]], [13, [1, 0, 0]]]);
+  assert.deepEqual(new Set(centered.attractors.map(t => t.label)), new Set(colors.keys()));
+  for (const { label, color, eligible } of centered.attractors) {
+    assert.deepEqual(color, colors.get(label));
+    assert.deepEqual(eligible, [0]);
   }
 });
 
@@ -226,19 +191,20 @@ test('rewiring the same class changes its geometry and constant axes stay finite
   }
 });
 
-test('the prefix grows from eligible levels and finishes within the solver limits', () => {
+test('the prefix grows from the center and finishes within the solver limits', () => {
   const colony = createColony(field);
-  const activeAtStart = field.attractors.map(({ position, eligible }) =>
-    Number(eligible.every(i => Math.hypot(...position.map((x, j) => x - field.roots[i][j])) > field.kill)));
+  const activeAtStart = field.attractors.map(({ position }) => Number(Math.hypot(...position) > field.kill));
   assert.deepEqual([...colony.active], activeAtStart);
-  assert.equal(colony.nodes.length, field.roots.length);
+  assert.deepEqual(colony.nodes, [{ position: [0, 0, 0], parent: -1, birth: 0 }]);
   for (let i = 0; i < field.maxSteps && !colony.done; i++) colony.advance();
   assert.ok(colony.done);
-  assert.ok(['stalled', 'exhausted'].includes(colony.reason));
+  assert.equal(colony.reason, 'exhausted');
+  assert.equal(colony.remaining, 0);
   assert.ok(colony.nodes.length > field.roots.length);
-  for (const { position, parent } of colony.nodes) {
-    if (parent >= 0 && parent < field.roots.length)
-      assert.ok(Math.hypot(...position) < 1, 'a root step must enter the sphere');
+  for (const [i, { position, parent }] of colony.nodes.entries()) {
+    if (!i) continue;
+    assert.ok(parent >= 0 && parent < i);
+    if (parent === 0) near(Math.hypot(...position), field.step);
   }
   assert.equal(colony.remaining, colony.active.reduce((sum, v) => sum + v, 0));
 });

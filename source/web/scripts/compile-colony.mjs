@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compileBank, packProjection } from '../src/colonization/compile.js';
+import { compileBank } from '../src/colonization/compile.js';
 
 const output = process.argv[2] ?? fileURLToPath(new URL('../.generated/', import.meta.url));
 const chunks = Array.from({ length: 6 }, (_, i) => {
@@ -13,5 +13,5 @@ const chunks = Array.from({ length: 6 }, (_, i) => {
   return bytes;
 });
 const state = compileBank(chunks);
-writeFileSync(join(output, 'colony.json'), JSON.stringify(packProjection(state)));
-console.log('Projected', state.ordinates, 'ordinates onto', state.primes.length, 'primes and', state.roots.length, 'roots.');
+writeFileSync(join(output, 'colony.json'), JSON.stringify(state));
+console.log('Projected', state.ordinates, 'ordinates onto', state.primes.length, 'primes at the common origin.');
