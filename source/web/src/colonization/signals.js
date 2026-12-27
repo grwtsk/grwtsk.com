@@ -1,24 +1,14 @@
-import { Color, SRGBColorSpace } from 'three';
+import { Color } from 'three';
 
 // The two opaque colors of the logo sprite, in sRGB.
 export const charcoal = 0x1e1e1e;
 export const white = 0xffffff;
 const floor = new Color(charcoal).r;
 
-// Each collision supplies one unit of linear light, split equally across
-// channels when both collision ranks are centered.
-function chromaticity(hue) {
-  if (hue === null) return [1 / 3, 1 / 3, 1 / 3];
-  const { r, g, b } = new Color().setHSL(hue, 1, 0.5, SRGBColorSpace);
-  const total = r + g + b;
-  return [r / total, g / total, b / total];
-}
-
 // Every terminal growth vote enters the sum once. In reverse birth order
 // every child has already been resolved before its parent is visited.
 // Interior votes would double count light already carried by descendants.
 export function branchSignals(trace) {
-  const colors = new Map();
   const signals = trace.nodes.map(() => ({ rgb: [0, 0, 0], weight: 0, leaf: true }));
   for (let i = signals.length - 1; i >= 0; i--) {
     const signal = signals[i];
@@ -27,11 +17,8 @@ export function branchSignals(trace) {
     if (signal.leaf) {
       for (const { color, weight = 1 } of trace.votes[i]) {
         signal.weight += weight;
-        if (!color?.mass) continue;
-        const { hue, mass } = color;
-        if (!colors.has(hue)) colors.set(hue, chromaticity(hue));
-        const rgb = colors.get(hue);
-        for (let j = 0; j < 3; j++) signal.rgb[j] += mass * rgb[j];
+        if (!color) continue;
+        for (let j = 0; j < 3; j++) signal.rgb[j] += color[j];
       }
     }
     const up = signals[parent];
@@ -42,9 +29,21 @@ export function branchSignals(trace) {
   return signals;
 }
 
-// Keep the unbounded sums above intact. Only the display transform adjusts
-// luminance so blue remains visible on charcoal and yellow on white.
-export function displayColor({ rgb }, dark, out = new Color()) {
+// A joint's channel shares are the mass-weighted means of the incoming
+// shares. They stay inside the same intervals as the prime colors.
+export function stretchChannels(rgb, range) {
+  const total = rgb[0] + rgb[1] + rgb[2];
+  if (!total) return [0, 0, 0];
+  return rgb.map((value, c) => {
+    const [lo, hi] = range[c];
+    return Math.min(1, Math.max(0, (value / total - lo) / (hi - lo)));
+  });
+}
+
+// Use the same fixed scale for buds, wires and zeros. Only the display
+// adjusts luminance for contrast against the two logo backgrounds.
+export function displayColor(signal, dark, out = new Color(), range) {
+  const rgb = range ? stretchChannels(signal.rgb, range) : signal.rgb;
   const peak = Math.max(...rgb);
   if (!peak) return out.setHex(dark ? white : charcoal);
   const y = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / peak;

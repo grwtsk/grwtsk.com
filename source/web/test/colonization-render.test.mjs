@@ -125,12 +125,12 @@ test('uncolored geometry keeps its vote area and uses the contrasting logo ink',
   drawing.dispose();
 });
 
-test('bud area follows growth weight while fork colors inherit collision mass', () => {
+test('bud area follows growth weight while fork colors inherit collision counts', () => {
   const fork = growthTrace({
     roots: [[0, 0, 0]], influence: 2, step: 0.25, kill: 0.1,
     attractors: [
-      { position: [-0.5, 1, 0], color: { hue: 0, mass: 6 }, weight: 1 },
-      { position: [0.5, 1, 0], color: { hue: 1 / 3, mass: 1 }, weight: 4 },
+      { position: [-0.5, 1, 0], color: [5, 0, 1], weight: 1 },
+      { position: [0.5, 1, 0], color: [0, 1, 0], weight: 4 },
     ],
   });
   const drawing = drawingGeometry(fork);
@@ -143,13 +143,13 @@ test('bud area follows growth weight while fork colors inherit collision mass', 
       const cut = visibleAt(fork, time);
       drawing.update(cut, dark);
       const expected = rgb => displayColor({ rgb }, dark).toArray().map(Math.fround);
-      assert.deepEqual(Array.from(points.attributes.color.array.slice(0, 3)), expected([6, 1, 0]));
+      assert.deepEqual(Array.from(points.attributes.color.array.slice(0, 3)), expected([5, 1, 1]));
       let index = 1;
       for (const i of leaves) {
         if (i > cut.edges) continue;
         assert.equal(fork.votes[i].length, 1);
         const { weight } = fork.votes[i][0];
-        const rgb = weight === 1 ? [6, 0, 0] : [0, 1, 0];
+        const rgb = weight === 1 ? [5, 0, 1] : [0, 1, 0];
         const offset = index * 3;
         assert.deepEqual(Array.from(points.attributes.color.array.slice(offset, offset + 3)), expected(rgb));
         const fraction = i <= cut.complete ? 1 : cut.growth;

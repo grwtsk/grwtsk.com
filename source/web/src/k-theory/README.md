@@ -115,9 +115,9 @@ are outside its scope.
   $m_p$ gives $m_p(m_p-1)/2$ pairs of distinct roots selecting $p$.
   The [wire drawing](../colonization/README.md) uses these multiplicities
   to allocate targets. The individual rows identify eligible roots and
-  give the [shared pair counts](../colonization/README.md#how-shared-selections-determine-hue)
-  for color. The total class alone cannot recover which roots selected
-  both members of a pair of primes.
+  split each prime’s pair count into [three RGB channels](../colonization/README.md#how-shared-selections-determine-rgb)
+  by how many primes each pair shares. The total class records the sum
+  of those channels but loses the sizes of individual intersections.
 - The [dependency graph](../domain/dependency-space.js) expands only
   requested prerequisites and visits each reachable vertex once. Its
   Alexandrov opens encode computation. They do not replace $D(n)$.

@@ -4,9 +4,10 @@ The homepage mounts the [space colonization wire drawing](src/colonization/READM
 The build uses all six million zero ordinates in the frequency bank.
 A branch can grow toward a prime-labelled target only if its root
 selected that prime. Buds mark terminal nodes. Their areas reflect the
-weights of the final votes.
-Branch colors add at forks on the way back to each root. The background
-matches the logo's white or charcoal according to the system color scheme.
+weights of the final votes. At each fork, the incoming branch carries
+the sum of its children’s RGB counts. A [fixed scale per channel](src/colonization/README.md#make-small-differences-visible)
+makes differences visible. The background matches the logo's white or
+charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
 all interaction. Use the [host contract](src/README.md) to replace or

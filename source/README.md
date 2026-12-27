@@ -19,9 +19,12 @@ flowchart TD
   D -->|root selections and scores| T
   T --> E["Nearest eligible roots"]
   E --> G["Growth trace with target votes"]
-  D --> C["Pair counts and concentration"]
-  C --> R["Prime buds and branch colors"]
+  D --> C["RGB counts by intersection size"]
+  C --> R["Raw RGB sums at forks"]
   G --> R
+  C --> H["Fixed channel bounds"]
+  H --> V["Display colors"]
+  R --> V
   L["Local decimal selection"] --> K
   L --> M["MIDI projection"]
   B --> W["Optional piano and helix"]

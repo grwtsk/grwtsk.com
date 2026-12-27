@@ -11,8 +11,9 @@ Each of the six million stored zeta-zero ordinates selects five of the
 pair counts as a collision at the prime. These selections determine
 which branches can grow toward each target and how strongly it attracts
 them. A bud marks the end of a branch. Its area reflects the combined
-weight of the prime targets that drove the last step. Follow the branches
-toward the roots to see their colors add at each fork.
+weight of the prime targets that drove the last step. The branches add
+raw collision counts at each fork. The display stretches each RGB
+channel separately so small differences remain visible.
 
 Drag to orbit, scroll to zoom or focus the drawing and press Space to
 pause. Double-click or press R to replay growth.

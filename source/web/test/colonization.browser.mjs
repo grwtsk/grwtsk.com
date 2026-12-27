@@ -108,19 +108,24 @@ async function capture(page, dark) {
     // Compare the amount of ink in each 32px square to detect a discontinuity.
     const columns = Math.ceil(width / 32);
     const tiles = new Float64Array(columns * Math.ceil(height / 32));
-    const hues = new Uint32Array(12);
+    const channels = new Uint32Array(9);
     let colored = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = 4 * (y * width + x);
         const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
         if (r === paper && g === paper && b === paper) background++;
-        // Ignore near-neutral antialiasing. Count hue sectors independently
-        // of brightness so a single flat tint cannot pass as a prime palette.
-        if (Math.max(r, g, b) - Math.min(r, g, b) >= 20) {
+        // Check all six combinations of strongest and weakest RGB channel.
+        // Exclude ambiguous channel ties from antialiasing and quantization.
+        const high = Math.max(r, g, b), low = Math.min(r, g, b);
+        if (high - low >= 20) {
           colored++;
-          const hue = Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b);
-          hues[Math.floor((hue + Math.PI) * 6 / Math.PI) % 12]++;
+          const middle = r + g + b - high - low;
+          if (high - middle >= 3 && middle - low >= 3) {
+            const maxIndex = high === r ? 0 : high === g ? 1 : 2;
+            const minIndex = low === r ? 0 : low === g ? 1 : 2;
+            channels[3 * maxIndex + minIndex]++;
+          }
         }
         if (x < width / 4 || x >= 3 * width / 4 || y < height / 6 || y >= 5 * height / 6) continue;
         center++;
@@ -135,10 +140,10 @@ async function capture(page, dark) {
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { colored, hues: hues.filter(count => count >= 4).length, background, foreground, changed, center, drift };
+    return { colored, combinations: channels.filter(n => n >= 4).length, background, foreground, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
-  assert.ok(stats.colored >= 256 && stats.hues >= 6,
-    'expected visible prime colors, got ' + stats.colored + ' pixels across ' + stats.hues + ' hue sectors');
+  assert.ok(stats.colored >= 256 && stats.combinations === 6,
+    'expected all six RGB channel combinations, got ' + JSON.stringify(stats));
   assert.ok(stats.background > clip.width * clip.height / 4, 'expected #1e1e1e or #fff paper');
   assert.ok(stats.foreground > 32, 'visible branches in the center');
   return { png, ...stats };

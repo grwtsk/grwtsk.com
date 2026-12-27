@@ -67,11 +67,12 @@ export function drawingGeometry(trace) {
     if (dark !== isDark) {
       dark = isDark;
       for (let i = 0; i < trace.limbs.length; i++) {
-        displayColor(signals[trace.roots + i], dark, color);
+        displayColor(signals[trace.roots + i], dark, color, trace.colorRange);
         color.toArray(edgeColors.array, 6 * i);
         color.toArray(edgeColors.array, 6 * i + 3);
       }
-      indices.forEach((i, j) => displayColor(signals[i], dark, color).toArray(pointColors.array, 3 * j));
+      indices.forEach((i, j) =>
+        displayColor(signals[i], dark, color, trace.colorRange).toArray(pointColors.array, 3 * j));
       edgeColors.needsUpdate = pointColors.needsUpdate = true;
     }
     if (cut.time === time) return;

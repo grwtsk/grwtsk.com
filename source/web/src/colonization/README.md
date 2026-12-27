@@ -8,8 +8,9 @@ selections shape the growth.
 Each wire connects a parent to its child. Points mark the participating
 roots. Colored buds mark terminal nodes. Each bud records which prime
 targets drove its final growth step. Area reflects the strength of those
-votes. Hue reflects how pairs of zeros share primes. Follow an edge
-toward a root to see colors merge at every fork.
+votes. Color shows differences in how often pairs of zeros shared one,
+two or more primes. A fixed scale for each channel makes small differences
+visible. The raw counts add at every fork on the way back to the roots.
 
 The targets guide growth invisibly. A target can attract a root or
 its descendants only if that root selected its prime. The same rule
@@ -102,60 +103,108 @@ the target's influence relative to other targets voting at the same node.
 Each growth step spans 0.032 units. An eligible node captures a target
 within 0.05 units, including the boundary.
 
-## How shared selections determine hue
+## How shared selections determine RGB
 
-The [collision graph](collisions.js) uses all six million rows before the
-compiler projects the roots.
-For each prime $p$, count pairs of distinct zeros selecting $p$. For
-each other prime $q$, count the pairs that selected both.
+The [collision counts](collisions.js) use all six million rows before
+the compiler projects the roots. Let $P_i$ be the five primes selected
+by zero $i$. For each pair of distinct zeros $i<j$, form their common
+selection $I_{ij}=P_i\cap P_j$. For every $p\in I_{ij}$, add one to
+exactly one channel of that prime.
+
+| Channel | What the pair shared | Count across all primes |
+| --- | --- | ---: |
+| Red | Only $p$ | 2,429,328,678,287 |
+| Green | $p$ and exactly one other prime | 242,988,786,316 |
+| Blue | $p$ and at least two other primes | 6,848,451,525 |
+
+Writing $[A]$ for 1 when $A$ holds and 0 otherwise gives
 
 $$
-B_p=\binom{m_p}{2},\qquad
-W_{pq}=\binom{|S_p\cap S_q|}{2},\qquad
-D_p=\frac{\sum_{q\ne p}W_{pq}^2}{\left(\sum_{q\ne p}W_{pq}\right)^2}.
+C_p=(R_p,G_p,B_p)=
+\sum_{\substack{i<j\\p\in I_{ij}}}
+\left([|I_{ij}|=1], [|I_{ij}|=2], [|I_{ij}|\ge 3]\right).
 $$
 
-Set $D_p=0$ when no pairs are shared. Otherwise $D_p$ measures how
-strongly the shared pairs concentrate on particular partners. Equal
-counts across four partners give $D_p=1/4$. A single partner gives
-$D_p=1$.
+Thus $R_p+G_p+B_p=\binom{m_p}{2}$. For example, a pair sharing exactly
+2 and 5 adds one green count to each of those primes. The fourth
+column of each `primes` row in `colony.json` and the corresponding
+`target.color` store the raw integer array `[r, g, b]`.
 
-Rank only the primes with $B_p>0$. For each of the two quantities,
-subtract the number of strictly larger values from the number of
-strictly smaller values. Use the result for $B_p$ as $x_p$ and the
-result for $D_p$ as $y_p$. The compiler compares rational concentrations
-exactly by cross-multiplying with `BigInt`. Ties contribute zero.
+### Count shared subsets at full scale
 
-For a positive pair count and a nonzero rank vector, the hue in turns is
-$\operatorname{atan2}(y_p,x_p)/(2\pi)\bmod 1$. Otherwise the hue is
-`null`. Prime order and spatial position play no part in breaking ties.
-Ranks can amplify small differences, and changing other primes'
-relationships can move a prime's hue. The fourth column of each
-`primes` row in `colony.json` stores `{ hue, mass }` with mass $B_p$.
+The small reference field uses `collisionColors` to compare pairs
+directly. For the full bank, `bankColors` counts subsets of the five
+primes in each row. Let $n(S)$ be the number of rows that contain $S$.
+For $k=1,\ldots,5$, define
+
+$$
+M_k(p)=\sum_{\substack{S\ni p\\ |S|=k}}\binom{n(S)}{2}.
+$$
+
+A pair sharing $p$ and $t$ other primes contributes $\binom{t}{k-1}$
+times to $M_k(p)$. Binomial inversion separates the three cases.
+With the argument $p$ implicit,
+
+$$
+\begin{aligned}
+R &= M_1-M_2+M_3-M_4+M_5,\\
+G &= M_2-2M_3+3M_4-4M_5,\\
+B &= M_1-R-G.
+\end{aligned}
+$$
+
+For sizes one through four, each new occurrence of a subset forms a
+pair with every previous occurrence in its counter table. For size
+five, the compiler packs each sorted row into a 40-bit code. It sorts
+the codes and counts pairs in each run of identical rows.
 
 ## Read a bud and trace its color
 
-The [color calculation](signals.js) converts each hue to a linear RGB
-vector $c_p$ whose channels sum to one. A null hue gives neutral thirds.
-Let $T_v$ be the targets that voted to create a terminal node $v$. For
-each such target $t$, use its growth weight $w_t$ for area and its
-prime's pair count $B_{p(t)}$ for color.
+Let $T_v$ be the targets that voted to create a terminal node $v$.
+Each target $t$ contributes its growth weight $w_t$ to bud size and its
+prime's [RGB counts](signals.js) directly to the color sum.
 
 $$
-W_v=\sum_{t\in T_v} w_t,\qquad
-C_v=\sum_{t\in T_v} B_{p(t)} c_{p(t)}.
+W_v=\sum_{t\in T_v}w_t,\qquad
+C_v=\sum_{t\in T_v}C_{p(t)}.
 $$
 
-A vote with no pairs adds no light. The area scale divides each bud's
-growth weight by the mean multiplicity across selected primes,
-$30{,}000{,}000/168$. At fixed magnification, doubling the growth
-weight multiplies the diameter by $\sqrt{2}$.
+A missing, null or all-zero vector adds no light. The area scale divides
+each bud's growth weight by the mean multiplicity across selected primes,
+$30{,}000{,}000/168$. At fixed magnification, doubling the growth weight
+multiplies the diameter by $\sqrt{2}$.
 
 Visit the nodes in reverse birth order. A single child passes its
-color straight through. At a fork, the edge toward the root carries
-the sum of the color vectors from all the children. Each terminal
-vote contributes once along that path. Only the display step normalizes
-the accumulated channels for contrast against the current background.
+color straight through. At a fork, sum the children's integer vectors
+channel by channel. Each terminal vote contributes once along its path
+to the zero. These sums remain raw integers throughout the tree.
+
+### Make small differences visible
+
+Single-prime overlaps account for about 90.7% of all counts. Without
+stretching, the channel proportions of all 168 primes round to the same
+8-bit display color. The renderer therefore stretches each channel
+linearly **after** adding the counts.
+
+Before pruning the roots, take every selected prime with a positive
+total $T_p=R_p+G_p+B_p$. For each channel $c$, find the lowest and
+highest shares $f_{p,c}=C_{p,c}/T_p$ across those primes. Keep these
+bounds $L_c,H_c$ fixed through growth, orbit and replay.
+
+For a node with accumulated vector $S$ and positive total $t=\sum_c S_c$,
+the displayed channel starts from
+
+$$
+u_c=\begin{cases}
+\dfrac{S_c/t-L_c}{H_c-L_c} & H_c>L_c,\\
+S_c/t & H_c=L_c.
+\end{cases}
+$$
+
+Clamp roundoff to $[0,1]$, then apply the usual peak normalization and
+contrast adjustment for the current background. A node with zero total
+uses the contrasting logo ink. The stretch affects only the displayed
+color. Growth, bud area and the data passed to each parent stay unchanged.
 
 ## Supply a different point cloud
 

@@ -73,7 +73,7 @@ test('trace votes retain target identity and metadata through death sorting', ()
   const field = {
     roots: [[0, 0, 0], [8, 0, 0]], step: 1, kill: 0, influence: 3,
     attractors: [
-      { ...site(6), label: 7, eligible: [1], weight: 2.5, color: { hue: 0.375, mass: 3 } },
+      { ...site(6), label: 7, eligible: [1], weight: 2.5, color: [1, 0, 2] },
       { ...site(8), label: 11, eligible: [0] },
       { position: [0, 0, 0], label: 2 },
       { ...site(7), label: 3, eligible: [1] },
@@ -82,11 +82,11 @@ test('trace votes retain target identity and metadata through death sorting', ()
   const trace = growthTrace(field);
   field.attractors[0].eligible[0] = 0;
   field.attractors[0].position[0] = 99;
-  field.attractors[0].color.mass = 10;
+  field.attractors[0].color[0] = 10;
   assert.deepEqual(trace.targets, [
     { ...site(0), label: 2, eligible: undefined, color: undefined, death: 0 },
     { ...site(7), label: 3, eligible: [1], color: undefined, death: 1 },
-    { ...site(6), label: 7, eligible: [1], weight: 2.5, color: { hue: 0.375, mass: 3 }, death: 2 },
+    { ...site(6), label: 7, eligible: [1], weight: 2.5, color: [1, 0, 2], death: 2 },
     { ...site(8), label: 11, eligible: [0], color: undefined, death: Infinity },
   ]);
   assert.equal(trace.remaining, 1);
@@ -97,7 +97,7 @@ test('trace votes retain target identity and metadata through death sorting', ()
   assert.equal(trace.votes[2][0], trace.targets[2]);
   assert.equal(trace.votes[2][1], trace.targets[1]);
   assert.equal(trace.votes[3][0], trace.targets[2]);
-  assert.deepEqual(trace.votes[3][0].color, { hue: 0.375, mass: 3 });
+  assert.deepEqual(trace.votes[3][0].color, [1, 0, 2]);
   assert.ok(trace.targets.every(target => !('phase' in target)));
 });
 
@@ -105,8 +105,8 @@ test('color metadata has no effect on a target’s geometric vote or capture', (
   const field = { influence: 2, step: 0.125, kill: 0.1, attractors: [site(1, 0, 0, 3), site(0, 1, 0, 4)] };
   const plain = growthTrace(field);
   assert.ok(plain.targets.every(target => target.color === undefined));
-  field.attractors[0].color = { hue: 0, mass: 0 };
-  field.attractors[1].color = { hue: null, mass: 499500 };
+  field.attractors[0].color = [0, 0, 0];
+  field.attractors[1].color = [100000, 250000, 149500];
   const colored = growthTrace(field);
   assert.deepEqual(colored.nodes, plain.nodes);
   assert.deepEqual(colored.targets.map(t => t.death), plain.targets.map(t => t.death));

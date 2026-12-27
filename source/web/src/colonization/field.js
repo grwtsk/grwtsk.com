@@ -1,7 +1,7 @@
 import { k0 } from '../k-theory/k0.js';
 import { selectState } from '../k-theory/selection.js';
 import { decodePrefix } from '../domain/spectral-prefix.js';
-import { collisionGraph } from './collisions.js';
+import { channelRanges, collisionColors } from './collisions.js';
 
 export function prefixState(bytes) {
   const frames = decodePrefix(bytes).map(height => [height]);
@@ -58,8 +58,13 @@ function attachVotes(terms, samples, contributions) {
     // Count every pair of selecting zeros, including roots that will
     // never win an initial target. Each root has m-1 such neighbours.
     const m = stats.multiplicity ?? stats.eligible.length;
-    if (stats.color?.mass !== m * (m - 1) / 2) throw new RangeError('Invalid collision mass');
-    collisions += stats.color.mass;
+    const { color } = stats;
+    const mass = m * (m - 1) / 2;
+    if (!Array.isArray(color) || color.length !== 3 ||
+        !color.every(n => Number.isSafeInteger(n) && n >= 0) ||
+        color[0] + color[1] + color[2] !== mass)
+      throw new RangeError('Invalid collision counts');
+    collisions += mass;
     stats.weight = m * (1 + stats.sum / m);
     if (!(stats.weight > 0)) throw new RangeError('A target needs a positive weight');
   }
@@ -67,7 +72,8 @@ function attachVotes(terms, samples, contributions) {
     const { weight, eligible, color } = contributions.get(point.label);
     return { ...point, weight, eligible, color };
   });
-  return { attractors, collisions };
+  const colorRange = channelRanges(terms.map(([p]) => contributions.get(p).color));
+  return { attractors, collisions, colorRange };
 }
 
 function bankField(state) {
@@ -98,9 +104,9 @@ export function treeField(state, { samples = state.samples ?? 3800 } = {}) {
     throw new RangeError('Expected a nonempty effective class');
   const contributions = new Map();
   const columns = new Map(terms.map(([p], i) => [p, i]));
-  const graph = collisionGraph(terms.length);
+  const rows = [];
   for (const [root, { weights }] of state.frames.entries()) {
-    graph.record(weights.map(({ p }) => columns.get(p)));
+    rows.push(weights.map(({ p }) => columns.get(p)));
     for (const { p, weight } of weights) {
       if (typeof weight !== 'string' || !weight.trim() || !(Math.abs(Number(weight)) <= 1)) throw new RangeError('Invalid observation');
       const stats = contributions.get(p) ?? { sum: 0, eligible: [] };
@@ -109,7 +115,7 @@ export function treeField(state, { samples = state.samples ?? 3800 } = {}) {
       contributions.set(p, stats);
     }
   }
-  const colors = graph.colors();
+  const colors = collisionColors(terms.length, rows);
   for (const [p, stats] of contributions) stats.color = colors[columns.get(p)];
   const heights = state.frames.map(({ heights }, i) => Number(heights?.[0] ?? i));
   const first = Math.min(...heights), last = Math.max(...heights);
