@@ -308,9 +308,60 @@ async function verifyReplacement(page, baseline) {
   assert.equal(await page.locator('.drawing, .annotation, canvas, svg, aside').count(), 0);
 }
 
+// Pause automatic rotation so only the touch gesture can move the camera.
+// Chromium generates real pointer capture and the automatic loss on lift.
+async function verifyTouchCoast(page, canvas) {
+  const session = await page.context().newCDPSession(page);
+  const pause = () => canvas.evaluate(el =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', cancelable: true })));
+  await pause();
+  await page.evaluate(() => window.probe.frames(2));
+  assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
+  await canvas.evaluate(el => {
+    const gl = el.getContext('webgl2'), draw = gl.drawArrays;
+    const angles = window.probe.touchCoast = [];
+    el.addEventListener('pointerup', event => {
+      if (event.pointerType !== 'touch') return;
+      gl.drawArrays = function (mode, ...args) {
+        if (mode === gl.POINTS) {
+          const program = gl.getParameter(gl.CURRENT_PROGRAM);
+          const view = gl.getUniform(program, gl.getUniformLocation(program, 'modelViewMatrix'));
+          angles.push(Math.atan2(-view[8], view[0]));
+        }
+        return draw.call(this, mode, ...args);
+      };
+    }, { once: true });
+  });
+  try {
+    const touch = (type, x) => session.send('Input.dispatchTouchEvent', {
+      type, touchPoints: x === undefined ? [] : [{ x, y: 240, id: 1 }],
+    });
+    await touch('touchStart', 500);
+    await touch('touchMove', 450);
+    await touch('touchMove', 400);
+    await touch('touchEnd');
+    const angles = await page.evaluate(async () => {
+      await window.probe.frames(8);
+      return window.probe.touchCoast;
+    });
+    assert.ok(angles.length >= 4, 'expected frames after touch release');
+    const travel = angles.at(-1) - angles[0];
+    const turn = Math.atan2(Math.sin(travel), Math.cos(travel));
+    assert.ok(turn > 0.001, 'expected continued rotation in the swipe direction');
+    console.log('Verified touch momentum in WebGL', { frames: angles.length, radians: turn });
+  } finally {
+    await session.detach();
+    await canvas.evaluate(el => {
+      delete el.getContext('webgl2').drawArrays;
+      delete window.probe.touchCoast;
+    });
+    await pause();
+  }
+}
+
 async function verifyPresentation(browser, force2D) {
   const page = await browser.newPage({
-    viewport: { width: 800, height: 600 }, colorScheme: 'light', reducedMotion: 'no-preference',
+    viewport: { width: 800, height: 600 }, hasTouch: !force2D, colorScheme: 'light', reducedMotion: 'no-preference',
   });
   page.setDefaultTimeout(120_000);
   const errors = [];
@@ -357,6 +408,7 @@ async function verifyPresentation(browser, force2D) {
     assert.ok(drift !== null && drift < 0.25, 'the projected branches must stay locally continuous');
     await verifyCanvasOnly(page);
   }
+  if (!force2D) await verifyTouchCoast(page, canvas);
   await verifyReplacement(page, baseline);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
