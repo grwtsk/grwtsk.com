@@ -44,10 +44,12 @@ function observePage(force2D) {
   };
 
   const targets = new Map();
+  const kinds = new WeakMap();
   for (const name of ['ResizeObserver', 'IntersectionObserver', 'MutationObserver']) {
     window[name] = class extends window[name] {
       observe(target, ...options) {
         super.observe(target, ...options);
+        kinds.set(this, name);
         if (!targets.has(this)) targets.set(this, new Set());
         targets.get(this).add(target);
       }
@@ -70,7 +72,11 @@ function observePage(force2D) {
       if (ctx instanceof WebGL2RenderingContext && !ctx.isContextLost()) return 'webgl2';
       return 'unavailable';
     },
-    resources: () => ({ pending: pending.size, observers: targets.size }),
+    resources: () => ({
+      pending: pending.size,
+      observers: [...targets].map(([observer, nodes]) =>
+        [kinds.get(observer), ...[...nodes].map(node => node.nodeName).sort()]).sort(),
+    }),
     async frames(count) {
       for (let i = 0; i < count; i++) await new Promise(request);
     },
@@ -192,7 +198,7 @@ async function verifyLayout(page, dark) {
   await verifyAnnotations(page);
 }
 
-async function verifyReplacement(page) {
+async function verifyReplacement(page, baseline) {
   const result = await page.locator('canvas').evaluate(async canvas => {
     const host = document.querySelector('spec-z-app');
     const footer = document.querySelector('footer');
@@ -218,8 +224,9 @@ async function verifyReplacement(page) {
     const empty = lifetime.aborted && !host.firstChild && !fresh.host.isConnected && retained();
     return { active, immediate, later, released, inert, empty };
   });
-  assert.ok(result.active.pending > 0 && result.active.observers > 0, 'replace during animation');
-  assert.deepEqual(result.immediate, { pending: 0, observers: 0 });
+  assert.ok(result.active.pending > 0, 'replace during animation');
+  assert.deepEqual(result.active.observers, [...baseline.observers, ['ResizeObserver', 'CANVAS']].sort());
+  assert.deepEqual(result.immediate, baseline);
   assert.deepEqual(result.later, result.immediate);
   assert.ok(result.released && result.inert && result.empty, 'only the original footer and logo survive');
   assert.equal(await page.locator('.drawing, .annotation, canvas, svg, aside').count(), 0);
@@ -235,14 +242,31 @@ async function verifyPresentation(browser, force2D) {
     if (message.type() === 'error' || /content security policy/i.test(message.text()))
       errors.push(message.text());
   });
+  let control = true;
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
-    if (url.origin === origin) return route.continue();
+    if (url.origin === origin) {
+      if (control && route.request().resourceType() === 'script')
+        return route.fulfill({ contentType: 'text/javascript', body: '' });
+      return route.continue();
+    }
     errors.push('Unexpected external request to ' + url.origin);
     return route.abort();
   });
+  // Measure browser automation on the same document with no application
+  // script. Playwright may install its own observer on the document.
   await page.addInitScript(observePage, force2D);
   assert.equal((await page.goto(origin)).status(), 200);
+  await page.screenshot();
+  const baseline = await page.locator('spec-z-app').evaluate(host => {
+    if (host.firstChild) throw new Error('Control document mounted a presentation');
+    return window.probe.resources();
+  });
+  console.log('Browser control without application code', baseline);
+  assert.equal(baseline.pending, 0);
+  for (const observer of baseline.observers) assert.deepEqual(observer, ['MutationObserver', '#document']);
+  control = false;
+  await page.reload();
   await verifyLayout(page, false);
   const canvas = page.locator('spec-z-app canvas');
   const context = await canvas.evaluate(el => window.probe.context(el));
@@ -254,7 +278,7 @@ async function verifyPresentation(browser, force2D) {
     assert.ok(changed > 16 && changed < center / 2, 'continuous motion without a full-frame flash');
     await verifyAnnotations(page);
   }
-  await verifyReplacement(page);
+  await verifyReplacement(page, baseline);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();
