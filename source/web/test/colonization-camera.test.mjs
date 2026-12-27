@@ -5,19 +5,27 @@ import { frameCamera, orbit } from '../src/colonization/camera.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} differs from ${b}`);
 
-function controls() {
+function controls(pointerType = 'mouse') {
   const canvas = Object.assign(new EventTarget(), {
     clientWidth: 800, clientHeight: 600, setPointerCapture() {},
   });
   const life = new AbortController();
   const advance = orbit(canvas, life.signal, () => {}, 100);
   const event = (type, props) => canvas.dispatchEvent(Object.assign(new Event(type), props));
+  function pointer(type, seconds, clientX, clientY = 210, coalesced) {
+    const sample = Object.assign(new Event(type), {
+      pointerType, pointerId: 4, isPrimary: true, button: 0, clientX, clientY,
+    });
+    if (coalesced) sample.getCoalescedEvents = () => coalesced;
+    Object.defineProperty(sample, 'timeStamp', { value: 1000 * (1 + seconds) });
+    canvas.dispatchEvent(sample);
+  }
   function tick(delta, reduced = false) {
     const { camera, scale, time, moving, angularVelocity } = advance({ width: 800, height: 600, delta, reduced });
     const position = camera.position.clone();
     return { position, yaw: Math.atan2(position.x, position.z), scale, time, moving, angularVelocity };
   }
-  return { event, tick, press: key => event('keydown', { key }), release: key => event('keyup', { key }) };
+  return { event, tick, pointer, press: key => event('keydown', { key }), release: key => event('keyup', { key }) };
 }
 
 test('the camera holds the maximum 3.6× magnification in landscape and portrait', () => {
@@ -71,18 +79,20 @@ test('wheel and keyboard cannot change the fixed zoom, including during replay',
 
 test('drag, release and keyboard orbit integrate equally at 30 and 120 Hz', () => {
   function run(hz) {
-    const { event, tick, press, release } = controls();
-    function advance(seconds) {
+    const { pointer, tick, press, release } = controls();
+    function advance(seconds, move) {
       let frame;
-      for (let i = 0; i < Math.round(hz * seconds); i++) frame = tick(1 / hz);
+      for (let i = 1; i <= Math.round(hz * seconds); i++) {
+        move?.(i / hz);
+        frame = tick(1 / hz);
+      }
       return frame;
     }
     const start = tick(0);
-    event('pointerdown', { isPrimary: true, button: 0, clientX: 360, clientY: 210, pointerId: 4 });
-    event('pointermove', { clientX: 300, clientY: 235, pointerId: 4 });
-    const dragged = advance(0.1);
+    pointer('pointerdown', 0, 360);
+    const dragged = advance(0.1, t => pointer('pointermove', t, 360 - 600 * t, 210 + 250 * t));
     near(dragged.time, start.time);
-    event('pointerup', { pointerId: 4 });
+    pointer('pointerup', 0.1, 300, 235);
     near(tick(0).position.distanceTo(dragged.position), 0);
     const coast = advance(0.1);
     assert.ok(coast.yaw > dragged.yaw);
@@ -103,6 +113,128 @@ test('drag, release and keyboard orbit integrate equally at 30 and 120 Hz', () =
     near(a.scale, fast[i].scale);
     near(a.time, fast[i].time);
   });
+});
+
+test('mouse and touch match the arrow acceleration and release curve at the same speed', () => {
+  for (const type of ['mouse', 'touch']) {
+    const drag = controls(type), keys = controls();
+    for (const c of [drag, keys]) { c.press(' '); c.tick(0); }
+    keys.press('ArrowRight');
+    // Half a turn per 600 CSS pixels, matching the keyboard's 1.8 rad/s.
+    const x = t => 400 - t * 1.8 * 600 / Math.PI;
+    drag.pointer('pointerdown', 0, x(0));
+    for (let i = 1; i <= 60; i++) {
+      if (i <= 30) drag.pointer('pointermove', i / 60, x(i / 60));
+      if (i === 31) {
+        drag.pointer('pointerup', 0.5, x(0.5));
+        keys.release('ArrowRight');
+      }
+      const pointer = drag.tick(1 / 60), keyboard = keys.tick(1 / 60);
+      near(pointer.yaw, keyboard.yaw);
+      near(pointer.angularVelocity[1], keyboard.angularVelocity[1]);
+    }
+  }
+});
+
+test('release momentum follows the speed and final direction of the drag', () => {
+  function coast(steps, reverse = false) {
+    const { tick, press, pointer } = controls();
+    press(' ');
+    tick(0);
+    pointer('pointerdown', 0, 400);
+    let end;
+    for (let i = 1; i <= steps; i++) {
+      const fraction = i / steps;
+      const progress = reverse ? Math.min(fraction, 1 - fraction) : fraction;
+      pointer('pointermove', i / 60, 400 - 60 * progress);
+      end = tick(1 / 60);
+    }
+    pointer('pointerup', steps / 60, reverse ? 400 : 340);
+    return tick(0.25).yaw - end.yaw;
+  }
+  const slow = coast(48), fast = coast(12);
+  assert.ok(fast > slow && slow > 0);
+  assert.ok(coast(48, true) < 0);
+});
+
+test('a touch flick entirely between paints still drives motion after lift', () => {
+  const { tick, press, pointer } = controls('touch');
+  press(' ');
+  const start = tick(0);
+  pointer('pointerdown', 0, 400);
+  pointer('pointermove', 0.01, 390);
+  pointer('pointerup', 0.012, 390);
+  // Browsers release capture automatically after a successful lift.
+  pointer('lostpointercapture', 0.012, 390);
+  const first = tick(1 / 60);
+  assert.ok(first.moving && first.yaw > start.yaw);
+  assert.ok(tick(1 / 60).yaw > first.yaw);
+});
+
+test('coalescing a reversal preserves its timestamped path and momentum on both axes', () => {
+  const path = [[0.01, 382, 217], [0.01, 380, 220], [0.03, 395, 200]];
+  const samples = path.map(([s, clientX, clientY]) => ({ timeStamp: 1000 * (1 + s), clientX, clientY }));
+  function run(batched) {
+    const { tick, press, pointer } = controls();
+    press(' ');
+    tick(0);
+    pointer('pointerdown', 0, 400);
+    if (batched) pointer('pointermove', ...path.at(-1), samples);
+    else for (const point of path) pointer('pointermove', ...point);
+    const drag = tick(0.03);
+    pointer('pointerup', 0.04, 410, 195);
+    return [drag, tick(0.1), tick(0.4)];
+  }
+  assert.deepEqual(run(true), run(false));
+});
+
+test('stationary, cancelled and reduced-motion drags leave no release momentum', () => {
+  for (const mode of ['stationary', 'pointercancel', 'lostpointercapture', 'reduced']) {
+    const { tick, press, pointer } = controls('touch');
+    const reduced = mode === 'reduced';
+    press(' ');
+    const start = tick(0, reduced);
+    pointer('pointerdown', 0, 400);
+    pointer('pointermove', 0.05, 370, 225);
+    let end = tick(0.05, reduced);
+    assert.ok(end.position.distanceTo(start.position) > 0);
+    const hold = mode === 'stationary' ? 3 : 0;
+    if (hold) end = tick(hold);
+    pointer(hold || reduced ? 'pointerup' : mode, 0.05 + hold, 370, 225);
+    const after = tick(0.1, reduced);
+    near(after.position.distanceTo(end.position), 0);
+    assert.equal(after.moving, false);
+  }
+});
+
+test('a lift between paints counts the elapsed part of the glide only once', () => {
+  function glide(delay) {
+    const { press, tick, pointer } = controls();
+    press(' ');
+    tick(0);
+    pointer('pointerdown', 0, 400);
+    pointer('pointermove', 0.05, 350);
+    tick(0.05);
+    pointer('pointerup', 0.05 + delay, 350);
+    return tick(0.02);
+  }
+  const now = glide(0), later = glide(0.012);
+  near(now.yaw, later.yaw);
+  near(now.angularVelocity[1], later.angularVelocity[1]);
+});
+
+test('a new stroke after a stationary hold cannot revive old momentum', () => {
+  const { press, tick, pointer } = controls();
+  press(' ');
+  tick(0);
+  pointer('pointerdown', 0, 400);
+  pointer('pointermove', 0.1, 250);
+  tick(0.1);
+  const stopped = tick(3);
+  pointer('pointermove', 3.12, 251);
+  const resumed = tick(0.02);
+  assert.ok(resumed.yaw < stopped.yaw);
+  assert.ok(stopped.yaw - resumed.yaw < Math.PI / 600);
 });
 
 test('each held arrow accelerates through a full turn and eases to rest after release', () => {

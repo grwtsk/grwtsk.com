@@ -36,7 +36,7 @@ and dependency licenses.
 
 | Action | Pointer | Keyboard with the drawing focused |
 | --- | --- | --- |
-| Orbit | Drag | Hold an arrow to accelerate, release to slow down |
+| Orbit | Drag with a mouse or finger, then release to coast | Hold an arrow to accelerate, release to slow down |
 | Pause or resume | Hold a drag to suspend automatic motion | Space |
 | Replay from the roots | Double-click | R |
 
@@ -49,9 +49,9 @@ then shows the whole trace over 12 seconds.
 
 Both axes rotate continuously. The camera rotates its screen basis
 with its position so the view stays upright relative to the orbit
-even as it passes through a pole. Holding an arrow accelerates that
-axis toward 1.8 radians per second. Releasing it lets the additional
-speed decay back to zero. Growth and the slow automatic turn can stay
+even as it passes through a pole. A faster drag builds more momentum
+and carries the view farther on release. Holding the pointer still
+lets the motion settle. Growth and the slow automatic turn can stay
 paused while you orbit manually. With reduced motion enabled the
 drawing opens fully grown and manual movement stops on release.
 
@@ -446,13 +446,25 @@ Replay restores the previous partial curves before evaluating a new cut.
 
 ### Rotation and viscosity
 
-Each keyboard axis follows $\dot v=(v_{\rm target}-v)/\tau$.
-The target is the signed speed of the held direction, or zero when
-neither or both opposing arrows are held. The time constant is 0.32
-seconds while accelerating and 0.18 seconds while coasting. Integrating
-both speed and angle over each frame makes the response independent
-of keyboard repeat events. A tap between frames still gives a small
-turn.
+The mouse, touch and arrow controls share the same response on each
+axis. The angular speed $v$ follows $\dot v=(u-v)/\tau$, with a time
+constant of 0.32 seconds under input and 0.18 seconds while braking.
+A held arrow sets $u$ to $1.8$ or $-1.8$ radians per second. Opposing
+arrows cancel. A tap between frames still gives a small turn.
+
+For a pointer moving by $(\Delta x,\Delta y)$ CSS pixels over $\Delta t$
+seconds, the target angular rates for yaw and elevation are
+
+$$
+(u_x,u_y)=\frac{\pi}{\min(W,H)\Delta t}(-\Delta x,\Delta y).
+$$
+
+The camera integrates the timestamped segments, including samples
+batched by the browser. For constant $u$, the speed change is
+$\Delta v=(u-v)(1-e^{-\Delta t/\tau})$ and the angle changes by
+$u\Delta t-\tau\Delta v$. A release sets $u=0$, so a speed $v_0$ at
+release carries the view another $0.18v_0$ radians. Cancelling the
+gesture or losing focus clears the remaining motion.
 
 The [camera](camera.js) reports actual angular displacement per second
 during idle rotation, drag, keyboard orbit and coast. This signed vector

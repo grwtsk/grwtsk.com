@@ -235,15 +235,25 @@ test('real orbit velocity includes automatic motion, drag, elevation and coast',
   const controller = new AbortController();
   const draw = orbit(canvas, controller.signal, () => {}, 24);
   const tick = delta => draw({ delta, width: 800, height: 600, reduced: false });
-  const event = (name, props) => canvas.dispatchEvent(Object.assign(new Event(name), props));
+  const event = (name, props, timeStamp) => {
+    const e = Object.assign(new Event(name), props);
+    if (timeStamp !== undefined) Object.defineProperty(e, 'timeStamp', { value: timeStamp });
+    canvas.dispatchEvent(e);
+  };
   tick(0);
   near(tick(0.1).angularVelocity[1], 0.045);
-  event('pointerdown', { isPrimary: true, button: 0, pointerId: 1, clientX: 400, clientY: 300 });
-  event('pointermove', { pointerId: 1, clientX: 325, clientY: 380 });
+  event('pointerdown', { isPrimary: true, button: 0, pointerId: 1, clientX: 400, clientY: 300 }, 100);
+  event('pointermove', { pointerId: 1, clientX: 325, clientY: 380 }, 200);
   const [x, y, z] = tick(0.1).angularVelocity;
   assert.ok(x < 0 && y > 0.045 && z > 0);
-  event('pointerup', { pointerId: 1 });
-  assert.ok(tick(0.05).angularVelocity[1] > 0.045);
+  // The fluid receives the mean angular speed actually traced by the
+  // camera, including idle motion as the pointer coasts.
+  const target = 75 * Math.PI / 600 / 0.1;
+  const speed = target * (1 - Math.exp(-0.1 / 0.32));
+  near(y, target - speed * 0.32 / 0.1);
+  event('pointerup', { pointerId: 1, clientX: 325, clientY: 380 }, 200);
+  const idle = 0.045 * (0.05 - 0.6 * (1 - Math.exp(-0.05 / 0.6)));
+  near(tick(0.05).angularVelocity[1], (idle + 0.18 * speed * (1 - Math.exp(-0.05 / 0.18))) / 0.05);
   event('keydown', { key: ' ' });
   const still = tick(0.05);
   assert.ok(still.paused);

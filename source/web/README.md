@@ -217,8 +217,11 @@ does not display or request this report.
 1. Check the deployment ID, build result and routing against the tested commit.
 2. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Check
    that the drawing fills the space above the fixed footer. In both color
-   schemes, check for greyscale buds and wires without text overlays. Drag to orbit.
-   Focus the drawing and press Space to pause. Hold Up through both
+   schemes, check for greyscale buds and wires without text overlays.
+   Focus the drawing and press Space to pause. Try the same drag slowly
+   and quickly with a mouse and with one finger. The faster flick should
+   coast farther. Let the view settle before lifting to check that it
+   stays still. Hold Up through both
    poles, then release. Check that the camera speeds up, turns without
    flipping and slows to rest. Repeat with Right. Enable reduced motion
    and check that the mature model holds still. The original logo should
