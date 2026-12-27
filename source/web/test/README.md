@@ -75,8 +75,11 @@ Chromium exercises two builds through the same HTTP server.
   and clears test views to verify stylesheet isolation and cleanup.
 - [colonization.browser.mjs](colonization.browser.mjs) serves `dist/`.
   It requires a live WebGL2 context under SwiftShader and repeats with
-  WebGL2 disabled to exercise Canvas2D. It checks the logo backgrounds,
-  equal channels in every drawing pixel, tonal variation, motion and a fixed reduced-motion image. Desktop,
+  WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
+  color before compositing, exposed paper in landscape, equal channels
+  in every drawing pixel, tonal variation, motion and a fixed reduced-motion
+  image. Space pauses playback for each screenshot and resumes it between
+  motion samples. Desktop,
   portrait and landscape views must show the drawing without labels or
   controls. Replacement must cancel pending frames and return observer
   counts to the scriptless control page's baseline. The original footer

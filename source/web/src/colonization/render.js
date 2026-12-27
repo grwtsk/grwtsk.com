@@ -296,25 +296,41 @@ export function projectedRenderer(canvas, trace) {
         ctx.lineWidth = lineWidth;
         ctx.globalAlpha = alpha;
         ctx.beginPath();
-        let count = 0;
+        // Preserve the original paint batches as the camera moves. Reject
+        // a segment only when both ends miss the same side of the view,
+        // allowing for its half-width and one antialiasing pixel.
+        const pad = lineWidth / 2 + 1 / ratio;
+        let count = 0, dirty = false;
         for (const i of indices) {
           if (i >= edges.drawRange.count) break;
+          if (count++ % 128 === 0 && dirty) {
+            ctx.stroke();
+            ctx.beginPath();
+            dirty = false;
+          }
           point.fromBufferAttribute(edges.attributes.position, i).project(camera);
-          ctx.moveTo((1 + point.x) * width / 2, (1 - point.y) * height / 2);
+          const x = (1 + point.x) * width / 2, y = (1 - point.y) * height / 2;
           point.fromBufferAttribute(edges.attributes.position, i + 1).project(camera);
-          ctx.lineTo((1 + point.x) * width / 2, (1 - point.y) * height / 2);
-          if (++count % 128 === 0) { ctx.stroke(); ctx.beginPath(); }
+          const u = (1 + point.x) * width / 2, v = (1 - point.y) * height / 2;
+          if ((x < -pad && u < -pad) || (x > width + pad && u > width + pad) ||
+              (y < -pad && v < -pad) || (y > height + pad && v > height + pad)) continue;
+          ctx.moveTo(x, y);
+          ctx.lineTo(u, v);
+          dirty = true;
         }
-        if (count % 128) ctx.stroke();
+        if (dirty) ctx.stroke();
       }
       ctx.globalAlpha = 1;
       const unit = unitSize(scale);
       for (let i = 0; i < points.drawRange.count; i++) {
         point.fromBufferAttribute(points.attributes.position, i).project(camera);
+        const x = (1 + point.x) * width / 2, y = (1 - point.y) * height / 2;
+        const radius = points.attributes.diameter.getX(i) * unit / 2;
+        const pad = radius + 1 / ratio;
+        if (x < -pad || x > width + pad || y < -pad || y > height + pad) continue;
         ctx.fillStyle = paint.dots[i];
         ctx.beginPath();
-        ctx.arc((1 + point.x) * width / 2, (1 - point.y) * height / 2,
-          points.attributes.diameter.getX(i) * unit / 2, 0, 2 * Math.PI);
+        ctx.arc(x, y, radius, 0, 2 * Math.PI);
         ctx.fill();
       }
     },

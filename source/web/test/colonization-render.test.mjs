@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Color, PerspectiveCamera, Vector3 } from 'three';
+import { Color, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { displayColor, charcoal, white } from '../src/colonization/signals.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { frameCamera, orbit } from '../src/colonization/camera.js';
@@ -96,6 +96,7 @@ test('the fallback projects the same growth trace and responds to pixel density'
   const canvas = { getContext: () => ctx };
   const renderer = projectedRenderer(canvas, trace);
   const camera = new PerspectiveCamera();
+  camera.zoom = 0.3; // Include the entire fixture to count all points.
   const scale = frameCamera(camera, 350, 460, 0.5, 0.1);
   renderer.draw({ width: 350, height: 460, ratio: 2, dark: true },
     camera, visibleAt(trace, trace.duration), scale);
@@ -271,6 +272,7 @@ test('Canvas 2D separates equal greys by weight and restores opacity for buds an
   };
   const renderer = projectedRenderer({ getContext: () => ctx }, pair);
   const camera = new PerspectiveCamera();
+  camera.zoom = 0.3; // Both roots and both buds must be in the viewport.
   const scale = frameCamera(camera, 640, 480, 0, 0);
   for (const dark of [true, false]) {
     for (const ratio of [1, 1.5, 2]) {
@@ -280,5 +282,31 @@ test('Canvas 2D separates equal greys by weight and restores opacity for buds an
       assert.deepEqual(fills.splice(0), [1, 1, 1, 1, 1]);
     }
   }
+  renderer.dispose();
+});
+
+test('Canvas 2D culls outside strokes but retains crossings and grazing edges', () => {
+  const rows = [0, 1.01, 1.5];
+  const field = growthTrace({
+    roots: rows.map(y => [-2, y, 0]), influence: 5, step: 4, kill: 0.1,
+    attractors: rows.map((y, i) => ({ position: [2, y, 0], eligible: [i] })),
+  });
+  const ends = [];
+  let dots = 0;
+  const ctx = {
+    setTransform() {}, fillRect() {}, beginPath() {}, moveTo() {}, stroke() {}, fill() {},
+    lineTo(x, y) { ends.push([x, y]); },
+    arc() { dots++; },
+  };
+  const renderer = projectedRenderer({ getContext: () => ctx }, field);
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 2;
+  camera.updateMatrixWorld();
+  renderer.draw({ width: 100, height: 100, ratio: 2, dark: true },
+    camera, visibleAt(field, field.duration), 100);
+  assert.equal(ends.length, 2);
+  assert.deepEqual(ends[0], [150, 50]);
+  assert.ok(Math.abs(ends[1][1] + 0.5) < 1e-5);
+  assert.equal(dots, 0);
   renderer.dispose();
 });

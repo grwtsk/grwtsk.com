@@ -27,6 +27,16 @@ function observePage(force2D) {
     return context;
   };
 
+  // A fixed close-up can cover the entire background. Remember the
+  // actual paper used before the first stroke on each 2D frame.
+  const fills = new WeakMap();
+  const fill = CanvasRenderingContext2D.prototype.fillRect;
+  CanvasRenderingContext2D.prototype.fillRect = function (x, y, w, h) {
+    if (x === 0 && y === 0 && w === this.canvas.clientWidth && h === this.canvas.clientHeight)
+      fills.set(this.canvas, this.fillStyle);
+    return fill.apply(this, arguments);
+  };
+
   const pending = new Set();
   const request = window.requestAnimationFrame.bind(window);
   const cancel = window.cancelAnimationFrame.bind(window);
@@ -72,6 +82,12 @@ function observePage(force2D) {
       if (ctx instanceof WebGL2RenderingContext && !ctx.isContextLost()) return 'webgl2';
       return 'unavailable';
     },
+    paper(canvas) {
+      const ctx = contexts.get(canvas);
+      if (ctx instanceof CanvasRenderingContext2D) return fills.get(canvas);
+      const rgb = ctx.getParameter(ctx.COLOR_CLEAR_VALUE).slice(0, 3);
+      return '#' + Array.from(rgb, c => Math.round(255 * c).toString(16).padStart(2, '0')).join('');
+    },
     resources: () => ({
       pending: pending.size,
       observers: [...targets].map(([observer, nodes]) =>
@@ -91,9 +107,22 @@ const screens = [
 
 // Read composited pixels so WebGL need not preserve its drawing buffer.
 // Check the whole drawing for tint and the central area for moving branches.
-async function capture(page, dark) {
-  const clip = await page.locator('spec-z-app canvas').boundingBox();
+async function capture(page, dark, moving = false) {
+  const canvas = page.locator('spec-z-app canvas');
+  // Pause through the public keyboard control while Chromium composites
+  // a screenshot. The next render must not compete with the readback.
+  const toggle = () => canvas.evaluate(el => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', cancelable: true }));
+  });
+  if (moving) {
+    await toggle();
+    await page.evaluate(() => window.probe.frames(2));
+    assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
+  }
+  const clip = await canvas.boundingBox();
   const png = await page.screenshot({ clip });
+  assert.equal(await canvas.evaluate(el => window.probe.paper(el)), dark ? '#1e1e1e' : '#ffffff');
+  if (moving) await toggle();
   const stats = await page.evaluate(async ({ encoded, paper }) => {
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
@@ -135,9 +164,8 @@ async function capture(page, dark) {
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
   assert.equal(stats.colored, 0, 'a greyscale drawing must have equal channels in every pixel');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
-  // The close-up crops the outer silhouette. Check the paper between
-  // wires and require dense coverage in the center instead of a margin.
-  assert.ok(stats.background > 0, 'expected #1e1e1e or #fff paper between wires');
+  // The wide landscape fixture also exposes bare pixels at the sides.
+  if (clip.width > 2 * clip.height) assert.ok(stats.background > 0, 'expected exposed logo paper');
   assert.ok(stats.foreground > stats.center / 4, 'expected a close-up of the branches');
   return { png, ...stats };
 }
@@ -257,10 +285,10 @@ async function verifyPresentation(browser, force2D) {
   const canvas = page.locator('spec-z-app canvas');
   const context = await canvas.evaluate(el => window.probe.context(el));
   assert.equal(context, force2D ? '2d' : 'webgl2');
-  await capture(page, false);
+  await capture(page, false, true);
   for (let i = 0; i < 2; i++) {
     await page.evaluate(() => window.probe.frames(6));
-    const { changed, center, drift } = await capture(page, false);
+    const { changed, center, drift } = await capture(page, false, true);
     console.log(context, { changed, center, drift });
     assert.ok(changed > 16, 'branches must move');
     assert.ok(drift !== null && drift < 0.25, 'the projected branches must stay locally continuous');
@@ -296,7 +324,10 @@ let browser;
 try {
   browser = await chromium.launch({
     headless: true,
-    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--disable-lcd-text', '--force-color-profile=srgb'],
+    // Exercise the CPU fallback directly, avoiding an extra layer of
+    // emulated GPU acceleration for Canvas 2D under SwiftShader.
+    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--disable-accelerated-2d-canvas',
+      '--disable-lcd-text', '--force-color-profile=srgb'],
   });
   await verifyPresentation(browser, false);
   await verifyPresentation(browser, true);
