@@ -1,6 +1,7 @@
 import { k0 } from '../k-theory/k0.js';
 import { selectState } from '../k-theory/selection.js';
 import { decodePrefix } from '../domain/spectral-prefix.js';
+import { collisionGraph } from './collisions.js';
 
 export function prefixState(bytes) {
   const frames = decodePrefix(bytes).map(height => [height]);
@@ -37,14 +38,13 @@ export function* sampleSectors(terms, samples) {
     // depend on class mass alone, independent of the sampling budget.
     const angleStart = ratio(cumulative), span = ratio(BigInt(n));
     cumulative += BigInt(n);
-    const phase = angleStart + span / 2;
     const end = Number((BigInt(samples) * cumulative) / mass);
     for (let j = 1; j <= end - start; j++) {
       const r = Math.cbrt(inverse(start + j, 2));
       const y = 2 * inverse(start + j, 3) - 1;
       const angle = 2 * Math.PI * (angleStart + span * inverse(j, 5));
       const h = r * Math.sqrt(1 - y * y);
-      yield { position: [h * Math.cos(angle), r * y, h * Math.sin(angle)], label: p, phase };
+      yield { position: [h * Math.cos(angle), r * y, h * Math.sin(angle)], label: p };
     }
     start = end;
   }
@@ -58,21 +58,22 @@ function attachVotes(terms, samples, contributions) {
     // Count every pair of selecting zeros, including roots that will
     // never win an initial target. Each root has m-1 such neighbours.
     const m = stats.multiplicity ?? stats.eligible.length;
-    collisions += m * (m - 1) / 2;
+    if (stats.color?.mass !== m * (m - 1) / 2) throw new RangeError('Invalid collision mass');
+    collisions += stats.color.mass;
     stats.weight = m * (1 + stats.sum / m);
     if (!(stats.weight > 0)) throw new RangeError('A target needs a positive weight');
   }
   const attractors = Array.from(sampleSectors(terms, samples), point => {
-    const { weight, eligible } = contributions.get(point.label);
-    return { ...point, weight, eligible };
+    const { weight, eligible, color } = contributions.get(point.label);
+    return { ...point, weight, eligible, color };
   });
   return { attractors, collisions };
 }
 
 function bankField(state) {
   const { first, last, samples, primes, roots } = state;
-  const contributions = new Map(primes.map(([p, multiplicity, sum]) =>
-    [p, { multiplicity, sum, eligible: [] }]));
+  const contributions = new Map(primes.map(([p, multiplicity, sum, color]) =>
+    [p, { multiplicity, sum, color, eligible: [] }]));
   for (const [index, row] of roots.entries())
     for (const p of row.slice(2)) contributions.get(p).eligible.push(index);
   const heights = roots.map(row => row[1]);
@@ -96,16 +97,20 @@ export function treeField(state, { samples = state.samples ?? 3800 } = {}) {
   if (!terms.length || terms.some(([, n]) => BigInt(n) < 0n))
     throw new RangeError('Expected a nonempty effective class');
   const contributions = new Map();
+  const columns = new Map(terms.map(([p], i) => [p, i]));
+  const graph = collisionGraph(terms.length);
   for (const [root, { weights }] of state.frames.entries()) {
+    graph.record(weights.map(({ p }) => columns.get(p)));
     for (const { p, weight } of weights) {
       if (typeof weight !== 'string' || !weight.trim() || !(Math.abs(Number(weight)) <= 1)) throw new RangeError('Invalid observation');
       const stats = contributions.get(p) ?? { sum: 0, eligible: [] };
-      if (stats.eligible.at(-1) === root) throw new RangeError('Duplicate point in a frame');
       stats.sum += Number(weight);
       stats.eligible.push(root);
       contributions.set(p, stats);
     }
   }
+  const colors = graph.colors();
+  for (const [p, stats] of contributions) stats.color = colors[columns.get(p)];
   const heights = state.frames.map(({ heights }, i) => Number(heights?.[0] ?? i));
   const first = Math.min(...heights), last = Math.max(...heights);
   const roots = heights.map(h => [0, sourceY(h, first, last), 0]);

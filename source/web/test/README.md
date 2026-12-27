@@ -22,7 +22,8 @@ from the current data. It parses the resulting DOM with parse5.
 | [Bank selection](colonization-bank.test.mjs) | Check the packed ordinate stream, prime choices and multiplicity counts. |
 | [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check root spacing, prime selections, collisions and weighted target allocation. |
 | [Wire geometry](colonization-render.test.mjs) | Check recorded endpoints, partial generations, replay and projection of roots and terminal buds. |
-| [Color inheritance](colonization-signals.test.mjs) | Check sector hues, weighted leaf votes and conservation of linear RGB and weight at every joint. |
+| [Collision colors](colonization-collisions.test.mjs) | Relabel and reorder the same incidence data, then change shared pairs while holding selection counts fixed. |
+| [Color inheritance](colonization-signals.test.mjs) | Check collision colors, leaf vote weights and conservation of linear RGB and growth weight at every joint. |
 | [Camera](colonization-camera.test.mjs) | Check framing, orbit, zoom, timing and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
 | [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Exclude them from `.shell/`. |

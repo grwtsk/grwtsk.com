@@ -7,8 +7,9 @@ selections shape the growth.
 
 Each wire connects a parent to its child. Points mark the participating
 roots. Colored buds mark terminal nodes. Each bud records which prime
-targets drove its final growth step. Larger buds carry more weight.
-Follow an edge toward a root to see colors merge at every fork.
+targets drove its final growth step. Area reflects the strength of those
+votes. Hue reflects how pairs of zeros share primes. Follow an edge
+toward a root to see colors merge at every fork.
 
 The targets guide growth invisibly. A target can attract a root or
 its descendants only if that root selected its prime. The same rule
@@ -101,23 +102,54 @@ the target's influence relative to other targets voting at the same node.
 Each growth step spans 0.032 units. An eligible node captures a target
 within 0.05 units, including the boundary.
 
+## How shared selections determine hue
+
+The [collision graph](collisions.js) uses all six million rows before the
+compiler projects the roots.
+For each prime $p$, count pairs of distinct zeros selecting $p$. For
+each other prime $q$, count the pairs that selected both.
+
+$$
+B_p=\binom{m_p}{2},\qquad
+W_{pq}=\binom{|S_p\cap S_q|}{2},\qquad
+D_p=\frac{\sum_{q\ne p}W_{pq}^2}{\left(\sum_{q\ne p}W_{pq}\right)^2}.
+$$
+
+Set $D_p=0$ when no pairs are shared. Otherwise $D_p$ measures how
+strongly the shared pairs concentrate on particular partners. Equal
+counts across four partners give $D_p=1/4$. A single partner gives
+$D_p=1$.
+
+Rank only the primes with $B_p>0$. For each of the two quantities,
+subtract the number of strictly larger values from the number of
+strictly smaller values. Use the result for $B_p$ as $x_p$ and the
+result for $D_p$ as $y_p$. The compiler compares rational concentrations
+exactly by cross-multiplying with `BigInt`. Ties contribute zero.
+
+For a positive pair count and a nonzero rank vector, the hue in turns is
+$\operatorname{atan2}(y_p,x_p)/(2\pi)\bmod 1$. Otherwise the hue is
+`null`. Prime order and spatial position play no part in breaking ties.
+Ranks can amplify small differences, and changing other primes'
+relationships can move a prime's hue. The fourth column of each
+`primes` row in `colony.json` stores `{ hue, mass }` with mass $B_p$.
+
 ## Read a bud and trace its color
 
-The midpoint of a prime's angular sector determines its hue. The
-[color calculation](signals.js) converts it to a linear RGB vector $c_p$
-whose channels sum to one. For each terminal node $v$, use the targets
-$T_v$ that voted to create it. Each target $t$ supplies the color of
-its prime $p(t)$ and the same weight $w_t$ it used to steer growth.
+The [color calculation](signals.js) converts each hue to a linear RGB
+vector $c_p$ whose channels sum to one. A null hue gives neutral thirds.
+Let $T_v$ be the targets that voted to create a terminal node $v$. For
+each such target $t$, use its growth weight $w_t$ for area and its
+prime's pair count $B_{p(t)}$ for color.
 
 $$
 W_v=\sum_{t\in T_v} w_t,\qquad
-C_v=\sum_{t\in T_v} w_t c_{p(t)}.
+C_v=\sum_{t\in T_v} B_{p(t)} c_{p(t)}.
 $$
 
-A common area scale divides each bud's weight by the mean multiplicity
-across selected primes, $30{,}000{,}000/168$. At fixed magnification, doubling the weight
-multiplies the diameter by $\sqrt{2}$. If several primes contributed,
-the bud carries their combined color.
+A vote with no pairs adds no light. The area scale divides each bud's
+growth weight by the mean multiplicity across selected primes,
+$30{,}000{,}000/168$. At fixed magnification, doubling the growth
+weight multiplies the diameter by $\sqrt{2}$.
 
 Visit the nodes in reverse birth order. A single child passes its
 color straight through. At a fork, the edge toward the root carries

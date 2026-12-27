@@ -114,9 +114,10 @@ are outside its scope.
   five primes, so the total class has length 30 million. A coefficient
   $m_p$ gives $m_p(m_p-1)/2$ pairs of distinct roots selecting $p$.
   The [wire drawing](../colonization/README.md) uses these multiplicities
-  to allocate targets. It also retains the selections of roots that win
-  the nearest eligible target comparison. The total class alone cannot
-  recover their identities.
+  to allocate targets. The individual rows identify eligible roots and
+  give the [shared pair counts](../colonization/README.md#how-shared-selections-determine-hue)
+  for color. The total class alone cannot recover which roots selected
+  both members of a pair of primes.
 - The [dependency graph](../domain/dependency-space.js) expands only
   requested prerequisites and visits each reachable vertex once. Its
   Alexandrov opens encode computation. They do not replace $D(n)$.

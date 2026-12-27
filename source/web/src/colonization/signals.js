@@ -5,11 +5,11 @@ export const charcoal = 0x1e1e1e;
 export const white = 0xffffff;
 const floor = new Color(charcoal).r;
 
-// A sector midpoint in turns determines the hue. Unit channel sum gives
-// every unit of vote weight the same total linear intensity.
-function chromaticity(phase) {
-  if (phase === undefined) return [1 / 3, 1 / 3, 1 / 3];
-  const { r, g, b } = new Color().setHSL(phase, 1, 0.5, SRGBColorSpace);
+// Each collision supplies one unit of linear light, split equally across
+// channels when both collision ranks are centered.
+function chromaticity(hue) {
+  if (hue === null) return [1 / 3, 1 / 3, 1 / 3];
+  const { r, g, b } = new Color().setHSL(hue, 1, 0.5, SRGBColorSpace);
   const total = r + g + b;
   return [r / total, g / total, b / total];
 }
@@ -25,11 +25,13 @@ export function branchSignals(trace) {
     const { parent } = trace.nodes[i];
     if (parent < 0) continue;
     if (signal.leaf) {
-      for (const { phase, weight = 1 } of trace.votes[i]) {
-        if (!colors.has(phase)) colors.set(phase, chromaticity(phase));
-        const rgb = colors.get(phase);
+      for (const { color, weight = 1 } of trace.votes[i]) {
         signal.weight += weight;
-        for (let j = 0; j < 3; j++) signal.rgb[j] += weight * rgb[j];
+        if (!color?.mass) continue;
+        const { hue, mass } = color;
+        if (!colors.has(hue)) colors.set(hue, chromaticity(hue));
+        const rgb = colors.get(hue);
+        for (let j = 0; j < 3; j++) signal.rgb[j] += mass * rgb[j];
       }
     }
     const up = signals[parent];

@@ -28,13 +28,16 @@ test('the compact projection covers every ordinate and every selected prime reac
   const primes = [...primesThrough(1000)];
   assert.deepEqual(state.primes.map(([p]) => p), primes);
   let total = 0, pairs = 0;
-  for (const [, count, sum] of state.primes) {
+  for (const [, count, sum, color] of state.primes) {
     assert.ok(Number.isSafeInteger(count) && count > 0 && count <= state.ordinates);
     assert.ok(Number.isFinite(sum) && Math.abs(sum) <= count);
+    assert.equal(color.mass, count * (count - 1) / 2);
+    assert.ok(Number.isFinite(color.hue) && color.hue >= 0 && color.hue < 1);
     total += count;
     pairs += count * (count - 1) / 2;
   }
   assert.equal(total, state.ordinates * state.count);
+  assert.equal(new Set(state.primes.map(row => row[3].hue)).size, primes.length);
 
   // Match each retained source rank to its exact packed height. The running
   // integer sum continues across all six files, including their first words.
@@ -62,12 +65,18 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.ok(['stalled', 'exhausted'].includes(trace.reason), 'unexpected solver stop: ' + trace.reason);
   const signals = branchSignals(trace);
   const buds = new Set();
+  let terminalMass = 0;
   for (let i = trace.roots; i < signals.length; i++) {
     if (!signals[i].leaf) continue;
     assert.ok(signals[i].weight > 0);
-    for (const vote of trace.votes[i]) buds.add(vote.label);
+    for (const vote of trace.votes[i]) {
+      buds.add(vote.label);
+      terminalMass += vote.color.mass;
+    }
   }
   assert.deepEqual([...buds].sort((a, b) => a - b), primes);
+  const rootLight = signals.slice(0, trace.roots).reduce((total, { rgb: [r, g, b] }) => total + r + g + b, 0);
+  assert.ok(Math.abs(rootLight - terminalMass) < terminalMass * 1e-12);
 });
 
 async function bundle(mode) {

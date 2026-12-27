@@ -19,7 +19,9 @@ flowchart TD
   D -->|root selections and scores| T
   T --> E["Nearest eligible roots"]
   E --> G["Growth trace with target votes"]
-  G --> R["Prime buds and branch colors"]
+  D --> C["Pair counts and concentration"]
+  C --> R["Prime buds and branch colors"]
+  G --> R
   L["Local decimal selection"] --> K
   L --> M["MIDI projection"]
   B --> W["Optional piano and helix"]

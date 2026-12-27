@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PerspectiveCamera, Vector3 } from 'three';
+import { Color, PerspectiveCamera, Vector3 } from 'three';
+import { displayColor, charcoal, white } from '../src/colonization/signals.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { frameCamera, orbit } from '../src/colonization/camera.js';
 import { projectedRenderer, wireGeometry, drawingGeometry } from '../src/colonization/render.js';
@@ -108,12 +109,28 @@ test('the fallback projects the same growth trace and responds to pixel density'
 });
 
 
-test('buds follow true endpoints, scale by vote area and retain their color across a fork', () => {
+test('uncolored geometry keeps its vote area and uses the contrasting logo ink', () => {
+  const drawing = drawingGeometry(trace);
+  const { edges, points } = drawing;
+  for (const dark of [true, false]) {
+    drawing.update(visibleAt(trace, trace.duration), dark);
+    const expected = new Color(dark ? white : charcoal).toArray().map(Math.fround);
+    for (const geometry of [edges, points]) {
+      const colors = geometry.attributes.color;
+      for (let i = 0; i < colors.count; i++)
+        assert.deepEqual(new Vector3().fromBufferAttribute(colors, i).toArray(), expected);
+    }
+    assert.equal(points.attributes.diameter.getX(trace.roots), 1);
+  }
+  drawing.dispose();
+});
+
+test('bud area follows growth weight while fork colors inherit collision mass', () => {
   const fork = growthTrace({
     roots: [[0, 0, 0]], influence: 2, step: 0.25, kill: 0.1,
     attractors: [
-      { position: [-0.5, 1, 0], phase: 0, weight: 1 },
-      { position: [0.5, 1, 0], phase: 1 / 3, weight: 4 },
+      { position: [-0.5, 1, 0], color: { hue: 0, mass: 6 }, weight: 1 },
+      { position: [0.5, 1, 0], color: { hue: 1 / 3, mass: 1 }, weight: 4 },
     ],
   });
   const drawing = drawingGeometry(fork);
@@ -125,10 +142,16 @@ test('buds follow true endpoints, scale by vote area and retain their color acro
     for (const time of [fork.duration, 0, fork.duration - 0.5, fork.duration]) {
       const cut = visibleAt(fork, time);
       drawing.update(cut, dark);
+      const expected = rgb => displayColor({ rgb }, dark).toArray().map(Math.fround);
+      assert.deepEqual(Array.from(points.attributes.color.array.slice(0, 3)), expected([6, 1, 0]));
       let index = 1;
       for (const i of leaves) {
         if (i > cut.edges) continue;
-        const weight = fork.votes[i].reduce((s, v) => s + v.weight, 0);
+        assert.equal(fork.votes[i].length, 1);
+        const { weight } = fork.votes[i][0];
+        const rgb = weight === 1 ? [6, 0, 0] : [0, 1, 0];
+        const offset = index * 3;
+        assert.deepEqual(Array.from(points.attributes.color.array.slice(offset, offset + 3)), expected(rgb));
         const fraction = i <= cut.complete ? 1 : cut.growth;
         const length = points.attributes.diameter.getX(index);
         assert.ok(Math.abs(length ** 2 - weight * fraction ** 2) < 1e-5);
