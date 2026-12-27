@@ -6,17 +6,20 @@ the same prime counts as one **collision** at that prime. These
 collisions determine the directions of growth and how strongly each
 target attracts a branch.
 
-All six million zeros occupy a single point at the physical center of
-the sphere. This origin is transparent. Each cubic Bézier curve connects
-a parent to its child. Grey buds mark terminal nodes. Their volumes reflect the weights of
+The zero indices fall into 192 equal groups around a circle centered
+on the canvas. The disk encloses 61.8% of the canvas area. The circle
+and its roots are invisible. The branches begin on its circumference.
+
+Each cubic Bézier curve connects a parent to its child. Grey buds
+mark terminal nodes. Their volumes reflect the weights of
 the prime targets that drove each final step. Each fork adds the raw
 RGB counts of its children. The display uses the luminance of the
 mixture to draw the tree in greyscale.
 
-The targets guide growth invisibly. At the center, votes for different
-source primes produce distinct directions. Away from the center each
-target can vote for and be captured by its nearest branch. The buds
-exchange momentum with a rotating fluid as the branches flex.
+Each target votes for the nearest branch or root whose group contains
+a zero that selected its source prime. The targets themselves remain
+invisible. The buds exchange momentum with a rotating fluid as the
+branches flex.
 
 The drawing has no visible labels or controls. Its background matches
 the [logo](../../../generator/assets/mark.webp) in light mode
@@ -75,7 +78,7 @@ independently.
 ## How shared selections determine RGB
 
 The [collision counts](collisions.js) use all six million rows before
-the compiler pools the sources. For each pair of distinct zeros
+the compiler groups the roots. For each pair of distinct zeros
 $i<j$, form their common selection $I_{ij}=P_i\cap P_j$. For every
 $p\in I_{ij}$, add one to exactly one category of that prime.
 
@@ -139,9 +142,8 @@ $$
 Whenever $W_{pq}>0$, [collisionTargets](space.js) creates both $p\to q$ and
 $q\to p$ with weight $W_{pq}$. The six-million-row bank produces
 **14,028 unordered prime pairs and 28,056 directed targets**.
-A target $p\to q$ carries the label and collision counts of $p$. At the
-center it votes with other targets of $p$. The partner $q$ affects
-the target's weight and position.
+A target $p\to q$ carries the label and collision counts of $p$. The partner
+$q$ affects the target's weight and position.
 
 The horizontal coordinates compare the shares for exactly two and at
 least three primes. The vertical coordinate measures the overlap of
@@ -165,25 +167,44 @@ resulting vector $v$, the target position is $v/\sqrt{1+\lVert v\rVert^2}$
 inside the unit ball. Reversing a pair mirrors the $x$ and $z$ coordinates
 and preserves $y$. The construction uses no ordering of the prime labels.
 
-### Central root and eligibility
+### Cyclic roots and eligibility
 
-The [compiler](compile.js) keeps all prime multiplicities, RGB counts and
-14,028 pair counts. The pair table stores the minimum once and encodes
-each excess in ten bits. The browser reconstructs all directed targets
-from this table. No surface coordinates or sample of zero rows is needed.
+Index the $N$ rows from zero in bank order. The [circle](circle.js)
+uses the quotient $C_N\to C_d$ given by $i\mapsto i\bmod d$, where $d$
+is the largest divisor of $N$ at most 192. Each class has $N/d$ rows.
+For the full bank, $d=192$ and each root represents 31,250 zeros.
+Advancing one class rotates the root clockwise by $2\pi/d$ from the
+top of the circle. No prime order enters this rotation.
 
-The [field](field.js) places every zero at $(0,0,0)$. Coincident roots
-share one point and the union of their selected primes. At this point
-the solver groups votes by source prime. Each group supplies its own
-weighted mean direction. Without that distinction, opposing votes from
-different primes can cancel. No prime ordering enters the angles.
+For a canvas of CSS width $W$ and height $H$ above the footer, the
+radius and position of root $j$ in screen coordinates are
 
-The influence radius is 2, the solver step is 0.05 and the capture radius
-is 0.075. From the first generation onward any non-root node can accept
-any nearby target. The solver groups contacts into boxes. Each generation
-sets a box's bound to the largest squared nearest distance of its active
-targets, with a rounding allowance. A node farther from the box cannot
-improve any of those distances.
+$$
+r=\sqrt{0.618\,WH/\pi},\qquad
+P_j=(W/2+r\sin(2\pi j/d),\,H/2-r\cos(2\pi j/d)).
+$$
+
+The area refers to the whole disk. Parts of the circumference can lie
+outside the viewport. Growth uses a unit-area reference canvas. During
+orbit and resize the [view](view.js) maps the screen positions back
+onto the plane through the model origin perpendicular to the camera
+axis. The [joint solver](flow.js) enforces those positions without
+recomputing the growth trace or changing the zoom.
+
+The [compiler](compile.js) records one bit per class and prime, or
+4,032 bytes for the full bank. A bit is set if any row in that class
+selected the prime. The [field](field.js) allows a target $p\to q$ to
+vote for or be captured by a root or its descendants only when that
+root supports $p$. All 192 classes in the full bank contain all 168
+primes. Smaller banks can have different supports. Global multiplicities,
+RGB counts and pair counts retain every row's contribution. The 14,028
+pair counts use a common minimum and ten bits per excess.
+
+The influence radius is 2, the solver step is 0.05 and the capture
+radius is 0.075. The solver groups unrestricted contacts into boxes.
+Each generation sets a box's bound to the largest squared nearest
+distance of its active targets, with a rounding allowance. A node
+farther from the box cannot improve any of those distances.
 
 ### When the mean step is blocked
 
@@ -222,8 +243,9 @@ $$
 Thus the volume $\pi D_v^3/6$ grows linearly with collision weight and
 with the revealed fraction. Doubling the weight multiplies the diameter
 by $\sqrt[3]{2}$. The two renderers draw the circular silhouettes of
-these spheres. Both renderers skip the central point, so it
-writes neither color nor depth. The wires still meet at the origin.
+these spheres. Both renderers skip the roots in the point pass. They
+write neither color nor depth at those points. Only branches and buds
+appear on the canvas.
 
 Visit the nodes in reverse birth order. A single child passes its
 counts straight through. At a fork, sum the children's integer vectors
@@ -327,15 +349,15 @@ target's capture generation. Uncaptured targets retain an infinite capture
 time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
-All six million rows share a single center. Four targets are captured
-there before any growth. The center launches 168 branches. At generation
-18, 9,381 targets remain. The next six generations leave 4,670, 912, 75,
-11, 8 and finally zero.
+The 192 roots capture 164 targets before any growth. Every root grows
+in the first generation. At generation 18, 602 targets remain. The
+next four generations leave 222, 28, 8 and finally zero.
 
-The complete trace contains 7,618 curves, 1,282 forks including the root,
-and 1,568 buds. All 168 primes reach terminal buds and 713 buds combine
-multiple primes. The run ends with `exhausted` at generation 24 with
-7,619 nodes, within the limits of 320 generations and 160,000 nodes.
+The complete trace contains 8,327 curves, 1,332 forks including
+branching roots, and 1,656 buds. All 168 primes reach terminal buds
+and 681 buds combine multiple primes. The run ends with `exhausted`
+at generation 22 with 8,519 nodes, within the limits of 320 generations
+and 160,000 nodes.
 
 After running `npm --prefix source/web run generate` at the repository
 root, reproduce the counts from `source/web/`.
@@ -374,7 +396,7 @@ positions and the capture clock before interpolation.
 
 ### Fibonacci joints
 
-Each branch leaving the center starts along its first chord. For each child,
+Each branch leaving a root starts along its first chord. For each child,
 bisect the parent's tangent and the unit direction of the new chord.
 An exact reversal uses the chord direction. A joint at depth $d$ has
 tangent $T_d$, solver step $s$ and handle vector
@@ -505,7 +527,7 @@ after each substep. This keeps the explicit fluid reaction stable even
 when several buds pass through the same cell.
 
 Interior joints minimize the sum of squared displacement differences
-along edges, subject to the fixed origin and moving bud endpoints.
+along edges, subject to the circular root constraints and moving bud endpoints.
 Eliminate children in reverse birth order and substitute forward.
 The change in each chord adjusts its terminal handle in the same
 Fibonacci proportion. Each child uses the opposite handle at the fork,

@@ -83,6 +83,21 @@ export function rotationFlow(trace, { cells = 16, viscosity = 0.035,
   const tip = new Float64Array(6), handles = new Float64Array(6);
   let version = 0, solved = 0, moving = false, partial;
 
+  // Constrain the root vertices independently of the fluid. Boundary
+  // motion propagates through the same junction solve as bud motion.
+  function pin(positions) {
+    if (positions.length !== 3 * roots) throw new RangeError('Expected one position per root');
+    let changed = false;
+    for (let i = 0; i < roots; i++) {
+      for (let k = 0; k < 3; k++) {
+        const j = 3 * i + k, value = positions[j] - nodes[i].position[k];
+        if (offsets[j] !== value) changed = true;
+        offsets[j] = value;
+      }
+    }
+    if (changed) version++;
+  }
+
   // The birth order makes the visible buds a prefix. Set their masses
   // from the same revealed volume as the drawn silhouettes.
   function reveal(cut) {
@@ -130,7 +145,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = 0.035,
       exchange.gather(b, u);
       if (integrate(offsets, velocity, j, u, d, mass / drag[b], h, viscosity)) moving = true;
       // Only drag is exchanged with the fluid. The elastic force acts
-      // between the bud and the branch, which is anchored at the origin.
+      // between the bud and its branch.
       for (let k = 0; k < 3; k++) impulse[k] = h * drag[b] * (u[k] - velocity[j + k]);
       exchange.react(b, impulse);
     }
@@ -160,7 +175,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = 0.035,
   }
 
   return {
-    advance,
+    advance, pin,
     get version() { return version; },
     get offsets() {
       if (solved !== version) {

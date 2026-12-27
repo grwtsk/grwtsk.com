@@ -20,11 +20,12 @@ from the current data. It parses the resulting DOM with parse5.
 | [K₀ and topology](k-theory.test.mjs) | Add and cancel classes, take closures, restrict and glue sections, compare JS and Wasm, and reduce local coordinates at different depths |
 | [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans and check target votes, blocked forks, Fibonacci handle lengths, joint continuity, budgets and multiple roots. |
 | [Bank selection](colonization-bank.test.mjs) | Check the packed ordinate stream, prime choices and multiplicity counts. |
-| [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check the common origin, directed targets and weights. |
+| [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check cyclic root supports, directed targets and weights. |
+| [Cyclic layout](colonization-circle.test.mjs) | Check the group order, equal spacing, transparent branch starts and 61.8% area through orbit and resize. |
 | [Root projection](colonization-projection.test.mjs) | Check every selection count and directed target against an exhaustive fixture. Verify root eligibility, complete capture and relabeling invariance. |
 | [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, shared tangents, uniform width, collision opacity and bud volume in both renderers. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
-| [Bud motion](colonization-flow.test.mjs) | Check volume-dependent inertia, equal and opposite impulses, tethering, growing tip positions and the fixed origin. |
+| [Bud motion](colonization-flow.test.mjs) | Check volume-dependent inertia, equal and opposite impulses, tethering, growing tip positions and fixed root constraints. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
 | [Camera](colonization-camera.test.mjs) | Check fixed 3.6× magnification, orbit, timing and reduced motion. |
@@ -79,8 +80,8 @@ Chromium exercises two builds through the same HTTP server.
   It requires a live WebGL2 context under SwiftShader and repeats with
   WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
   color before compositing, exposed paper in landscape, equal channels
-  in every drawing pixel, the transparent origin, motion and a fixed reduced-motion
-  image. Space pauses playback for each screenshot and resumes it between
+  in every drawing pixel, the transparent circular layout, motion and
+  a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
   motion samples. Desktop,
   portrait and landscape views must show the drawing without labels or
   controls. Replacement must cancel pending frames and return observer

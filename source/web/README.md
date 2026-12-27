@@ -2,7 +2,9 @@
 
 The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
 The build uses all six million zero ordinates in the frequency bank.
-All zeros share one transparent root at the physical center.
+The zeros form 192 equal groups around a circle centered on the canvas.
+The full circle encloses 61.8% of the canvas area, even when some of
+the transparent roots fall outside the viewport.
 Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
 Each fork sums its children's raw RGB counts before conversion to grey.

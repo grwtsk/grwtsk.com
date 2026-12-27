@@ -14,10 +14,11 @@ const server = createStaticServer(fileURLToPath(new URL('../dist/', import.meta.
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
+const zeroCount = 192;
 
 // Record browser resources without coupling the test to the renderer or model.
 // Test waits use the original frame scheduler and never enter the pending set.
-function observePage(force2D) {
+function observePage({ force2D, zeroCount }) {
   const contexts = new WeakMap();
   const getContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
@@ -27,18 +28,56 @@ function observePage(force2D) {
     return context;
   };
 
-  // Inspect actual point draws. Wires meet at the origin, so a screenshot
-  // alone cannot distinguish them from an opaque root sprite.
+  // The ring itself is invisible. Check the positions skipped by the point
+  // draw, including the parts outside the viewport on wide or tall screens.
   const draws = new WeakMap();
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const step = 2 * Math.PI / zeroCount;
+  function ringError(i, dx, dy, radius) {
+    return Math.hypot(dx - radius * Math.sin(i * step), dy + radius * Math.cos(i * step));
+  }
+  const radius = (w, h) => Math.sqrt(0.618 * w * h / Math.PI);
+  function projectZeros(gl) {
+    const program = gl.getParameter(gl.CURRENT_PROGRAM);
+    const position = gl.getAttribLocation(program, 'position');
+    const previous = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+    const xyz = new Float32Array(3 * zeroCount);
+    try {
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.getVertexAttrib(position, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING));
+      gl.getBufferSubData(gl.ARRAY_BUFFER, 0, xyz);
+    } finally {
+      gl.bindBuffer(gl.ARRAY_BUFFER, previous);
+    }
+    const uniform = name => gl.getUniform(program, gl.getUniformLocation(program, name));
+    const modelView = uniform('modelViewMatrix'), projection = uniform('projectionMatrix');
+    const transform = (matrix, vector) => [0, 1, 2, 3].map(row =>
+      vector.reduce((sum, value, col) => sum + matrix[4 * col + row] * value, 0));
+    const { clientWidth: width, clientHeight: height } = gl.canvas;
+    const r = radius(width, height);
+    let error = 0;
+    for (let i = 0; i < zeroCount; i++) {
+      const point = [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2], 1];
+      const [x, y, , w] = transform(projection, transform(modelView, point));
+      error = Math.max(error, ringError(i, x * width / (2 * w), -y * height / (2 * w), r));
+    }
+    return { width, height, error };
+  }
   const drawArrays = WebGL2RenderingContext.prototype.drawArrays;
   WebGL2RenderingContext.prototype.drawArrays = function (mode, first, count) {
-    if (mode === this.POINTS) draws.set(this.canvas, { first, count });
+    // Avoid GPU readback during the animation continuity test.
+    if (mode === this.POINTS && reduced.matches)
+      draws.set(this.canvas, { first, count, ...projectZeros(this) });
     return drawArrays.apply(this, arguments);
   };
   const arc = CanvasRenderingContext2D.prototype.arc;
   CanvasRenderingContext2D.prototype.arc = function (x, y) {
     const draw = draws.get(this.canvas);
-    if (draw && x === this.canvas.clientWidth / 2 && y === this.canvas.clientHeight / 2) draw.center++;
+    if (draw && reduced.matches) {
+      const dx = x - draw.width / 2, dy = y - draw.height / 2;
+      const nearest = Math.round(Math.atan2(dx, -dy) / step);
+      if (ringError(nearest, dx, dy, draw.radius) < 0.001) draw.zeros++;
+      draw.dots++;
+    }
     return arc.apply(this, arguments);
   };
   // A close-up can cover the whole paper. Record it before any strokes.
@@ -47,7 +86,7 @@ function observePage(force2D) {
   CanvasRenderingContext2D.prototype.fillRect = function (x, y, w, h) {
     if (x === 0 && y === 0 && w === this.canvas.clientWidth && h === this.canvas.clientHeight) {
       fills.set(this.canvas, this.fillStyle);
-      draws.set(this.canvas, { center: 0 });
+      draws.set(this.canvas, { width: w, height: h, radius: radius(w, h), zeros: 0, dots: 0 });
     }
     return fill.apply(this, arguments);
   };
@@ -116,6 +155,7 @@ function observePage(force2D) {
 }
 
 const screens = [
+  { name: 'square', width: 800, height: 880 },
   { name: 'desktop', width: 1440, height: 900 },
   { name: 'mobile', width: 390, height: 844 },
   { name: 'landscape', width: 844, height: 390 },
@@ -156,7 +196,6 @@ async function capture(page, dark, moving = false) {
     const tiles = new Float64Array(columns * Math.ceil(height / 32));
     const shades = new Set();
     const quadrants = [0, 0, 0, 0];
-    let hub = 0;
     let colored = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
@@ -173,7 +212,6 @@ async function capture(page, dark, moving = false) {
         if (ink > 6) {
           foreground++;
           quadrants[2 * Number(y >= height / 2) + Number(x >= width / 2)]++;
-          if (Math.abs(x - width / 2) < 2 && Math.abs(y - height / 2) < 2) hub++;
         }
         if (comparable && Math.max(
           Math.abs(prior.pixels[i] - r), Math.abs(prior.pixels[i + 1] - g), Math.abs(prior.pixels[i + 2] - b),
@@ -183,15 +221,13 @@ async function capture(page, dark, moving = false) {
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { colored, shades: shades.size, background, foreground, quadrants, hub, changed, center, drift };
+    return { colored, shades: shades.size, background, foreground, quadrants, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
   assert.equal(stats.colored, 0, 'a greyscale drawing must have equal channels in every pixel');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
   // The wide landscape fixture also exposes bare pixels at the sides.
   if (clip.width > 2 * clip.height) assert.ok(stats.background > 0, 'expected exposed logo paper');
-  // One-pixel curves cover a smaller fraction on larger displays. Check
-  // the physical center and the extent of growth in all four directions.
-  assert.ok(stats.hub > 0, 'branches must converge at the center');
+  // One-pixel curves cover a smaller fraction on larger displays.
   assert.ok(stats.quadrants.every(n => n > stats.center / 80), 'expected growth in each quadrant');
   return { png, ...stats };
 }
@@ -296,7 +332,7 @@ async function verifyPresentation(browser, force2D) {
   });
   // Measure browser automation on the same document with no application
   // script. Playwright may install its own observer on the document.
-  await page.addInitScript(observePage, force2D);
+  await page.addInitScript(observePage, { force2D, zeroCount });
   assert.equal((await page.goto(origin)).status(), 200);
   await page.screenshot();
   const baseline = await page.locator('spec-z-app').evaluate(host => {
@@ -333,8 +369,16 @@ async function verifyPresentation(browser, force2D) {
       await verifyLayout(page, dark);
       const still = await capture(page, dark);
       const draw = await canvas.evaluate(el => window.probe.points(el));
-      assert.deepEqual(draw, force2D ? { center: 0 } : { first: 1, count: 1568 },
-        'the common zero must be omitted from the point pass');
+      const clip = await canvas.boundingBox();
+      assert.deepEqual([draw.width, draw.height], [clip.width, clip.height], 'expected a draw after resizing');
+      if (force2D) {
+        assert.ok(draw.dots > 0, 'expected visible terminal buds');
+        assert.equal(draw.zeros, 0, 'Canvas must omit all zero dots');
+      } else {
+        assert.equal(draw.first, zeroCount, 'WebGL must skip every zero in the point pass');
+        assert.equal(draw.count, 1656, 'WebGL must draw all mature terminal buds');
+        assert.ok(draw.error < 0.001, name + ' maximum zero projection error in CSS pixels: ' + draw.error);
+      }
       await canvas.evaluate(el => {
         el.dispatchEvent(new WheelEvent('wheel', { deltaY: 900 }));
         el.dispatchEvent(new KeyboardEvent('keydown', { key: '-' }));
@@ -361,7 +405,7 @@ try {
   });
   await verifyPresentation(browser, false);
   await verifyPresentation(browser, true);
-  console.log('Verified WebGL2 and Canvas2D rendering, transparent origin, greyscale, canvas-only layout, motion and clean replacement.');
+  console.log('Verified WebGL2 and Canvas2D rendering, transparent zero ring, greyscale, canvas-only layout, motion and clean replacement.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

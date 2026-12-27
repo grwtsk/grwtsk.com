@@ -9,9 +9,10 @@ The homepage projects this state into a [three-dimensional wire drawing](source/
 Each of the six million stored zeta-zero ordinates selects five of the
 168 primes through 1,000. Two zeros selecting the same prime count as a
 collision there. When the same pair of zeros shares two primes, it links
-those primes. All six million zeros share a transparent root at the center.
-Each source prime casts its own first vote there. Together the branches
-reach every one of the 28,056 directed collision targets in 24 generations.
+those primes. The six million zeros form 192 equal groups on a circle that
+encloses 61.8% of the drawing canvas area. Each group supplies one
+transparent root. The branches reach all 28,056 directed collision
+targets in 22 generations.
 
 The branches are one CSS pixel wide. Opacity increases from 13% to 87%
 with accumulated collision weight. A bud's volume is proportional to
@@ -21,7 +22,7 @@ the additive RGB mixture to greyscale.
 Rotation drives a three-dimensional incompressible Navier–Stokes solver.
 A bud's collision-weighted volume determines its mass. The fluid and
 each bud exchange equal and opposite drag impulses. The branches flex
-between the moving buds and the fixed origin.
+between the moving buds and the roots on the circle.
 
 The camera stays at 3.6× magnification. Drag to orbit or focus the
 drawing and press Space to pause. Double-click or press R to replay growth.
