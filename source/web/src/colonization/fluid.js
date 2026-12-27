@@ -1,7 +1,13 @@
+import { referenceRate, referenceTime, referenceViscosity } from './dynamics.js';
+
 // Unit-density incompressible Navier–Stokes on a periodic MAC grid.
 // Pressure is at each cell center. u, v, w live on its low x, y, z faces.
 // The unit observation ball sits inside this larger computational box.
 const width = 2.5;
+const silence = [0, 0, 0];
+// Use the mean bud's linear tether frequency and its next two harmonics.
+// The audio envelope modulates these resolved modes, never raw audio.
+const frequency = Math.sqrt(referenceRate / referenceTime);
 
 // Diagonalize the discrete periodic Laplacian in a real Fourier basis.
 // Each normalized Hartley matrix is its own inverse. A pass transforms
@@ -42,16 +48,17 @@ function poisson(n, h) {
   };
 }
 
-export function createFluid({ cells: n = 16, viscosity = 0.035 } = {}) {
+export function createFluid({ cells: n = 16, viscosity = referenceViscosity } = {}) {
   if (!Number.isInteger(n) || n < 4 || n > 64 || !Number.isFinite(viscosity) || viscosity <= 0)
     throw new RangeError('Expected 4 to 64 cells per axis and positive viscosity');
   const h = width / n, plane = n * n, size = n ** 3;
   const vectors = (Type = Float64Array) => Array.from({ length: 3 }, () => new Type(size));
   const prev = vectors(Int32Array), next = vectors(Int32Array), center = vectors();
   const velocity = vectors(), advected = vectors(), drive = vectors();
+  const shear = vectors();
   const potential = new Float64Array(size), solve = poisson(n, h);
   const limit = Math.min(1 / 60, h * h / (6 * viscosity));
-  let active = false, before = 0, elapsed = 0;
+  let active = false, before = 0, elapsed = 0, phase = 0;
 
   for (let i = 0; i < size; i++) {
     for (let k = 0; k < 3; k++) {
@@ -64,6 +71,9 @@ export function createFluid({ cells: n = 16, viscosity = 0.035 } = {}) {
       const radius = Math.hypot(center[k][i] - h / 2, center[(k + 1) % 3][i], center[(k + 2) % 3][i]);
       const t = Math.min(1, Math.max(0, (1.2 - radius) / 0.3));
       drive[k][i] = 8 * t * t * (3 - 2 * t);
+      // Each force varies only transversely. It has zero spatial mean
+      // and exactly zero discrete divergence on the periodic face grid.
+      shear[k][i] = Math.sin(2 * Math.PI * center[(k + 1) % 3][i] / width);
     }
   }
 
@@ -108,19 +118,25 @@ export function createFluid({ cells: n = 16, viscosity = 0.035 } = {}) {
     }
   }
 
-  function diffuseAndForce(dt, omega) {
+  function diffuseAndForce(dt, omega, bands) {
     const alpha = viscosity * dt / (h * h);
+    const end = phase + frequency * dt;
     const [xm, ym, zm] = prev, [xp, yp, zp] = next;
     for (let k = 0; k < 3; k++) {
       const a = (k + 1) % 3, b = (k + 2) % 3;
       const v = advected[k], dest = velocity[k], rate = drive[k];
+      // Integrate the cosine over the substep with a constant envelope.
+      const harmonic = k + 1;
+      const impulse = bands[k] * (Math.sin(harmonic * end) - Math.sin(harmonic * phase))
+        / (harmonic * frequency);
       for (let i = 0; i < size; i++) {
         const neighbors = v[xm[i]] + v[xp[i]] + v[ym[i]] + v[yp[i]] + v[zm[i]] + v[zp[i]];
         const diffused = v[i] + alpha * (neighbors - 6 * v[i]);
         const target = omega[a] * center[b][i] - omega[b] * center[a][i];
-        dest[i] = diffused + dt * rate[i] * (target - diffused);
+        dest[i] = diffused + dt * rate[i] * (target - diffused) + impulse * shear[k][i];
       }
     }
+    phase = end % (2 * Math.PI);
   }
 
   function divergence(i) {
@@ -149,15 +165,17 @@ export function createFluid({ cells: n = 16, viscosity = 0.035 } = {}) {
     // Sleep without deleting a small, but finite, deposited impulse.
   }
 
-  function step(dt, angularVelocity) {
+  function step(dt, angularVelocity, bands = silence) {
     if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
-        !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid fluid step');
-    if (!dt || (!active && !angularVelocity.some(Boolean))) return false;
+        !angularVelocity.every(Number.isFinite) || bands?.length !== 3 ||
+        !bands.every(x => Number.isFinite(x) && x >= 0 && x <= 1))
+      throw new RangeError('Invalid fluid step');
+    if (!dt || (!active && !angularVelocity.some(Boolean) && !bands.some(Boolean))) return false;
     const steps = Math.ceil(dt / limit);
     elapsed = dt / steps;
     for (let s = 0; s < steps; s++) {
       transport(elapsed);
-      diffuseAndForce(elapsed, angularVelocity);
+      diffuseAndForce(elapsed, angularVelocity, bands);
       project();
     }
     return true;
@@ -242,5 +260,5 @@ export function createFluid({ cells: n = 16, viscosity = 0.035 } = {}) {
     }
     return { before, after, energy: energy / (2 * size), rmsPressure: elapsed ? Math.sqrt(pressure / size) / elapsed : 0 };
   }
-  return { step, sample, exchange, diagnostics, maxStep: limit };
+  return { step, sample, exchange, diagnostics, viscosity, maxStep: limit };
 }

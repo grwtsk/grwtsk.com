@@ -283,6 +283,8 @@ test('production serves only the homepage and its assets', async t => {
     readFileSync(join(source, 'generator', 'assets', 'mark.webp')));
   const response = await fetch(origin + '/');
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(self), geolocation=()');
+  assert.match(mark.headers.get('permissions-policy'), /microphone=\(\)/);
   const policy = response.headers.get('content-security-policy');
   assert.match(policy, /default-src 'none'/);
   const html = await response.text();
@@ -294,7 +296,9 @@ test('production serves only the homepage and its assets', async t => {
   assert.equal(moduleResponse.status, 200);
   assert.match(moduleResponse.headers.get('content-type'), /(?:text|application)\/javascript/);
   const entryCode = await moduleResponse.text();
-  assert.doesNotMatch(entryCode, /__COLONY__|requestMIDIAccess|AudioContext|\/spectrum\/freq-/);
+  assert.match(entryCode, /getUserMedia/);
+  assert.match(entryCode, /getFloatFrequencyData/);
+  assert.doesNotMatch(entryCode, /__COLONY__|requestMIDIAccess|MediaRecorder|decodeAudioData|createBufferSource|\/spectrum\/freq-/);
   const sheets = files.filter(file => file.endsWith('.css'));
   assert.equal(sheets.length, 2);
   assert.deepEqual(files.filter(file => !/^(?:index\.html|assets(?:\/[\w-]+\.(?:css|js|webp))?)$/.test(file)), []);

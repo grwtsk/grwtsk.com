@@ -5,12 +5,12 @@ import { frameCamera, orbit } from '../src/colonization/camera.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} differs from ${b}`);
 
-function controls(pointerType = 'mouse') {
+function controls(pointerType = 'mouse', releaseTime) {
   const canvas = Object.assign(new EventTarget(), {
     clientWidth: 800, clientHeight: 600, setPointerCapture() {},
   });
   const life = new AbortController();
-  const advance = orbit(canvas, life.signal, () => {}, 100);
+  const advance = orbit(canvas, life.signal, () => {}, 100, { releaseTime });
   const event = (type, props) => canvas.dispatchEvent(Object.assign(new Event(type), props));
   function pointer(type, seconds, clientX, clientY = 210, coalesced) {
     const sample = Object.assign(new Event(type), {
@@ -117,21 +117,29 @@ test('drag, release and keyboard orbit integrate equally at 30 and 120 Hz', () =
 
 test('mouse and touch match the arrow acceleration and release curve at the same speed', () => {
   for (const type of ['mouse', 'touch']) {
-    const drag = controls(type), keys = controls();
+    let tau = 0.24;
+    const drag = controls(type, () => tau), keys = controls('mouse', () => tau);
     for (const c of [drag, keys]) { c.press(' '); c.tick(0); }
     keys.press('ArrowRight');
     // Half a turn per 600 CSS pixels, matching the keyboard's 1.8 rad/s.
     const x = t => 400 - t * 1.8 * 600 / Math.PI;
     drag.pointer('pointerdown', 0, x(0));
+    let speed = 1.8 * (1 - Math.exp(-0.5 / 0.32));
     for (let i = 1; i <= 60; i++) {
       if (i <= 30) drag.pointer('pointermove', i / 60, x(i / 60));
       if (i === 31) {
         drag.pointer('pointerup', 0.5, x(0.5));
         keys.release('ArrowRight');
       }
+      if (i === 46) tau /= 2;
       const pointer = drag.tick(1 / 60), keyboard = keys.tick(1 / 60);
       near(pointer.yaw, keyboard.yaw);
       near(pointer.angularVelocity[1], keyboard.angularVelocity[1]);
+      if (i > 30) {
+        const next = speed * Math.exp(-1 / (60 * tau));
+        near(pointer.angularVelocity[1], (speed - next) * tau * 60);
+        speed = next;
+      }
     }
   }
 });

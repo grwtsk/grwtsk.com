@@ -1,4 +1,5 @@
 import { PerspectiveCamera } from 'three';
+import { referenceTime } from './dynamics.js';
 
 const distance = 5.8;
 const magnification = 3.6;
@@ -25,22 +26,21 @@ export function frameCamera(camera, width, height, yaw, elevation) {
 // Integrate dv/dt = (goal - v)/tau, with goal = displacement / dt.
 // The displacement form also handles pointer samples with equal timestamps.
 const accelerationTime = 0.32;
-const brakingTime = 0.18;
 const restSpeed = 1e-5;
 
-function axis(angle = 0) {
+function axis(decay, angle = 0) {
   let speed = 0;
   function advance(dt, displacement, reduced) {
     if (reduced) {
       speed = 0;
       angle += displacement;
     } else if (dt > 0) {
-      const tau = displacement ? accelerationTime : brakingTime;
+      const tau = displacement ? accelerationTime : decay();
       const change = (displacement / dt - speed) * -Math.expm1(-dt / tau);
       angle += displacement - tau * change;
       speed += change;
       if (!displacement && Math.abs(speed) < restSpeed) {
-        angle += brakingTime * speed;
+        angle += tau * speed;
         speed = 0;
       }
     } else {
@@ -53,25 +53,27 @@ function axis(angle = 0) {
   // motion ended at the last sample. Do not integrate the same interval
   // again when the next timestamped segment arrives.
   function coasting(dt) {
-    const remaining = speed * Math.exp(-dt / brakingTime);
-    return angle + brakingTime * (speed - (Math.abs(remaining) < restSpeed ? 0 : remaining));
+    const tau = decay();
+    const remaining = speed * Math.exp(-dt / tau);
+    return angle + tau * (speed - (Math.abs(remaining) < restSpeed ? 0 : remaining));
   }
   return {
     advance, coasting,
-    moving(dt = 0) { return Math.abs(speed) * Math.exp(-dt / brakingTime) >= restSpeed; },
+    moving(dt = 0) { return Math.abs(speed) * Math.exp(-dt / decay()) >= restSpeed; },
     hold(dt = 0) { angle = coasting(dt); speed = 0; },
-    tap(amount, reduced) {
-      if (reduced) angle += amount;
-      else speed += amount / brakingTime;
-    },
   };
 }
 
-export function orbit(canvas, signal, invalidate, duration) {
+export function orbit(canvas, signal, invalidate, duration, {
+  releaseTime = () => referenceTime, onPause = () => {},
+} = {}) {
   const camera = new PerspectiveCamera(24, 1, 0.1, 16);
   const options = { signal };
-  const yaw = axis(0.22), elevation = axis(0.075);
-  const pan = axis(), tilt = axis();
+  let start = duration * 0.74, time = start, elapsed = 0, rewindFrom = 0;
+  let tau = releaseTime(time);
+  const decay = () => tau;
+  const yaw = axis(decay, 0.22), elevation = axis(decay, 0.075);
+  const pan = axis(decay), tilt = axis(decay);
   let drag = null, reducedMotion = false, sampledTime = 0;
   const arrows = new Map([
     ['ArrowLeft', [yaw, -1]], ['ArrowRight', [yaw, 1]],
@@ -98,7 +100,6 @@ export function orbit(canvas, signal, invalidate, duration) {
   const spin = 0.045;
   let angle = 0, speed = spin, paused = false;
   let previousYaw = 0.22, previousElevation = 0.075;
-  let start = duration * 0.74, time = start, elapsed = 0, rewindFrom = 0;
 
   canvas.addEventListener('pointerdown', e => {
     if (drag || !e.isPrimary || e.button !== 0) return;
@@ -116,7 +117,7 @@ export function orbit(canvas, signal, invalidate, duration) {
     const dx = (drag.x - x) * sensitivity, dy = (y - drag.y) * sensitivity;
     // After a hold, preserve the braking already displayed. Otherwise
     // the next small movement could revive the speed from the last flick.
-    const quiet = drag.quiet >= brakingTime ? drag.quiet : 0;
+    const quiet = drag.quiet >= tau ? drag.quiet : 0;
     if (quiet) {
       pan.advance(quiet, 0, reducedMotion);
       tilt.advance(quiet, 0, reducedMotion);
@@ -156,6 +157,7 @@ export function orbit(canvas, signal, invalidate, duration) {
     start = 0;
     elapsed = -rewindSeconds;
     paused = false;
+    onPause(paused);
     invalidate();
   }
   canvas.addEventListener('dblclick', replay, options);
@@ -174,6 +176,7 @@ export function orbit(canvas, signal, invalidate, duration) {
       case ' ':
         if (event.repeat) return event.preventDefault();
         paused = !paused;
+        onPause(paused);
         if (paused) {
           stopInput();
           speed = 0;
@@ -195,7 +198,7 @@ export function orbit(canvas, signal, invalidate, duration) {
     // A tap can begin and end between frames, especially while paused.
     if (taps.delete(event.key)) {
       const [control, sign] = arrows.get(event.key);
-      control.tap(sign * 0.05, reducedMotion);
+      control.advance(0, sign * 0.05, reducedMotion);
     }
     invalidate();
   }, options);
@@ -230,6 +233,9 @@ export function orbit(canvas, signal, invalidate, duration) {
       angle += spin * delta - 0.6 * change;
       speed += change;
     }
+    // All four input axes see the same revealed bud volumes, including
+    // while manual orbit is active with the simulation paused.
+    tau = releaseTime(time);
     // Measure the angle actually traversed, including the damped drag,
     // keyboard orbit and coast. Tilt rotates about the camera's right axis.
     const horizontal = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'));

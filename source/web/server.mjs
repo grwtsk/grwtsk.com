@@ -32,6 +32,7 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', (json ? 'application/json' : 'text/html') + '; charset=utf-8');
       if (!json) {
+        res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
         res.setHeader('Content-Length', homepage.length);
         return res.end(req.method === 'HEAD' ? undefined : homepage);
       }

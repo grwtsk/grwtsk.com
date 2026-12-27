@@ -1,24 +1,19 @@
 import { mappedCurves, writeCurve } from './curves.js';
 import { createFluid } from './fluid.js';
 import { branchSignals } from './signals.js';
+import { dragCoefficient, referenceMass, referenceRate, referenceViscosity, rotationalDecay } from './dynamics.js';
 
 // With fixed density the mass scales as diameter cubed, Stokes drag
 // as diameter and the tether's cross section as diameter squared.
 // Dividing by drag leaves a relaxation time proportional to d² and
 // an elastic return rate proportional to d. Units are normalized to
 // one mean collision weight and one second.
-// In model units a mean-weight bud spans half a growth step. Choose
-// its mass so m / (3 pi nu D) equals the original relaxation time.
-const referenceTime = 0.08;
-const referenceDiameter = 0.025;
-const referenceMass = referenceTime * 3 * Math.PI * 0.035 * referenceDiameter;
-const referenceRate = 3.5;
 const maxExtension = 0.2;
 
 // Implicit drag and a spring that stiffens as its extension approaches L.
 // Solve |b| = r(1 + a/(1-r/L)) for r < L, without subtractive cancellation.
 function integrate(offsets, velocity, j, u, d, tau, dt, viscosity) {
-  const rate = referenceRate * d * (0.035 / viscosity);
+  const rate = referenceRate * d * (referenceViscosity / viscosity);
   const fraction = dt / (tau + dt);
   const a = dt * fraction * rate;
   let r2 = 0;
@@ -68,8 +63,10 @@ function junctions({ nodes, roots }, signals) {
   };
 }
 
-export function rotationFlow(trace, { cells = 16, viscosity = 0.035,
+export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity,
   fluid = createFluid({ cells, viscosity }) } = {}) {
+  // An injected grid owns its viscosity, including for the bud reactions.
+  viscosity = fluid.viscosity ?? viscosity;
   const { nodes, roots, weightUnit } = trace;
   const signals = branchSignals(trace);
   const buds = [];
@@ -112,7 +109,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = 0.035,
       }
       const d = Math.cbrt(fraction * signals[i].weight / weightUnit);
       diameter[count] = d;
-      drag[count] = 3 * Math.PI * viscosity * referenceDiameter * d;
+      drag[count] = dragCoefficient(viscosity) * d;
       count++;
     }
     return count;
@@ -153,14 +150,14 @@ export function rotationFlow(trace, { cells = 16, viscosity = 0.035,
     return h;
   }
 
-  function advance(dt, angularVelocity, cut) {
+  function advance(dt, angularVelocity, cut, bands) {
     if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid rotation step');
     if (!dt) return false;
     const steps = Math.ceil(dt / fluid.maxStep), h = dt / steps;
     let changed = false, count;
     for (let sub = 0; sub < steps; sub++) {
-      const driven = fluid.step(h, angularVelocity);
+      const driven = fluid.step(h, angularVelocity, bands);
       if (!driven && !moving) break;
       count ??= reveal(cut);
       if (!count) moving = false;
@@ -175,7 +172,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = 0.035,
   }
 
   return {
-    advance, pin,
+    advance, pin, releaseTime: rotationalDecay(trace, signals, viscosity),
     get version() { return version; },
     get offsets() {
       if (solved !== version) {

@@ -25,7 +25,8 @@ from the current data. It parses the resulting DOM with parse5.
 | [Root projection](colonization-projection.test.mjs) | Check every selection count and directed target against an exhaustive fixture. Verify identical output and growth after shuffling the zeros, eligibility, complete capture and invariance under relabeling. |
 | [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, shared tangents, uniform width, collision opacity and bud volume in both renderers. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
-| [Bud motion](colonization-flow.test.mjs) | Check volume-dependent inertia, equal and opposite impulses, tethering, growing tip positions and fixed root constraints. |
+| [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and fixed roots. |
+| [Ambient input](colonization-ambient.test.mjs) | Check band edges, envelope timing, local analysis, denial, late permission, interruption and disposal with simulated streams. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
 | [Camera](colonization-camera.test.mjs) | Check full turns through both poles, mouse and touch momentum, keyboard acceleration, batched samples, cancellation, fixed zoom and reduced motion. |
@@ -83,8 +84,10 @@ Chromium exercises two builds through the same HTTP server.
   in every drawing pixel, the transparent circular layout, motion and
   a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
   motion samples. Desktop,
-  portrait and landscape views must show the drawing without labels or
-  controls. Replacement must cancel pending frames and return observer
+  portrait and landscape views must show the drawing without overlays.
+  A synthetic stream exercises microphone opt-in, spectrum sampling
+  and shutdown through the logo, M key, pause and replacement.
+  Replacement must cancel pending frames and return observer
   counts to the scriptless control page's baseline. The original footer
   and logo must survive.
 

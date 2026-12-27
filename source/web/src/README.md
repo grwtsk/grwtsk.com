@@ -17,7 +17,10 @@ offline records untouched.
 
 Only the fixed footer and original static logo are reserved. The
 [template](../../generator/templates/homepage.html) places them outside
-`<spec-z-app>`. The logo is a static `span.footer-logo`.
+`<spec-z-app>`. The shell gives the logo, a `span.footer-logo`, no
+behavior. While mounted, the drawing uses it to toggle ambient input.
+Aborting the view stops capture, removes its handlers and restores
+the logo's original accessibility attributes.
 
 [Vite](../vite.config.mjs) chooses the entry for each build. The
 [production entry](colonization/entry.js) imports [main.js](main.js) to

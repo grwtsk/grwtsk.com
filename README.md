@@ -28,8 +28,14 @@ between the moving buds and the roots on the circle.
 
 The camera stays at 3.6× magnification. Drag with a mouse or finger
 to orbit. A faster flick carries the view farther after release. The
-arrow keys use the same acceleration and braking. Both axes allow
+arrow keys use the same acceleration and braking. The visible buds'
+inertia and viscous drag determine how quickly the turn slows. Both axes allow
 full turns. Press Space to pause. Double-click or press R to replay growth.
+
+Press **M** or tap the footer logo to let ambient sound vibrate the
+fluid. Repeat to switch it off. Microphone use requires permission.
+The browser analyzes three frequency bands locally and sends no audio.
+Pausing or hiding the page stops capture.
 
 Only the original logo and its fixed footer persist across presentations.
 The arithmetic model can also run without a browser.

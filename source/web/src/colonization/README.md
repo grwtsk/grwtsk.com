@@ -39,6 +39,7 @@ and dependency licenses.
 | Orbit | Drag with a mouse or finger, then release to coast | Hold an arrow to accelerate, release to slow down |
 | Pause or resume | Hold a drag to suspend automatic motion | Space |
 | Replay from the roots | Double-click | R |
+| Toggle ambient sound input | Tap the footer logo | M |
 
 The [camera](camera.js) holds a centered 3.6× close-up, including
 during orbit, resize and replay. The edges of the tree extend beyond
@@ -54,6 +55,14 @@ and carries the view farther on release. Holding the pointer still
 lets the motion settle. Growth and the slow automatic turn can stay
 paused while you orbit manually. With reduced motion enabled the
 drawing opens fully grown and manual movement stops on release.
+
+Microphone access starts off. Toggle it while the drawing runs and
+grant browser permission to use ambient sound. The browser analyzes
+the sound locally without recording, playing or transmitting it.
+Pausing, hiding the tab, enabling reduced motion or replacing the view
+closes the stream. Resuming requires a fresh toggle. If the device
+cannot confirm that echo cancellation is off, the drawing continues
+without microphone input.
 
 ## From zero ordinates to roots and prime targets
 
@@ -448,7 +457,7 @@ Replay restores the previous partial curves before evaluating a new cut.
 
 The mouse, touch and arrow controls share the same response on each
 axis. The angular speed $v$ follows $\dot v=(u-v)/\tau$, with a time
-constant of 0.32 seconds under input and 0.18 seconds while braking.
+constant of 0.32 seconds under input.
 A held arrow sets $u$ to $1.8$ or $-1.8$ radians per second. Opposing
 arrows cancel. A tap between frames still gives a small turn.
 
@@ -462,9 +471,28 @@ $$
 The camera integrates the timestamped segments, including samples
 batched by the browser. For constant $u$, the speed change is
 $\Delta v=(u-v)(1-e^{-\Delta t/\tau})$ and the angle changes by
-$u\Delta t-\tau\Delta v$. A release sets $u=0$, so a speed $v_0$ at
-release carries the view another $0.18v_0$ radians. Cancelling the
-gesture or losing focus clears the remaining motion.
+$u\Delta t-\tau\Delta v$. Releasing sets $u=0$. Cancelling the gesture
+or losing focus clears the remaining motion.
+
+During a coast, [rotational decay](dynamics.js) uses the same masses
+$m_i$ and drag coefficients $\zeta_i=3\pi\nu D_i$ as the bud solver.
+For a bud at rest position $\mathbf X_i$, averaging the squared lever
+arm over the three axes gives $r_i^2=2\lVert\mathbf X_i\rVert^2/3$.
+This gives the same response on both controls, independent of the
+viewing angle. The rigid rotation approximation holds these reference
+positions fixed while the fluid moves the branch tips.
+
+$$
+I=\sum_i m_i r_i^2,\quad B=\sum_i\zeta_i r_i^2,\quad
+I\dot v=-Bv,\qquad \tau=I/B.
+$$
+
+Only visible buds contribute. A growing bud contributes its revealed
+fraction $f$ of full mass and $f^{1/3}$ of full drag. The solver updates
+the ratio each frame from cumulative sums. With no lever arm it uses
+the mean bud's relaxation time $0.08(0.035/\nu)$ seconds. For a fixed
+tree the remaining turn is $\tau v_0$ radians at release speed $v_0$.
+Doubling the viscosity halves this distance.
 
 The [camera](camera.js) reports actual angular displacement per second
 during idle rotation, drag, keyboard orbit and coast. This signed vector
@@ -473,7 +501,8 @@ $\boldsymbol\Omega$ drives a unit-density [incompressible fluid](fluid.js).
 $$
 \partial_t\mathbf u+(\mathbf u\cdot\nabla)\mathbf u
 =-\nabla p + \nu\Delta\mathbf u
-+8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf u)+\mathbf f_{\rm buds},
++8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf u)
++\mathbf f_{\rm sound}+\mathbf f_{\rm buds},
 \qquad \nabla\cdot\mathbf u=0.
 $$
 
@@ -499,6 +528,30 @@ roundoff. See [Bridson and Müller-Fischer, chapters 3 and 4](https://www.cs.ubc
 for advection and pressure projection. The solver retains nonlinear
 transport and pressure coupling across all three dimensions. The
 coarse grid and first-order time integration limit the scales it resolves.
+
+### Ambient vibrations
+
+The [microphone analyser](ambient.js) sums linear spectral power in
+three bands bounded by 70, 250, 2,200 and 8,000 Hz. It maps each
+band from $-92$ to $-12$ dB onto $[0,1]$ and smooths the level with
+a 60 ms attack and a 240 ms release. Only these three amplitudes
+$A_k$ enter the fluid step. The grid follows the loudness in each
+band on a slower time scale than the acoustic waveform.
+
+Use the linearized mean bud tether frequency $\omega_0=\sqrt{3.5/0.08}$
+in radians per second. On the periodic cube of side $L=2.5$, the
+components for $k=0,1,2$ are
+
+$$
+f_{{\rm sound},k} =
+A_k(t)\cos((k+1)\omega_0 t)\sin(2\pi x_{(k+1)\bmod 3}/L).
+$$
+
+Each component varies perpendicular to the direction of its force.
+It adds no net momentum and has zero discrete divergence. Integrate
+the cosine over each fluid substep before pressure projection. The
+buds respond through the usual drag and tether forces. Switching off
+the microphone removes the force and leaves the existing fluid in motion.
 
 ### Inertia of each prime bud
 
@@ -588,7 +641,7 @@ default target in [Vite](../../vite.config.mjs). The `shell` mode builds
 a bare host in `.shell/` for verification.
 
 `host.clear()` releases the scene, GPU resources, observers, scheduled
-frames, input handlers and shadow stylesheet. The
+frames, microphone tracks, audio context, input handlers and shadow stylesheet. The
 [canvas lifetime](../components/canvas-stage.js) also handles resize
 and cleanup for the optional helix. The logo and footer live outside
 every view.

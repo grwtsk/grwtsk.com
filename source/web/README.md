@@ -13,11 +13,14 @@ Each fork sums its children's raw RGB counts before conversion to grey.
 Collision weights set bud volume and line opacity. Every branch is
 one CSS pixel wide. Rotation drives a [viscous flow](src/colonization/README.md#rotation-and-viscosity)
 in three dimensions. Each bud's volume sets its inertia. The bud returns
-an equal and opposite drag impulse to the fluid. The background matches the logo's
+an equal and opposite drag impulse to the fluid. The ratio of rotational
+inertia to viscous drag sets the duration of a coast. The background matches the logo's
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
-all interaction. Use the [host contract](src/README.md) to replace or
+all interaction. Press M or tap the logo to toggle local microphone
+analysis while the drawing runs. Three sound bands drive oscillating
+forces in the fluid. Use the [host contract](src/README.md) to replace or
 clear it. The bare host builds separately for verification. A portable
 HTML export of the drawing is also available.
 The [piano and helix](src/chamber/README.md) remain available in source.
@@ -225,7 +228,8 @@ does not display or request this report.
    poles, then release. Check that the camera speeds up, turns without
    flipping and slows to rest. Repeat with Right. Enable reduced motion
    and check that the mature model holds still. The original logo should
-   stay centered and static throughout.
+   stay centered and static throughout. Check that only the homepage
+   enables same-origin microphone access. No capture should start on load.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. There should be no analytics, sample, spectrum, worker,

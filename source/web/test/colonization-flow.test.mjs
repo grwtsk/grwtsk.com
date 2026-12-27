@@ -36,6 +36,40 @@ function uniform(speed, samples = [], impulses = []) {
   };
 }
 
+test('orbit decay uses the grid viscosity and only the revealed collision volumes', () => {
+  const trace = pair();
+  const flow = rotationFlow(trace);
+  const thick = rotationFlow(trace, { fluid: createFluid({ viscosity: 0.07 }) });
+  const first = { complete: 2, edges: 2, growth: 0 };
+  near(flow.releaseTime({ complete: 0 }), 0.08);
+  near(thick.releaseTime({ complete: 0 }), 0.04);
+  near(flow.releaseTime(first), 0.08);
+  near(flow.releaseTime({ complete: 2, edges: 3, growth: 1 / 8 }), 0.08);
+  // Equal radii, masses 1 and 8, drag coefficients 1 and 2.
+  near(flow.releaseTime(), 0.08 * 9 / 3);
+  near(thick.releaseTime(), 0.5 * flow.releaseTime());
+  near(flow.releaseTime(first), 0.08);
+  trace.nodes[3].position = [0.4, -0.2, 0];
+  near(rotationFlow(trace).releaseTime(), 0.08 * (1 + 4 * 8) / (1 + 4 * 2));
+  for (const i of [2, 3]) trace.votes[i][0].weight = 8;
+  near(rotationFlow(trace).releaseTime(), 4 * 0.08);
+});
+
+test('sound alone flexes the buds through the fluid and the tether relaxes in silence', () => {
+  const fluid = createFluid({ cells: 8 });
+  const flow = rotationFlow(pair(), { fluid });
+  assert.equal(flow.advance(dt, still, undefined, still), false);
+  assert.ok(flow.advance(0.1, still, undefined, [0, 0, 1]));
+  assert.ok(fluid.diagnostics().energy > 0);
+  assert.ok(fluid.diagnostics().after < 1e-12);
+  assert.deepEqual([...flow.offsets.slice(0, 3)], still);
+  assert.ok(flow.offsets[8] > flow.offsets[11] && flow.offsets[11] > 0);
+  near(3 * flow.offsets[5], flow.offsets[8] + flow.offsets[11]);
+  const peak = Math.hypot(...flow.offsets);
+  flow.advance(5, still);
+  assert.ok(Math.hypot(...flow.offsets) < peak / 10);
+});
+
 test('eightfold volume gives fourfold relaxation time in the same local fluid', () => {
   const samples = [], impulses = [];
   const fluid = uniform([0, 0, 0.5], samples, impulses);
@@ -233,7 +267,8 @@ test('real orbit velocity includes automatic motion, drag, elevation and coast',
     clientWidth: 800, clientHeight: 600, setPointerCapture() {},
   });
   const controller = new AbortController();
-  const draw = orbit(canvas, controller.signal, () => {}, 24);
+  const { releaseTime } = rotationFlow(pair());
+  const draw = orbit(canvas, controller.signal, () => {}, 24, { releaseTime: () => releaseTime() });
   const tick = delta => draw({ delta, width: 800, height: 600, reduced: false });
   const event = (name, props, timeStamp) => {
     const e = Object.assign(new Event(name), props);
@@ -253,7 +288,8 @@ test('real orbit velocity includes automatic motion, drag, elevation and coast',
   near(y, target - speed * 0.32 / 0.1);
   event('pointerup', { pointerId: 1, clientX: 325, clientY: 380 }, 200);
   const idle = 0.045 * (0.05 - 0.6 * (1 - Math.exp(-0.05 / 0.6)));
-  near(tick(0.05).angularVelocity[1], (idle + 0.18 * speed * (1 - Math.exp(-0.05 / 0.18))) / 0.05);
+  const tau = releaseTime();
+  near(tick(0.05).angularVelocity[1], (idle + tau * speed * (1 - Math.exp(-0.05 / tau))) / 0.05);
   event('keydown', { key: ' ' });
   const still = tick(0.05);
   assert.ok(still.paused);

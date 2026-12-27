@@ -20,6 +20,45 @@ test('the first impulse converges to the local angular drive as the grid is refi
   assert.ok(fine < coarse / 4 && fine < 1e-4);
 });
 
+test('each ambient band drives a transverse oscillation with no net momentum', () => {
+  const cells = 8, h = 2.5 / cells;
+  for (let k = 0; k < 3; k++) {
+    const fluid = createFluid({ cells });
+    const bands = still.slice();
+    bands[k] = 0.75;
+    assert.equal(fluid.step(dt, still, still), false);
+    assert.ok(fluid.step(dt, still, bands));
+    const { before, after, energy } = fluid.diagnostics();
+    assert.ok(before < 1e-12 && after < 1e-12 && energy > 0);
+    const frequency = (k + 1) * Math.sqrt(3.5 / 0.08);
+    const sum = [0, 0, 0];
+    for (let i = 0; i < cells ** 3; i++) {
+      const x = still.map((_, j) => (Math.floor(i / cells ** j) % cells + 0.5) * h - 1.25);
+      const velocity = fluid.sample(x, []);
+      const mode = Math.sin(2 * Math.PI * x[(k + 1) % 3] / 2.5);
+      const expected = bands.map(level => level * mode * Math.sin(frequency * dt) / frequency);
+      assert.ok(distance(velocity, expected) < 1e-14);
+      for (let j = 0; j < 3; j++) sum[j] += velocity[j];
+    }
+    assert.ok(Math.hypot(...sum) < 1e-13);
+    const start = fluid.sample(point, [])[k];
+    fluid.step(Math.PI / frequency - dt, still, bands);
+    assert.ok(start * fluid.sample(point, [])[k] < 0);
+  }
+});
+
+test('ambient forcing is substepped with rotation and silence leaves rotation unchanged', () => {
+  const one = createFluid(), many = createFluid();
+  for (const bands of [undefined, [1, 0.25, 0.5], still]) {
+    one.step(0.1, omega, bands);
+    for (let i = 0; i < 6; i++) many.step(dt, omega, bands ?? still);
+    assert.ok(distance(one.sample(point, []), many.sample(point, [])) < 1e-12);
+    assert.ok(one.diagnostics().after < 1e-12);
+  }
+  for (const invalid of [[], [0, 0, NaN], [1.1, 0, 0], [0, -1, 0]])
+    assert.throws(() => one.step(dt, still, invalid), RangeError);
+});
+
 test('pressure removes divergence across all cell faces, including the periodic seams', () => {
   const cells = 8, h = 2.5 / cells;
   const fluid = createFluid({ cells });
