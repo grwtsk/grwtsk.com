@@ -17,7 +17,8 @@ flowchart TD
   D --> K
   K --> T["Weighted spatial targets"]
   D -->|root selections and scores| T
-  T --> R["Wire drawing and callouts"]
+  T --> G["Growth trace with target votes"]
+  G --> R["Prime buds and branch colors"]
   D --> M["MIDI projection"]
   B --> W["Optional piano and helix"]
 ```

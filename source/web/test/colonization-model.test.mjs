@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createColony } from '../src/colonization/model.js';
+import { growthTrace } from '../src/colonization/trace.js';
 
 const site = (x, y = 0, z = 0, weight = 1) => ({ position: [x, y, z], weight });
 const distance = (a, b) => Math.hypot(...a.map((x, j) => x - b[j]));
@@ -35,6 +36,67 @@ test('ties choose the earliest node and both parents vote before either captures
   assert.equal(pair.advance(), 2);
   assert.deepEqual(pair.nodes.slice(2).map(n => n.parent), [0, 1]);
   assert.equal(pair.reason, 'exhausted');
+});
+
+test('growth emits the exact voters before a sibling can capture them', () => {
+  const events = [];
+  const colony = createColony({
+    roots: [[0, 0, 0], [2, 0, 0]], step: 0.9, kill: 0.16,
+    attractors: [site(0.95), site(1.05), { ...site(1.05), eligible: [1] }],
+    onGrowth(index, voters) {
+      assert.equal(colony.nodes.length, index + 1);
+      events.push({ index, voters, active: [...colony.active] });
+    },
+  });
+  assert.deepEqual(events, []);
+  assert.equal(colony.advance(), 2);
+  // The earlier child captures target 1, which voted for the later child.
+  assert.equal(colony.reason, 'exhausted');
+  assert.equal(colony.advance(), 0);
+  assert.deepEqual(events, [
+    { index: 2, voters: [0], active: [0, 0, 1] },
+    { index: 3, voters: [1, 2], active: [0, 0, 0] },
+  ]);
+});
+
+test('only accepted branches emit votes, with no events for roots or duplicate growth', () => {
+  const events = [];
+  const input = { roots: [[-1, 0, 0], [1, 0, 0]], step: 1, kill: 0,
+    attractors: [site(-0.3), site(0.3)] };
+  assert.throws(() => createColony({ ...input, onGrowth: true }), /onGrowth/);
+  const colony = createColony({ ...input, onGrowth: (index, voters) => events.push([index, voters]) });
+  while (!colony.done) colony.advance();
+  assert.deepEqual(events, [[2, [0]]]);
+});
+
+test('trace votes retain target identity and metadata through death sorting', () => {
+  const field = {
+    roots: [[0, 0, 0], [8, 0, 0]], step: 1, kill: 0, influence: 3,
+    attractors: [
+      { ...site(6), label: 7, eligible: [1], weight: 2.5, phase: 0.375 },
+      { ...site(8), label: 11, eligible: [0] },
+      { position: [0, 0, 0], label: 2 },
+      { ...site(7), label: 3, eligible: [1] },
+    ],
+  };
+  const trace = growthTrace(field);
+  field.attractors[0].eligible[0] = 0;
+  field.attractors[0].position[0] = 99;
+  assert.deepEqual(trace.targets, [
+    { ...site(0), label: 2, eligible: undefined, phase: undefined, death: 0 },
+    { ...site(7), label: 3, eligible: [1], phase: undefined, death: 1 },
+    { ...site(6), label: 7, eligible: [1], weight: 2.5, phase: 0.375, death: 2 },
+    { ...site(8), label: 11, eligible: [0], phase: undefined, death: Infinity },
+  ]);
+  assert.equal(trace.remaining, 1);
+  assert.equal(trace.votes.length, trace.nodes.length);
+  assert.deepEqual(trace.votes.slice(0, trace.roots), [[], []]);
+  assert.deepEqual(trace.votes[2].map(target => target.label), [7, 3]);
+  assert.deepEqual(trace.votes[3].map(target => target.label), [7]);
+  assert.equal(trace.votes[2][0], trace.targets[2]);
+  assert.equal(trace.votes[2][1], trace.targets[1]);
+  assert.equal(trace.votes[3][0], trace.targets[2]);
+  assert.equal(trace.votes[3][0].phase, 0.375);
 });
 
 test('changing incidence alone redirects branches at fixed weights and multiplicities', () => {

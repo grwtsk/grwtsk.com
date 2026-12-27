@@ -2,12 +2,10 @@
 
 The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
 Each of 14 zero ordinates supplies a root. A branch can grow toward
-a prime-labelled target only if its root selected that prime. Lines
-show parent-child edges and points mark the roots and active targets.
-SVG leaders identify roots, a prime target and its eligible roots.
-Callouts report the generation, nodes, collisions and remaining targets.
-The drawing uses black on white or white on black according to the
-system color scheme.
+a prime-labelled target only if its root selected that prime. Buds mark
+terminal nodes. Their areas reflect the weights of the final votes.
+Branch colors add at forks on the way back to each root. The background
+matches the logo's white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
 all interaction. Use the [host contract](src/README.md) to replace or
@@ -207,8 +205,8 @@ does not display or request this report.
 
 1. Check the deployment ID, build result and routing against the tested commit.
 2. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Check
-   that the drawing fills the space above the fixed footer. Generation
-   and node count should stay legible in both color schemes. Drag to orbit.
+   that the drawing fills the space above the fixed footer. In both color
+   schemes, look for colored buds and wires without text overlays. Drag to orbit.
    Focus the drawing and press Space to pause. Enable reduced motion
    and check that the mature model holds still. The original logo should
    stay centered and static throughout.

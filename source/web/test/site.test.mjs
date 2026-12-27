@@ -323,7 +323,7 @@ test('production serves only the homepage and its assets', async t => {
     if ('/' + file === shell) assert.match(css, /\.footer-logo/);
     else {
       assert.match(css, /canvas/);
-      assert.doesNotMatch(css, /footer/);
+      assert.doesNotMatch(css, /footer|\.annotation\b|\b(?:svg|polyline)\b/);
     }
   }
   assert.deepEqual(files.filter(file => /(?:monitor|instrument|\.woff2$|OFL\.txt$)/i.test(file)), []);

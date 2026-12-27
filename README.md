@@ -9,13 +9,13 @@ The homepage projects this state into a [three-dimensional wire drawing](source/
 Fourteen observed zero ordinates supply the roots. When two roots select
 the same prime, that pair counts as a collision at the prime. These
 selections determine which branches can grow toward each target and how
-strongly it attracts them. Each line joins a parent to a child. Points
-mark the roots and active targets.
+strongly it attracts them. A bud marks the end of a branch. Its area
+reflects the combined weight of the prime targets that drove the last
+step. Follow the branches toward the roots to see their colors add at
+each fork.
 
 Drag to orbit, scroll to zoom or focus the drawing and press Space to
-pause. Callouts show the current generation and node count, the zeta
-roots, a target prime and its eligible roots, and the totals for collisions
-and active targets.
+pause. Double-click or press R to replay growth.
 
 Only the original logo and its fixed footer persist across presentations.
 The arithmetic model can also run without a browser.

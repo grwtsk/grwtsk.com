@@ -4,28 +4,17 @@ Each of 14 observed zeta-zero ordinates supplies a root. Each root selects
 five primes. A pair of distinct roots choosing the same prime counts as
 one **collision** at that prime. These shared selections shape the growth.
 
-Each line connects a parent to its child. Points mark the 14 roots and
-the active targets. A target can attract a root or one of its descendants
-only if that root selected its prime. The same rule governs capture. A
-target disappears on capture. Root points remain visible.
+Each wire connects a parent to its child. Points mark the roots, and
+colored buds mark the terminal nodes. Each bud records which prime
+targets drove its final growth step. Larger buds carry more weight.
+Follow an edge toward a root to see colors merge at every fork.
 
-The drawing uses black on white in light mode and white on black in
-dark mode. Four [callouts](annotations.js) describe the current view.
-SVG leaders track the first root and the highest surviving target as
-the camera moves.
-
-| Position | What to read |
-| --- | --- |
-| Upper left | Current generation and node count |
-| Lower left | Number of zeta roots and the first ordinate γ₁ |
-| Upper right | A target's prime label `p` and the number of roots that selected it |
-| Lower right | Total collisions across all primes and the number of active targets |
-
-The generation, node count and active target count update at each
-completed generation. The collision total comes from the initial
-selections and stays fixed. The [layout](view.css) hides the right-hand
-labels on very narrow or short screens. The logo and footer sit outside
-the drawing.
+The targets guide growth invisibly. A target can attract a root or
+its descendants only if that root selected its prime. The same rule
+governs capture.
+The drawing has no visible labels or controls. Its background matches
+the [logo](../../../generator/assets/mark.webp) in light mode
+(`#ffffff`) and dark mode (`#1e1e1e`).
 
 ## Explore the model
 
@@ -99,6 +88,29 @@ which roots made each selection and the associated scores. The spatial
 layout is a choice of this presentation. Changing it leaves the class
 and its support in Spec ℤ intact.
 
+## Read a bud and trace its color
+
+The midpoint of a prime's angular sector determines its hue. The
+[color calculation](signals.js) converts it to a linear RGB vector $c_p$
+whose channels sum to one. For each terminal node $v$, use the targets
+$T_v$ that voted to create it. Each target $t$ supplies the color of
+its prime $p(t)$ and the same weight $w_t$ it used to steer growth.
+
+$$
+W_v=\sum_{t\in T_v} w_t,\qquad
+C_v=\sum_{t\in T_v} w_t c_{p(t)}.
+$$
+
+At a fixed magnification, the bud's area is proportional to $W_v$.
+Doubling the weight multiplies its diameter by $\sqrt{2}$. If several
+primes contributed, the bud carries their combined color.
+
+Visit the nodes in reverse birth order. A single child passes its
+color straight through. At a fork, the edge toward the root carries
+the sum of the color vectors from all the children. Each terminal
+vote contributes once along that path. Only the display step normalizes
+the accumulated channels for contrast against the current background.
+
 ## Supply a different point cloud
 
 The [solver](model.js) accepts arbitrary Cartesian positions and multiple
@@ -141,20 +153,27 @@ and birth generation. A parent index of −1 denotes a root. `active` uses
 the input order, and `remaining` counts unresolved targets. The stopping
 reason distinguishes complete capture, a stall, and either resource limit.
 
+Supply `onGrowth(childIndex, voterIndices)` to record the input targets
+that voted for each accepted child. A target can help create a child and
+remain active after that step. Capture and voting are distinct events.
+
 ## Draw a recorded generation
 
-[The trace](trace.js) runs the solver once. It records each node's birth
-and each target's capture generation. Uncaptured targets retain an infinite
-capture time. The last birth sets the end of the animation, even if the
-solver takes another iteration to detect a stall.
+[The trace](trace.js) runs the solver once. For a node at index `i`,
+`trace.votes[i]` refers to the targets that drove its creation. Roots
+have empty vote lists. The trace also records each node's birth and each
+target's capture generation. Uncaptured targets retain an infinite capture
+time. The last birth sets the end of the animation, even if the solver
+takes another iteration to detect a stall.
 
 For the current 42-byte prefix and default field, one of the 3,800 targets
 is captured at generation zero. All 14 roots grow. The final birth occurs
 in generation 76 and the solver detects a stall at iteration 77. The
 drawing then contains 8,794 nodes, including the 14 roots, joined by
-8,780 segments. There are 240 active targets left. The last birth and
-the collision count happen to share the number 76. They measure
-different things.
+8,780 segments. Its 1,595 terminal buds represent all 25 selected primes.
+Of those buds, 29 combine votes from multiple primes. The solver leaves
+240 targets active. The last birth and the collision count happen to
+share the number 76. They measure different things.
 
 To reproduce the counts from `source/web/` after installing dependencies,
 run the following command.
@@ -164,14 +183,19 @@ node --input-type=module <<'JS'
 import { readFileSync } from 'node:fs';
 import { prefixState, treeField } from './src/colonization/field.js';
 import { growthTrace } from './src/colonization/trace.js';
+import { branchSignals } from './src/colonization/signals.js';
 
 const bytes = readFileSync('public/spectrum/freq-00.bin').subarray(0, 42);
 const field = treeField(prefixState(bytes));
 const trace = growthTrace(field);
+const buds = branchSignals(trace).flatMap(({ leaf }, i) =>
+  leaf && i >= trace.roots ? [trace.votes[i].map(t => t.label)] : []);
 console.log({
   roots: trace.roots, collisions: field.collisions,
   initialCaptures: trace.targets.filter(t => t.death === 0).length,
   nodes: trace.nodes.length, segments: trace.limbs.length,
+  buds: buds.length, primes: new Set(buds.flat()).size,
+  mixedBuds: buds.filter(labels => new Set(labels).size > 1).length,
   active: trace.remaining, lastBirth: trace.duration,
   iterations: trace.iteration, reason: trace.reason,
 });
@@ -184,10 +208,12 @@ step, a child advances along the straight segment from its recorded
 parent to its recorded endpoint. Easing at the ends of the step changes
 only the speed along that line.
 
-[Rendering](render.js) uses Three.js line segments for those edges and
-points for the roots and remaining targets. Seeking restores the previous
-partial edges before interpolating the new ones. The Canvas2D fallback
-projects the same vertices through the same perspective camera.
+[Rendering](render.js) uses Three.js line segments for the edges and
+points for the roots and terminal buds. Each edge already carries its
+inherited color when it appears. A bud grows as the final segment
+completes. Seeking restores the previous partial edges before
+interpolating the new ones. The Canvas2D fallback projects the same
+vertices through the same perspective camera.
 
 ## Replace or remove the view
 
@@ -199,7 +225,7 @@ default target in [Vite](../../vite.config.mjs). The `shell` mode builds
 a bare host in `.shell/` for verification.
 
 `host.clear()` releases the scene, GPU resources, observers, scheduled
-frames, input handlers, annotations and shadow stylesheet. The
+frames, input handlers and shadow stylesheet. The
 [canvas lifetime](../components/canvas-stage.js) also handles resize
 and cleanup for the optional helix. The logo and footer live outside
 every view.

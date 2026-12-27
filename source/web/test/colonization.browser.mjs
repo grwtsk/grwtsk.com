@@ -92,7 +92,7 @@ const screens = [
 // Read composited pixels so WebGL need not preserve its drawing buffer.
 // Check the whole drawing for color and the central area for moving branches.
 async function capture(page, dark) {
-  const clip = await page.locator('spec-z-app .drawing').boundingBox();
+  const clip = await page.locator('spec-z-app canvas').boundingBox();
   const png = await page.screenshot({ clip });
   const stats = await page.evaluate(async ({ encoded, paper }) => {
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
@@ -108,82 +108,63 @@ async function capture(page, dark) {
     // Compare the amount of ink in each 32px square to detect a discontinuity.
     const columns = Math.ceil(width / 32);
     const tiles = new Float64Array(columns * Math.ceil(height / 32));
+    const hues = new Uint32Array(12);
     let colored = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = 4 * (y * width + x);
-        const value = pixels[i];
-        if (value !== pixels[i + 1] || value !== pixels[i + 2]) colored++;
-        if (value === paper) background++;
+        const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+        if (r === paper && g === paper && b === paper) background++;
+        // Ignore near-neutral antialiasing. Count hue sectors independently
+        // of brightness so a single flat tint cannot pass as a prime palette.
+        if (Math.max(r, g, b) - Math.min(r, g, b) >= 20) {
+          colored++;
+          const hue = Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b);
+          hues[Math.floor((hue + Math.PI) * 6 / Math.PI) % 12]++;
+        }
         if (x < width / 4 || x >= 3 * width / 4 || y < height / 6 || y >= 5 * height / 6) continue;
         center++;
-        const ink = Math.abs(value - paper);
+        const ink = (Math.abs(r - paper) + Math.abs(g - paper) + Math.abs(b - paper)) / 3;
         tiles[(y >> 5) * columns + (x >> 5)] += ink;
         if (ink > 12) foreground++;
-        if (comparable && Math.abs(prior.pixels[i] - value) > 8) changed++;
+        if (comparable && Math.max(
+          Math.abs(prior.pixels[i] - r), Math.abs(prior.pixels[i + 1] - g), Math.abs(prior.pixels[i + 2] - b),
+        ) > 8) changed++;
       }
     }
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { colored, background, foreground, changed, center, drift };
-  }, { encoded: png.toString('base64'), paper: dark ? 0 : 255 });
-  assert.equal(stats.colored, 0, 'all drawing and annotation pixels must be achromatic');
-  assert.ok(stats.background > clip.width * clip.height / 4, 'expected pure black or white paper');
+    return { colored, hues: hues.filter(count => count >= 4).length, background, foreground, changed, center, drift };
+  }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
+  assert.ok(stats.colored >= 256 && stats.hues >= 6,
+    'expected visible prime colors, got ' + stats.colored + ' pixels across ' + stats.hues + ' hue sectors');
+  assert.ok(stats.background > clip.width * clip.height / 4, 'expected #1e1e1e or #fff paper');
   assert.ok(stats.foreground > 32, 'visible branches in the center');
   return { png, ...stats };
 }
 
-async function verifyAnnotations(page) {
-  const labels = await page.locator('spec-z-app .drawing').evaluate(drawing => {
-    const area = drawing.getBoundingClientRect();
-    const visible = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-    const leaders = [...drawing.querySelectorAll('svg path, svg polyline, svg line')];
-    if (!leaders.some(line => visible(line) && line.getTotalLength() > 0))
-      throw new Error('Missing annotation leaders');
-    const labels = [];
-    const occupied = [];
-    for (const label of drawing.querySelectorAll('.annotation')) {
-      if (!visible(label)) continue;
-      const text = label.innerText.trim();
-      const bounds = label.getBoundingClientRect();
-      const inside = box => box.left >= area.left - 0.5 && box.right <= area.right + 0.5 &&
-        box.top >= area.top - 0.5 && box.bottom <= area.bottom + 0.5;
-      if (!inside(bounds)) throw new Error('Annotation outside drawing: ' + text);
-      // Compare actual text runs so padding or empty flex space cannot
-      // disguise clipped text or report an overlap between distant labels.
-      const nodes = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
-      const lines = [];
-      for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
-        if (!node.textContent.trim() || !visible(node.parentElement)) continue;
-        range.selectNodeContents(node);
-        for (const box of range.getClientRects()) {
-          if (!box.width || !box.height) continue;
-          if (!inside(box)) throw new Error('Clipped annotation text: ' + text);
-          for (const previous of occupied) {
-            const other = previous.box;
-            if (box.left < other.right && other.left < box.right &&
-                box.top < other.bottom && other.top < box.bottom)
-              throw new Error('Overlapping annotations: ' + text + ' and ' + previous.text);
-          }
-          lines.push({ text, box });
-        }
-      }
-      if (lines.length) labels.push(text);
-      occupied.push(...lines);
-    }
-    return labels;
+async function verifyCanvasOnly(page) {
+  assert.equal(await page.locator(
+    '.annotation, svg, label, button, input, select, textarea, [role=button], a[href], [data-action]',
+  ).count(), 0);
+  const contents = await page.locator('spec-z-app canvas').evaluate(canvas => {
+    const root = canvas.getRootNode();
+    const elements = [...root.querySelectorAll('*:not(link, style)')];
+    // Permit a layout wrapper, while rejecting siblings and text overlays.
+    return {
+      shadow: root instanceof ShadowRoot,
+      extra: elements.filter(el => !el.contains(canvas)).map(el => el.localName),
+      text: [document.body.innerText, ...elements.map(el => el.innerText)].join('').trim(),
+    };
   });
-  assert.ok(labels.length >= 2, 'at least two readable annotations');
-  assert.match(labels.join(' '), /generation/i);
-  assert.match(labels.join(' '), /nodes/i);
+  assert.deepEqual(contents, { shadow: true, extra: [], text: '' });
 }
 
 async function verifyLayout(page, dark) {
   const { width, height } = page.viewportSize();
   const bar = width <= 560 ? 62 : 80;
-  const canvas = page.locator('spec-z-app .drawing canvas');
+  const canvas = page.locator('spec-z-app canvas');
   await canvas.waitFor();
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -191,9 +172,7 @@ async function verifyLayout(page, dark) {
   });
   assert.equal(await page.locator('canvas').count(), 1);
   assert.equal(await canvas.getAttribute('aria-label'), 'Space colonization in three dimensions');
-  assert.ok(await canvas.evaluate(el => el.getRootNode() instanceof ShadowRoot));
   assert.deepEqual(await canvas.boundingBox(), { x: 0, y: 0, width, height: height - bar });
-  assert.equal(await page.locator('button, input, select, textarea, [role=button], a[href]').count(), 0);
   const footer = page.locator('body > footer');
   const mark = footer.locator('span.footer-logo');
   assert.deepEqual(await footer.boundingBox(), { x: 0, y: height - bar, width, height: bar });
@@ -201,10 +180,10 @@ async function verifyLayout(page, dark) {
     x: (width - 48) / 2, y: height - (bar + 48) / 2, width: 48, height: 48,
   });
   assert.equal(await footer.evaluate(el => getComputedStyle(el).backgroundColor),
-    dark ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)');
+    dark ? 'rgb(30, 30, 30)' : 'rgb(255, 255, 255)');
   const position = await mark.evaluate(el => getComputedStyle(el, '::before').backgroundPositionX);
   assert.equal(position, dark ? '0%' : '100%');
-  await verifyAnnotations(page);
+  await verifyCanvasOnly(page);
 }
 
 async function verifyReplacement(page, baseline) {
@@ -287,7 +266,7 @@ async function verifyPresentation(browser, force2D) {
     console.log(context, { changed, center, drift });
     assert.ok(changed > 16, 'branches must move');
     assert.ok(drift !== null && drift < 0.25, 'the projected branches must stay locally continuous');
-    await verifyAnnotations(page);
+    await verifyCanvasOnly(page);
   }
   await verifyReplacement(page, baseline);
 
@@ -319,7 +298,7 @@ try {
   });
   await verifyPresentation(browser, false);
   await verifyPresentation(browser, true);
-  console.log('Verified WebGL2 and Canvas2D rendering, monochrome annotations, motion and clean replacement.');
+  console.log('Verified WebGL2 and Canvas2D rendering, prime colors, canvas-only layout, motion and clean replacement.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

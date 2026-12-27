@@ -69,6 +69,7 @@ async function checkView(mode, directory, base) {
   checkPrefix(config);
   assert.ok(modules.some(id => id.endsWith('/src/colonization/entry.js')));
   assert.ok(modules.some(id => id.includes('/node_modules/three/')));
+  assert.ok(!modules.some(id => id.endsWith('/src/colonization/annotations.js')));
   for (const chunk of chunks) {
     assert.doesNotMatch(chunk.code, /__SPECTRAL_PREFIX__/);
     for (const id of [...chunk.imports, ...chunk.dynamicImports]) assert.ok(files.has(id), id);
@@ -81,6 +82,7 @@ async function checkView(mode, directory, base) {
   assert.ok(shell);
   const view = sheets.find(name => name !== shell);
   assert.ok(!html.includes(view), 'the view stylesheet stays scoped to the presentation');
+  assert.doesNotMatch(files.get(view).source, /\.annotation\b|\b(?:svg|polyline)\b/);
   assert.ok(chunks.some(chunk => chunk.code.includes(basename(view))));
   const css = files.get(shell).source;
   const mark = [...files.keys()].find(name => name.endsWith('.webp'));

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { frameCamera, orbit } from '../src/colonization/camera.js';
-import { projectedRenderer, wireGeometry } from '../src/colonization/render.js';
+import { projectedRenderer, wireGeometry, drawingGeometry } from '../src/colonization/render.js';
 
 const trace = growthTrace({
   attractors: [[0, 0, 0], [0, 0.3, 0], [0, 0.6, 0], [0.1, 0.9, -0.1], [3, 0, 0]]
@@ -89,19 +89,57 @@ test('the fallback projects the same growth trace and responds to pixel density'
   const ctx = {
     setTransform() {}, beginPath() {}, moveTo() {}, stroke() {}, fillRect(...rect) { points.push(rect); },
     lineTo(x, y) { lines.push([x, y]); },
+    arc(x, y, r) { points.push([x, y, r]); }, fill() {},
   };
   const canvas = { getContext: () => ctx };
   const renderer = projectedRenderer(canvas, trace);
   const camera = new PerspectiveCamera();
-  frameCamera(camera, 350, 460, 0.5, 0.1, 1);
+  const scale = frameCamera(camera, 350, 460, 0.5, 0.1, 1);
   renderer.draw({ width: 350, height: 460, ratio: 2, dark: true },
-    camera, visibleAt(trace, trace.duration));
+    camera, visibleAt(trace, trace.duration), scale);
   assert.equal(canvas.width, 700);
   assert.equal(canvas.height, 920);
   assert.equal(lines.length, trace.limbs.length);
   assert.deepEqual(points.shift(), [0, 0, 350, 460]);
-  assert.equal(points.length, trace.remaining + trace.roots);
+  assert.equal(points.length, trace.roots + 1);
   assert.ok(points.flat().every(Number.isFinite));
   assert.ok(lines.flat().every(Number.isFinite));
   renderer.dispose();
+});
+
+
+test('buds follow true endpoints, scale by vote area and retain their color across a fork', () => {
+  const fork = growthTrace({
+    roots: [[0, 0, 0]], influence: 2, step: 0.25, kill: 0.1,
+    attractors: [
+      { position: [-0.5, 1, 0], phase: 0, weight: 1 },
+      { position: [0.5, 1, 0], phase: 1 / 3, weight: 4 },
+    ],
+  });
+  const drawing = drawingGeometry(fork);
+  const { edges, points } = drawing;
+  const children = new Set(fork.nodes.map(n => n.parent));
+  const leaves = fork.nodes.flatMap((_, i) => children.has(i) ? [] : [i]);
+  assert.equal(leaves.length, 2);
+  for (const dark of [true, false]) {
+    for (const time of [fork.duration, 0, fork.duration - 0.5, fork.duration]) {
+      const cut = visibleAt(fork, time);
+      drawing.update(cut, dark);
+      let index = 1;
+      for (const i of leaves) {
+        if (i > cut.edges) continue;
+        const weight = fork.votes[i].reduce((s, v) => s + v.weight, 0);
+        const fraction = i <= cut.complete ? 1 : cut.growth;
+        const length = points.attributes.diameter.getX(index);
+        assert.ok(Math.abs(length ** 2 - weight * fraction ** 2) < 1e-5);
+        for (const attr of ['position', 'color']) {
+          const xyz = new Vector3().fromBufferAttribute(points.attributes[attr], index);
+          assert.deepEqual(xyz, new Vector3().fromBufferAttribute(edges.attributes[attr], 2 * i - 1));
+        }
+        index++;
+      }
+      assert.equal(points.drawRange.count, index);
+    }
+  }
+  drawing.dispose();
 });

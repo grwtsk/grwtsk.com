@@ -38,7 +38,7 @@ async function verifyShell(page, dark) {
   assert.equal(sprite[1], dark ? '0%' : '100%');
   assert.equal(await mark.getAttribute('role'), 'img');
   assert.equal(await page.locator('main > spec-z-app:empty').count(), 1);
-  assert.equal(await page.locator('button, canvas, input, select, textarea, a[href], [role=button], [data-action]').count(), 0);
+  assert.equal(await page.locator('.annotation, svg, button, canvas, input, select, textarea, a[href], [role=button], [data-action]').count(), 0);
   const snapshot = await page.evaluate(() => ({
     tags: Array.from(document.body.querySelectorAll('*'), el => el.localName),
     text: document.body.innerText.trim(),
@@ -50,7 +50,7 @@ async function verifyShell(page, dark) {
   }));
   assert.deepEqual(snapshot, {
     tags: ['main', 'spec-z-app', 'footer', 'span'], text: '', size: [width, height],
-    colors: Array(5).fill(dark ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)'), focusable: 0,
+    colors: Array(5).fill(dark ? 'rgb(30, 30, 30)' : 'rgb(255, 255, 255)'), focusable: 0,
   });
 }
 

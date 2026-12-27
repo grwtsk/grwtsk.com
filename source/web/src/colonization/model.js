@@ -56,14 +56,16 @@ function eligibleRoots(indices, count) {
  * Grow a forest in synchronous generations. Roots have birth 0. All nodes
  * remain eligible for branching. An attractor's optional eligible array
  * restricts ownership and capture to descendants of those zero-based roots.
- * Omission permits all roots, [] permits none. Treat nodes and active as
- * read-only views.
+ * Omission permits all roots, [] permits none. The optional onGrowth
+ * callback receives each accepted child index and the original indices of
+ * all targets that voted for it at the start of that generation.
+ * Treat nodes and active as read-only views.
  * advance() returns the number of new nodes, including the final generation.
  */
 export function createColony({
   attractors, roots = [[0, 0, 0]], influence = 1, kill = 0.04 * influence,
   step = 0.03 * influence, maxNodes = 16_384, maxSteps = 512,
-  inertia = 0, bias = [0, 0, 0],
+  inertia = 0, bias = [0, 0, 0], onGrowth,
 }) {
   if (!Array.isArray(attractors) || !Array.isArray(roots) || !roots.length)
     throw new TypeError('Expected attractors and at least one root');
@@ -73,6 +75,8 @@ export function createColony({
   if (!Number.isSafeInteger(maxNodes) || maxNodes < roots.length || maxNodes > 0x7fff_ffff ||
       !Number.isSafeInteger(maxSteps) || maxSteps < 0)
     throw new RangeError('Invalid node or generation budget');
+  if (onGrowth !== undefined && typeof onGrowth !== 'function')
+    throw new TypeError('Expected an onGrowth function');
   const drift = vector(bias);
   if (!Number.isFinite(inertia) || inertia < 0 || !Number.isFinite(inertia + Math.hypot(...drift)))
     throw new RangeError('Invalid inertia or bias');
@@ -157,8 +161,11 @@ export function createColony({
     for (let i = 0; i < points.length; i++) {
       const parent = owner[i];
       if (!active[i] || parent < 0) continue;
-      if (!sums.has(parent)) sums.set(parent, { direction: [0, 0, 0], scale: 0, mass: 0 });
+      if (!sums.has(parent)) sums.set(parent, {
+        direction: [0, 0, 0], scale: 0, mass: 0, voters: onGrowth ? [] : null,
+      });
       const sum = sums.get(parent);
+      sum.voters?.push(i);
       const { position, weight } = points[i];
       const origin = nodes[parent].position;
       // Scale by the largest weight seen at this parent to avoid overflow.
@@ -180,7 +187,7 @@ export function createColony({
     for (const parent of [...sums.keys()].sort((a, b) => a - b)) {
       if (nodes.length >= maxNodes) break;
       const { position, parent: previous } = nodes[parent];
-      const { direction, mass } = sums.get(parent);
+      const { direction, mass, voters } = sums.get(parent);
       for (let j = 0; j < 3; j++) {
         const tangent = previous < 0 ? 0 : (position[j] - nodes[previous].position[j]) / step;
         direction[j] = direction[j] / mass + inertia * tangent + drift[j];
@@ -191,6 +198,7 @@ export function createColony({
       const length = Math.hypot(...child.map((x, j) => x - position[j]));
       if (!Number.isFinite(length) || Math.abs(length - step) > step * 1e-7 || overlaps(child)) continue;
       insert(Object.freeze(child), parent);
+      onGrowth?.(nodes.length - 1, voters);
     }
     const count = nodes.length - start;
     reason = count ? limitReason() : 'stalled';

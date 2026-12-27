@@ -18,9 +18,9 @@ from the current data. It parses the resulting DOM with parse5.
 | Area | Expected behavior |
 | --- | --- |
 | [K₀ and topology](k-theory.test.mjs) | Add and cancel classes, take closures, restrict and glue sections, compare JS and Wasm, and reduce local coordinates at different depths |
-| [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans, test symmetric cancellation, budgets and multiple roots. |
+| [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans and check target votes, cancellation, budgets and multiple roots. |
 | [Attraction field](colonization-field.test.mjs) | Compare prefix decoding to Wasm and check root spacing, prime selections, collisions and weighted target allocation. |
-| [Wire geometry](colonization-render.test.mjs) | Check recorded endpoints, partial generations, replay and projection of roots and active targets. |
+| [Wire geometry](colonization-render.test.mjs) | Check recorded endpoints, partial generations, replay and projection of roots and terminal buds. |
 | [Camera](colonization-camera.test.mjs) | Check framing, orbit, zoom, timing and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
 | [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and 42-byte prefix in public and portable builds. Exclude them from `.shell/`. |
@@ -71,11 +71,12 @@ Chromium exercises two builds through the same HTTP server.
   and clears test views to verify stylesheet isolation and cleanup.
 - [colonization.browser.mjs](colonization.browser.mjs) serves `dist/`.
   It requires a live WebGL2 context under SwiftShader and repeats with
-  WebGL2 disabled to exercise Canvas2D. It compares rendered pixels for
-  monochrome motion and a fixed reduced-motion image. It checks SVG
-  leaders, label bounds, text overlap and the original footer and logo
-  across desktop, portrait and landscape sizes. Replacement must cancel
-  pending frames, disconnect observers and remove the previous drawing.
+  WebGL2 disabled to exercise Canvas2D. It checks the logo backgrounds,
+  colored pixels, motion and a fixed reduced-motion image. Desktop,
+  portrait and landscape views must show the drawing without labels or
+  controls. Replacement must cancel pending frames and return observer
+  counts to the scriptless control page's baseline. The original footer
+  and logo must survive.
 
 CI installs the pinned playwright-core tool in a temporary directory
 and provisions its Chromium version. After `npm --prefix source/web test`,

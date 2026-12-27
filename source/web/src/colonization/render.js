@@ -1,7 +1,8 @@
 import {
-  BufferAttribute, BufferGeometry, DynamicDrawUsage, LineBasicMaterial, LineSegments,
-  Points, PointsMaterial, Scene, Vector3, WebGLRenderer,
+  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, LineBasicMaterial, LineSegments,
+  Points, Scene, ShaderMaterial, Vector3, WebGLRenderer,
 } from 'three';
+import { branchSignals, charcoal, displayColor, white } from './signals.js';
 
 // One pair of endpoints per actual growth step. The only vertices
 // that change are those entering or leaving a partial generation.
@@ -40,86 +41,184 @@ export function wireGeometry(limbs) {
   return { geometry, update };
 }
 
-// Roots follow the targets so they remain visible across all time cuts.
-function pointPositions(trace) {
-  return [...trace.targets, ...trace.nodes.slice(0, trace.roots)].map(point => point.position);
+// The same buffers drive both projections. An edge carries its child's
+// accumulated signal. Only roots and terminal nodes have point geometry.
+export function drawingGeometry(trace) {
+  const signals = branchSignals(trace);
+  const wires = wireGeometry(trace.limbs);
+  const edges = wires.geometry;
+  const points = new BufferGeometry();
+  const indices = [];
+  for (let i = 0; i < signals.length; i++)
+    if (i < trace.roots || signals[i].leaf) indices.push(i);
+  const position = new BufferAttribute(new Float32Array(3 * indices.length), 3).setUsage(DynamicDrawUsage);
+  const diameter = new BufferAttribute(new Float32Array(indices.length), 1).setUsage(DynamicDrawUsage);
+  const edgeColors = new BufferAttribute(new Float32Array(6 * trace.limbs.length), 3);
+  const pointColors = new BufferAttribute(new Float32Array(3 * indices.length), 3);
+  edges.setAttribute('color', edgeColors);
+  points.setAttribute('position', position);
+  points.setAttribute('diameter', diameter);
+  points.setAttribute('color', pointColors);
+  indices.forEach((i, j) => position.array.set(trace.nodes[i].position, j * 3));
+
+  let dark, time;
+  const color = new Color();
+  function update(cut, isDark) {
+    if (dark !== isDark) {
+      dark = isDark;
+      for (let i = 0; i < trace.limbs.length; i++) {
+        displayColor(signals[trace.roots + i], dark, color);
+        color.toArray(edgeColors.array, 6 * i);
+        color.toArray(edgeColors.array, 6 * i + 3);
+      }
+      indices.forEach((i, j) => displayColor(signals[i], dark, color).toArray(pointColors.array, 3 * j));
+      edgeColors.needsUpdate = pointColors.needsUpdate = true;
+    }
+    if (cut.time === time) return;
+    time = cut.time;
+    wires.update(cut);
+    let count = 0;
+    for (const i of indices) {
+      const edge = i - trace.roots;
+      if (edge >= cut.edges) break;
+      if (edge < 0) diameter.array[count] = 1.5;
+      else {
+        const offset = 6 * edge + 3;
+        const xyz = edges.attributes.position.array;
+        position.setXYZ(count, xyz[offset], xyz[offset + 1], xyz[offset + 2]);
+        // Area, not diameter, is proportional to collision-weighted mass.
+        diameter.array[count] = Math.sqrt(signals[i].weight) * (edge < cut.complete ? 1 : cut.growth);
+      }
+      count++;
+    }
+    points.setDrawRange(0, count);
+    position.needsUpdate = diameter.needsUpdate = true;
+  }
+  return { edges, points, update, dispose() { edges.dispose(); points.dispose(); } };
+}
+
+// A prime bud is a disk at a leaf, with diameter in screen units.
+function budMaterial() {
+  return new ShaderMaterial({
+    vertexColors: true,
+    uniforms: { unit: { value: 1 } },
+    vertexShader: [
+      'uniform float unit;',
+      'attribute float diameter;',
+      'varying vec3 rgb;',
+      'void main() {',
+      '  rgb = color;',
+      '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+      '  gl_PointSize = diameter * unit;',
+      '}',
+    ].join('\n'),
+    fragmentShader: [
+      'varying vec3 rgb;',
+      'void main() {',
+      '  vec2 p = gl_PointCoord - 0.5;',
+      '  if (dot(p, p) > 0.25) discard;',
+      '  gl_FragColor = vec4(rgb, 1.0);',
+      '  #include <colorspace_fragment>',
+      '}',
+    ].join('\n'),
+  });
+}
+
+function unitSize(scale) {
+  return Math.max(0.85, Math.min(3.4, scale / 118));
 }
 
 function wireRenderer(canvas, context, trace) {
   const renderer = new WebGLRenderer({ canvas, context, antialias: true });
   const scene = new Scene();
-  const wires = wireGeometry(trace.limbs);
-  const edges = new LineSegments(wires.geometry, new LineBasicMaterial());
-  const points = new BufferGeometry();
-  const positions = pointPositions(trace);
-  points.setAttribute('position', new BufferAttribute(new Float32Array(positions.flat()), 3));
-  const active = new Points(points, new PointsMaterial({ size: 2, sizeAttenuation: false }));
-  scene.add(edges, active);
+  const drawing = drawingGeometry(trace);
+  const edges = new LineSegments(drawing.edges, new LineBasicMaterial({ vertexColors: true }));
+  const buds = new Points(drawing.points, budMaterial());
+  // Partial generations change the bounds of both geometries.
+  edges.frustumCulled = buds.frustumCulled = false;
+  scene.add(edges, buds);
   let width, height, ratio;
   return {
-    draw(frame, camera, cut) {
+    draw(frame, camera, cut, scale) {
       if (width !== frame.width || height !== frame.height || ratio !== frame.ratio) {
         ({ width, height, ratio } = frame);
         renderer.setPixelRatio(ratio);
         renderer.setSize(width, height, false);
       }
-      const ink = frame.dark ? 0xffffff : 0;
-      renderer.setClearColor(frame.dark ? 0 : 0xffffff);
-      edges.material.color.setHex(ink);
-      active.material.color.setHex(ink);
-      wires.update(cut);
-      points.setDrawRange(cut.consumed, positions.length - cut.consumed);
+      renderer.setClearColor(frame.dark ? charcoal : white);
+      buds.material.uniforms.unit.value = unitSize(scale) * ratio;
+      drawing.update(cut, frame.dark);
       renderer.render(scene, camera);
     },
     dispose() {
-      for (const obj of [edges, active]) {
-        obj.geometry.dispose();
-        obj.material.dispose();
-      }
+      drawing.dispose();
+      edges.material.dispose();
+      buds.material.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
   };
 }
 
-// The fallback uses exactly the same vertices and camera as WebGL.
+// Group equal edge colors for Canvas 2D without changing vertex positions.
+function paintGroups({ edges, points }) {
+  const groups = new Map();
+  const color = new Color();
+  for (let i = 0; i < edges.attributes.color.count; i += 2) {
+    const ink = color.fromBufferAttribute(edges.attributes.color, i).getStyle();
+    if (!groups.has(ink)) groups.set(ink, []);
+    groups.get(ink).push(i);
+  }
+  const dots = Array.from({ length: points.attributes.color.count }, (_, i) =>
+    color.fromBufferAttribute(points.attributes.color, i).getStyle());
+  return { groups, dots };
+}
+
 export function projectedRenderer(canvas, trace) {
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('A canvas rendering context is required');
-  const wires = wireGeometry(trace.limbs);
+  const drawing = drawingGeometry(trace);
   const point = new Vector3();
-  const positions = pointPositions(trace);
+  const { edges, points } = drawing;
+  let theme, paint;
   return {
-    draw({ width, height, ratio, dark }, camera, cut) {
+    draw({ width, height, ratio, dark }, camera, cut, scale) {
       const w = Math.round(width * ratio), h = Math.round(height * ratio);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      ctx.fillStyle = dark ? '#000' : '#fff';
+      ctx.fillStyle = dark ? '#1e1e1e' : '#fff';
       ctx.fillRect(0, 0, width, height);
-      ctx.strokeStyle = ctx.fillStyle = dark ? '#fff' : '#000';
       ctx.lineWidth = 1 / ratio;
-      wires.update(cut);
-      const vertices = wires.geometry.attributes.position;
-      // Keep the rasterizer from having to resolve thousands of crossing
-      // subpaths in a single stroke. Each batch ends on a complete edge.
-      const batch = 128;
-      for (let first = 0; first < cut.edges; first += batch) {
-        const end = 2 * Math.min(first + batch, cut.edges);
-        ctx.beginPath();
-        for (let i = 2 * first; i < end; i++) {
-          point.fromBufferAttribute(vertices, i).project(camera);
-          const x = (1 + point.x) * width / 2, y = (1 - point.y) * height / 2;
-          if (i % 2) ctx.lineTo(x, y);
-          else ctx.moveTo(x, y);
-        }
-        ctx.stroke();
+      drawing.update(cut, dark);
+      if (theme !== dark) {
+        theme = dark;
+        paint = paintGroups(drawing);
       }
-      for (let i = cut.consumed; i < positions.length; i++) {
-        point.fromArray(positions[i]).project(camera);
-        ctx.fillRect((1 + point.x) * width / 2 - 1, (1 - point.y) * height / 2 - 1, 2, 2);
+      for (const [ink, indices] of paint.groups) {
+        ctx.strokeStyle = ink;
+        ctx.beginPath();
+        let count = 0;
+        for (const i of indices) {
+          if (i >= edges.drawRange.count) break;
+          point.fromBufferAttribute(edges.attributes.position, i).project(camera);
+          ctx.moveTo((1 + point.x) * width / 2, (1 - point.y) * height / 2);
+          point.fromBufferAttribute(edges.attributes.position, i + 1).project(camera);
+          ctx.lineTo((1 + point.x) * width / 2, (1 - point.y) * height / 2);
+          if (++count % 128 === 0) { ctx.stroke(); ctx.beginPath(); }
+        }
+        if (count % 128) ctx.stroke();
+      }
+      const unit = unitSize(scale);
+      for (let i = 0; i < points.drawRange.count; i++) {
+        point.fromBufferAttribute(points.attributes.position, i).project(camera);
+        ctx.fillStyle = paint.dots[i];
+        ctx.beginPath();
+        ctx.arc((1 + point.x) * width / 2, (1 - point.y) * height / 2,
+          points.attributes.diameter.getX(i) * unit / 2, 0, 2 * Math.PI);
+        ctx.fill();
       }
     },
-    dispose() { wires.geometry.dispose(); },
+    dispose: drawing.dispose,
   };
 }
 

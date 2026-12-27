@@ -47,6 +47,7 @@ export function treeField(state, { samples = 3800 } = {}) {
     // depend on class mass alone, independent of the sampling budget.
     const angleStart = ratio(cumulative), span = ratio(BigInt(n));
     cumulative += BigInt(n);
+    const phase = angleStart + span / 2;
     const end = Number((BigInt(samples) * cumulative) / mass);
     const start = attractors.length;
     // Each shared prime induces a clique of distinct source frames.
@@ -61,7 +62,7 @@ export function treeField(state, { samples = 3800 } = {}) {
       const y = 2 * inverse(start + j, 3) - 1;
       const angle = 2 * Math.PI * (angleStart + span * inverse(j, 5));
       const h = r * Math.sqrt(1 - y * y);
-      attractors.push({ position: [h * Math.cos(angle), r * y, h * Math.sin(angle)], weight, label: p, eligible });
+      attractors.push({ position: [h * Math.cos(angle), r * y, h * Math.sin(angle)], weight, label: p, eligible, phase });
     }
   }
   // The active state has one ordinate per frame. For general observations

@@ -3,17 +3,29 @@ import { createColony } from './model.js';
 // Preserve generations and target consumption independently of the frame rate.
 // Every wire corresponds to one recorded parent-child pair.
 export function growthTrace(field) {
-  const colony = createColony(field);
-  const killed = new Float64Array(field.attractors.length).fill(Infinity);
-  function record() {
-    for (let i = 0; i < killed.length; i++) {
-      if (!colony.active[i] && killed[i] === Infinity) killed[i] = colony.iteration;
+  const targets = field.attractors.map(({ position, label, eligible, weight = 1, phase }) => ({
+    position: [...position], label, eligible: eligible?.slice(), weight, phase, death: Infinity,
+  }));
+  const votes = [];
+  const colony = createColony({
+    ...field,
+    onGrowth(child, indices) {
+      // Resolve indices in input order before sorting targets by death.
+      // A target can legitimately vote for several successive generations.
+      votes[child] = indices.map(i => targets[i]);
+      field.onGrowth?.(child, indices);
+    },
+  });
+  for (let i = 0; i < colony.nodes.length; i++) votes.push([]);
+  function recordCaptures() {
+    for (let i = 0; i < targets.length; i++) {
+      if (!colony.active[i] && targets[i].death === Infinity) targets[i].death = colony.iteration;
     }
   }
-  record();
+  recordCaptures();
   while (!colony.done) {
     colony.advance();
-    record();
+    recordCaptures();
   }
   const { nodes, reason, remaining, iteration } = colony;
   const limbs = [];
@@ -22,9 +34,8 @@ export function growthTrace(field) {
     if (parent < 0) roots++;
     else limbs.push({ start: nodes[parent].position, end: position, birth });
   }
-  const targets = field.attractors.map(({ position, label, eligible }, i) => ({ position, label, eligible, death: killed[i] }));
   targets.sort((a, b) => a.death - b.death);
-  return { nodes, roots, limbs, targets, iteration, remaining, reason, duration: nodes.at(-1).birth };
+  return { nodes, roots, limbs, targets, votes, iteration, remaining, reason, duration: nodes.at(-1).birth };
 }
 
 // Both renderers share the same cut through the trace. Roots start at zero.
