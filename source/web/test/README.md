@@ -22,7 +22,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Bank selection](colonization-bank.test.mjs) | Check the packed ordinate stream, prime choices and multiplicity counts. |
 | [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check collision levels, directed targets and weights. |
 | [Root projection](colonization-projection.test.mjs) | Compare eligible levels with exhaustive nearest-root search. Check that pruning preserves growth and relabeling preserves geometry. |
-| [Wire geometry](colonization-render.test.mjs) | Check recorded endpoints, partial generations, replay and projection of roots and terminal buds. |
+| [Wire geometry](colonization-render.test.mjs) | Check recorded endpoints, collision-weighted opacity, partial generations, replay and projection of roots and terminal buds. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
 | [Camera](colonization-camera.test.mjs) | Check fixed 3.6× magnification, orbit, timing and reduced motion. |

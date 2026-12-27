@@ -16,7 +16,8 @@ weight of the prime targets that drove the last step. If all proposed
 steps are blocked, the targets at a fork can send out separate branches
 along their own directions. This captures all 28,056 targets in 54
 generations. Each fork adds its children's RGB collision counts. The
-display converts the resulting mixture to greyscale.
+display converts the resulting mixture to greyscale. Branch opacity
+increases linearly from 13% to 87% with accumulated collision weight.
 
 The camera stays at 3.6× magnification. Drag to orbit or focus the
 drawing and press Space to pause. Double-click or press R to replay growth.

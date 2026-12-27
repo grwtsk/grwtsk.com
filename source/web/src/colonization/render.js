@@ -49,11 +49,19 @@ export function drawingGeometry(trace) {
   const edges = wires.geometry;
   const points = new BufferGeometry();
   const indices = [];
-  for (let i = 0; i < signals.length; i++)
+  // Only edges set the opacity range. Use the full trace so newly visible
+  // branches never rescale those already drawn.
+  let minWeight = Infinity, maxWeight = -Infinity;
+  for (let i = 0; i < signals.length; i++) {
     if (i < trace.roots || signals[i].leaf) indices.push(i);
+    if (i >= trace.roots) {
+      minWeight = Math.min(minWeight, signals[i].weight);
+      maxWeight = Math.max(maxWeight, signals[i].weight);
+    }
+  }
   const position = new BufferAttribute(new Float32Array(3 * indices.length), 3).setUsage(DynamicDrawUsage);
   const diameter = new BufferAttribute(new Float32Array(indices.length), 1).setUsage(DynamicDrawUsage);
-  const edgeColors = new BufferAttribute(new Float32Array(6 * trace.limbs.length), 3);
+  const edgeColors = new BufferAttribute(new Float32Array(8 * trace.limbs.length), 4);
   const pointColors = new BufferAttribute(new Float32Array(3 * indices.length), 3);
   edges.setAttribute('color', edgeColors);
   points.setAttribute('position', position);
@@ -67,9 +75,13 @@ export function drawingGeometry(trace) {
     if (dark !== isDark) {
       dark = isDark;
       for (let i = 0; i < trace.limbs.length; i++) {
-        displayColor(signals[trace.roots + i], dark, color, trace.colorRange);
-        color.toArray(edgeColors.array, 6 * i);
-        color.toArray(edgeColors.array, 6 * i + 3);
+        const signal = signals[trace.roots + i];
+        displayColor(signal, dark, color, trace.colorRange);
+        const fraction = maxWeight === minWeight ? 0.5
+          : (signal.weight - minWeight) / (maxWeight - minWeight);
+        const alpha = 0.13 + 0.74 * fraction;
+        edgeColors.setXYZW(2 * i, color.r, color.g, color.b, alpha);
+        edgeColors.setXYZW(2 * i + 1, color.r, color.g, color.b, alpha);
       }
       indices.forEach((i, j) =>
         displayColor(signals[i], dark, color, trace.colorRange).toArray(pointColors.array, 3 * j));
@@ -133,7 +145,11 @@ function wireRenderer(canvas, context, trace) {
   const renderer = new WebGLRenderer({ canvas, context, antialias: true });
   const scene = new Scene();
   const drawing = drawingGeometry(trace);
-  const edges = new LineSegments(drawing.edges, new LineBasicMaterial({ vertexColors: true }));
+  // Use straight vertex alpha. A translucent wire must not occlude
+  // the other wires passing behind it.
+  const edges = new LineSegments(drawing.edges, new LineBasicMaterial({
+    vertexColors: true, transparent: true, depthWrite: false,
+  }));
   const buds = new Points(drawing.points, budMaterial());
   // Partial generations change the bounds of both geometries.
   edges.frustumCulled = buds.frustumCulled = false;
@@ -161,14 +177,16 @@ function wireRenderer(canvas, context, trace) {
   };
 }
 
-// Group equal edge colors for Canvas 2D without changing vertex positions.
+// Batch only edges with identical ink and opacity in Canvas 2D.
 function paintGroups({ edges, points }) {
   const groups = new Map();
   const color = new Color();
   for (let i = 0; i < edges.attributes.color.count; i += 2) {
     const ink = color.fromBufferAttribute(edges.attributes.color, i).getStyle();
-    if (!groups.has(ink)) groups.set(ink, []);
-    groups.get(ink).push(i);
+    const alpha = edges.attributes.color.getW(i);
+    const key = ink + '/' + alpha;
+    if (!groups.has(key)) groups.set(key, { ink, alpha, indices: [] });
+    groups.get(key).indices.push(i);
   }
   const dots = Array.from({ length: points.attributes.color.count }, (_, i) =>
     color.fromBufferAttribute(points.attributes.color, i).getStyle());
@@ -195,8 +213,10 @@ export function projectedRenderer(canvas, trace) {
         theme = dark;
         paint = paintGroups(drawing);
       }
-      for (const [ink, indices] of paint.groups) {
+      for (const { ink, alpha, indices } of paint.groups.values()) {
+        if (indices[0] >= edges.drawRange.count) break;
         ctx.strokeStyle = ink;
+        ctx.globalAlpha = alpha;
         ctx.beginPath();
         let count = 0;
         for (const i of indices) {
@@ -209,6 +229,7 @@ export function projectedRenderer(canvas, trace) {
         }
         if (count % 128) ctx.stroke();
       }
+      ctx.globalAlpha = 1;
       const unit = unitSize(scale);
       for (let i = 0; i < points.drawRange.count; i++) {
         point.fromBufferAttribute(points.attributes.position, i).project(camera);

@@ -228,6 +228,22 @@ counts straight through. At a fork, sum the children's integer vectors
 component by component. Each terminal vote contributes once along its path
 to its root. These sums remain raw integers throughout the tree.
 
+### Branch opacity
+
+An edge carries its child's weight. At a fork the child weights add,
+so each branch carries the collision weight of all terminal votes
+above it. Let $W_{\min}$ and $W_{\max}$ be the smallest and largest
+edge weights across the complete trace. For an edge of weight $W$,
+both endpoints use the same opacity
+
+$
+\alpha(W)=0.13+0.74\frac{W-W_{\min}}{W_{\max}-W_{\min}}.
+$
+
+If all weights coincide, the common opacity is 0.50. These values
+stay fixed during growth, replay, orbit and theme changes. Roots and
+buds stay opaque. Overlapping lines can appear denser as they blend.
+
 ### Make small differences visible
 
 Single-prime overlaps account for about 90.7% of all counts. To make

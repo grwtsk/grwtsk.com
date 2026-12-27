@@ -121,7 +121,8 @@ async function capture(page, dark) {
         center++;
         const ink = (Math.abs(r - paper) + Math.abs(g - paper) + Math.abs(b - paper)) / 3;
         tiles[(y >> 5) * columns + (x >> 5)] += ink;
-        if (ink > 12) foreground++;
+        // Count a half-covered pixel on a 13% opaque, antialiased wire.
+        if (ink > 6) foreground++;
         if (comparable && Math.max(
           Math.abs(prior.pixels[i] - r), Math.abs(prior.pixels[i + 1] - g), Math.abs(prior.pixels[i + 2] - b),
         ) > 8) changed++;

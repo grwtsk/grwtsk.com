@@ -110,9 +110,11 @@ test('the fallback projects the same growth trace and responds to pixel density'
 });
 
 
-test('uncolored geometry keeps its vote area and uses the contrasting logo ink', () => {
+test('a constant branch weight gives half opacity without dimming the logo ink', () => {
   const drawing = drawingGeometry(trace);
   const { edges, points } = drawing;
+  assert.equal(edges.attributes.color.itemSize, 4);
+  assert.equal(points.attributes.color.itemSize, 3);
   for (const dark of [true, false]) {
     drawing.update(visibleAt(trace, trace.duration), dark);
     const expected = new Color(dark ? white : charcoal).toArray().map(Math.fround);
@@ -121,7 +123,46 @@ test('uncolored geometry keeps its vote area and uses the contrasting logo ink',
       for (let i = 0; i < colors.count; i++)
         assert.deepEqual(new Vector3().fromBufferAttribute(colors, i).toArray(), expected);
     }
+    const rgba = edges.attributes.color;
+    for (let i = 0; i < rgba.count; i++) assert.equal(rgba.getW(i), 0.5);
     assert.equal(points.attributes.diameter.getX(trace.roots), 1);
+  }
+  drawing.dispose();
+});
+
+test('branch opacity uses the full range of descendant weights throughout growth', () => {
+  // The roots carry 8 and 0. Neither belongs to the edge range [1, 5].
+  const nodes = [
+    { position: [0, 0, 0], parent: -1, birth: 0 },
+    { position: [0, -1, 0], parent: -1, birth: 0 },
+    { position: [0, 1, 0], parent: 0, birth: 1 },
+    { position: [1, 0, 0], parent: 0, birth: 1 },
+    { position: [-1, 1, 0], parent: 2, birth: 2 },
+    { position: [0, 2, 0], parent: 2, birth: 2 },
+  ];
+  const limbs = nodes.slice(2).map(({ parent, position, birth }) =>
+    ({ start: nodes[parent].position, end: position, birth }));
+  const vote = (weight, color) => [{ weight, color }];
+  const votes = [[], [], [], vote(3, [0, 1, 0]), vote(1, [1, 0, 0]), vote(4, [0, 0, 1])];
+  const fork = { nodes, limbs, votes, roots: 2, targets: [], duration: 2, weightUnit: 1 };
+  const drawing = drawingGeometry(fork);
+  const rgba = drawing.edges.attributes.color;
+  assert.equal(rgba.itemSize, 4);
+  assert.equal(rgba.count, 2 * limbs.length);
+  assert.equal(drawing.points.attributes.color.itemSize, 3);
+  for (const dark of [true, false]) {
+    for (const time of [0.5, 1.5, 2, 0.5]) {
+      const cut = visibleAt(fork, time);
+      drawing.update(cut, dark);
+      assert.equal(drawing.edges.drawRange.count, 2 * cut.edges);
+      const colors = [[1, 0, 1], [0, 1, 0], [1, 0, 0], [0, 0, 1]];
+      const opacity = [0.87, 0.5, 0.13, 0.685];
+      for (let edge = 0; edge < cut.edges; edge++) {
+        const rgb = displayColor({ rgb: colors[edge] }, dark).toArray();
+        const expected = new Float32Array([...rgb, opacity[edge], ...rgb, opacity[edge]]);
+        assert.deepEqual(rgba.array.slice(8 * edge, 8 * edge + 8), expected);
+      }
+    }
   }
   drawing.dispose();
 });
@@ -166,4 +207,32 @@ test('bud area follows growth weight while fork colors inherit collision counts'
     }
   }
   drawing.dispose();
+});
+
+test('Canvas 2D separates equal greys by weight and restores opacity for buds and paper', () => {
+  const pair = growthTrace({
+    roots: [[-1, 0, 0], [1, 0, 0]], step: 0.25, kill: 0.1,
+    attractors: [
+      { position: [-1, 0.25, 0], weight: 1, color: [1, 2, 3] },
+      { position: [1, 0.25, 0], weight: 4, color: [1, 2, 3] },
+    ],
+  });
+  const strokes = [], fills = [];
+  const ctx = {
+    globalAlpha: 1,
+    setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {},
+    stroke() { strokes.push(this.globalAlpha); },
+    fill() { fills.push(this.globalAlpha); },
+    fillRect() { fills.push(this.globalAlpha); },
+  };
+  const renderer = projectedRenderer({ getContext: () => ctx }, pair);
+  const camera = new PerspectiveCamera();
+  const scale = frameCamera(camera, 640, 480, 0, 0);
+  for (const dark of [true, false]) {
+    renderer.draw({ width: 640, height: 480, ratio: 1, dark },
+      camera, visibleAt(pair, pair.duration), scale);
+    assert.deepEqual(strokes.splice(0), [Math.fround(0.13), Math.fround(0.87)]);
+    assert.deepEqual(fills.splice(0), [1, 1, 1, 1, 1]);
+  }
+  renderer.dispose();
 });
