@@ -26,7 +26,8 @@ from the current data. It parses the resulting DOM with parse5.
 | [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, shared tangents, uniform width, collision opacity and bud volume in both renderers. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and fixed roots. |
-| [Ambient input](colonization-ambient.test.mjs) | Check band edges, envelope timing, local analysis, denial, late permission, interruption and disposal with simulated streams. |
+| [Ambient input](colonization-ambient.test.mjs) | Check every positive FFT bin at 44.1 and 96 kHz, envelope timing, local analysis, denial, late permission, interruption and disposal with simulated streams. |
+| [Resonance](colonization-resonance.test.mjs) | Check volume-dependent peaks, frequency resolution, viscosity, phase during growth and the full power sum against an independent calculation. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
 | [Camera](colonization-camera.test.mjs) | Check full turns through both poles, mouse and touch momentum, keyboard acceleration, batched samples, cancellation, fixed zoom and reduced motion. |
@@ -85,8 +86,8 @@ Chromium exercises two builds through the same HTTP server.
   a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
   motion samples. Desktop,
   portrait and landscape views must show the drawing without overlays.
-  A synthetic stream exercises microphone opt-in, spectrum sampling
-  and shutdown through the logo, M key, pause and replacement.
+  A synthetic stream exercises microphone opt-in, simultaneous detection
+  of four frequencies and shutdown through the logo, M key, pause and replacement.
   Replacement must cancel pending frames and return observer
   counts to the scriptless control page's baseline. The original footer
   and logo must survive.

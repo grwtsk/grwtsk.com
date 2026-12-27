@@ -1,26 +1,23 @@
-function envelopes(context, analyser) {
+function spectrumReader(context, analyser) {
   analyser.fftSize = context.sampleRate > 48000 ? 8192 : 4096;
   analyser.smoothingTimeConstant = 0;
   const bins = new Float32Array(analyser.frequencyBinCount);
-  // A bin belongs to [low, high) according to its center frequency.
-  const edges = [70, 250, 2200, 8000].map(hz =>
-    Math.min(bins.length, Math.ceil(hz * analyser.fftSize / context.sampleRate)));
-  const levels = [0, 0, 0];
+  const power = new Float64Array(bins.length);
+  const spectrum = { binHz: context.sampleRate / analyser.fftSize, power };
   let last = context.currentTime;
   return () => {
     analyser.getFloatFrequencyData(bins);
     const now = context.currentTime, dt = now - last;
     last = now;
-    for (let band = 0; band < levels.length; band++) {
-      // Add linear powers before compressing the band from -92 to -12 dB.
-      let power = 0;
-      for (let i = edges[band]; i < edges[band + 1]; i++)
-        if (Number.isFinite(bins[i])) power += 10 ** (bins[i] / 10);
-      const target = Math.min(1, Math.max(0, (10 * Math.log10(power) + 92) / 80));
-      const tau = target > levels[band] ? 0.06 : 0.24;
-      levels[band] += (target - levels[band]) * -Math.expm1(-dt / tau);
+    const attack = -Math.expm1(-dt / 0.06), release = -Math.expm1(-dt / 0.24);
+    // DC cannot excite vibration. Keep every positive frequency supplied
+    // by the analyser, smoothing the linear power in each bin independently.
+    for (let i = 1; i < bins.length; i++) {
+      const db = bins[i];
+      const target = Number.isFinite(db) ? 10 ** (Math.min(0, db) / 10) : 0;
+      power[i] += (target - power[i]) * (target > power[i] ? attack : release);
     }
-    return levels;
+    return spectrum;
   };
 }
 
@@ -77,7 +74,7 @@ export function ambientInput(signal, onChange) {
       const analyser = context.createAnalyser();
       session.source = context.createMediaStreamSource(session.stream);
       session.source.connect(analyser);
-      session.read = envelopes(context, analyser);
+      session.read = spectrumReader(context, analyser);
     } catch {
       if (current === session) stop();
       return;

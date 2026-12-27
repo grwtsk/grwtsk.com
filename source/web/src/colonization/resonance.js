@@ -1,0 +1,96 @@
+import { dragCoefficient, referenceMass, referenceRate, referenceTime } from './dynamics.js';
+
+// The model runs ten octaves below the microphone. This conversion is
+// independent of the sampling rate, the number of buds and their order.
+const timeScale = 1024;
+const turn = 2 * Math.PI;
+
+// The linearized tether has stiffness proportional to d² and mass
+// proportional to d³. The peak of its velocity response is sqrt(K/m).
+export function angularFrequency(d) {
+  return Math.sqrt(referenceRate / (referenceTime * d));
+}
+
+// For each measured angular frequency w, the normalized velocity power
+// gain is w² / (w² + tau² (w² - omega²)²). Keep each positive bin separate.
+export function spectrumResponse() {
+  let squared = new Float64Array(0), weighted = squared, size = 0;
+
+  function read({ binHz, power }) {
+    if (!(binHz > 0 && Number.isFinite(binHz)) || !power?.length)
+      throw new RangeError('Expected a power spectrum and positive bin spacing');
+    if (squared.length < power.length) {
+      squared = new Float64Array(power.length);
+      weighted = new Float64Array(power.length);
+    }
+    const step = turn * binHz / timeScale;
+    size = 0;
+    for (let j = 1; j < power.length; j++) {
+      if (!Number.isFinite(power[j]) || power[j] < 0) throw new RangeError('Invalid bin power');
+      if (!power[j]) continue;
+      const w2 = (j * step) ** 2;
+      squared[size] = w2;
+      weighted[size++] = power[j] * w2;
+    }
+    return size > 0;
+  }
+
+  function response(omega, tau) {
+    const peak = omega * omega;
+    let power = 0;
+    for (let j = 0; j < size; j++) {
+      const detuning = tau * (squared[j] - peak);
+      power += weighted[j] / (squared[j] + detuning * detuning);
+    }
+    return power;
+  }
+  return { read, response };
+}
+
+export function budResonance({ nodes, limbs, roots }, buds, viscosity) {
+  const spectrum = spectrumResponse();
+  const phase = new Float64Array(buds.length), omega = phase.slice(), amplitude = phase.slice();
+  const direction = new Float64Array(3 * buds.length);
+  const byDiameter = new Map();
+  const relaxation = referenceMass / dragCoefficient(viscosity);
+  // Pressure acts along the terminal tangent of the undeformed branch.
+  for (let b = 0; b < buds.length; b++) {
+    const i = buds[b], { position, parent } = nodes[i];
+    const from = limbs[i - roots]?.control2 ?? nodes[parent].position;
+    const tangent = position.map((x, k) => x - from[k]);
+    const length = Math.hypot(...tangent);
+    if (length) for (let k = 0; k < 3; k++) direction[3 * b + k] = tangent[k] / length;
+  }
+
+  function tune(sample, diameter, count) {
+    phase.fill(0, count);
+    if (!spectrum.read(sample) || !count) return false;
+    // Share the exact sum only for identical volumes in this frame.
+    byDiameter.clear();
+    for (let b = 0; b < count; b++) {
+      const d = diameter[b];
+      omega[b] = angularFrequency(d);
+      let level = byDiameter.get(d);
+      if (level === undefined) {
+        const rms = Math.sqrt(spectrum.response(omega[b], relaxation * d * d));
+        // Smooth saturation at half response for -40 dB RMS.
+        level = rms / (0.01 + rms);
+        byDiameter.set(d, level);
+      }
+      // Divide the pressure force m0 d² level by drag to express it
+      // as a velocity added to the fluid sample for this bud only.
+      amplitude[b] = relaxation * d * level;
+    }
+    return true;
+  }
+
+  function excite(b, dt, u) {
+    const sweep = dt * omega[b], end = phase[b] + sweep;
+    // Integrate the oscillator over the actual coupling substep. Changing
+    // volume during growth changes its frequency without resetting phase.
+    const mean = (Math.sin(end) - Math.sin(phase[b])) / sweep;
+    phase[b] = end % turn;
+    for (let k = 0; k < 3; k++) u[k] += direction[3 * b + k] * amplitude[b] * mean;
+  }
+  return { tune, excite };
+}

@@ -19,16 +19,22 @@ const zeroCount = 501;
 // Record browser resources without coupling the test to the renderer or model.
 // Test waits use the original frame scheduler and never enter the pending set.
 function observePage({ force2D, zeroCount }) {
-  // Replace capture before the app loads. The synthetic test tone only goes
-  // to a MediaStream, never to speakers or a physical microphone.
+  // Two peaks inside the former midrange and one beyond each old cutoff.
+  // The stream has no connection to speakers or a physical microphone.
+  const tones = [53, 711, 1093, 10037];
   const mic = { tracks: [], detected: false };
   navigator.mediaDevices.getUserMedia = async constraints => {
     const context = mic.context ??= new AudioContext();
     const sink = context.createMediaStreamDestination();
-    const source = context.createOscillator();
-    source.frequency.value = 600;
-    source.connect(sink);
-    source.start();
+    const mix = context.createGain();
+    mix.gain.value = 1 / tones.length;
+    mix.connect(sink);
+    for (const hz of tones) {
+      const source = context.createOscillator();
+      source.frequency.value = hz;
+      source.connect(mix);
+      source.start();
+    }
     const [track] = sink.stream.getAudioTracks();
     track.getSettings = () => ({ echoCancellation: false });
     mic.tracks.push(track);
@@ -38,8 +44,12 @@ function observePage({ force2D, zeroCount }) {
   const read = AnalyserNode.prototype.getFloatFrequencyData;
   AnalyserNode.prototype.getFloatFrequencyData = function (bins) {
     read.call(this, bins);
-    const at = Math.round(600 * this.fftSize / this.context.sampleRate);
-    if (bins[at] > -60) mic.detected = true;
+    // Require distinct peaks in a single spectrum. Allow energy to spread
+    // into the adjacent bin when a tone falls between FFT centers.
+    mic.detected ||= tones.every(hz => {
+      const at = Math.round(hz * this.fftSize / this.context.sampleRate);
+      return bins[at] > -60 && bins[at] > Math.max(bins[at - 2], bins[at + 2]) + 3;
+    });
   };
   const contexts = new WeakMap();
   const getContext = HTMLCanvasElement.prototype.getContext;
@@ -367,7 +377,7 @@ async function verifyReplacement(page, baseline) {
   await page.evaluate(() => window.probe.mic.context.close());
   assert.equal(await page.locator('.footer-logo[role=img][aria-label=Logo]:not([tabindex]):not([aria-pressed]):not([aria-disabled])').count(), 1);
   assert.equal(await page.locator('.drawing, .annotation, canvas, svg, aside').count(), 0);
-  console.log('Verified opt-in spectrum analysis, microphone shutdown and logo restoration.');
+  console.log('Verified four simultaneous ambient peaks, opt-in capture, shutdown and logo restoration.');
 }
 
 // Pause automatic rotation so only the touch gesture can move the camera.

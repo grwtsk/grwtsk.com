@@ -34,7 +34,7 @@ function fixture(t, sampleRate = 40960) {
         get frequencyBinCount() { return this.fftSize / 2; },
         getFloatFrequencyData: bins => {
           bins.fill(-Infinity);
-          for (const [hz, db] of this.tones) bins[hz * this.analyser.fftSize / sampleRate] = db;
+          for (const [hz, db] of this.tones) bins[Math.round(hz * this.analyser.fftSize / sampleRate)] = db;
         },
       };
     }
@@ -58,8 +58,8 @@ function fixture(t, sampleRate = 40960) {
   return { ...input, controller, requests, contexts, changes };
 }
 
-// Both rates put every edge exactly on a bin, testing half-open boundaries.
-for (const rate of [40960, 81920]) test(`local microphone bands and envelopes at ${rate} Hz`, async t => {
+const formats = [[44100, 4096], [96000, 8192]];
+for (const [rate, fftSize] of formats) test(`mic retains every positive FFT bin at ${rate} Hz`, async t => {
   const { toggle, stop, sample, requests, contexts, changes } = fixture(t, rate);
   assert.equal(contexts.length, 0);
   assert.equal(requests.length, 0);
@@ -74,19 +74,38 @@ for (const rate of [40960, 81920]) test(`local microphone bands and envelopes at
   const [context] = contexts;
   assert.equal(context.stream, stream);
   assert.equal(context.connected, context.analyser);
-  assert.equal(context.analyser.fftSize, rate / 10);
+  assert.equal(context.analyser.fftSize, fftSize);
+  assert.equal(context.analyser.smoothingTimeConstant, 0);
   assert.deepEqual(changes, [true]);
-  assert.deepEqual(sample(), [0, 0, 0]);
-  context.tones = [[60, 0], [70, -52], [240, -52], [250, -32], [300, NaN], [2200, 0], [8000, 0]];
+  const spectrum = sample(), { binHz, power } = spectrum;
+  assert.equal(binHz, rate / fftSize);
+  assert.deepEqual(power, new Float64Array(fftSize / 2));
+  // Include adjacent tones in the same former band, the first bin
+  // below 70 Hz and all the way to the last bin just below Nyquist.
+  context.tones = Array.from(power, (_, i) => [i * binHz, -(i % 141)]);
+  context.tones[4][1] = NaN;
+  context.tones[8][1] = Infinity;
+  context.tones[12][1] = 6;
   context.currentTime = 0.06;
-  const attack = [...sample()];
-  const expected = [(40 + 10 * Math.log10(2)) / 80, 0.75, 1];
-  for (let i = 0; i < 3; i++)
-    assert.ok(Math.abs(attack[i] - expected[i] * (1 - Math.exp(-1))) < 1e-12);
-  context.tones = [[60, 0], [8000, 0]];
+  assert.equal(sample(), spectrum);
+  assert.equal(spectrum.power, power);
+  const attack = power.slice();
+  for (let i = 0; i < power.length; i++) {
+    if (i === 0 || i === 4 || i === 8) assert.equal(attack[i], 0);
+    else {
+      const target = i === 12 ? 1 : 10 ** (-(i % 141) / 10);
+      assert.ok(Math.abs(attack[i] / target - (1 - Math.exp(-1))) < 1e-12);
+    }
+  }
+  context.tones = [[0, 0], [binHz, 0]];
   context.currentTime += 0.24;
-  const decay = sample();
-  for (let i = 0; i < 3; i++) assert.ok(Math.abs(decay[i] - attack[i] / Math.E) < 1e-12);
+  assert.equal(sample(), spectrum);
+  assert.equal(power[0], 0);
+  assert.ok(Math.abs(power[1] - (1 - (1 - attack[1]) * Math.exp(-4))) < 1e-12);
+  for (let i = 2; i < power.length; i++) {
+    if (!attack[i]) assert.equal(power[i], 0);
+    else assert.ok(Math.abs(power[i] / attack[i] - 1 / Math.E) < 1e-12);
+  }
   await toggle();
   stop();
   assert.equal(sample(), undefined);
@@ -125,7 +144,7 @@ test('a late grant or rejection cannot replace or stop the new session', async t
   assert.equal(old.track.readyState, 'ended');
   assert.equal(stream.track.readyState, 'live');
   assert.equal(changes.at(-1), true);
-  assert.deepEqual(sample(), [0, 0, 0]);
+  assert.ok(sample().power.every(level => level === 0));
   controller.abort();
   assert.equal(stream.track.readyState, 'ended');
   assert.equal(changes.at(-1), false);

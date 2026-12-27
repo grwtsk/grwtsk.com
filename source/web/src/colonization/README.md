@@ -502,7 +502,7 @@ $$
 \partial_t\mathbf u+(\mathbf u\cdot\nabla)\mathbf u
 =-\nabla p + \nu\Delta\mathbf u
 +8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf u)
-+\mathbf f_{\rm sound}+\mathbf f_{\rm buds},
++\mathbf f_{\rm buds},
 \qquad \nabla\cdot\mathbf u=0.
 $$
 
@@ -531,27 +531,53 @@ coarse grid and first-order time integration limit the scales it resolves.
 
 ### Ambient vibrations
 
-The [microphone analyser](ambient.js) sums linear spectral power in
-three bands bounded by 70, 250, 2,200 and 8,000 Hz. It maps each
-band from $-92$ to $-12$ dB onto $[0,1]$ and smooths the level with
-a 60 ms attack and a 240 ms release. Only these three amplitudes
-$A_k$ enter the fluid step. The grid follows the loudness in each
-band on a slower time scale than the acoustic waveform.
+The [microphone analyser](ambient.js) measures the full spectrum available
+from the browser. For a sample rate $S$, the FFT length $N$ is 4,096 up
+to 48 kHz and 8,192 above it. Each positive bin $j=1,\ldots,N/2-1$
+has frequency $jS/N$. The constant component cannot vibrate a bud.
+Convert each measured level from decibels to linear power $P_j$ and
+smooth it independently with a 60 ms attack and a 240 ms release.
 
-Use the linearized mean bud tether frequency $\omega_0=\sqrt{3.5/0.08}$
-in radians per second. On the periodic cube of side $L=2.5$, the
-components for $k=0,1,2$ are
+The [resonance model](resonance.js) uses the revealed volume
+$V=fW_v/\bar w$ and relative diameter $d=V^{1/3}$. The linearized
+tether stiffness scales as $d^2$ and mass scales as $d^3$. The peak
+of the bud's velocity response therefore occurs at
 
 $$
-f_{{\rm sound},k} =
-A_k(t)\cos((k+1)\omega_0 t)\sin(2\pi x_{(k+1)\bmod 3}/L).
+\omega_b=\sqrt{K_b/m_b}=\sqrt{3.5/0.08}\;V^{-1/6}.
 $$
 
-Each component varies perpendicular to the direction of its force.
-It adds no net momentum and has zero discrete divergence. Integrate
-the cosine over each fluid substep before pressure projection. The
-buds respond through the usual drag and tether forces. Switching off
-the microphone removes the force and leaves the existing fluid in motion.
+A 64-fold increase in volume lowers the frequency one octave. The
+model slows microphone frequencies by a fixed ten octaves to resolve
+the oscillation on the fluid clock. This choice maps the mature buds'
+peaks to 713–1,106 Hz in the microphone spectrum. Frequencies outside
+that interval still contribute.
+
+For $w_j=2\pi jS/(1024N)$ and $\tau_b=m_b/\gamma_b$, the squared
+velocity response of a damped spring, normalized to one at the peak,
+gives the total power
+
+$$
+E_b=\sum_{j=1}^{N/2-1}
+P_j\frac{w_j^2}{w_j^2+\tau_b^2(w_j^2-\omega_b^2)^2}.
+$$
+
+The solver evaluates this sum once per distinct visible volume per
+frame. Viscosity controls the width of the response. The amplitude
+$A_b=\sqrt{E_b}/(0.01+\sqrt{E_b})$ reaches half strength at −40 dB.
+Pressure acts over the bud's relative cross section along the
+undeformed terminal tangent $\hat{\mathbf t}_b$. With unit reference
+acceleration in model units, the force is
+
+$$
+\mathbf F_b=m_0d^2 A_b\cos(\phi_b)\hat{\mathbf t}_b,
+\qquad \dot\phi_b=\omega_b.
+$$
+
+Integrate the cosine over each coupling substep. The phase stays
+continuous as the branch grows. The fluid receives the opposite impulse
+at the moving tip. Turning off the microphone removes the pressure drive
+and lets existing motion decay.
 
 ### Inertia of each prime bud
 
@@ -567,7 +593,7 @@ bud velocity $\mathbf v$, the normalized attachment model is
 
 $$
 \dot{\mathbf s}=\mathbf v,\qquad
-\tau\dot{\mathbf v}=\mathbf u(\mathbf X+\mathbf s,t)-\mathbf v
+\tau\dot{\mathbf v}=\mathbf u(\mathbf X+\mathbf s,t)-\mathbf v+\mathbf F_b/\gamma_b
 -\frac{k\mathbf s}{1-\lVert\mathbf s\rVert/L}.
 $$
 
@@ -597,16 +623,18 @@ For a time increment $\delta t$, sample the projected velocity at the
 current bud position. A partially grown bud uses the moving Bézier tip.
 Freeze these positions for the batch. Let $I_b$ be trilinear interpolation
 from the eight neighboring faces of each staggered velocity component.
-The drag impulse on the bud and its reaction on the grid are
+The combined drag and pressure impulse on the bud and its reaction
+on the grid are
 
 $$
-\mathbf J_b=\delta t\,\gamma_b (I_b\mathbf u-\mathbf v_b^{+}),\qquad
+\mathbf J_b=\delta t\,\gamma_b (I_b\mathbf u-\mathbf v_b^{+})
++\int_t^{t+\delta t}\mathbf F_b(s)\,ds,\qquad
 \delta t\,\mathbf f_{\rm buds}=-\frac{1}{h^3}\sum_b I_b^\top\mathbf J_b .
 $$
 
-Here $\mathbf v_b^{+}$ is the updated bud velocity after implicit drag
-and elastic tension. The tether acts on the branch, so only the drag
-impulse transfers to the fluid. All buds read the same fluid state.
+Here $\mathbf v_b^{+}$ is the updated bud velocity after pressure,
+implicit drag and elastic tension. The tether acts on the branch so
+its impulse stays out of the grid. All buds read the same fluid state.
 The [grid](fluid.js) accumulates the reactions before changing velocity.
 The same weights interpolate and distribute the force, including across
 the periodic seams. See [Horwitz, chapter 4](https://web.stanford.edu/group/tfsa/TF_reports/TF-166_Horwitz.pdf#page=227)

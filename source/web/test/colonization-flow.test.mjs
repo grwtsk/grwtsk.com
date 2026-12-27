@@ -55,19 +55,72 @@ test('orbit decay uses the grid viscosity and only the revealed collision volume
   near(rotationFlow(trace).releaseTime(), 4 * 0.08);
 });
 
-test('sound alone flexes the buds through the fluid and the tether relaxes in silence', () => {
+const sound = { binHz: 100, power: Float64Array.from({ length: 200 }, (_, j) => j === 10 ? 0.0001 : 0) };
+const silence = { binHz: 100, power: new Float64Array(200) };
+
+test('sound alone flexes the buds along their branches and the tether relaxes in silence', () => {
   const fluid = createFluid({ cells: 8 });
   const flow = rotationFlow(pair(), { fluid });
-  assert.equal(flow.advance(dt, still, undefined, still), false);
-  assert.ok(flow.advance(0.1, still, undefined, [0, 0, 1]));
+  assert.equal(flow.advance(dt, still, undefined, silence), false);
+  assert.ok(flow.advance(0.1, still, undefined, sound));
   assert.ok(fluid.diagnostics().energy > 0);
   assert.ok(fluid.diagnostics().after < 1e-12);
   assert.deepEqual([...flow.offsets.slice(0, 3)], still);
-  assert.ok(flow.offsets[8] > flow.offsets[11] && flow.offsets[11] > 0);
-  near(3 * flow.offsets[5], flow.offsets[8] + flow.offsets[11]);
+  assert.ok(flow.offsets[6] > 0 && flow.offsets[9] > 0);
+  assert.ok(flow.offsets[7] > 0 && flow.offsets[10] < 0);
+  for (let k = 0; k < 3; k++) near(3 * flow.offsets[3 + k], flow.offsets[6 + k] + flow.offsets[9 + k]);
   const peak = Math.hypot(...flow.offsets);
   flow.advance(5, still);
   assert.ok(Math.hypot(...flow.offsets) < peak / 10);
+});
+
+test('the grid receives the opposite of each acoustic and drag impulse, excluding tension', () => {
+  const cells = 8, h = 2.5 / cells;
+  const fluid = createFluid({ cells });
+  const flow = rotationFlow(pair(), { fluid });
+  flow.advance(dt, still, undefined, sound);
+  const momentum = [0, 0, 0];
+  for (let i = 0; i < cells ** 3; i++) {
+    const center = still.map((_, k) => (Math.floor(i / cells ** k) % cells + 0.5) * h - 1.25);
+    const u = fluid.sample(center, []);
+    for (let k = 0; k < 3; k++) momentum[k] += h ** 3 * u[k];
+  }
+  assert.ok(Math.hypot(...momentum) > 1e-8);
+  for (const [index, d] of [[6, 1], [9, 2]]) {
+    const mass = 0.08 * 3 * Math.PI * 0.035 * 0.025 * d ** 3;
+    const s = flow.offsets.slice(index, index + 3);
+    const K = mass * (3.5 / 0.08 / d) / (1 - Math.hypot(...s) / 0.2);
+    for (let k = 0; k < 3; k++) momentum[k] += mass * s[k] / dt + dt * K * s[k];
+  }
+  for (const total of momentum) near(total, 0, 1e-15);
+});
+
+test('acoustic forcing follows the fluid substeps and a silent spectrum leaves rotation unchanged', () => {
+  const run = (hz, sample) => {
+    const fluid = createFluid({ cells: 8 }), flow = rotationFlow(pair(), { fluid });
+    for (let i = 0; i < hz; i++) flow.advance(1 / hz, [0.6, -0.2, 0.7], undefined, sample);
+    assert.ok(fluid.diagnostics().after < 1e-12);
+    return flow.offsets;
+  };
+  assert.deepEqual(run(30, sound), run(60, sound));
+  assert.deepEqual(run(30, silence), run(30));
+  assert.notDeepEqual(run(30, sound), run(30));
+});
+
+test('partial growth retunes the same bud, with no drive on hidden buds', () => {
+  const drive = cut => {
+    const impulses = [];
+    const flow = rotationFlow(pair(), { fluid: uniform(still, [], impulses) });
+    flow.advance(dt, still, cut, sound);
+    return impulses;
+  };
+  const first = drive({ complete: 2, edges: 2, growth: 0 });
+  assert.equal(first.length, 1);
+  const same = drive({ complete: 2, edges: 3, growth: 1 / 8 });
+  assert.deepEqual(same[0], first[0]);
+  near(same[1][0], first[0][0], 1e-16);
+  near(same[1][1], -first[0][1], 1e-16);
+  assert.notEqual(drive()[1][0], same[1][0]);
 });
 
 test('eightfold volume gives fourfold relaxation time in the same local fluid', () => {

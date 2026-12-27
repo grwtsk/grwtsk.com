@@ -19,8 +19,10 @@ white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
 all interaction. Press M or tap the logo to toggle local microphone
-analysis while the drawing runs. Three sound bands drive oscillating
-forces in the fluid. Use the [host contract](src/README.md) to replace or
+analysis while the drawing runs. Every positive frequency in the
+microphone spectrum contributes to [each bud's response](src/colonization/README.md#ambient-vibrations).
+The bud's volume sets its resonance, and the fluid receives the
+opposite impulse. Use the [host contract](src/README.md) to replace or
 clear it. The bare host builds separately for verification. A portable
 HTML export of the drawing is also available.
 The [piano and helix](src/chamber/README.md) remain available in source.

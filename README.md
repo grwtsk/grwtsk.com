@@ -34,8 +34,10 @@ full turns. Press Space to pause. Double-click or press R to replay growth.
 
 Press **M** or tap the footer logo to let ambient sound vibrate the
 fluid. Repeat to switch it off. Microphone use requires permission.
-The browser analyzes three frequency bands locally and sends no audio.
-Pausing or hiding the page stops capture.
+The browser analyzes the full microphone spectrum locally and sends
+no audio. Each bud responds most strongly at a frequency set by its
+collision-weighted volume. Larger buds resonate lower. Pausing or
+hiding the page stops capture.
 
 Only the original logo and its fixed footer persist across presentations.
 The arithmetic model can also run without a browser.

@@ -1,6 +1,7 @@
 import { mappedCurves, writeCurve } from './curves.js';
 import { createFluid } from './fluid.js';
 import { branchSignals } from './signals.js';
+import { budResonance } from './resonance.js';
 import { dragCoefficient, referenceMass, referenceRate, referenceViscosity, rotationalDecay } from './dynamics.js';
 
 // With fixed density the mass scales as diameter cubed, Stokes drag
@@ -78,7 +79,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   const diameter = new Float64Array(buds.length), drag = new Float64Array(buds.length);
   const point = [0, 0, 0], u = [0, 0, 0], impulse = [0, 0, 0];
   const tip = new Float64Array(6), handles = new Float64Array(6);
-  let version = 0, solved = 0, moving = false, partial;
+  let version = 0, solved = 0, moving = false, partial, resonance;
 
   // Constrain the root vertices independently of the fluid. Boundary
   // motion propagates through the same junction solve as bud motion.
@@ -115,7 +116,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     return count;
   }
 
-  function couple(dt, count, cut) {
+  function couple(dt, count, cut, sounding) {
     moving = false;
     const growing = cut && buds[count - 1] - roots >= cut.complete;
     if (growing) {
@@ -140,9 +141,10 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       const j = 3 * buds[b], d = diameter[b];
       const mass = referenceMass * d ** 3;
       exchange.gather(b, u);
+      if (sounding) resonance.excite(b, h, u);
       if (integrate(offsets, velocity, j, u, d, mass / drag[b], h, viscosity)) moving = true;
-      // Only drag is exchanged with the fluid. The elastic force acts
-      // between the bud and its branch.
+      // Pressure and drag act equally and oppositely on the fluid.
+      // The elastic force belongs to the branch.
       for (let k = 0; k < 3; k++) impulse[k] = h * drag[b] * (u[k] - velocity[j + k]);
       exchange.react(b, impulse);
     }
@@ -150,20 +152,27 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     return h;
   }
 
-  function advance(dt, angularVelocity, cut, bands) {
+  function advance(dt, angularVelocity, cut, spectrum) {
     if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid rotation step');
     if (!dt) return false;
     const steps = Math.ceil(dt / fluid.maxStep), h = dt / steps;
-    let changed = false, count;
+    let changed = false, count, sounding = false;
+    if (spectrum) {
+      count = reveal(cut);
+      resonance ??= budResonance(trace, buds, viscosity);
+      sounding = resonance.tune(spectrum, diameter, count);
+    } else {
+      resonance = undefined;
+    }
     for (let sub = 0; sub < steps; sub++) {
-      const driven = fluid.step(h, angularVelocity, bands);
-      if (!driven && !moving) break;
+      const driven = fluid.step(h, angularVelocity);
+      if (!driven && !moving && !sounding) break;
       count ??= reveal(cut);
       if (!count) moving = false;
       else {
         let left = h;
-        while (left > 0) left -= couple(left, count, cut);
+        while (left > 0) left -= couple(left, count, cut, sounding);
       }
       changed = true;
     }
