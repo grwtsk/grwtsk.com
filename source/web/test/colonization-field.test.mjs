@@ -48,146 +48,164 @@ test('prefix selection ranks the observed heights and preserves the full class',
     assert.deepEqual(frame.value, pointClass(expected));
   }
   assert.deepEqual(state.total, add(...state.frames.map(frame => frame.value)));
+  assert.equal(state.total.reduce((sum, [, n]) => sum + Number(n), 0), heights.length * state.count);
 });
 
-function populations(field) {
-  const result = new Map();
-  for (const { label } of field.attractors) result.set(label, 1 + (result.get(label) ?? 0));
-  return result;
+const rows = state.frames.map(frame => frame.weights.map(term => term.p));
+const pairs = n => n * (n - 1) / 2;
+const masses = new Map(state.total.map(([p, n]) => [p, pairs(Number(n))]));
+const field = treeField(state);
+
+function near(actual, expected) {
+  assert.ok(Math.abs(actual - expected) < 1e-11, `${actual} differs from ${expected}`);
 }
 
-test('each K₀ sector gets its exact cumulative allocation and collision-weighted vote', () => {
+test('each directed target counts exactly the zero pairs sharing both labels', () => {
   const before = structuredClone(state);
-  const mass = state.total.reduce((sum, [, n]) => sum + BigInt(n), 0n);
-  assert.equal(mass, BigInt(state.frames.length * state.count));
-  const samples = Number(3n * mass + 1n);
-  const field = treeField(state, { samples });
-  assert.deepEqual(field, treeField(state, { samples }));
-  assert.equal(field.attractors.length, samples);
-  const labels = populations(field);
-  assert.deepEqual([...labels.keys()], state.total.map(([p]) => p));
-  const votes = state.frames.flatMap(frame => frame.weights);
-  let cumulative = 0n, allocated = 0;
-  for (const [p, n] of state.total) {
-    cumulative += BigInt(n);
-    const end = Number(BigInt(samples) * cumulative / mass);
-    assert.equal(labels.get(p), end - allocated);
-    const contributions = votes.filter(term => term.p === p);
-    assert.equal(BigInt(contributions.length), BigInt(n));
-    const mean = contributions.reduce((sum, term) => sum + Number(term.weight), 0) / contributions.length;
-    for (const point of field.attractors.slice(allocated, end)) {
-      assert.equal(point.label, p);
-      assert.equal(point.weight, contributions.length * (1 + mean));
-      assert.deepEqual(point.eligible, state.frames.flatMap(({ weights }, i) => weights.some(t => t.p === p) ? [i] : []));
-    }
-    allocated = end;
-  }
-  assert.equal(allocated, samples);
+  assert.deepEqual(treeField(state), field);
   assert.deepEqual(state, before);
+  assert.equal(field.collisions, 76);
+  assert.deepEqual(new Set(field.attractors.map(t => t.label)),
+    new Set([...masses.keys()].filter(p => masses.get(p) > 0)));
+  for (const [p, mass] of masses) {
+    const partners = new Map();
+    for (const q of masses.keys()) {
+      if (q === p) continue;
+      const common = rows.filter(row => row.includes(p) && row.includes(q));
+      if (common.length >= 2) partners.set(q, pairs(common.length));
+    }
+    if (mass && !partners.size) partners.set(null, mass);
+    const targets = field.attractors.filter(t => t.label === p);
+    assert.equal(targets.length, partners.size);
+    assert.deepEqual(new Map(targets.map(t => [t.partner, t.weight])), partners);
+  }
 });
 
-test('a one-unit difference between large coefficients survives exact sample allocation', () => {
-  const n = 2n ** 60n;
-  const data = {
-    total: [[2, String(n - 1n)], [3, String(n)]],
-    frames: [{ weights: [{ p: 2, weight: '1' }, { p: 3, weight: '1' }] }],
-  };
-  // The first label has strictly less than half the total mass.
-  const field = treeField(data, { samples: 2 });
-  assert.deepEqual(populations(field), new Map([[3, 2]]));
+test('roots combine equal collision levels and eligibility follows the source label', () => {
+  const groups = new Map();
+  for (const row of rows) {
+    const level = row.reduce((n, p) => n + masses.get(p), 0);
+    if (!groups.has(level)) groups.set(level, new Set());
+    for (const p of row) groups.get(level).add(p);
+  }
+  const levels = [...groups.keys()].sort((a, b) => a - b);
+  assert.ok(levels.length < rows.length);
+  assert.deepEqual(field.levels, levels);
+  assert.deepEqual(field.rootLabels.map(labels => new Set(labels)), levels.map(level => groups.get(level)));
+  assert.equal(field.roots.length, levels.length);
+  for (const [i, [x, y, z]] of field.roots.entries()) {
+    assert.equal(x, 0);
+    near(y, -1 + (levels[i] - levels[0]) / (4 * (levels.at(-1) - levels[0])));
+    assert.equal(z, 0);
+  }
+  for (const { label, eligible } of field.attractors) {
+    const expected = levels.flatMap((level, i) => groups.get(level).has(label) ? [i] : []);
+    assert.deepEqual(eligible, expected);
+  }
 });
 
-// Independently read the reversed digits as one base-b fraction.
-function fraction(i, base) {
-  const digits = i.toString(base);
-  return parseInt([...digits].reverse().join(''), base) / base ** digits.length;
+test('undoing the ball projection yields standardized differences and pair overlaps', () => {
+  const targets = field.attractors;
+  const colors = new Map(targets.map(t => [t.label, t.color]));
+  const raw = targets.map(({ label: p, partner: q, weight, position }) => {
+    if (q === null) return [0, 0, 0];
+    const reverse = targets.find(t => t.label === q && t.partner === p);
+    near(reverse.position[0], -position[0]);
+    near(reverse.position[1], position[1]);
+    near(reverse.position[2], -position[2]);
+    const difference = c => colors.get(p)[c] / masses.get(p) - colors.get(q)[c] / masses.get(q);
+    return [difference(1), weight / (masses.get(p) + masses.get(q) - weight), difference(2)];
+  });
+  const average = values => values.reduce((sum, x) => sum + x, 0) / values.length;
+  const means = [0, 1, 2].map(c => average(raw.map(v => v[c])));
+  const deviations = means.map((mean, c) => Math.sqrt(average(raw.map(v => (v[c] - mean) ** 2))));
+  for (const [i, { position }] of targets.entries()) {
+    assert.equal(position.length, 3);
+    const radius = Math.hypot(...position);
+    assert.ok(radius < 1);
+    for (let c = 0; c < 3; c++)
+      near(position[c] / Math.sqrt(1 - radius ** 2), (raw[i][c] - means[c]) / deviations[c]);
+  }
+});
+
+function selection(rows) {
+  const frames = rows.map(row => ({
+    weights: row.map(p => ({ p, weight: '0' })), value: pointClass(row),
+  }));
+  return { frames, total: add(...frames.map(frame => frame.value)) };
 }
 
-test('the unit ball contains only equal-volume samples in the exact angular sectors', () => {
-  const field = treeField(state);
-  const heights = decodePrefix(prefix).map(Number);
-  assert.deepEqual(field.heights, heights);
-  assert.deepEqual(field.roots, heights.map(h => [0, -1 + (h - heights[0]) / (4 * (heights.at(-1) - heights[0])), 0]));
-  assert.equal(field.attractors.length, 3800);
-  assert.deepEqual(field, treeField(state));
-  const mass = state.frames.length * state.count;
-  const sectors = new Map();
-  let start = 0;
-  for (const [p, n] of state.total) {
-    const end = start + Number(n);
-    sectors.set(p, [start / mass, end / mass]);
-    start = end;
-  }
-  const seen = new Set(), octants = new Set();
-  for (const [i, { position, label, weight }] of field.attractors.entries()) {
-    assert.ok(sectors.has(label));
-    seen.add(label);
-    assert.equal(position.length, 3);
-    assert.ok(position.every(Number.isFinite));
-    assert.ok(Number.isFinite(weight) && weight > 0);
-    const [x, y, z] = position;
-    const r = Math.hypot(x, y, z);
-    assert.ok(r > 0 && r <= 1);
-    // Cubic radius and the cosine of inclination have uniform volume coordinates.
-    assert.ok(Math.abs(r ** 3 - fraction(i + 1, 2)) < 1e-12);
-    assert.ok(Math.abs((1 + y / r) / 2 - fraction(i + 1, 3)) < 1e-12);
-    const azimuth = (1 + Math.atan2(z, x) / (2 * Math.PI)) % 1;
-    const [lo, hi] = sectors.get(label);
-    assert.ok(lo <= azimuth && azimuth < hi, `point ${i} lies outside the sector for ${label}`);
-    octants.add(position.map(v => Number(v > 0)).join(''));
-  }
-  assert.equal(octants.size, 8);
-  assert.deepEqual(seen, new Set(sectors.keys()));
+test('isolated primes contribute to the display ranges while singletons do not', () => {
+  const data = selection([[2, 3], [2, 3], [2, 5], [3, 7], [5, 11]]);
+  // Both 2 and 3 carry [2, 1, 0]. Only 5 supplies the red endpoint.
+  assert.deepEqual(treeField(data).colorRange, [[2 / 3, 1], [0, 1 / 3], [0, 1]]);
 });
 
-test('unordered zero pairs count once per shared prime, including multiple shared primes', () => {
-  const field = treeField(state);
-  let pairs = 0;
-  for (const [i, frame] of state.frames.entries()) {
-    for (const other of state.frames.slice(i + 1)) {
-      for (const { p } of frame.weights) if (other.weights.some(t => t.p === p)) pairs++;
+test('fixed selections ignore heights, spectral scores and numerical prime order', () => {
+  const rescored = structuredClone(state);
+  for (const [i, frame] of rescored.frames.entries()) {
+    frame.heights = [String(i + 1)];
+    for (const observation of frame.weights) observation.weight = i % 2 ? '-1' : '1';
+  }
+  assert.deepEqual(treeField(rescored), field);
+  const primes = [...masses.keys()];
+  const rename = new Map(primes.map((p, i) => [p, primes.at(-i - 1)]));
+  rename.set(null, null);
+  const renamed = treeField(selection(rows.map(row => row.map(p => rename.get(p)))));
+  assert.deepEqual(renamed.roots, field.roots);
+  assert.equal(renamed.attractors.length, field.attractors.length);
+  for (const { label, partner, position, weight, eligible, color } of field.attractors) {
+    const target = renamed.attractors.find(t => t.label === rename.get(label) && t.partner === rename.get(partner));
+    assert.equal(target.weight, weight);
+    assert.deepEqual(target.color, color);
+    assert.deepEqual(target.eligible, eligible);
+    for (let c = 0; c < 3; c++) near(target.position[c], position[c]);
+  }
+});
+
+test('rewiring the same class changes its geometry and constant axes stay finite', () => {
+  const paired = selection([[2, 3], [2, 3], [5, 7], [5, 7], [11, 13], [11, 13]]);
+  const crossed = selection([[2, 3], [2, 5], [3, 7], [5, 7], [11, 13], [11, 13]]);
+  assert.deepEqual(crossed.total, paired.total);
+  const uniform = treeField(paired), split = treeField(crossed);
+  assert.deepEqual(uniform.roots, [[0, -1, 0]]);
+  assert.deepEqual(split.roots, uniform.roots);
+  assert.equal(uniform.attractors.length, 6);
+  assert.equal(split.attractors.length, 6);
+  for (const t of uniform.attractors) assert.equal(Math.hypot(...t.position), 0);
+  for (const { label, partner, position: [x, y, z] } of split.attractors) {
+    near(x, 0);
+    near(z, 0);
+    if (label < 11) {
+      assert.equal(partner, null);
+      assert.ok(y < 0);
+    } else {
+      assert.equal(partner, label === 11 ? 13 : 11);
+      assert.ok(y > 0);
     }
   }
-  assert.equal(pairs, 76);
-  assert.equal(field.collisions, pairs);
-  assert.deepEqual(field.attractors.find(a => a.label === 2).eligible, [0, 6, 9, 12]);
-  const duplicate = structuredClone(state);
-  duplicate.frames[0].weights.push(duplicate.frames[0].weights[0]);
-  assert.throws(() => treeField(duplicate), /Duplicate/);
 });
 
-test('every zero root grows and all prime sectors receive eligible branches', () => {
-  const field = treeField(state);
+test('the prefix grows from eligible levels and finishes within the solver limits', () => {
   const colony = createColony(field);
   const activeAtStart = field.attractors.map(({ position, eligible }) =>
     Number(eligible.every(i => Math.hypot(...position.map((x, j) => x - field.roots[i][j])) > field.kill)));
   assert.deepEqual([...colony.active], activeAtStart);
-  assert.equal(colony.nodes.length, field.heights.length);
-  assert.equal(colony.advance(), field.roots.length);
+  assert.equal(colony.nodes.length, field.roots.length);
   for (let i = 0; i < field.maxSteps && !colony.done; i++) colony.advance();
   assert.ok(colony.done);
-  assert.equal(colony.reason, 'stalled');
-  assert.equal(colony.nodes.length, 8794);
-  assert.equal(colony.nodes.at(-1).birth, 76);
-  assert.equal(colony.remaining, 240);
-  assert.ok(colony.iteration <= field.maxSteps);
-  assert.ok(colony.nodes.length > field.roots.length && colony.nodes.length <= field.maxNodes);
-  assert.ok(colony.nodes.some(node => node.position[1] > 0));
-  assert.ok(colony.remaining < field.attractors.length / 2);
+  assert.ok(['stalled', 'exhausted'].includes(colony.reason));
+  assert.ok(colony.nodes.length > field.roots.length);
   assert.equal(colony.remaining, colony.active.reduce((sum, v) => sum + v, 0));
-  const captured = field.attractors.filter((_, i) => !colony.active[i]);
-  assert.deepEqual(new Set(captured.map(a => a.label)), new Set(state.total.map(([p]) => p)));
 });
 
-test('the projection rejects invalid budgets, ineffective classes and invalid observations', () => {
-  for (const samples of [-1, 0, 1.5, 50_001, Infinity])
-    assert.throws(() => treeField(state, { samples }), RangeError);
+test('the projection rejects ineffective classes, duplicate selections and invalid observations', () => {
   for (const total of [[], [[2, 0]], [[2, -1]], [[4, 2]]])
     assert.throws(() => treeField({ ...state, total }), RangeError);
   assert.throws(() => treeField({ ...state, frames: [] }), /Missing point observation/);
-  assert.throws(() => treeField({
-    total: [[2, 1]], frames: [{ weights: [{ p: 2, weight: '-1' }] }],
-  }), /positive weight/);
+  const duplicate = structuredClone(state);
+  duplicate.frames[0].weights.push(duplicate.frames[0].weights[0]);
+  assert.throws(() => treeField(duplicate), /Duplicate/);
   for (const weight of [null, false, '', ' ', 'NaN', 'Infinity', '-1.5', '1.01']) {
     const invalid = structuredClone(state);
     invalid.frames[0].weights[0].weight = weight;

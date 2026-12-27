@@ -112,12 +112,12 @@ are outside its scope.
 - The [bank selector](../colonization/bank.js) ranks 168 primes at each
   of six million ordinates. Each ordinate contributes once to each of
   five primes, so the total class has length 30 million. A coefficient
-  $m_p$ gives $m_p(m_p-1)/2$ pairs of distinct roots selecting $p$.
-  The [wire drawing](../colonization/README.md) uses these multiplicities
-  to allocate targets. The individual rows identify eligible roots and
-  split each prime’s pair count into [three RGB channels](../colonization/README.md#how-shared-selections-determine-rgb)
-  by how many primes each pair shares. The total class records the sum
-  of those channels but loses the sizes of individual intersections.
+  $m_p$ gives $m_p(m_p-1)/2$ pairs of distinct zeros selecting $p$.
+  Summing those counts over each row gives the [root level](../colonization/README.md#root-levels-and-eligibility).
+  The individual rows also determine how many pairs of zeros selected
+  both $p$ and $q$. These counts weight the [directed targets](../colonization/README.md#directed-targets).
+  The total class determines the sum of the [three RGB channels](../colonization/README.md#how-shared-selections-determine-rgb)
+  at each prime but loses the sizes of individual intersections.
 - The [dependency graph](../domain/dependency-space.js) expands only
   requested prerequisites and visits each reachable vertex once. Its
   Alexandrov opens encode computation. They do not replace $D(n)$.

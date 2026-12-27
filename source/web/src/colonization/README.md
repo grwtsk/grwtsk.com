@@ -1,9 +1,10 @@
 # Space colonization in three dimensions
 
 All six million stored zeta-zero ordinates contribute to the drawing.
-Each root selects five primes. A pair of distinct roots choosing the
-same prime counts as one **collision** at that prime. These shared
-selections shape the growth.
+Each ordinate selects five primes. A pair of distinct zeros choosing
+the same prime counts as one **collision** at that prime. These
+collisions determine where growth starts, where it goes and how
+strongly each target attracts a branch.
 
 Each wire connects a parent to its child. Points mark the participating
 roots. Colored buds mark terminal nodes. Each bud records which prime
@@ -12,9 +13,9 @@ votes. Color shows differences in how often pairs of zeros shared one,
 two or more primes. A fixed scale for each channel makes small differences
 visible. The raw counts add at every fork on the way back to the roots.
 
-The targets guide growth invisibly. A target can attract a root or
-its descendants only if that root selected its prime. The same rule
-governs capture.
+The targets guide growth invisibly. Each target has a source prime.
+Only a root whose selections include that prime, or one of its
+descendants, can receive the target's vote or capture it.
 
 The drawing has no visible labels or controls. Its background matches
 the [logo](../../../generator/assets/mark.webp) in light mode
@@ -53,63 +54,28 @@ fully grown, holds still and responds directly to camera input.
 2. For each height $h$, `selectBank` ranks all 168 primes through 1,000
    by $-\cos(h\log p)$. It compares distances from half turns, resolving
    close comparisons with decimal arithmetic. The five highest scores
-   supply five [closed points](../k-theory/README.md). The selector keeps
-   the full row, integer counts and compensated score sums. There are
-   **30 million selections** in total.
-3. The [field](field.js) places every root on the vertical axis, mapping
-   the smallest ordinate to $y=-1$ and the largest to $y=-0.75$ by linear
-   interpolation. Each descendant inherits its root's five selections.
-4. The field divides a unit ball into azimuthal sectors in prime order.
-   With $N=15{,}200$ targets and cumulative multiplicity $m$, the boundary is
-   $m/30{,}000{,}000$ of a turn. The cumulative target quota is the
-   integer part of $Nm/30{,}000{,}000$. Radical inverses in bases 2, 3
-   and 5 distribute the targets through their sectors.
+   supply five [closed points](../k-theory/README.md). After selection,
+   the spatial model uses only the incidence of zeros and primes.
+   Heights and scores have no further role in positioning or weighting.
 
-### Which roots reach the browser
-
-For a target $(x,y,z)$, every root at $(0,y_i,0)$ shares the same
-$x^2+z^2$ term in the squared distance. The [compiler](compile.js)
-uses binary search to locate the target's height. It checks the nearest
-eligible root on each side, favoring the earlier ordinate on a tie.
-It retains the winner only if its distance is at most 0.30.
-
-A root that loses every comparison cannot win a target later. The closer
-root stays fixed, and any target outside the influence radius stays out
-of range of that root. Eligible descendants can still reach such targets.
-
-The [build](../../vite.config.mjs) embeds the resulting
-`.generated/colony.json` in the drawing. It contains 303 roots in rank
-order, each with its original index, height and five primes. Sector sizes,
-weights and collision counts use the totals from all six million roots.
-Changing the target budget requires a new projection.
+There are **30 million selections** in total. Let $P_i$ denote the
+primes selected by zero $i$, and let $S_p$ be the set of zeros that
+selected $p$. Its size $m_p$ is the coefficient of $[\mathbb F_p]$ in
+the total K₀ class. The number of unordered pairs of distinct zeros
+selecting $p$ is $M_p=\binom{m_p}{2}$. Each pair contributes once at
+each shared prime. Across all 168 primes, this gives
+**2,679,165,916,128 collisions**.
 
 The [small reference field](../../test/colonization-field.test.mjs)
 uses the first 14 ordinates and primes through 97 to check the model
 independently.
 
-## How collisions affect growth
-
-Let $S_p$ be the set of roots that selected $p$. Its size $m_p$ is the
-coefficient of $[\mathbb F_p]$ in the total K₀ class. There are
-$m_p(m_p-1)/2$ unordered pairs of distinct roots at that prime. A pair
-sharing more than one prime contributes once at each shared prime.
-Summing across the 168 primes gives **2,679,165,916,128 collisions**.
-
-A target votes at its nearest eligible node within 0.30 units. Its
-weight includes one base contribution and one for each of the other
-$m_p-1$ roots that selected the same prime. If $s_p$ is the mean score
-over those $m_p$ selections, the weight is $m_p(1+s_p)$. This determines
-the target's influence relative to other targets voting at the same node.
-Each growth step spans 0.032 units. An eligible node captures a target
-within 0.05 units, including the boundary.
-
 ## How shared selections determine RGB
 
 The [collision counts](collisions.js) use all six million rows before
-the compiler projects the roots. Let $P_i$ be the five primes selected
-by zero $i$. For each pair of distinct zeros $i<j$, form their common
-selection $I_{ij}=P_i\cap P_j$. For every $p\in I_{ij}$, add one to
-exactly one channel of that prime.
+the compiler projects the roots. For each pair of distinct zeros
+$i<j$, form their common selection $I_{ij}=P_i\cap P_j$. For every
+$p\in I_{ij}$, add one to exactly one channel of that prime.
 
 | Channel | What the pair shared | Count across all primes |
 | --- | --- | ---: |
@@ -126,14 +92,14 @@ C_p=(R_p,G_p,B_p)=
 $$
 
 Thus $R_p+G_p+B_p=\binom{m_p}{2}$. For example, a pair sharing exactly
-2 and 5 adds one green count to each of those primes. The fourth
-column of each `primes` row in `colony.json` and the corresponding
-`target.color` store the raw integer array `[r, g, b]`.
+2 and 5 adds one green count to each of those primes. The compiled
+prime data and each target's `color` store these raw counts as
+`[r, g, b]`.
 
 ### Count shared subsets at full scale
 
 The small reference field uses `collisionColors` to compare pairs
-directly. For the full bank, `bankColors` counts subsets of the five
+directly. For the full bank, `bankCollisions` counts subsets of the five
 primes in each row. Let $n(S)$ be the number of rows that contain $S$.
 For $k=1,\ldots,5$, define
 
@@ -158,6 +124,75 @@ pair with every previous occurrence in its counter table. For size
 five, the compiler packs each sorted row into a 40-bit code. It sorts
 the codes and counts pairs in each run of identical rows.
 
+## How collisions affect growth
+
+### Directed targets
+
+For distinct primes $p,q$, count pairs of zeros that selected both.
+
+$$
+W_{pq}=\binom{|S_p\cap S_q|}{2}.
+$$
+
+Whenever $W_{pq}>0$, [collisionTargets](space.js) creates both $p\to q$ and
+$q\to p$ with weight $W_{pq}$. The six-million-row bank produces
+**14,028 unordered prime pairs and 28,056 directed targets**.
+A target $p\to q$ carries the label and raw color of $p$. Its root
+needs to include $p$ among its selections. The partner $q$ affects
+the target's weight and position.
+
+Use the green and blue shares and the overlap of the two collision
+sets to form the raw coordinates.
+
+$$
+a_{pq}=\left(
+\frac{G_p}{M_p}-\frac{G_q}{M_q},\quad
+\frac{W_{pq}}{M_p+M_q-W_{pq}},\quad
+\frac{B_p}{M_p}-\frac{B_q}{M_q}
+\right).
+$$
+
+If $M_p>0$ but $p$ has no partner with a positive shared count, give
+it one target at raw $(0,0,0)$ with weight $M_p$. A prime with
+$M_p=0$ contributes no target.
+
+For each axis, subtract the mean over the targets and divide by the
+population standard deviation. Set a constant axis to zero. For the
+resulting vector $v$, the target position is $v/\sqrt{1+\lVert v\rVert^2}$
+inside the unit ball. Reversing a pair mirrors the $x$ and $z$ coordinates
+and preserves $y$. The construction uses no ordering of the prime labels.
+
+### Root levels and eligibility
+
+Each zero has a level $\ell_i=\sum_{p\in P_i}M_p$. Zeros at the same
+level share one root whose eligible primes are the union of their
+selections. Place the roots on the vertical axis, mapping the lowest
+level to $y=-1$ and the highest to $y=-0.75$ by linear interpolation.
+A single level sits at $y=-1$.
+
+For each target the [compiler](compile.js) finds the nearest eligible
+level within the influence radius, preferring the smaller level on a
+tie. This is a one-dimensional search because every root has $x=z=0$.
+Only the winning levels need to reach the browser. A root that loses
+every comparison cannot win later. Its closer competitor stays fixed,
+and growth can only reduce the nearest distance. Above the highest
+root, all targets with the same source prime choose the same level.
+The compiler uses one comparison per eligible zero for this group.
+
+The [build](../../vite.config.mjs) embeds the resulting
+`.generated/colony.json` in the drawing. All collision counts come
+from the complete selection data before this reduction. The browser
+[rebuilds the field](field.js) from the per-prime counts, shared
+selection counts and eligible levels. The compiler stores the 14,028
+shared counts once per unordered pair by subtracting their common
+minimum and packing each difference into ten bits.
+
+The influence radius is 2, the diameter of the ball. Every target can
+reach its nearest eligible root from the start. Each step spans 0.05
+units and the capture radius is 0.075. Growth can still stall if a
+node has no resulting direction or its proposed child coincides with
+an existing node.
+
 ## Read a bud and trace its color
 
 Let $T_v$ be the targets that voted to create a terminal node $v$.
@@ -169,15 +204,15 @@ W_v=\sum_{t\in T_v}w_t,\qquad
 C_v=\sum_{t\in T_v}C_{p(t)}.
 $$
 
-A missing, null or all-zero vector adds no light. The area scale divides
-each bud's growth weight by the mean multiplicity across selected primes,
-$30{,}000{,}000/168$. At fixed magnification, doubling the growth weight
-multiplies the diameter by $\sqrt{2}$.
+A missing, null or all-zero vector adds no light. The area scale
+divides the bud's growth weight by `weightUnit`, the mean target weight.
+At fixed magnification, doubling the growth weight multiplies the
+diameter by $\sqrt{2}$.
 
 Visit the nodes in reverse birth order. A single child passes its
 color straight through. At a fork, sum the children's integer vectors
 channel by channel. Each terminal vote contributes once along its path
-to the zero. These sums remain raw integers throughout the tree.
+to its root. These sums remain raw integers throughout the tree.
 
 ### Make small differences visible
 
@@ -187,8 +222,8 @@ stretching, the channel proportions of all 168 primes round to the same
 linearly **after** adding the counts.
 
 Before pruning the roots, take every selected prime with a positive
-total $T_p=R_p+G_p+B_p$. For each channel $c$, find the lowest and
-highest shares $f_{p,c}=C_{p,c}/T_p$ across those primes. Keep these
+total $M_p=R_p+G_p+B_p$. For each channel $c$, find the lowest and
+highest shares $f_{p,c}=C_{p,c}/M_p$ across those primes. Keep these
 bounds $L_c,H_c$ fixed through growth, orbit and replay.
 
 For a node with accumulated vector $S$ and positive total $t=\sum_c S_c$,
@@ -261,12 +296,12 @@ target's capture generation. Uncaptured targets retain an infinite capture
 time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
-Of the 303 initial roots, 297 grow branches. Eight targets are captured
-at generation zero. Growth ends with 38,433 nodes, including the roots,
-and 38,130 edges. All 168 primes from 2 through 997 contribute to the
-6,070 buds, of which 198 combine votes from several primes. The final
-birth occurs at generation 75. The solver stalls at iteration 76 with
-686 unresolved targets, within the limits of 320 steps and 65,000 nodes.
+The full projection retains 878 root levels. Of these, 847 grow branches.
+The initial roots capture 41 targets. The solver draws 68,519 segments
+and 11,656 buds. All 168 primes reach terminal buds and 377 buds combine
+votes from multiple primes. The last birth occurs at generation 48.
+Growth stalls at iteration 49 with 770 targets left, within the limits
+of 320 generations and 100,000 nodes.
 
 After running `npm --prefix source/web run generate` at the repository
 root, reproduce the counts from `source/web/`.

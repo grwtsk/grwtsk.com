@@ -63,12 +63,12 @@ test('column, row and within-row permutations preserve all collision colors', ()
   assert.deepEqual(rename.map(i => changed[i]), packed(5, rows));
 });
 
-test('the compiled palette follows incidence through relabeling, projection and resampling', () => {
+test('the compiled palette follows incidence through relabeling and projection', () => {
   const data = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url));
   const bank = selectBank([data.subarray(0, 512 * 3)], { limit: 97 });
   const { primes, counts, sums, picks } = bank;
   const colors = state => new Map(treeField(state).attractors.map(t => [t.label, t.color]));
-  const original = projectBank(bank, { samples: 1800 });
+  const original = projectBank(bank);
   const expected = colors(original);
   assert.equal(expected.size, primes.length);
   assert.ok(original.roots.length < bank.heights.length);
@@ -80,7 +80,7 @@ test('the compiled palette follows incidence through relabeling, projection and 
   const reversed = projectBank({
     ...bank, primes: primes.toReversed(), counts: counts.toReversed(), sums: sums.toReversed(),
     picks: picks.map(i => primes.length - 1 - i),
-  }, { samples: 2600 });
+  });
   assert.deepEqual(colors(reversed), expected);
   const renamed = colors(projectBank({ ...bank, primes: primes.toReversed() }));
   assert.deepEqual(primes.toReversed().map(p => renamed.get(p)), primes.map(p => expected.get(p)));

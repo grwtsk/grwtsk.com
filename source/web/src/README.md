@@ -4,8 +4,9 @@ Begin with the [arithmetic state](k-theory/README.md). For each closed
 point, decide whether your projection needs multiplicity, support alone
 or a local coefficient at a chosen depth. Preserve the source class.
 Keep the input frames if a view needs to distinguish the observations
-behind each coefficient. For example, the active drawing checks which
-roots selected a given prime before it assigns targets.
+behind each coefficient. For example, the active drawing uses pairs of
+zeros selecting the same two primes to position and weight its targets.
+Zeros at equal collision levels share a root and pool their selections.
 Changing a projection should leave arithmetic, numerical inputs and
 offline records untouched.
 

@@ -20,7 +20,8 @@ from the current data. It parses the resulting DOM with parse5.
 | [K₀ and topology](k-theory.test.mjs) | Add and cancel classes, take closures, restrict and glue sections, compare JS and Wasm, and reduce local coordinates at different depths |
 | [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans and check target votes, cancellation, budgets and multiple roots. |
 | [Bank selection](colonization-bank.test.mjs) | Check the packed ordinate stream, prime choices and multiplicity counts. |
-| [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check root spacing, prime selections, collisions and weighted target allocation. |
+| [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check collision levels, directed targets and weights. |
+| [Root projection](colonization-projection.test.mjs) | Compare eligible levels with exhaustive nearest-root search. Check that pruning preserves growth and relabeling preserves geometry. |
 | [Wire geometry](colonization-render.test.mjs) | Check recorded endpoints, partial generations, replay and projection of roots and terminal buds. |
 | [Collision colors](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Color inheritance](colonization-signals.test.mjs) | Check direct addition of terminal RGB counts and independent conservation of growth weight at each joint. |

@@ -2,124 +2,91 @@ import { k0 } from '../k-theory/k0.js';
 import { selectState } from '../k-theory/selection.js';
 import { decodePrefix } from '../domain/spectral-prefix.js';
 import { channelRanges, collisionColors } from './collisions.js';
+import { collisionTargets, countLinks, pairsOf, sourceY, influence } from './space.js';
 
 export function prefixState(bytes) {
   const frames = decodePrefix(bytes).map(height => [height]);
   return selectState({ frames, limit: 97, count: 5, precision: 15 });
 }
 
-// Radical inverse in base b. Three coprime bases give a deterministic
-// equal-volume sampling of the ball without a planted skeleton.
-function inverse(i, b) {
-  let x = 0, place = 1 / b;
-  while (i) {
-    x += (i % b) * place;
-    place /= b;
-    i = Math.floor(i / b);
-  }
-  return x;
-}
-
-export const influence = 0.3;
-
-export function sourceY(height, first, last) {
-  return -1 + 0.25 * (height - first) / (last - first || 1);
-}
-
-// The build and the browser use the same deterministic target coordinates.
-export function* sampleSectors(terms, samples) {
-  if (!Number.isInteger(samples) || samples < 1 || samples > 50000)
-    throw new RangeError('Invalid sample budget');
-  const mass = terms.reduce((s, [, n]) => s + BigInt(n), 0n);
-  const ratio = n => Number((n << 53n) / mass) / 2 ** 53;
-  let cumulative = 0n, start = 0;
-  for (const [p, n] of terms) {
-    // Sample quotas use integer division, while the angular boundaries
-    // depend on class mass alone, independent of the sampling budget.
-    const angleStart = ratio(cumulative), span = ratio(BigInt(n));
-    cumulative += BigInt(n);
-    const end = Number((BigInt(samples) * cumulative) / mass);
-    for (let j = 1; j <= end - start; j++) {
-      const r = Math.cbrt(inverse(start + j, 2));
-      const y = 2 * inverse(start + j, 3) - 1;
-      const angle = 2 * Math.PI * (angleStart + span * inverse(j, 5));
-      const h = r * Math.sqrt(1 - y * y);
-      yield { position: [h * Math.cos(angle), r * y, h * Math.sin(angle)], label: p };
+function decodeSupport({ base, bits, data }, width) {
+  const bytes = atob(data);
+  const size = pairsOf(width);
+  if (!Number.isInteger(base) || base < 0 || !Number.isInteger(bits) || bits < 0 || bits > 32 ||
+      bytes.length !== Math.ceil(size * bits / 8)) throw new RangeError('Invalid pair table');
+  const support = new Uint32Array(size);
+  const radix = 2 ** bits;
+  let word = 0, used = 0, index = 0;
+  for (let i = 0; i < support.length; i++) {
+    while (used < bits) {
+      word += bytes.charCodeAt(index++) * 2 ** used;
+      used += 8;
     }
-    start = end;
+    support[i] = base + word % radix;
+    word = Math.floor(word / radix);
+    used -= bits;
   }
+  return support;
 }
 
-function attachVotes(terms, samples, contributions) {
+function fromContacts({ primes, roots, minLevel, maxLevel, ordinates }, support) {
   let collisions = 0;
-  for (const [p] of terms) {
-    const stats = contributions.get(p);
-    if (!stats) throw new RangeError('Missing point observation');
-    // Count every pair of selecting zeros, including roots that will
-    // never win an initial target. Each root has m-1 such neighbours.
-    const m = stats.multiplicity ?? stats.eligible.length;
-    const { color } = stats;
-    const mass = m * (m - 1) / 2;
+  const eligible = new Map();
+  for (const [p, m, color] of primes) {
+    const mass = pairsOf(m);
     if (!Array.isArray(color) || color.length !== 3 ||
         !color.every(n => Number.isSafeInteger(n) && n >= 0) ||
         color[0] + color[1] + color[2] !== mass)
       throw new RangeError('Invalid collision counts');
     collisions += mass;
-    stats.weight = m * (1 + stats.sum / m);
-    if (!(stats.weight > 0)) throw new RangeError('A target needs a positive weight');
+    eligible.set(p, []);
   }
-  const attractors = Array.from(sampleSectors(terms, samples), point => {
-    const { weight, eligible, color } = contributions.get(point.label);
-    return { ...point, weight, eligible, color };
-  });
-  const colorRange = channelRanges(terms.map(([p]) => contributions.get(p).color));
-  return { attractors, collisions, colorRange };
-}
-
-function bankField(state) {
-  const { first, last, samples, primes, roots } = state;
-  const contributions = new Map(primes.map(([p, multiplicity, sum, color]) =>
-    [p, { multiplicity, sum, color, eligible: [] }]));
-  for (const [index, row] of roots.entries())
-    for (const p of row.slice(2)) contributions.get(p).eligible.push(index);
-  const heights = roots.map(row => row[1]);
+  const levels = roots.map(row => row[0]);
+  const rootLabels = roots.map(row => row.slice(1));
+  for (const [i, labels] of rootLabels.entries())
+    for (const p of labels) eligible.get(p).push(i);
+  const attractors = collisionTargets(primes, support);
+  for (const point of attractors) point.eligible = eligible.get(point.label);
+  const weightUnit = attractors.length
+    ? attractors.reduce((sum, point) => sum + point.weight, 0) / attractors.length : 1;
   return {
-    ...attachVotes(primes, samples, contributions),
-    roots: heights.map(h => [0, sourceY(h, first, last), 0]), heights,
-    sourceRanks: roots.map(row => row[0]), ordinates: state.ordinates,
-    // Use one common conversion from vote mass to screen area. Keep the
-    // original weights for the solver and all branch sums.
-    weightUnit: state.ordinates * state.count / primes.length,
-    influence, kill: 0.05, step: 0.032, maxSteps: 320, maxNodes: 65000,
+    attractors, collisions, weightUnit, levels, rootLabels, ordinates,
+    colorRange: channelRanges(primes.map(row => row[2])),
+    roots: levels.map(level => [0, sourceY(level, minLevel, maxLevel), 0]),
+    influence, kill: 0.075, step: 0.05, maxSteps: 320, maxNodes: 100000,
   };
 }
 
-export function treeField(state, { samples = state.samples ?? 3800 } = {}) {
-  if (state.ordinates !== undefined) {
-    if (samples !== state.samples) throw new RangeError('Reproject the bank for a new sample budget');
-    return bankField(state);
-  }
+export function treeField(state) {
+  if (state.ordinates !== undefined)
+    return fromContacts(state, decodeSupport(state.support, state.primes.length));
+
+  // The reference field keeps every distinct source level. Only membership
+  // survives selection: neither spectral scores nor zero heights set geometry.
   const terms = k0(state.total);
   if (!terms.length || terms.some(([, n]) => BigInt(n) < 0n))
     throw new RangeError('Expected a nonempty effective class');
-  const contributions = new Map();
   const columns = new Map(terms.map(([p], i) => [p, i]));
-  const rows = [];
-  for (const [root, { weights }] of state.frames.entries()) {
-    rows.push(weights.map(({ p }) => columns.get(p)));
-    for (const { p, weight } of weights) {
-      if (typeof weight !== 'string' || !weight.trim() || !(Math.abs(Number(weight)) <= 1)) throw new RangeError('Invalid observation');
-      const stats = contributions.get(p) ?? { sum: 0, eligible: [] };
-      stats.sum += Number(weight);
-      stats.eligible.push(root);
-      contributions.set(p, stats);
-    }
-  }
+  const counts = new Uint32Array(terms.length);
+  const rows = state.frames.map(({ weights }) => weights.map(({ p, weight }) => {
+    if (typeof weight !== 'string' || !weight.trim() || !(Math.abs(Number(weight)) <= 1))
+      throw new RangeError('Invalid observation');
+    const i = columns.get(p);
+    if (i === undefined) throw new RangeError('Unknown point observation');
+    counts[i]++;
+    return i;
+  }));
+  if (counts.includes(0)) throw new RangeError('Missing point observation');
   const colors = collisionColors(terms.length, rows);
-  for (const [p, stats] of contributions) stats.color = colors[columns.get(p)];
-  const heights = state.frames.map(({ heights }, i) => Number(heights?.[0] ?? i));
-  const first = Math.min(...heights), last = Math.max(...heights);
-  const roots = heights.map(h => [0, sourceY(h, first, last), 0]);
-  return { ...attachVotes(terms, samples, contributions), roots, heights,
-    influence, kill: 0.05, step: 0.032, maxSteps: 160, maxNodes: 12000 };
+  const primes = terms.map(([p], i) => [p, counts[i], colors[i]]);
+  const sources = new Map();
+  for (const row of rows) {
+    const level = row.reduce((sum, i) => sum + pairsOf(counts[i]), 0);
+    if (!sources.has(level)) sources.set(level, new Set());
+    for (const i of row) sources.get(level).add(primes[i][0]);
+  }
+  const roots = Array.from(sources, ([level, points]) => [level, ...points]).sort((a, b) => a[0] - b[0]);
+  return fromContacts({
+    primes, roots, minLevel: roots[0][0], maxLevel: roots.at(-1)[0], ordinates: rows.length,
+  }, countLinks(terms.length, rows));
 }

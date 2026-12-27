@@ -13,13 +13,18 @@ flowchart TD
   Z --> I["Headless inspection"]
   P --> I
   B["Spectral bank"] --> F["Six million ordinates"]
-  F --> D["Five prime selections per root"]
+  F --> D["Five prime selections per zero"]
   D --> K
-  K --> T["Weighted spatial targets"]
-  D -->|root selections and scores| T
-  T --> E["Nearest eligible roots"]
-  E --> G["Growth trace with target votes"]
+  K --> M["Collision counts per prime"]
+  M --> A1["Root levels"]
+  D --> A1
   D --> C["RGB counts by intersection size"]
+  D --> Q["Shared zero pairs per prime pair"]
+  Q --> T["Directed targets"]
+  C --> T
+  A1 --> E["Nearest eligible roots"]
+  T --> E
+  E --> G["Growth trace with target votes"]
   C --> R["Raw RGB sums at forks"]
   G --> R
   C --> H["Fixed channel bounds"]
@@ -39,7 +44,7 @@ flowchart TD
 | [Local coefficients](web/src/k-theory/prismatic.js) | Finite residues and a capped filtration index | Exact multiplicities stay in the source class |
 | [Affine kernel](affine/README.md) | Rust point validation, membership, spectral decoding and packing | The WebAssembly adapter copies outgoing records from its own instance |
 | [Dependency space](web/src/domain/dependency-space.js) | Reachability and readiness for finite inputs | This graph has its own topology |
-| [Space colonization](web/src/colonization/README.md) | Prime collisions, weighted targets, recorded growth and wire drawing | Multiplicity counts selections. Frame records identify eligible roots. |
+| [Space colonization](web/src/colonization/README.md) | Collision levels, directed targets, recorded growth and wire drawing | After prime selection, only shared selections and their counts determine the geometry. |
 | [Presentation host](web/src/presentation.js) | One fresh shadow root and lifetime per mount | Each view owns its own inputs and cleanup |
 | [Optional piano and helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | Available in source and tests only |
 | [Local monitor](web/monitor/README.md) | MIDI projection, export, loopback transport | Separate build and process |

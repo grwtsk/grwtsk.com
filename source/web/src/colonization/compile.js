@@ -1,54 +1,99 @@
-// Build-only projection of all zero/prime incidences. The browser receives
-// the full multiplicities, score sums and colors, plus the rows it needs.
+// Keep the complete incidence statistics and exactly the root levels that
+// can participate in the first generation. The source bank stays offline.
 import { selectBank } from './bank.js';
-import { bankColors } from './collisions.js';
-import { sampleSectors, sourceY, influence } from './field.js';
+import { bankCollisions } from './collisions.js';
+import { collisionTargets, pairsOf, pairSlot, sourceY } from './space.js';
 
-export function projectBank(bank, { samples = 15200 } = {}) {
-  const { heights, primes, picks, counts, sums, count } = bank;
-  const first = heights[0], last = heights.at(-1);
-  // Compute the colors before geometry discards any non-winning roots.
-  const colors = bankColors(primes.length, picks, count);
-  const table = primes.flatMap((p, i) => counts[i] ? [[p, counts[i], sums[i], colors[i]]] : []);
-  const indices = new Map(primes.map((p, i) => [p, i]));
-  const y = i => sourceY(heights[i], first, last);
-  function selected(row, prime) {
-    const offset = row * count;
-    for (let k = 0; k < count; k++) if (picks[offset + k] === prime) return true;
-    return false;
+// Store the upper triangle losslessly. All entries share the same offset
+// and bit width. In the production bank this costs 10 bits per pair.
+function encodeSupport(support) {
+  let base = support[0] ?? 0, max = base;
+  for (const n of support) {
+    base = Math.min(base, n);
+    max = Math.max(max, n);
   }
-
-  // All roots have x=z=0. In each prime's eligible subsequence, the nearest
-  // root is the predecessor or successor of the target's y coordinate.
-  // Compare both, preferring the older zero on an exact tie.
-  const winners = new Set();
-  for (const { label, position } of sampleSectors(table, samples)) {
-    const prime = indices.get(label);
-    const ty = position[1];
-    let lo = 0, hi = heights.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (y(mid) < ty) lo = mid + 1;
-      else hi = mid;
+  const bits = 32 - Math.clz32(max - base);
+  const bytes = Buffer.alloc(Math.ceil(support.length * bits / 8));
+  let word = 0, used = 0, index = 0;
+  for (const n of support) {
+    word += (n - base) * 2 ** used;
+    used += bits;
+    while (used >= 8) {
+      bytes[index++] = word % 256;
+      word = Math.floor(word / 256);
+      used -= 8;
     }
-    let left = lo - 1, right = lo;
-    while (left >= 0 && !selected(left, prime)) left--;
-    while (right < heights.length && !selected(right, prime)) right++;
-    const closest = right === heights.length || (left >= 0 && ty - y(left) <= y(right) - ty)
-      ? left : right;
-    if (closest < 0) throw new Error('No eligible root for ' + label);
-    // Outside the influence ball no initial root can vote. Such a target
-    // may still become reachable by a winning root's descendants.
-    if (Math.hypot(position[0], ty - y(closest), position[2]) <= influence)
-      winners.add(closest);
   }
-  // A root which owns no target can never acquire one later. Distances
-  // only decrease and targets only disappear. Descendants of the winners
-  // still compete for all five of their parent's prime labels.
-  const roots = [...winners].sort((a, b) => a - b).map(i => [
-    i, heights[i], ...Array.from(picks.subarray(i * count, (i + 1) * count), j => primes[j]),
-  ]);
-  return { ordinates: heights.length, count, first, last, samples, primes: table, roots };
+  if (used) bytes[index] = word;
+  return { base, bits, data: bytes.toString('base64') };
+}
+
+export function projectBank(bank) {
+  const { heights, primes: labels, picks, counts, count } = bank;
+  const { colors, support } = bankCollisions(labels.length, picks, count);
+  const masses = Float64Array.from(counts, pairsOf);
+  const selected = labels.flatMap((_, i) => counts[i] ? [i] : []);
+  const primes = selected.map(i => [labels[i], counts[i], colors[i]]);
+  const links = new Uint32Array(pairsOf(primes.length));
+  for (const [i, a] of selected.entries())
+    for (let j = 0; j < i; j++) links[pairSlot(i, j)] = support[pairSlot(a, selected[j])];
+
+  // A zero sits at the sum of the collision masses of all its selections.
+  // The full range is fixed here, before any source can be removed.
+  const levels = new Float64Array(heights.length);
+  let minLevel = Infinity, maxLevel = -Infinity;
+  for (let i = 0; i < levels.length; i++) {
+    let level = 0;
+    for (let j = 0; j < count; j++) level += masses[picks[i * count + j]];
+    levels[i] = level;
+    minLevel = Math.min(minLevel, level);
+    maxLevel = Math.max(maxLevel, level);
+  }
+
+  const targets = collisionTargets(primes, links);
+  const indices = new Map(labels.map((p, i) => [p, i]));
+  const queries = labels.map(() => []);
+  // All targets above the root interval choose the same highest eligible
+  // level for their source label. One query per label suffices there.
+  const top = sourceY(maxLevel, minLevel, maxLevel);
+  const upper = new Set();
+  for (const { label, position: [, y] } of targets) {
+    if (y >= top) {
+      if (upper.has(label)) continue;
+      upper.add(label);
+    }
+    queries[indices.get(label)].push({ y, best: Infinity, level: Infinity });
+  }
+
+  // All origins have x=z=0. Scan each incidence once to find the closest
+  // eligible level in y. A tie always belongs to the lower level.
+  for (let i = 0; i < levels.length; i++) {
+    const level = levels[i], y = sourceY(level, minLevel, maxLevel);
+    for (let j = 0; j < count; j++) {
+      const candidates = queries[picks[i * count + j]];
+      for (let k = 0; k < candidates.length; k++) {
+        const t = candidates[k], d = Math.abs(t.y - y);
+        if (d < t.best || (d === t.best && level < t.level)) {
+          t.best = d;
+          t.level = level;
+        }
+      }
+    }
+  }
+  // A nonwinning root can never win later: active targets only disappear
+  // and new nodes can only improve their nearest distances.
+  const winners = new Map();
+  if (!targets.length) winners.set(minLevel, new Set());
+  for (const row of queries) {
+    for (const { level } of row) winners.set(level, new Set());
+  }
+  for (let i = 0; i < levels.length; i++) {
+    const points = winners.get(levels[i]);
+    if (points) for (let j = 0; j < count; j++) points.add(labels[picks[i * count + j]]);
+  }
+  const roots = Array.from(winners, ([level, points]) => [level, ...points]).sort((a, b) => a[0] - b[0]);
+  return { ordinates: heights.length, first: heights[0], last: heights.at(-1), count,
+    primes, support: encodeSupport(links), minLevel, maxLevel, roots };
 }
 
 export function compileBank(chunks) {

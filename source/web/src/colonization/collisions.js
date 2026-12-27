@@ -1,3 +1,5 @@
+import { countLinks, pairsOf } from './space.js';
+
 // Fix one scale for the presentation, using every prime with collisions.
 // An empty or constant channel needs no stretch.
 export function channelRanges(colors) {
@@ -40,13 +42,17 @@ export function collisionColors(width, rows) {
 // rows. Columns within a row are sorted only to give each subset one address.
 // C(n,k) for k <= 4 fits in a 32-bit index for the bank's 168 columns.
 export function bankColors(width, picks, count) {
+  return bankCollisions(width, picks, count).colors;
+}
+
+export function bankCollisions(width, picks, count) {
   if (!Number.isInteger(count) || count < 1 || count > width || picks.length % count)
     throw new RangeError('Invalid selection width');
   if (count > 5 || width > 168) {
     function* rows() {
       for (let i = 0; i < picks.length; i += count) yield picks.subarray(i, i + count);
     }
-    return collisionColors(width, rows());
+    return { colors: collisionColors(width, rows()), support: countLinks(width, rows()) };
   }
 
   const choose = [null, Uint32Array.from({ length: width + 1 }, (_, i) => i)];
@@ -55,7 +61,7 @@ export function bankColors(width, picks, count) {
   }
   const [, , two, three, four] = choose;
   const singles = new Uint32Array(width);
-  const pairs = new Uint32Array(count >= 2 ? two[width] : 0);
+  const pairs = new Uint32Array(pairsOf(width));
   const triples = new Uint32Array(count >= 3 ? three[width] : 0);
   const quads = new Uint32Array(count >= 4 ? four[width] : 0);
   const full = new Float64Array(count === 5 ? picks.length / count : 0);
@@ -111,9 +117,10 @@ export function bankColors(width, picks, count) {
 
   // A pair sharing p and t other primes appears C(t,k-1) times in mk[p].
   // Binomial inversion recovers exactly zero, one, and two or more others.
-  return Array.from(m1, (total, p) => {
+  const colors = Array.from(m1, (total, p) => {
     const red = total - m2[p] + m3[p] - m4[p] + m5[p];
     const green = m2[p] - 2 * m3[p] + 3 * m4[p] - 4 * m5[p];
     return [red, green, total - red - green];
   });
+  return { colors, support: pairs };
 }

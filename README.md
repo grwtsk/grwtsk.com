@@ -7,10 +7,11 @@ into a presentation.
 
 The homepage projects this state into a [three-dimensional wire drawing](source/web/src/colonization/README.md).
 Each of the six million stored zeta-zero ordinates selects five of the
-168 primes through 1,000. When two roots select the same prime, that
-pair counts as a collision at the prime. These selections determine
-which branches can grow toward each target and how strongly it attracts
-them. A bud marks the end of a branch. Its area reflects the combined
+168 primes through 1,000. Two zeros selecting the same prime count as a
+collision there. When the same pair of zeros shares two primes, it links
+those primes. The collision counts place the roots and determine the
+positions and weights of 28,056 directed targets.
+A bud marks the end of a branch. Its area reflects the combined
 weight of the prime targets that drove the last step. The branches add
 raw collision counts at each fork. The display stretches each RGB
 channel separately so small differences remain visible.

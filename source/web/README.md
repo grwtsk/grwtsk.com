@@ -2,8 +2,9 @@
 
 The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
 The build uses all six million zero ordinates in the frequency bank.
-A branch can grow toward a prime-labelled target only if its root
-selected that prime. Buds mark terminal nodes. Their areas reflect the
+Shared selections determine the [directed targets](src/colonization/README.md#directed-targets).
+A branch can grow toward a target only if its root includes the
+target’s source prime. Buds mark terminal nodes. Their areas reflect the
 weights of the final votes. At each fork, the incoming branch carries
 the sum of its children’s RGB counts. A [fixed scale per channel](src/colonization/README.md#make-small-differences-visible)
 makes differences visible. The background matches the logo's white or

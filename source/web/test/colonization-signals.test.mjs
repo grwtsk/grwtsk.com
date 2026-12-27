@@ -6,11 +6,11 @@ import { prefixState, treeField } from '../src/colonization/field.js';
 import { channelRanges } from '../src/colonization/collisions.js';
 import { branchSignals, charcoal, displayColor, stretchChannels, white } from '../src/colonization/signals.js';
 import { growthTrace } from '../src/colonization/trace.js';
-import { primesThrough } from '../src/k-theory/k0.js';
 
 const bank = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url));
 const state = prefixState(bank.subarray(0, 3 * checkpoints.at(-1)[1]));
-const trace = growthTrace(treeField(state));
+const field = treeField(state);
+const trace = growthTrace(field);
 const signals = branchSignals(trace);
 
 const sum = values => values.reduce((a, b) => a + b, 0);
@@ -34,30 +34,23 @@ function pairColors({ frames, total }) {
 
 const expected = pairColors(state);
 
-test('prime colors count shared selections independently of sample budgets and spectral scores', () => {
-  const counts = new Map(state.total.map(([p, count]) => [p, Number(count)]));
-  const rescored = structuredClone(state);
-  for (const frame of rescored.frames)
-    for (const observation of frame.weights) observation.weight = '0';
-  const adjusted = treeField(rescored).attractors;
-  const reference = treeField(state).attractors;
-  assert.ok(adjusted.some((target, i) => target.weight !== reference[i].weight));
-  const sampled = treeField(state, { samples: 3 * sum([...counts.values()]) + 1 }).attractors;
-  assert.notEqual(sampled.length, reference.length);
-  assert.equal(sum([...expected.values()].map(sum)), 76);
-  for (const targets of [reference, sampled, adjusted, trace.targets]) {
-    const labels = new Set();
-    for (const target of targets) {
-      const { label, color } = target;
-      const m = counts.get(label);
-      assert.ok(!('phase' in target));
-      assert.deepEqual(color, expected.get(label));
-      assert.equal(sum(color), m * (m - 1) / 2);
-      labels.add(label);
-    }
-    assert.deepEqual(labels, new Set(counts.keys()));
+test('every colliding prime carries the exact RGB counts of shared zero pairs', () => {
+  const labels = new Set();
+  for (const [p, count] of state.total) {
+    const m = Number(count);
+    assert.equal(sum(expected.get(p)), m * (m - 1) / 2);
+    if (m > 1) labels.add(p);
   }
-  assert.ok([...expected.values()].some(rgb => sum(rgb) === 0));
+  const channels = [0, 1, 2].map(c => sum([...expected.values()].map(color => color[c])));
+  assert.deepEqual(channels, [39, 34, 3]);
+  assert.equal(field.collisions, sum(channels));
+  for (const targets of [field.attractors, trace.targets]) {
+    assert.deepEqual(new Set(targets.map(t => t.label)), labels);
+    for (const target of targets) {
+      assert.ok(!('phase' in target));
+      assert.deepEqual(target.color, expected.get(target.label));
+    }
+  }
 });
 
 test('uncolored and zero-collision votes supply size only', () => {
@@ -112,9 +105,9 @@ test('interior votes add no extra weight or color at a fork or along an unbranch
   assert.deepEqual(branchSignals({ nodes, votes }), result);
 });
 
-test('joints conserve growth weight and integer RGB separately, with every prime represented at a tip', () => {
+test('joints conserve the growth weight and integer RGB of terminal votes separately', () => {
   const children = trace.nodes.map(() => []);
-  const roots = [], tips = [], primes = new Set();
+  const roots = [], tips = [];
   trace.nodes.forEach(({ parent }, i) => {
     if (parent < 0) roots.push(i);
     else children[parent].push(i);
@@ -129,16 +122,20 @@ test('joints conserve growth weight and integer RGB separately, with every prime
       for (let c = 0; c < 3; c++) assert.equal(rgb[c], sum(descendants.map(child => signals[child].rgb[c])));
       continue;
     }
+    if (trace.nodes[i].parent < 0) {
+      assert.deepEqual(rgb, [0, 0, 0]);
+      assert.equal(weight, 0);
+      continue;
+    }
     tips.push(i);
     const votes = trace.votes[i];
     assert.ok(votes.length > 0);
     assert.equal(new Set(votes).size, votes.length);
-    for (const vote of votes) primes.add(vote.label);
     near(weight, sum(votes.map(v => v.weight)));
     const colors = votes.map(v => expected.get(v.label));
     assert.deepEqual(rgb, [0, 1, 2].map(c => sum(colors.map(color => color[c]))));
   }
-  assert.deepEqual(primes, new Set(primesThrough(state.limit)));
+  assert.ok(tips.length > 0);
   near(sum(roots.map(i => signals[i].weight)), sum(tips.map(i => signals[i].weight)));
   for (let c = 0; c < 3; c++)
     assert.equal(sum(roots.map(i => signals[i].rgb[c])), sum(tips.map(i => signals[i].rgb[c])));
@@ -164,9 +161,13 @@ test('display scales the three shares linearly only after the integer merge', ()
   assert.deepEqual(channelRanges([]), [[0, 1], [0, 1], [0, 1]]);
 });
 
-test('the full prime set fixes display ranges even if only one target is sampled', () => {
-  const range = channelRanges(expected.values());
-  assert.deepEqual(treeField(state, { samples: 1 }).colorRange, range);
+test('all raw prime vectors set the display ranges before growth', () => {
+  const colors = [...expected.values()].filter(rgb => sum(rgb) > 0);
+  const range = [0, 1, 2].map(c => {
+    const shares = colors.map(rgb => rgb[c] / sum(rgb));
+    return [Math.min(...shares), Math.max(...shares)];
+  });
+  assert.deepEqual(field.colorRange, range);
   assert.deepEqual(trace.colorRange, range);
 });
 

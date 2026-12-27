@@ -28,9 +28,8 @@ test('the compact projection covers every ordinate and every selected prime reac
   const primes = [...primesThrough(1000)];
   assert.deepEqual(state.primes.map(([p]) => p), primes);
   let total = 0, pairs = 0;
-  for (const [, count, sum, color] of state.primes) {
+  for (const [, count, color] of state.primes) {
     assert.ok(Number.isSafeInteger(count) && count > 0 && count <= state.ordinates);
-    assert.ok(Number.isFinite(sum) && Math.abs(sum) <= count);
     assert.equal(color.length, 3);
     assert.ok(color.every(n => Number.isSafeInteger(n) && n > 0));
     assert.equal(color[0] + color[1] + color[2], count * (count - 1) / 2);
@@ -38,37 +37,54 @@ test('the compact projection covers every ordinate and every selected prime reac
     pairs += count * (count - 1) / 2;
   }
   assert.equal(total, state.ordinates * state.count);
-  assert.equal(new Set(state.primes.map(row => row[3].join(','))).size, primes.length);
+  assert.equal(new Set(state.primes.map(row => row[2].join(','))).size, primes.length);
 
-  // Match each retained source rank to its exact packed height. The running
-  // integer sum continues across all six files, including their first words.
-  let ticks = 0, rank = 0, root = 0;
+  // All six banks still participate. The compiled source axis now contains
+  // collision levels alone, with no ordinate or score in the geometry.
+  let ticks = 0, rank = 0;
   for (let file = 0; file < 6; file++) {
     const bytes = readFileSync(new URL('../public/spectrum/freq-0' + file + '.bin', import.meta.url));
-    for (let i = 0; i < bytes.length; i += 3, rank++) {
-      ticks += bytes.readUIntLE(i, 3);
-      if (rank !== state.roots[root]?.[0]) continue;
-      const [, height, ...labels] = state.roots[root++];
-      assert.equal(height, ticks / 524288);
-      assert.equal(labels.length, state.count);
-      assert.equal(new Set(labels).size, state.count);
-      assert.ok(labels.every(p => primes.includes(p)));
-    }
+    for (let i = 0; i < bytes.length; i += 3, rank++) ticks += bytes.readUIntLE(i, 3);
   }
   assert.equal(rank, state.ordinates);
-  assert.equal(root, state.roots.length);
   assert.equal(ticks / 524288, state.last);
+  const mass = new Map(state.primes.map(([p, m]) => [p, m * (m - 1) / 2]));
+  let previous = -1;
+  for (const [level, ...labels] of state.roots) {
+    assert.ok(previous < level && state.minLevel <= level && level <= state.maxLevel);
+    assert.equal(new Set(labels).size, labels.length);
+    assert.ok(labels.length >= state.count && labels.every(p => mass.has(p)));
+    if (labels.length === state.count)
+      assert.equal(level, labels.reduce((sum, p) => sum + mass.get(p), 0));
+    previous = level;
+  }
 
   const field = treeField(state);
   assert.equal(field.collisions, pairs);
-  const channels = [0, 1, 2].map(c => state.primes.reduce((sum, row) => sum + row[3][c], 0));
+  const channels = [0, 1, 2].map(c => state.primes.reduce((sum, row) => sum + row[2][c], 0));
   assert.deepEqual(channels, [2429328678287, 242988786316, 6848451525]);
   for (const dark of [false, true]) {
-    const display = state.primes.map(([, , , rgb]) =>
+    const display = state.primes.map(([, , rgb]) =>
       displayColor({ rgb }, dark, undefined, field.colorRange).getHex());
     assert.equal(new Set(display).size, primes.length);
   }
-  assert.equal(field.attractors.length, state.samples);
+  assert.equal(field.attractors.length, primes.length * (primes.length - 1));
+  const contacts = new Set();
+  const octants = new Set();
+  let shared = 0;
+  for (const { label, partner, position, weight, eligible } of field.attractors) {
+    assert.ok(mass.has(label) && mass.has(partner) && label !== partner);
+    contacts.add(label + '/' + partner);
+    assert.ok(eligible.length > 0);
+    assert.ok(Math.hypot(...position) < 1);
+    octants.add(position.map(x => x > 0).join());
+    const common = (1 + Math.sqrt(1 + 8 * weight)) / 2;
+    assert.ok(Number.isSafeInteger(common) && common >= 2);
+    shared += common;
+  }
+  assert.equal(shared, state.ordinates * state.count * (state.count - 1));
+  assert.equal(contacts.size, field.attractors.length);
+  assert.equal(octants.size, 8);
   const trace = growthTrace(field);
   assert.ok(['stalled', 'exhausted'].includes(trace.reason), 'unexpected solver stop: ' + trace.reason);
   const signals = branchSignals(trace);
