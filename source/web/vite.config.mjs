@@ -90,7 +90,10 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         input: join(root, 'index.html'),
         // The standalone exporter adds its own notices when inlining the script.
-        output: view?.licenses && base === '/' ? { banner: notices(view.licenses) } : {},
+        output: view?.licenses && base === '/' ? {
+          banner: chunk => chunk.isEntry ? notices(view.licenses) : '',
+          manualChunks: { memory: [join(src, 'colonization/memory.js'), join(src, 'colonization/collective.js')] },
+        } : {},
       },
     },
   };

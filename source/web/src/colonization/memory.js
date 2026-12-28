@@ -17,8 +17,8 @@ export function primeShares(votes) {
 // One sparse row per source prime. C_p counts all pairs of zeros meeting
 // at p. A transition to q scales its volume by the relative support of
 // that link, so stronger-than-average links have a longer relaxation.
-export function primeMemory(targets, unit, saved, wall = Date.now()) {
-  const rows = new Map(), recent = new Map();
+export function memoryGraph(targets, unit) {
+  const rows = new Map();
   let sum = 0;
   for (const { label, partner, weight = 1, color } of targets) {
     if (!rows.has(label)) rows.set(label, {
@@ -36,13 +36,32 @@ export function primeMemory(targets, unit, saved, wall = Date.now()) {
     volume += row.volume;
     for (const [p, w] of row.prior) row.prior.set(p, w / row.total);
   }
-  const tempo = { d: rows.size ? Math.cbrt(volume / rows.size) : 1 };
-  let clock = { drag: 0, path: 0 }, last, time;
+  return { rows, unit, tempoDiameter: rows.size ? Math.cbrt(volume / rows.size) : 1 };
+}
 
-  function diameter(row, q) {
-    const support = row.prior.has(q) ? row.prior.get(q) * row.prior.size : 1;
-    return Math.cbrt(row.volume * support);
-  }
+export function diameter(row, q) {
+  const support = row.prior.has(q) ? row.prior.get(q) * row.prior.size : 1;
+  return Math.cbrt(row.volume * support);
+}
+
+export function survival(drag, path, d) {
+  return Math.exp(-drag / (d * d) - path / d);
+}
+
+// With the drive off, integrate the decaying slip exactly and measure
+// aggregate volume in individual collisions. Both stores use this law.
+export function unforced(dt, unit, { viscosity, slip, release }) {
+  const scale = Math.cbrt(unit);
+  return {
+    drag: dt * dragCoefficient(viscosity) / (referenceMass * scale ** 2),
+    path: -slip * release * Math.expm1(-dt / release) / (referenceDiameter * scale),
+  };
+}
+
+export function primeMemory(targets, weightUnit, saved, wall = Date.now()) {
+  const { rows, unit, tempoDiameter } = memoryGraph(targets, weightUnit);
+  const tempo = { d: tempoDiameter }, recent = new Map();
+  let clock = { drag: 0, path: 0 }, last, time;
 
   // Integrate dimensionless viscous exposure and travel in reference
   // diameters. The same clocks apply to every stored moment, even when
@@ -58,13 +77,13 @@ export function primeMemory(targets, unit, saved, wall = Date.now()) {
     };
   }
 
-  function survival(at, d) {
-    return Math.exp(-(clock.drag - at.drag) / (d * d) - (clock.path - at.path) / d);
+  function since(at, d) {
+    return survival(clock.drag - at.drag, clock.path - at.path, d);
   }
 
   function retain(stat) {
     if (stat.at === clock) return;
-    const factor = stat.at ? survival(stat.at, stat.d) : 0;
+    const factor = stat.at ? since(stat.at, stat.d) : 0;
     stat.mass = (stat.mass || 0) * factor;
     stat.moment = stat.mass ? (stat.moment || 0) * factor : 0;
     stat.at = clock;
@@ -89,11 +108,11 @@ export function primeMemory(targets, unit, saved, wall = Date.now()) {
     for (const [p, a] of previous.chord) {
       if (!rows.has(p)) rows.set(p, { volume: 1, prior: new Map(), learned: new Map() });
       const row = rows.get(p);
-      const carry = a * survival(previous.at, Math.cbrt(row.volume));
+      const carry = a * since(previous.at, Math.cbrt(row.volume));
       if (carry) before.set(p, carry);
       for (const [q, b] of chord) {
         const d = diameter(row, q);
-        const mass = a * b * survival(previous.at, d);
+        const mass = a * b * since(previous.at, d);
         if (!mass) continue;
         let edge = row.learned.get(q);
         if (!edge) row.learned.set(q, edge = { d, via: new Map() });
@@ -118,10 +137,22 @@ export function primeMemory(targets, unit, saved, wall = Date.now()) {
     }
   }
 
-  function predict(chord, before) {
+  // The shared projection already includes the requested motif context.
+  // Keep it separate from offline learning so our votes count only once.
+  function projection({ tempo: [mass, moment], edges }, at) {
+    const learned = new Map();
+    for (const [p, q, mass, moment] of edges) {
+      if (!learned.has(p)) learned.set(p, new Map());
+      learned.get(p).set(q, { d: diameter(rows.get(p), q), mass, moment, at });
+    }
+    return { learned, beat: { d: tempoDiameter, mass, moment, at } };
+  }
+
+  function predict(chord, before, shared) {
     const estimates = new Map();
-    retain(tempo);
-    const beat = (1 + tempo.moment) / (1 + tempo.mass);
+    const timing = shared?.beat ?? tempo;
+    retain(timing);
+    const beat = (1 + timing.moment) / (1 + timing.mass);
     function add(label, mass, moment) {
       if (!mass) return;
       let e = estimates.get(label);
@@ -133,14 +164,16 @@ export function primeMemory(targets, unit, saved, wall = Date.now()) {
       const row = rows.get(p);
       if (!row) continue;
       for (const [q, prior] of row.prior) add(q, a * prior, a * prior * beat);
-      for (const [q, edge] of row.learned) {
+      const learned = shared ? shared.learned.get(p) : row.learned;
+      if (!learned) continue;
+      for (const [q, edge] of learned) {
         retain(edge);
         if (!edge.mass) {
-          row.learned.delete(q);
+          learned.delete(q);
           continue;
         }
         add(q, a * edge.mass, a * edge.moment);
-        if (before) for (const [r, b] of before) {
+        if (!shared && before) for (const [r, b] of before) {
           const context = edge.via.get(r);
           if (!context) continue;
           retain(context);
@@ -209,20 +242,12 @@ export function primeMemory(targets, unit, saved, wall = Date.now()) {
       }
       row.learned.set(q, edge);
     }
-    // While unforced, use the whole collision volume, measured in single
-    // collisions instead of mean links. Fold its diameter scale into both
-    // clocks. Integrate the residual slip U0 exp(-t/release) analytically.
-    const dt = Math.max(0, (wall - savedAt) / 1000);
-    const scale = Math.cbrt(unit);
-    clock = {
-      drag: dt * dragCoefficient(viscosity) / (referenceMass * scale ** 2),
-      path: -slip * release * Math.expm1(-dt / release) / (referenceDiameter * scale),
-    };
+    clock = unforced(Math.max(0, (wall - savedAt) / 1000), unit, saved);
   }
 
   function breakPhrase() {
     last = undefined;
     recent.clear();
   }
-  return { observe, predict, enter, advance, breakPhrase, snapshot };
+  return { observe, predict, enter, advance, breakPhrase, snapshot, projection, get clock() { return clock; } };
 }

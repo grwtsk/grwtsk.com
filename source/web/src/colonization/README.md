@@ -112,7 +112,7 @@ and mix those rows in proportion to the current gesture.
 
 ### Retention from collisions and drag
 
-Only your gestures train the model. A sparse table retains the weight
+Only player gestures train the model. A sparse table retains the weight
 and weighted duration of each directed prime transition. Another table
 records the same two quantities by preceding prime, so the model can
 distinguish two different continuations of a motif. Repeating a pattern
@@ -212,23 +212,47 @@ Space, replay and hiding the page stop the sequence. Play another bud
 while running to restart. Reduced motion keeps the geometry still and
 uses the learned timing without fluid modulation.
 
+### Collective memory
+
+Everyone playing the hosted drawing contributes to one [SQLite model](../../collective.mjs).
+Each browser maintains its own phrase. Your first strike requests the
+learned continuations of that bud. Each subsequent strike also teaches
+one transition and, when available, its preceding context. Automatic
+replies request the next projection and report motion without adding
+training samples. A stop ends the phrase. Two players can influence
+the same prime without creating an interval between their gestures.
+
+The [client](collective.js) sends bud numbers or a predicted prime,
+measured gaps and integrated relative travel, slip speed and rotational
+release time to `POST /api/memory`. Each contribution has a new random
+receipt for duplicate detection. No account, persistent device identifier,
+cookies, coordinates, audio, spectra or stored browser history are sent
+by this exchange. The server rebuilds each chord from the growth trace.
+It stores sums and a physical clock, with temporary receipts kept separately
+from the model. A response contains the global beat totals and the learned
+weights and durations relevant to the current chord and motif.
+
+The server serializes contributions. For overlapping motion reports it
+counts only the previously uncovered time and the corresponding fraction
+of measured travel. One report covers at most the longest playable
+interval of four seconds. The training gap itself remains untruncated.
+Between reports the browser advances the projection with its live flow.
+The latest answer replaces the local estimate for that onset, preventing
+double counting. Camera position, bud activity and recent notes remain
+local, so two players can hear different results from the same memory.
+
+The [local store](storage.js) keeps its own totals in `colonization.memory.v1`
+for immediate response, network failures and the portable file. Previous
+local history and missed offline contributions stay on the device. Clearing
+site data resets this fallback. If browser storage is unavailable the open
+page can still play and contribute.
+
 ### Between visits
 
-The [store](storage.js) saves transition, context and tempo totals in
-`localStorage` under `colonization.memory.v1` on this origin. It writes
-after learned transitions and flushes on pause, replay, hiding the page
-or replacing the view. The record includes the time, mean link weight,
-viscosity, slip speed and rotational release time at the current growth
-stage. No audio, microphone settings, pointer coordinates or playback
-queue are saved. The model stays on the device.
-
-The first gesture of the next session reads those totals. It starts a
-new phrase, so the gap between visits never becomes a piano interval.
-Elapsed seconds $t$ come from the wall clock, clamped at zero if the
-clock moved backwards. The live simulation then resumes on its own
-monotonic clock. Automatic replies and the recent-note penalty start
-fresh. Clearing this site's data resets the model. When browser storage
-is blocked or full, learning can continue in the open presentation.
+When nobody is driving the shared model, the server applies the following
+decay over elapsed wall time. The local fallback uses the same calculation
+on return. A backwards clock change cannot increase the retained strength.
+Each visit starts silently with a fresh phrase and recent-note penalty.
 
 For an inactive pattern we model the whole set of collisions as one
 aggregate. Each individual collision contributes one unit of volume

@@ -37,10 +37,11 @@ piano sound follows its bud in three dimensions. The forecast pushes
 on its bud, and the resulting motion affects both the next choice and
 its timing. Stronger collision links hold a pattern longer. Viscosity
 and relative motion between buds and fluid determine how fast it fades.
-Play again to redirect it. Space stops the loop. This browser remembers
-patterns and timing [between visits](source/web/src/colonization/README.md#between-visits).
-While you are away, the model lets the fluid settle and the patterns
-fade. A new visit stays silent until you play a bud.
+Play again to redirect it. Space stops the loop. On the live site,
+everyone teaches the [same predictor](source/web/src/colonization/README.md#collective-memory).
+Each player's own sequence contributes prime transitions and timing.
+When everyone leaves, the fluid settles and the patterns fade.
+The piano stays silent until you play a bud.
 
 Rotation drives a three-dimensional incompressible Navier–Stokes solver.
 A bud's collision-weighted volume determines its mass. The fluid and

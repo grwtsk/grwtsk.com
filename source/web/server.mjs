@@ -1,13 +1,15 @@
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { chmodSync, chownSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sirv from 'sirv';
 import { createDailyTraffic, previousPacificDay } from './daily-traffic.mjs';
+import { memoryHandler } from './memory-http.mjs';
 
 const here = fileURLToPath(new URL('./', import.meta.url));
 
-export function createStaticServer(directory = join(here, 'dist'), getTraffic = createDailyTraffic()) {
+export function createStaticServer(directory = join(here, 'dist'), getTraffic = createDailyTraffic(), exchange) {
+  const memory = exchange && memoryHandler(exchange);
   // Serve the chosen entry verbatim. Reporting and URL parameters never edit the view.
   const homepage = readFileSync(join(directory, 'index.html'));
   const assets = sirv(directory, { etag: true, maxAge: 0, single: false, dotfiles: false });
@@ -17,6 +19,7 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    if (memory && req.url === '/api/memory') return memory(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Method not allowed\n');
@@ -53,10 +56,34 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
     });
   });
 }
+
+// The hosted volume is mounted at runtime. Prepare only the drawing's
+// private directory and drop privileges before opening SQLite or HTTP.
+function memoryPath() {
+  if (!process.env.COLONY_VOLUME) return process.env.COLONY_DB || ':memory:';
+  const dir = '/data/colonization';
+  process.umask(0o077);
+  if (!lstatSync('/data').isDirectory()) throw new Error('Invalid data mount');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (!lstatSync(dir).isDirectory()) throw new Error('Invalid memory directory');
+  if (process.getuid() === 0) {
+    chownSync(dir, 10001, 10001);
+    chmodSync(dir, 0o700);
+    process.setgroups([]);
+    process.setgid(10001);
+    process.setuid(10001);
+  }
+  return join(dir, 'memory.sqlite');
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
-  const server = createStaticServer();
+  const path = memoryPath();
+  const { openCollective } = await import('./collective.mjs');
+  const model = openCollective(path);
+  const server = createStaticServer(undefined, undefined, model.exchange);
+  server.on('close', model.close);
   server.requestTimeout = 15000;
   server.headersTimeout = 10000;
   server.listen(port, '0.0.0.0', () => console.log('Static site listening on port ' + port));

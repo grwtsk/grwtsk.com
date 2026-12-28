@@ -2,7 +2,7 @@ import { primeMemory, primeShares } from './memory.js';
 
 // One causal loop per presentation. Prime evidence changes at an onset.
 // Motion and visibility can change the winner and its clock on every draw.
-export function primePredictor(trace, medium = () => undefined, store) {
+export function primePredictor(trace, medium = () => undefined, store, collective) {
   const tips = new Map();
   let memory, current, context, last, phase, forecast;
   function tip(node) {
@@ -25,6 +25,7 @@ export function primePredictor(trace, medium = () => undefined, store) {
     memory ??= store?.open() ?? primeMemory(trace.targets, trace.weightUnit);
     const before = memory.observe(chord, now, medium());
     begin(chord, before, now);
+    collective?.request(memory, node, now);
     if (before) store?.checkpoint(memory);
   }
 
@@ -33,7 +34,7 @@ export function primePredictor(trace, medium = () => undefined, store) {
     const dt = Math.max(0, now - last);
     last += dt;
     memory.advance(now, medium());
-    const estimates = memory.predict(current, context);
+    const estimates = memory.predict(current, context, collective?.shared);
     let best = 0, label, node, interval;
     for (const dot of visible) {
       const motion = activity(dot.node);
@@ -61,14 +62,19 @@ export function primePredictor(trace, medium = () => undefined, store) {
   }
 
   function reply(now) {
-    if (forecast?.due) begin(new Map([[forecast.label, 1]]), current, now);
+    if (!forecast?.due) return;
+    const { label } = forecast;
+    begin(new Map([[label, 1]]), current, now);
+    collective?.request(memory, -label, now);
   }
 
   function stop() {
-    if (store && memory) {
-      store.close(memory);
-      memory = undefined;
-    } else memory?.breakPhrase();
+    if (memory) {
+      store?.close(memory);
+      collective?.stop(memory);
+      if (store) memory = undefined;
+      else memory.breakPhrase();
+    }
     current = context = forecast = undefined;
   }
   return { observe, advance, reply, stop,

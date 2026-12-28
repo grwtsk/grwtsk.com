@@ -20,12 +20,18 @@ COPY --from=generator /app/source/web/.generated .generated
 RUN node scripts/compile-colony.mjs && npm run build:static && npm prune --omit=dev
 
 FROM node:22-bookworm-slim AS runtime
-ENV NODE_ENV=production PORT=3000
+ENV NODE_ENV=production PORT=3000 COLONY_VOLUME=1
 WORKDIR /app
-COPY --from=vite --chown=node:node /app/source/web/dist ./dist
-COPY --from=vite --chown=node:node /app/source/web/node_modules ./node_modules
-COPY --chown=node:node source/web/package.json source/web/server.mjs source/web/daily-traffic.mjs source/web/traffic-snapshot.json ./
-USER node
+COPY --from=vite /app/source/web/dist ./dist
+COPY --from=vite /app/source/web/node_modules ./node_modules
+COPY --from=vite /app/source/web/.generated/colony.json ./.generated/colony.json
+COPY source/web/src/colonization ./src/colonization
+COPY source/web/src/k-theory ./src/k-theory
+COPY source/web/src/domain/spectral-prefix.js ./src/domain/
+COPY source/web/package.json source/web/server.mjs source/web/collective.mjs source/web/memory-http.mjs source/web/daily-traffic.mjs source/web/traffic-snapshot.json ./
+# The Railway mount exists only at startup. server.mjs creates its own
+# subdirectory, then switches to uid/gid 10001 before listening.
+RUN mkdir -p /data
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 CMD ["node", "server.mjs"]

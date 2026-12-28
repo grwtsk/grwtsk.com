@@ -7,6 +7,7 @@ import { ambientInput } from './ambient.js';
 import { budPiano } from './piano.js';
 import { primePredictor } from './predictor.js';
 import { memoryStore } from './storage.js';
+import { collectivePlayer } from './collective.js';
 import { orbit } from './camera.js';
 import { createRenderer } from './render.js';
 
@@ -75,10 +76,14 @@ export function presentColony(host, state, { stylesheet, field = treeField, ...s
         canvas.setAttribute('aria-description', 'Hover, click or tap a bud to play and start piano replies. Click once if audio needs activation. Drag or hold arrow keys to orbit. Press M or tap the logo to toggle the microphone. Space pauses and stops sound. Double-click the background or press R to replay growth.');
         const mic = microphone(canvas, signal);
         let flow = rotationFlow(trace), cut, reduced = false, paused = false;
-        const store = memoryStore(canvas.ownerDocument.defaultView, trace, () => ({
+        const win = canvas.ownerDocument.defaultView;
+        const medium = () => ({
           viscosity: flow.viscosity, slip: flow.slip, releaseTime: () => flow.releaseTime(cut),
-        }));
-        const predictor = primePredictor(trace, () => flow, store);
+        });
+        const store = memoryStore(win, trace, medium);
+        const collective = import.meta.env?.MODE === 'production' && field === treeField
+          ? collectivePlayer(win, medium) : undefined;
+        const predictor = primePredictor(trace, () => flow, store, collective);
         const piano = budPiano(canvas.ownerDocument, signal, invalidate, {
           onInput(node, now) {
             if (!paused) predictor.observe(node, now);

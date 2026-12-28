@@ -44,6 +44,8 @@ from the current data. It parses the resulting DOM with parse5.
 | [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, hover entry and re-entry, audio activation, tap and drag separation, visibility, chord color, sample reuse, acoustic forcing, simultaneous microphone input and cleanup. |
 | [Predictions](colonization-predictor.test.mjs) | Check prime identity, retention over 500 intervening gestures, viscosity, measured slip, timing, player overrides, independent mounts and the feedback from forecast pressure to onset. |
 | [Saved memory](colonization-storage.test.mjs) | Check the integrated decay at rest, recall after a day, timing across sessions, clock changes, blocked storage, invalid records and cleanup across tabs. |
+| [Collective model](collective-model.test.mjs) | Check two independent predictors, single-player parity, overlapping exposure, delayed responses, contextual timing, duplicates and SQLite restart. |
+| [Memory endpoint](collective-http.test.mjs) | Check same-origin requests, size and rate limits, malformed inputs and error responses. |
 | [Geometry](geometry.test.mjs) and [helix](polar.test.mjs) | Check projection, camera continuity, marker positions and resize behavior independently of the homepage. |
 | [Frame pipeline](frame-pipeline.test.mjs) | Check lookahead, cache bounds, out-of-order replies and worker fallback. |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
@@ -98,7 +100,9 @@ Chromium exercises two builds through the same HTTP server.
   distinct positions and an isolated microphone path. Pause and
   page hiding must stop playback. A reload must stay silent until
   a new gesture, preserve learned intervals and reduce the stored
-  weights without learning a transition across visits. Dragging alone
+  weights without learning a transition across visits. A separate browser
+  context must read the learned prime and timing evidence with empty local
+  storage. Automatic answers must not add training samples. Dragging alone
   must stay silent.
   A synthetic stream exercises microphone opt-in, simultaneous detection
   of four frequencies and shutdown through the logo, M key, pause and replacement.

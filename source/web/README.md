@@ -27,9 +27,9 @@ Play another bud to redirect the sequence. Press Space to stop it.
 The next bud lights up before its note sounds. Both your chords and
 the replies follow the moving buds in [spatial audio](src/colonization/README.md#spatial-piano).
 Collision weights and the fluid determine [memory retention](src/colonization/README.md#retention-from-collisions-and-drag).
-The browser saves the learned patterns and their timing [between visits](src/colonization/README.md#between-visits).
-Clear site data to start fresh. If storage is unavailable, the drawing
-still learns while the page is open.
+The live site shares [learned patterns and timing](src/colonization/README.md#collective-memory)
+across devices. The portable file and disconnected browsers use local
+memory. Clearing site data resets only that browser's fallback.
 
 Press M or tap the logo to toggle local microphone
 analysis while the drawing runs. Every positive frequency in the
@@ -59,7 +59,7 @@ changes when switching branches.
 
 Local builds require CMake 3.20+, a C++20 compiler, cmark-gfm with its core
 extensions, yaml-cpp, nlohmann-json, Rust 1.85+ with the
-`wasm32-unknown-unknown` target and Node.js 22.12+ with npm.
+`wasm32-unknown-unknown` target and Node.js 22.13+ with npm and built-in SQLite.
 Git is needed for repository operations.
 
 On macOS, install the compiler and libraries using Homebrew and the Xcode command-line tools.
@@ -176,14 +176,35 @@ the live deployment separately.
 The [Dockerfile](../../Dockerfile) generates the shell with `--homepage`.
 The [colony compiler](scripts/compile-colony.mjs) writes
 `.generated/colony.json` before Vite embeds it in the active entry.
-The static build includes Three.js and shell assets. The runtime stage serves the public distribution
-and independent traffic snapshot. The offline C++ parser and local
+The runtime serves the public distribution, the shared predictor and
+the independent traffic snapshot. Only `dist/` is served as static
+files. The server reconstructs the same buds from the private build
+input `.generated/colony.json`. The offline C++ parser and local
 monitor are separate tools.
 
 ```sh
 docker build -t spec-z .
-docker run --rm -p 3000:3000 spec-z
+docker run --rm -p 3000:3000 -v colony-data:/data spec-z
 ```
+
+### Collective storage
+
+Use one server process on one replica with a persistent volume mounted
+at `/data`. The container initializes only `/data/colonization`, drops
+to UID and GID 10001 and opens `memory.sqlite` there. SQLite transactions
+serialize updates, with the write-ahead log on the same volume. Include
+the log in volume backups or use a SQLite online backup. A change in
+the graph's mean link weight requires a new database or an explicit
+migration. The server refuses to mix incompatible weights.
+
+Outside Docker, `npm start` uses a temporary in-memory database unless
+`COLONY_DB` specifies a writable SQLite file outside `dist/`. Use the
+Node server to test sharing. Vite dev and the portable export use only
+the local predictor. `GET /api/memory` checks readiness without returning
+learned data. The [same-origin endpoint](memory-http.mjs) accepts bounded
+JSON requests. Only the [model](collective.mjs) computes training weights.
+
+### Railway deployment
 
 For Railway, connect the intended public site service to this repository's
 main branch; use the repository root and Dockerfile with its default CMD.

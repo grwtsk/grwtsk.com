@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
+import { openCollective } from '../collective.mjs';
 import { primesThrough } from '../src/k-theory/k0.js';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
@@ -11,7 +12,9 @@ assert.ok(modulePath, 'Set PLAYWRIGHT_MODULE to the installed playwright-core/in
 const { chromium } = await import(pathToFileURL(resolve(modulePath)).href);
 const output = resolve(process.env.LAYOUT_ARTIFACT_DIR ?? '.layout-check');
 mkdirSync(output, { recursive: true });
-const server = createStaticServer(fileURLToPath(new URL('../dist/', import.meta.url)));
+const collective = openCollective(':memory:');
+const server = createStaticServer(fileURLToPath(new URL('../dist/', import.meta.url)),
+  undefined, collective.exchange);
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
@@ -377,7 +380,38 @@ async function verifyCanvasOnly(page) {
   assert.deepEqual(contents, { shadow: true, extra: [], text: '' });
 }
 
+async function verifyCollective(browser, note) {
+  // A second visitor has neither the first visitor's local model nor
+  // their audio session. Ask for the exact source of the played pair.
+  const visitor = await browser.newContext();
+  try {
+    const other = await visitor.newPage();
+    await other.goto(origin + '/healthz');
+    assert.equal(await other.evaluate(() => localStorage.length), 0);
+    const result = await other.evaluate(async source => {
+      const response = await fetch('/api/memory', {
+        method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note: source }),
+      });
+      return { status: response.status, model: await response.json() };
+    }, note);
+    assert.equal(result.status, 200);
+    const { tempo, edges } = result.model;
+    assert.ok(tempo[0] > 0 && tempo[1] > 0, 'expected shared timing evidence');
+    assert.ok(edges.some(([, , mass, duration]) => mass > 0 && duration > 0),
+      'expected learned prime weights in a second browser context');
+    console.log('Verified shared prime and timing evidence in an isolated visitor context.');
+  } finally {
+    await visitor.close();
+  }
+}
+
 async function verifyPiano(page, canvas, touch, recordings) {
+  const exchanges = [];
+  function track(request) {
+    if (request.url() === origin + '/api/memory' && request.method() === 'POST') exchanges.push(request);
+  }
+  page.on('request', track);
   const starts = () => page.evaluate(() => window.probe.piano.notes.length);
   const waitForStarts = n => page.waitForFunction(count => window.probe.piano.notes.length >= count,
     n, { timeout: 30000 });
@@ -463,6 +497,10 @@ async function verifyPiano(page, canvas, touch, recordings) {
   };
   await canvas.press('Space');
   await stopped();
+  const updates = exchanges.filter(request => request.postDataJSON().train);
+  assert.equal(updates.length, 1, 'two gestures and automatic replies must teach just one transition');
+  assert.equal((await updates[0].response())?.status(), 200);
+  await verifyCollective(page.context().browser(), updates[0].postDataJSON().before);
   await canvas.press('Space');
   await page.mouse.move(target.x, footerY);
   const rearm = await pick();
@@ -512,6 +550,13 @@ async function verifyPiano(page, canvas, touch, recordings) {
   await canvas.press('Space');
   await stopped();
   const restored = await saved();
+  page.off('request', track);
+  assert.equal(exchanges.filter(request => request.postDataJSON().train).length, 1,
+    'neither a new phrase nor reloading an old local model may replay prior training');
+  for (const request of exchanges) {
+    assert.doesNotMatch(request.postData(), /"(?:edges|tempo|savedAt|audio|spectrum|pointer|user|device|session|cookie)"/i);
+    assert.equal(await request.headerValue('cookie'), null);
+  }
   assert.ok(restored.savedAt > learned.savedAt);
   const prior = new Map(learned.edges.map(([p, q, ...stat]) => [p + '/' + q, stat]));
   assert.equal(restored.edges.length, prior.size, 'no transition may bridge two sessions');
@@ -792,4 +837,5 @@ try {
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));
+  collective.close();
 }
