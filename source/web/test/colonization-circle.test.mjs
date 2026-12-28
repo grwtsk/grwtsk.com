@@ -109,7 +109,7 @@ test('the prime roots turn at the vortex rate about the origin with playable bud
     for (let i = trace.roots; i < trace.nodes.length; i++) {
       if (drawing.position(i, point)) for (const { label } of trace.votes[i]) primes.add(label);
     }
-    assert.deepEqual(primes, new Set(primesThrough(state.range.lastTerm)));
+    assert.deepEqual(primes, new Set(primesThrough(state.range.lastPrime)));
     const center = new Vector3().project(camera).z;
     for (const side of [-1, 1]) {
       // Witness a playable bud at least halfway into each half of the unit ball.

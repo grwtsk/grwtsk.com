@@ -10,7 +10,8 @@ import { primesThrough } from '../src/k-theory/k0.js';
 
 // Synthetic data on the old prime alphabet. Only the old normalization,
 // 2 -> 3 diameter and tempo diameter below are from the public bank.
-const oldUnit = 9151048.199885942, phaseUnit = 1462764.0271599658, unit = 1e6;
+const oldUnit = 9151048.199885942, phaseUnit = 1462764.0271599658;
+const rangeUnit = 4645248.693079365, unit = 1e6;
 const primes = [...primesThrough(1000)];
 const trace = {
   roots: 1, nodes: [-1, 0, 0, 0].map(parent => ({ parent })), weightUnit: unit,
@@ -26,8 +27,9 @@ function fixture(t, destination = trace) {
   const directory = mkdtempSync(join(tmpdir(), 'collective-graph-'));
   const file = join(directory, 'memory.sqlite');
   const phase = join(directory, 'memory-b1ea0e6a3cbcb607aa485f48224c6ac384e563e8ccd125b22a0972c2cba6ab95.sqlite');
+  const range = join(directory, 'memory-86e2f47c6ed20d0327ec819038a66db0b2876a40768e5aad0d0ec28f8c8ef717.sqlite');
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  return { file, phase, next: graphDatabase(file, destination) };
+  return { file, phase, range, next: graphDatabase(file, destination) };
 }
 
 function oldDatabase(file, weightUnit = oldUnit) {
@@ -43,43 +45,53 @@ function oldDatabase(file, weightUnit = oldUnit) {
   return db;
 }
 
-test('a smaller bank imports the phase sibling, retaining tempo and only supported edges and contexts', t => {
+for (const [release, priorUnit, last, link, tempo] of [
+  ['ce6df39', phaseUnit, 997, 15.815009348239629, 15.772615203651284],
+  ['648fce5', rangeUnit, 701, 12.920361772592276, 13.000728292544586],
+]) test('the latest available graph preserves only supported edges and contexts from ' + release, t => {
   const narrow = { ...trace, targets: trace.targets.slice(0, 3).map((target, i) =>
     i === 2 ? { ...target, partner: 2 } : target) };
-  const { file, phase, next } = fixture(t, narrow);
+  const { file, phase, range, next } = fixture(t, narrow);
   const stale = oldDatabase(file);
   stale.exec('UPDATE stats SET mass=42');
   stale.close();
-  const old = oldDatabase(phase, phaseUnit);
+  if (priorUnit === rangeUnit) {
+    const older = oldDatabase(phase, phaseUnit);
+    older.exec('UPDATE stats SET mass=73');
+    older.close();
+  }
+  const old = oldDatabase(priorUnit === rangeUnit ? range : phase, priorUnit);
   const open = () => openCollective(file, { trace: narrow, hosted: true, now: () => 10000 });
   try {
     old.exec(`
-      INSERT INTO stats VALUES(997,0,3,2,1,0,0), (2,0,997,2,1,0,0), (2,997,3,2,1,0,0);
+      INSERT INTO stats VALUES(${last},0,3,2,1,0,0), (2,0,${last},2,1,0,0), (2,${last},3,2,1,0,0);
       UPDATE clock SET unit=1;
     `);
     // A corrupt newer snapshot must never resurrect the older database.
     assert.throws(open, /Incompatible collective snapshot/);
-    old.prepare('UPDATE clock SET unit=?').run(phaseUnit);
+    old.prepare('UPDATE clock SET unit=?').run(priorUnit);
     const model = open();
     const read = new DatabaseSync(next, { readOnly: true });
     try {
-      const drag = 4 + 9 / (0.08 * Math.cbrt(phaseUnit) ** 2);
-      const path = 2 + 0.1 * 0.2 * (1 - Math.exp(-9 / 0.2)) / (0.025 * Math.cbrt(phaseUnit));
+      const drag = 4 + 9 / (0.08 * Math.cbrt(priorUnit) ** 2);
+      const path = 2 + 0.1 * 0.2 * (1 - Math.exp(-9 / 0.2)) / (0.025 * Math.cbrt(priorUnit));
       const factor = (a, b, d) => Math.exp(-(drag - a) / d ** 2 - (path - b) / d);
-      const edge = factor(1, 0, 15.815009348239629);
-      const context = 0.25 * factor(3, 1, 15.815009348239629);
+      const edge = factor(1, 0, link);
+      const context = 0.25 * factor(3, 1, link);
       const response = model.exchange({ note: -2, before: -5 });
-      near(response.tempo[0], 2 * factor(2, 1, 15.772615203651284));
-      near(response.tempo[1], 1.5 * factor(2, 1, 15.772615203651284));
+      near(response.tempo[0], 2 * factor(2, 1, tempo));
+      near(response.tempo[1], 1.5 * factor(2, 1, tempo));
       assert.equal(response.edges.length, 1);
       near(response.edges[0][2], edge + context);
       near(model.exchange({ note: -2 }).edges[0][2], edge);
-      assert.throws(() => model.exchange({ note: -997 }), RangeError);
+      assert.throws(() => model.exchange({ note: -last }), RangeError);
       assert.equal(read.prepare('SELECT count(*) AS n FROM stats').get().n, 3);
       assert.equal(old.prepare('SELECT count(*) AS n FROM stats').get().n, 6);
       assert.equal(read.prepare('SELECT count(*) AS n FROM studies').get().n, 2);
       assert.equal(read.prepare('SELECT count(*) AS n FROM receipts').get().n, 1);
       assert.equal(read.prepare('SELECT count(*) AS n FROM study_corrections').get().n, 1);
+      assert.equal(old.prepare('SELECT unit FROM clock').get().unit, priorUnit);
+      assert.equal(old.prepare('SELECT mass FROM stats WHERE p=2 AND r=0 AND q=3').get().mass, 1);
     } finally {
       read.close();
       model.close();

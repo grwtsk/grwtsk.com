@@ -15,6 +15,7 @@ const trace = spatialTrace(growthTrace(treeField(state)));
 test('every terminal history has a separate certified successor interval', () => {
   const { ordinates, buds, budCount, minSeparation, maxAdvance } = read('bud-primes.json');
   assert.equal(ordinates, 6_000_000);
+  assert.equal(budCount, 1866);
   assert.ok(budCount > state.primes.length);
   assert.equal(buds.length, budCount);
   const ordered = buds.toSorted((a, b) => a.count - b.count);
@@ -54,8 +55,8 @@ test('every terminal history has a separate certified successor interval', () =>
     assert.equal(steps.reduce((a, b) => a + b, 0), count);
   }
   assert.equal(expected.size, 0);
-  // Some siblings have equal forward splits. The partner leg separates them.
-  assert.ok(directed.size < budCount);
+  // In this bank even the directed counts are distinct. Verify both totals.
+  assert.equal(directed.size, budCount);
   assert.equal(splitCounts.size, budCount);
 });
 

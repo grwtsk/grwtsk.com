@@ -34,6 +34,15 @@ test('a pair sharing several quadruples contributes only once to each common pri
   assert.deepEqual(original, original.map((_, i) => other[rename(i)]));
 });
 
+test('quadruple ownership and extra columns survive signed bits and both word boundaries', () => {
+  const rows = [];
+  for (let p = 1; p <= 20; p++) for (let q = 33; q <= 42; q++)
+    rows.push([63, q, 31, p, 0, 32, 30, 48]);
+  rows.push([0, 31, 32, 63], [31, 30, 1, 0], [32, 31, 1, 0], rows[0].toReversed());
+  // The same nonempty columns use the generic traversal at width 65.
+  assert.deepEqual(check(65, rows).slice(0, 64), check(64, rows));
+});
+
 test('many identical wide rows contribute their full pair multiplicity', () => {
   const n = 100_000;
   const picks = Uint8Array.from({ length: n * 8 }, (_, i) => i % 8);

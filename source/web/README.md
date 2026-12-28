@@ -2,7 +2,8 @@
 
 The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
 The build uses all six million zero ordinates in the frequency bank.
-The [prime range](src/colonization/README.md#the-prime-range) comes from the maximum packed height.
+The [prime range](src/colonization/README.md#the-prime-range) is the shortest prime prefix in which every
+frequency shares a constructive phase crossing with another frequency.
 Each height selects the primes in its [balanced phase arc](src/colonization/README.md#the-phase-rule).
 The [all-prime circulation](src/colonization/README.md#angular-distribution-of-the-roots)
 determines the starting ray, unequal root angles and default helical flow.
@@ -61,8 +62,8 @@ and extra segments return 404. The scriptless link graph is deferred.
 The Node server and Vite use the same routes. The [arithmetic model](src/k-theory/k0.js)
 tests unsigned 32-bit labels exactly. Larger labels through 2,048 bits
 use the asynchronous Node probable-prime test with 64 checks to bound
-work on public requests. The current drawing contains 126 source primes through
-701 and 7,321 [individual bud primes](src/colonization/README.md#prime-identity-of-a-bud).
+work on public requests. The current drawing contains 58 source primes through
+271 and 1,866 [individual bud primes](src/colonization/README.md#prime-identity-of-a-bud).
 A source prime emphasizes all tips that sound it. A bud prime opens the mature
 tree facing its tip in both renderers. The [collision Laplacian](src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 determines the rest positions from the recorded histories. Other points keep their own metadata and show
@@ -223,13 +224,14 @@ at `/data`. The container initializes only `/data/colonization`, drops
 to UID and GID 10001 and opens `memory-<graph digest>.sqlite` there. SQLite transactions
 serialize updates, with the write-ahead log on the same volume. Include
 the log in volume backups or use a SQLite online backup. On first launch the [graph migration](src/colonization/collective-migration.js)
-reads the graph-specific database from release `ce6df39`. Only if it is absent
-does the migration look for the earlier `memory.sqlite`. For a new volume
-with neither file, it initializes the model directly. From an existing
+reads the newest available predecessor. It looks for the graph from
+`648fce5` (also used by `da3f9d2`), then `ce6df39`, then the original
+`memory.sqlite`. It imports only one snapshot. On a new volume it
+initializes the model directly. From an existing
 snapshot it retains tempo and transitions whose endpoints and context
 remain active. It applies the previous decay law through the transition
 and carries over study and request receipts in the same transaction.
-The former database, including evidence about the 42 removed primes,
+The former database, including evidence about the 68 retired source primes,
 stays available for rollback. Subsequent launches use the initialized
 sibling directly. The archived graphs contain public counts only.
 Explicit `COLONY_DB` paths outside hosted mode retain strict unit checks.

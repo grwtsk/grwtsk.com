@@ -588,7 +588,7 @@ async function verifyPiano(page, canvas, touch, recordings) {
   // A new document has a new performance clock and no live predictor.
   // One fresh gesture cannot teach a transition, so any evidence it
   // saves must have survived the previous document.
-  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('colonization.memory.v3')));
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('colonization.memory.v4')));
   const learned = await saved();
   assert.ok(learned?.edges.length && learned.tempo[0] > 0 && learned.tempo[1] > 0,
     'the two manual gestures must persist prime and timing evidence');

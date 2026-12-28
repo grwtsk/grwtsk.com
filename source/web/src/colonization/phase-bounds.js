@@ -16,22 +16,6 @@ function series(a, b, alternating) {
 const pi = 16n * series(1n, 5n, true) - 4n * series(1n, 239n, true);
 const piError = 20n * 65n;
 
-// DLMF 25.10.3. The main sums are nested in height. Certify the
-// largest n with 2π n² <= T directly against the exact packed height.
-export function riemannSiegelLimit(height) {
-  const h = height * Number(ticks);
-  if (!Number.isSafeInteger(h) || h <= 0) throw new RangeError('Expected a positive packed height');
-  const numerator = BigInt(h) * scale;
-  const below = 2n * (pi - piError) * ticks;
-  const above = 2n * (pi + piError) * ticks;
-  let n = BigInt(Math.floor(Math.sqrt(height / (2 * Math.PI))));
-  while (n * n * below > numerator) n--;
-  while ((n + 1n) ** 2n * above <= numerator) n++;
-  if (n * n * above > numerator || (n + 1n) ** 2n * below <= numerator)
-    throw new RangeError('Unresolved Riemann–Siegel boundary');
-  return Number(n);
-}
-
 const log2 = 2n * series(1n, 3n, false);
 export function phaseRate(p) {
   const k = BigInt(31 - Math.clz32(p)), m = 1n << k;
@@ -64,4 +48,23 @@ export function resolveArc(height, bounds) {
     throw new RangeError('Unresolved phase membership');
   });
   return { oneSided: false, mask };
+}
+
+// A nonzero side is a positive contribution to -cos, strictly before
+// or after its maximum. At any uncertain boundary use integer intervals.
+export function constructiveSide(height, bound) {
+  const turns = height * bound.rate;
+  const r = turns - Math.floor(turns) - 0.5;
+  const d = Math.abs(r);
+  const guard = 8 * Number.EPSILON * Math.max(1, turns);
+  if (d > 0.25 + guard) return 0;
+  if (d > guard && d < 0.25 - guard) return r < 0 ? -1 : 1;
+  const h = BigInt(height * Number(ticks)), period = scale * ticks;
+  const a = h * bound.lo % period - period / 2n;
+  const b = a + h * (bound.hi - bound.lo);
+  const quarter = period / 4n;
+  if (b <= -quarter || (a >= quarter && b < 3n * quarter)) return 0;
+  if (a > -quarter && b < 0n) return -1;
+  if (a > 0n && b < quarter) return 1;
+  throw new RangeError('Unresolved constructive phase boundary');
 }

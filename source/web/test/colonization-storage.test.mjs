@@ -173,7 +173,7 @@ test('bad snapshots cannot inject a partial pattern or block later learning', ()
 test('a v1-only browser carries source moments forward once and leaves the previous snapshot intact', () => {
   const old = { ...learn(), unit: 9151048.199885942 };
   const raw = JSON.stringify(old), db = new Map([[key, raw]]);
-  const next = 'colonization.memory.v3';
+  const next = 'colonization.memory.v4';
   const { win } = visit(db, start + 1000);
   const store = memoryStore(win, { ...trace, buds: new Map() }, () => ({}));
   store.close(store.open());
@@ -187,7 +187,7 @@ test('a v1-only browser carries source moments forward once and leaves the previ
 });
 
 test('v2 takes priority over v1 and removed primes leave no phantom edges or contexts', () => {
-  const prev = 'colonization.memory.v2', next = 'colonization.memory.v3';
+  const prev = 'colonization.memory.v2', next = 'colonization.memory.v4';
   const saved = { ...learn(), unit: 1462764.0271599658 };
   const old = JSON.stringify({ ...saved, unit: 9151048.199885942 });
   for (const supported of [true, false]) {
@@ -205,4 +205,26 @@ test('v2 takes priority over v1 and removed primes leave no phantom edges or con
     assert.equal(db.get(prev), raw);
     assert.equal(db.get(key), old);
   }
+});
+
+test('v4 restricts v3 before reading older browsers and never imports twice', () => {
+  const v2 = 'colonization.memory.v2', v3 = 'colonization.memory.v3', v4 = 'colonization.memory.v4';
+  const earlier = JSON.stringify({ ...learn(), unit: 1462764.0271599658 });
+  const saved = { ...learn(), unit: 4645248.693079365,
+    edges: [[2, 3, 4, 2, [[5, 1, 0.5], [701, 2, 1]]], [701, 2, 4, 2, []], [5, 701, 1, 0.5, []]] };
+  const raw = JSON.stringify(saved), db = new Map([[v2, earlier], [v3, raw]]);
+  const { win } = visit(db);
+  const store = memoryStore(win, { ...trace, buds: new Map() }, () => ({}));
+  store.close(store.open());
+  const data = JSON.parse(db.get(v4));
+  assert.deepEqual(data.edges, [[2, 3, 4, 2, [[5, 1, 0.5]]]]);
+  assert.deepEqual(data.tempo, saved.tempo);
+  assert.equal(data.unit, unit);
+  assert.equal(db.get(v3), raw);
+  assert.equal(db.get(v2), earlier);
+  db.set(v3, earlier);
+  store.close(store.open());
+  assert.deepEqual(JSON.parse(db.get(v4)), data);
+  db.delete(v4);
+  assert.deepEqual(store.open().snapshot().edges, [], 'a corrupt v3 never revives v2');
 });

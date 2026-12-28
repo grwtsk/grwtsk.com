@@ -6,7 +6,64 @@ import { referenceRadius } from './circle.js';
 import { growthTrace } from './trace.js';
 import { spatialTrace } from './spatial.js';
 import { primesThrough } from '../k-theory/k0.js';
-import { riemannSiegelLimit } from './phase-bounds.js';
+import { constructiveSide, phaseRate } from './phase-bounds.js';
+
+// Check that the tighter display arcs still cover every row by actual
+// shared crossings. Recount these apart from ordinary pair support.
+function certifyCrossings({ heights, primes, range, offsets, picks }) {
+  const { lastPrime, previousPrime, completed, critical } = range;
+  assert.equal(range.rule, 'first-shared-phase-crossing');
+  assert.deepEqual(primes, [...primesThrough(lastPrime)]);
+  assert.equal(primes.at(-1), lastPrime);
+  assert.equal(primes.at(-2), previousPrime);
+  assert.equal(completed.length, primes.length);
+  assert.equal(completed.reduce((a, b) => a + b), heights.length);
+  assert.ok(completed.at(-1) > 0);
+  assert.equal(heights[critical.rank - 1], critical.height);
+  const bounds = primes.map(phaseRate);
+  // A shorter prefix cannot cover the critical row. Check every
+  // possible earlier opposite-side pair, including outside its arc.
+  const earlier = bounds.slice(0, -1).map(b => constructiveSide(critical.height, b));
+  for (let i = 0; i < earlier.length; i++) {
+    if (!earlier[i]) continue;
+    for (let j = 0; j < i; j++) if (earlier[i] === -earlier[j]) {
+      for (const h of heights) if (h !== critical.height) {
+        const a = constructiveSide(h, bounds[i]);
+        assert.ok(!a || a !== -constructiveSide(h, bounds[j]), 'An earlier shared crossing exists');
+      }
+    }
+  }
+
+  const width = primes.length;
+  const support = new Uint32Array(width * width);
+  const signs = new Int8Array(picks.length);
+  for (let r = 0; r < heights.length; r++) {
+    const start = offsets[r], end = offsets[r + 1];
+    let both = false;
+    for (let i = start; i < end; i++) {
+      const p = picks[i], a = signs[i] = constructiveSide(heights[r], bounds[p]);
+      assert.ok(a, 'Selected phase has nonpositive contribution');
+      for (let j = start; j < i; j++) if (a !== signs[j]) {
+        const q = picks[j];
+        support[p * width + q]++;
+        support[q * width + p]++;
+        both = true;
+      }
+    }
+    assert.ok(both, 'Selected arc does not straddle the peak');
+  }
+  // Every selected opposite-side pair must have a second frequency.
+  let minSupport = Infinity, pairs = 0;
+  for (let i = 1; i < width; i++) for (let j = 0; j < i; j++) {
+    const n = support[i * width + j];
+    if (n) {
+      assert.ok(n > 1, 'Unshared crossing after phase selection');
+      minSupport = Math.min(minSupport, n);
+      pairs++;
+    }
+  }
+  return { pairs, minSupport };
+}
 
 function recount({ primes, offsets, picks }) {
   const width = primes.length;
@@ -63,10 +120,8 @@ function trialDivision(maximum) {
 
 export function certifyBuds(bank, state) {
   assert.equal(state.last, bank.heights.at(-1));
-  const lastTerm = riemannSiegelLimit(state.last);
-  assert.deepEqual(bank.primes, [...primesThrough(lastTerm)]);
-  assert.deepEqual(state.range, { rule: 'riemann-siegel-main-sum', height: state.last,
-    lastTerm, lastPrime: bank.primes.at(-1) });
+  assert.deepEqual(state.range, bank.range);
+  const crossings = certifyCrossings(bank);
   assert.deepEqual(state.primes.map(([p]) => p), bank.primes);
   const field = bankField(state);
   const trace = spatialTrace(growthTrace(field));
@@ -128,7 +183,7 @@ export function certifyBuds(bank, state) {
   assert.ok(minSeparation > maxAdvance, 'Successor intervals must be disjoint');
   assert.equal(packed.size, buds.size, 'Two buds coincide at rendering precision');
   assert.ok(octants.every(n => n > 0));
-  return { ordinates: state.ordinates, range: state.range, collisions: field.collisions,
+  return { ordinates: state.ordinates, range: state.range, crossings, collisions: field.collisions,
     budCount: buds.size, minSeparation, maxAdvance,
     selection: { rule: 'minimal-balanced-phase-arc', incidences: state.incidences,
       histogram: bank.histogram.slice(0, bank.histogram.findLastIndex(n => n > 0) + 1),

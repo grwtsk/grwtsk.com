@@ -5,7 +5,8 @@ import Decimal from 'decimal.js';
 import { prefixPhases } from './colonization-prefix-fixture.mjs';
 import { primesThrough } from '../src/k-theory/k0.js';
 import { arcRadius, selectBank, selectPhases } from '../src/colonization/bank.js';
-import { phaseRate, resolveArc, riemannSiegelLimit } from '../src/colonization/phase-bounds.js';
+import { collisionRange } from '../src/colonization/collision-range.js';
+import { phaseRate, resolveArc, constructiveSide } from '../src/colonization/phase-bounds.js';
 import { decodePrefix } from '../src/domain/spectral-prefix.js';
 
 const chunk = i => readFileSync(new URL('../public/spectrum/freq-0' + i + '.bin', import.meta.url));
@@ -77,32 +78,34 @@ test('a single packed word can span three chunks, even with a reused stream buff
     prefix.subarray(7)]), whole);
 });
 
-test('the derived prime range and arcs agree with Decimal at all six endpoints and the widest row', () => {
-  const ranks = [], bridges = [];
-  let pending = 0, rows = 0;
+test('Decimal phases verify the last obstruction, both widest arcs and the six chunk ends', () => {
+  const primes = [...primesThrough(271)], expected = reference(primes);
+  const heights = [];
+  let ticks = 0, rank = 0;
   for (let part = 0; part < 6; part++) {
     const bytes = chunk(part);
     for (let i = 0; i < bytes.length; i += 3) {
-      pending += bytes.readUIntLE(i, 3);
-      const firstTwo = part === 0 && i < 6;
-      const widest = part === 3 && i === 714623 * 3;
-      if (!firstTwo && !widest && i + 3 !== bytes.length) continue;
-      const n = Math.ceil(pending / 0xffffff), data = Buffer.alloc(3 * n, 255);
-      data.writeUIntLE(pending - (n - 1) * 0xffffff, data.length - 3, 3);
-      bridges.push(data);
-      pending = 0;
-      rows += n;
-      ranks.push(rows - 1);
+      ticks += bytes.readUIntLE(i, 3);
+      rank++;
+      if (rank <= 2 || rank === 865694 || rank === 5398081 || rank === 5947508 ||
+          i + 3 === bytes.length) heights.push(ticks / 524288);
     }
   }
-  const bank = selectBank(bridges), expected = reference(bank.primes);
-  assert.equal(bank.range.lastTerm, turn.pow(-1).times(bank.heights.at(-1)).sqrt().floor().toNumber());
-  assert.equal(bank.primes.length, 126);
-  assert.equal(bank.primes.at(-1), 701);
-  assert.deepEqual(row(bank, ranks[0]), [107, 167, 401, 631]);
-  assert.deepEqual(row(bank, ranks[1]), [103, 617]);
-  assert.equal(row(bank, ranks[5]).length, 25);
-  for (const rank of ranks) assert.deepEqual(row(bank, rank), expected(bank.heights[rank]));
+  const bank = selectPhases(heights, primes);
+  for (const [i, h] of heights.entries()) assert.deepEqual(row(bank, i), expected(h));
+  assert.deepEqual(row(bank, 0), [107, 167, 257]);
+  assert.deepEqual(row(bank, 1), [23, 103]);
+  assert.deepEqual(row(bank, 2), [47, 53, 109, 157, 179, 271]);
+  assert.equal(heights.filter((_, i) => row(bank, i).length === 23).length, 2);
+  const h = heights[2];
+  const sides = primes.map(p => {
+    const x = new D(h.toFixed(19)).times(new D(p).ln()).div(turn).mod(1).minus('0.5');
+    const side = x.abs().lt('0.25') ? (x.lt(0) ? -1 : 1) : 0;
+    assert.equal(constructiveSide(h, phaseRate(p)), side);
+    return side;
+  });
+  assert.ok(sides.includes(-1));
+  assert.deepEqual(primes.filter((_, i) => sides[i] === 1), [271]);
 });
 
 test('invalid words and requests to force a selection width fail', () => {
@@ -116,31 +119,53 @@ test('invalid words and requests to force a selection width fail', () => {
   assert.equal(single.counts[0], single.heights.length);
 });
 
-test('the exact range changes at the first packed tick crossing each main-sum boundary', () => {
-  for (const n of [1, 2, 3, 7, 701, 703, 704, 709, 1009, 1621, 50000]) {
-    const first = turn.times(n).times(n).times(524288).ceil().toNumber();
-    assert.equal(riemannSiegelLimit((first - 1) / 524288), n - 1);
-    assert.equal(riemannSiegelLimit(first / 524288), n);
+// Exhaustively enumerate shared crossings without the production cache.
+function firstCover(heights, end) {
+  const primes = [...primesThrough(end)], n = primes.length;
+  const sets = heights.map(h => {
+    const phase = primes.map(p => new D(h).times(new D(p).ln()).div(turn).mod(1).minus('0.5'));
+    const pairs = new Set();
+    for (let j = 1; j < n; j++) for (let i = 0; i < j; i++)
+      if (phase[i].abs().lt(0.25) && phase[j].abs().lt(0.25) && phase[i].times(phase[j]).lt(0))
+        pairs.add(j * n + i);
+    return pairs;
+  });
+  return sets.map((s, i) => {
+    for (const k of s) if (sets.some((t, j) => j !== i && t.has(k))) return primes[Math.floor(k / n)];
+    return null;
+  });
+}
+
+test('changing the collisions at the same maximum changes the range', () => {
+  for (const [heights, end] of [[[1, 2], 53], [[1.75, 2], 7], [[1.5, 2], 1181]]) {
+    const { range, primes } = collisionRange(heights);
+    assert.equal(range.lastPrime, end);
+    assert.deepEqual(primes, [...primesThrough(end)]);
+    assert.deepEqual(firstCover(heights, end), [end, end]);
+    assert.deepEqual(firstCover(heights, range.previousPrime), [null, null]);
   }
-  for (const invalid of [0, -1, 1 / 3, Infinity, NaN, 2 ** 34])
-    assert.throws(() => riemannSiegelLimit(invalid), RangeError);
-  assert.throws(() => selectBank([prefix.subarray(0, 9)]), /No prime/);
-  const small = selectBank([prefix.subarray(0, 12)]);
-  assert.deepEqual(small.primes, [2]);
-  assert.equal(small.counts[0], 4);
+  // Both rows individually straddle the peak by 29 but cannot use the
+  // same prime pair until 53. A phase-only test would stop too early.
+  for (const h of [1, 2]) {
+    const individual = [...primesThrough(29)].map(p => constructiveSide(h, phaseRate(p)));
+    assert.ok(individual.includes(-1) && individual.includes(1));
+  }
+  const mixed = [1, 2, 3, 5, 8, 13, 21, 34];
+  const { range, primes } = collisionRange(mixed);
+  const expected = firstCover(mixed, range.lastPrime);
+  assert.ok(!expected.includes(null));
+  assert.deepEqual(range.completed, primes.map(p => expected.filter(q => q === p).length));
 });
 
-test('the shared range grows with the packed bank beyond a thousand and byte-sized indices', () => {
-  // Start with a tiny height. Its phases are one-sided, selecting the
-  // entire union including the last column once the new endpoint arrives.
-  const end = turn.times(1621 ** 2).times(524288).ceil().toNumber();
-  const n = Math.ceil((end - 1) / 0xffffff);
-  const packed = Buffer.alloc(3 * n, 255);
-  packed.writeUIntLE(end - 1 - (n - 1) * 0xffffff, packed.length - 3, 3);
-  const bank = selectBank([Uint8Array.of(1, 0, 0), packed]);
-  assert.equal(bank.range.lastTerm, 1621);
-  assert.equal(bank.range.lastPrime, 1621);
-  assert.ok(bank.primes.length > 256);
-  assert.deepEqual(row(bank, 0), [...primesThrough(1621)]);
-  assert.deepEqual(row(bank, n), reference(bank.primes)(bank.heights[n]));
+test('invalid banks cannot fake a second witness or supply a height cutoff', () => {
+  for (const h of [[], [1], [1, 1], [2, 1], [0, 1], [1 / 3, 2], [1, Infinity], [2 ** -19, 2]])
+    assert.throws(() => collisionRange(h), RangeError);
+});
+
+test('selection indices can extend beyond the byte range', () => {
+  const primes = [...primesThrough(1621)];
+  const bank = selectPhases([2 ** -19, 70], primes);
+  assert.ok(primes.length > 256);
+  assert.deepEqual(row(bank, 0), primes);
+  assert.deepEqual(row(bank, 1), reference(primes)(70));
 });

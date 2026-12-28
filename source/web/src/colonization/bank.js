@@ -1,5 +1,5 @@
-import { phaseRate, resolveArc, riemannSiegelLimit } from './phase-bounds.js';
-import { primesThrough } from '../k-theory/k0.js';
+import { phaseRate, resolveArc } from './phase-bounds.js';
+import { collisionRange } from './collision-range.js';
 
 // A difference can straddle two chunks, and the prefix sum never restarts.
 // Snapshot streamed chunks because an iterator can reuse its input buffer.
@@ -54,14 +54,8 @@ export function selectBank(chunks, { limit, count } = {}) {
   if (limit !== undefined || count !== undefined)
     throw new RangeError('The packed bank determines the prime range and selection sizes');
   const heights = decodeBank(chunks);
-  // Positive differences make the final decoded height the maximum.
-  // Every row uses the union of prime supports of the main sums.
-  const height = heights.at(-1);
-  const lastTerm = riemannSiegelLimit(height);
-  const primes = [...primesThrough(lastTerm)];
-  if (!primes.length) throw new RangeError('No prime in the Riemann–Siegel main sum');
-  return { ...selectPhases(heights, primes),
-    range: { rule: 'riemann-siegel-main-sum', height, lastTerm, lastPrime: primes.at(-1) } };
+  const { primes, range } = collisionRange(heights);
+  return { ...selectPhases(heights, primes), range };
 }
 
 // The same phase calculation can be checked on synthetic point sets.

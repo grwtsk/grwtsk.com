@@ -25,16 +25,26 @@ function verify(ok) {
   if (!ok) throw new Error('Incompatible collective snapshot');
 }
 
-const original = {
-  url: new URL('./prior-graph.json', import.meta.url),
-  hash: '187d873876505d6aeccd4a60edacf207610ac104b9599e59753121c437695fef',
-  unit: 9151048.199885942,
-};
-const phase = {
-  url: new URL('./graph-ce6df39.json', import.meta.url),
-  hash: '438a8a4199df22723b4662dbfb5a671ef4852824073d2db221aeac45a1da3218',
-  unit: 1462764.0271599658,
-};
+// Newest first. A predecessor already includes its ancestors' surviving
+// evidence, so import exactly one complete snapshot, never a sum of files.
+const archives = [
+  {
+    url: new URL('./graph-648fce5.json', import.meta.url),
+    hash: '99b595bd4a72849255976e0a6b249c76c3e0c13a9947afc0aa301ff63c44bbe8',
+    unit: 4645248.693079365,
+  },
+  {
+    url: new URL('./graph-ce6df39.json', import.meta.url),
+    hash: '438a8a4199df22723b4662dbfb5a671ef4852824073d2db221aeac45a1da3218',
+    unit: 1462764.0271599658,
+  },
+  {
+    url: new URL('./prior-graph.json', import.meta.url),
+    hash: '187d873876505d6aeccd4a60edacf207610ac104b9599e59753121c437695fef',
+    unit: 9151048.199885942,
+    original: true,
+  },
+];
 
 // Reconstruct the decay parameters and file identity of a previous graph.
 // The archives contain public spectrum counts, with primes in insertion order
@@ -59,23 +69,29 @@ function priorGraph(archive) {
   return { ...graph, targets, weightUnit: graph.unit };
 }
 
+function predecessor(previous, destination) {
+  for (const archive of archives) {
+    const prior = priorGraph(archive);
+    const file = archive.original ? previous : graphDatabase(previous, prior);
+    if (file === destination) continue;
+    const found = lstatSync(file, { throwIfNoEntry: false });
+    if (!found) continue;
+    verify(found.isFile());
+    return { file, prior };
+  }
+}
+
 const nonnegative = x => Number.isFinite(x) && x >= 0;
 
 // The caller holds the destination write transaction, including its
 // empty-clock check. Read a single consistent source snapshot including
 // committed WAL entries. A failed copy never marks the sibling initialized.
 export function seedCollective(previous, destination, db, rows, unit, advance) {
-  // ce6df39 used a graph-addressed sibling. Prefer that snapshot and
-  // never merge it with its older ancestor, even if both files exist.
-  let prior = priorGraph(phase);
-  const sibling = graphDatabase(previous, prior);
-  const latest = sibling !== destination && lstatSync(sibling, { throwIfNoEntry: false });
-  const found = latest || lstatSync(previous, { throwIfNoEntry: false });
-  if (!found) return false;
-  verify(found.isFile());
-  if (!latest) prior = priorGraph(original);
+  const snapshot = predecessor(previous, destination);
+  if (!snapshot) return false;
+  const { file, prior } = snapshot;
   verify([...prior.rows.keys()].some(p => rows.has(p)));
-  const source = new DatabaseSync(latest ? sibling : previous, { readOnly: true });
+  const source = new DatabaseSync(file, { readOnly: true });
   try {
     source.exec('BEGIN');
     verify(source.prepare('PRAGMA quick_check').get().quick_check === 'ok');

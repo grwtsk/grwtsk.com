@@ -395,7 +395,7 @@ test('Spec Z and closed points have direct, canonical, query-independent pages',
   const { roots, buds } = JSON.parse(readFileSync(join(dist, 'bud-primes.json'), 'utf8'));
   const current = [roots[0], roots.at(-1), buds[0], buds.at(-1)].map(r => String(r.prime));
   // Old bud links remain valid closed points even after their histories change.
-  const previous = ['412893727', '375306677731', '348666869', '595642947307', '722311427', '4385161446433'];
+  const previous = ['1676791343', '2418334083133', '412893727', '375306677731', '348666869', '595642947307', '722311427', '4385161446433'];
   for (const prime of [undefined, ...current, ...previous, '23', '997', '1009', '4294967291', '18446744073709551557']) {
     const url = root + (prime ? prime + '/' : '');
     const response = await fetch(url, { redirect: 'error' });

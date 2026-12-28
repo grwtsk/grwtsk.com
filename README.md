@@ -8,18 +8,20 @@ into a presentation.
 [Spec Z: the prime spectrum of the ring of integers](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/)
 is the permanent destination of [the homepage](https://grwtsk.com/).
 Each prime has its own address. For example, [the point (23)](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
-emphasizes the buds that sound 23. Each of the 7,321 terminal buds also
+emphasizes the buds that sound 23. Each of the 1,866 terminal buds also
 has its own [prime derived from its collision history](source/web/src/colonization/README.md#prime-identity-of-a-bud).
-For example, [1676791343](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/1676791343/)
+For example, [17426363359](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/17426363359/)
 opens facing a single tip. The [index](https://grwtsk.com/bud-primes.json)
 lists all addresses and rest positions. Opening a point is silent and leaves shared memory unchanged.
 
 The homepage projects this state into a [three-dimensional wire drawing](source/web/src/colonization/README.md).
 The six million packed heights determine a [common prime range](source/web/src/colonization/README.md#the-prime-range).
-The largest Riemann–Siegel main sum ends at term 703, giving 126 source
-primes through 701. Evaluate their phases at every height. Expand a closed arc around the
+For every height, find two primes whose positive contributions straddle
+the phase peak both here and at another height. The first prime range
+that covers every height has 58 primes through 271. With these primes,
+expand a closed arc around the
 half-turn until it contains a phase on each side. All primes in the
-arc participate. The observed sizes range from 2 to 25. Two distinct
+arc participate. The observed sizes range from 2 to 23. Two distinct
 zeros selecting the same prime collide there. When the same pair of
 zeros shares two primes, it links those primes.
 
@@ -28,7 +30,7 @@ sets the angular velocity and marks one root per source prime.
 Its oriented triangle sum uses primes beyond the displayed range.
 The circular shadow encloses 61.8% of the canvas and passes through
 the center of the volume. Each directed target grows from its own
-source prime's mark. All 15,750 targets resolve in 46 generations.
+source prime's mark. All 3,306 targets resolve in 47 generations.
 
 The three lowest positive modes of the [collision graph Laplacian](source/web/src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 give the axes. Each bud takes its position from the directed votes along

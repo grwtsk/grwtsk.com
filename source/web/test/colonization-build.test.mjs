@@ -23,22 +23,26 @@ function checkProjection(config) {
 test('the compact projection covers every ordinate and every selected prime reaches a bud', () => {
   const text = readFileSync(projection, 'utf8');
   const state = JSON.parse(text);
-  assert.ok(Buffer.byteLength(text) < 80 * 1024, 'only the visible prime prefix needs projected roots');
+  assert.ok(Buffer.byteLength(text) < 64 * 1024, 'the collision groups need no per-ordinate position table');
   assert.equal(state.ordinates, 6_000_000);
   assert.ok(!('count' in state));
   const catalog = JSON.parse(readFileSync(new URL('../.generated/bud-primes.json', import.meta.url)));
-  assert.equal(state.incidences, 18_000_945);
+  assert.equal(state.incidences, 17_999_496);
   assert.equal(catalog.selection.incidences, state.incidences);
   assert.equal(catalog.selection.oneSided, 0);
-  assert.equal(catalog.selection.refined, 54);
+  assert.equal(catalog.selection.refined, 23);
   assert.equal(state.first, 14.134725570678711);
   assert.equal(state.last, 3112287.1270923615);
-  const lastTerm = Math.floor(Math.sqrt(state.last / (2 * Math.PI)));
-  assert.equal(lastTerm, 703);
-  assert.deepEqual(state.range, { rule: 'riemann-siegel-main-sum', height: state.last,
-    lastTerm, lastPrime: 701 });
+  assert.equal(state.range.rule, 'first-shared-phase-crossing');
+  assert.equal(state.range.lastPrime, 271);
+  assert.equal(state.range.previousPrime, 269);
+  assert.deepEqual(state.range.critical, { rank: 865694, height: 526265.1056842804 });
   assert.deepEqual(catalog.range, state.range);
-  const primes = [...primesThrough(lastTerm)];
+  assert.deepEqual(catalog.crossings, { pairs: 1653, minSupport: 6870 });
+  const primes = [...primesThrough(state.range.lastPrime)];
+  const completed = primes.map(() => 0);
+  const crossings = new Uint32Array(primes.length ** 2);
+  const membersAt = new Uint32Array(primes.length);
   assert.deepEqual(state.primes.map(([p]) => p), primes);
   let total = 0, pairs = 0;
   for (const [, count, color] of state.primes) {
@@ -50,7 +54,7 @@ test('the compact projection covers every ordinate and every selected prime reac
     pairs += count * (count - 1) / 2;
   }
   assert.equal(total, state.incidences);
-  assert.equal(pairs, 1_286_123_165_017);
+  assert.equal(pairs, 2_793_354_579_982);
   assert.equal(catalog.collisions, pairs);
   assert.equal(new Set(state.primes.map(row => row[2].join(','))).size, primes.length);
 
@@ -67,10 +71,19 @@ test('the compact projection covers every ordinate and every selected prime reac
       ticks += bytes.readUIntLE(i, 3);
       const height = ticks / 524288;
       const key = Math.round(69 + 12 * Math.log2(17 * height / 440));
-      let left = Infinity, right = Infinity, members = 0;
+      let left = Infinity, right = Infinity, members = 0, sides = 0;
       for (let j = 0; j < logs.length; j++) {
         const angle = height * logs[j], turns = Math.floor(angle / (2 * Math.PI));
         const x = phase[j] = angle - (2 * turns + 1) * Math.PI;
+        // The first possible pair on this row is a lower bound.
+        // Compare the histogram with the actual shared-pair search.
+        if (sides !== 3 && Math.abs(x) < Math.PI / 2) {
+          sides |= x < 0 ? 1 : 2;
+          if (sides === 3) {
+            completed[j]++;
+            if (j === primes.length - 1) assert.equal(rank + 1, state.range.critical.rank);
+          }
+        }
         if (x < 0) left = Math.min(left, -x);
         else right = Math.min(right, x);
       }
@@ -79,7 +92,11 @@ test('the compact projection covers every ordinate and every selected prime reac
       for (let j = 0; j < logs.length; j++) if (Math.abs(phase[j]) <= radius) {
         power[88 * j + (key - 21) % 88] += 1 / (0.25 + height ** 2);
         sizes[j]++;
-        members++;
+        for (let k = 0; k < members; k++) {
+          const i = membersAt[k];
+          if (phase[i] * phase[j] < 0) crossings[j * primes.length + i]++;
+        }
+        membersAt[members++] = j;
       }
       histogram[members]++;
       directed += members * (members - 1);
@@ -89,7 +106,11 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(ticks / 524288, state.last);
   const bytes = Buffer.from(packed, 'base64');
   assert.deepEqual(histogram.slice(0, histogram.findLastIndex(Boolean) + 1), catalog.selection.histogram);
-  assert.equal(histogram[25], 1);
+  assert.equal(histogram[23], 2);
+  assert.deepEqual(completed, catalog.range.completed);
+  const positivePairs = crossings.filter(n => n > 0);
+  assert.equal(positivePairs.length, catalog.crossings.pairs);
+  assert.equal(Math.min(...positivePairs), catalog.crossings.minSupport);
   assert.deepEqual([...sizes], state.primes.map(row => row[1]));
   assert.equal(bytes.length, 4 * power.length);
   for (const [i, total] of power.entries()) assert.equal(bytes.readFloatLE(i * 4), Math.fround(total));
@@ -140,7 +161,7 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(field.ordinates, state.ordinates);
   assert.equal(field.collisions, pairs);
   const channels = [0, 1, 2].map(c => state.primes.reduce((sum, row) => sum + row[2][c], 0));
-  assert.deepEqual(channels, [1215500993477, 68185064522, 2437107018]);
+  assert.deepEqual(channels, [2470394725404, 299565524472, 23394330106]);
   for (const dark of [false, true]) {
     const display = state.primes.map(([, , rgb]) =>
       displayColor({ rgb }, dark, undefined, field.colorRange).getHex());
@@ -168,6 +189,8 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(trace.reason, 'exhausted');
   assert.equal(trace.remaining, 0);
   assert.equal(trace.targets.length, contacts.size);
+  assert.equal(trace.targets.length, 3306);
+  assert.equal(trace.iteration, 47);
   const growingRoots = new Set(trace.nodes.map(n => n.parent).filter(i => i >= 0 && i < trace.roots));
   assert.equal(growingRoots.size, primes.length);
   assert.equal(trace.iteration, trace.duration);

@@ -16,8 +16,8 @@ const chunks = Array.from({ length: 6 }, (_, i) => {
   return bytes;
 });
 const bank = selectBank(chunks);
-console.log('Riemann–Siegel main sum at', bank.range.height, 'ends at term', bank.range.lastTerm,
-  'and includes primes through', bank.range.lastPrime);
+console.log('Shared crossings cover every zero through prime', bank.range.lastPrime,
+  'with critical ordinate', bank.range.critical.rank);
 const state = projectBank(bank);
 console.log('Balanced phase arcs selected', state.incidences, 'incidences with',
   bank.refined, 'interval refinements and', bank.oneSided, 'one-sided rows.');

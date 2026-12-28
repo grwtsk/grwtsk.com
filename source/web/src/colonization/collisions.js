@@ -205,6 +205,8 @@ function correctOverlaps(data, ends, ids, two, three, m2, m3) {
             postings[cursor[data[k] + two[data[l]]]++] = code;
       }
   }
+  const masked = m2.length <= 64 ?
+    maskCorrections(data, ends, ids.subarray(0, unique), counts, two, m2, m3) : null;
   let start = 0;
   for (let cd = 0; cd < slots; cd++) {
     const limit = cursor[cd];
@@ -212,15 +214,85 @@ function correctOverlaps(data, ends, ids, two, three, m2, m3) {
     while (start < limit) {
       const ab = Math.floor(postings[start] / unique), base = ab * unique;
       let end = start + 1;
-      while (end < limit && postings[end] < base + unique) {
-        const i = postings[end] - base;
-        for (let k = start; k < end; k++) {
+      while (end < limit && postings[end] < base + unique) end++;
+      if (masked) {
+        if (end > start + 1) masked(postings, start, end, ab, cd);
+      } else for (let r = start + 1; r < end; r++) {
+        const i = postings[r] - base;
+        for (let k = start; k < r; k++) {
           const j = postings[k] - base;
           correct(ids[i], ids[j], counts[i] * counts[j], ab, cd);
         }
-        end++;
       }
       start = end;
     }
   }
+}
+
+// Up to 64 columns fit into two 32-bit words per selection.
+// The first four common columns still own the entire correction. Process
+// them once per bucket and enumerate only additional common columns.
+function maskCorrections(data, ends, ids, counts, two, m2, m3) {
+  const low = new Int32Array(ids.length), high = new Int32Array(ids.length);
+  for (let r = 0; r < ids.length; r++) {
+    for (let i = ends[ids[r]]; i < ends[ids[r] + 1]; i++) {
+      const p = data[i];
+      if (p < 32) low[r] |= 1 << p;
+      else high[r] |= 1 << (p - 32);
+    }
+  }
+  const first = new Uint8Array(two[m2.length]), second = new Uint8Array(first.length);
+  for (let b = 1; b < m2.length; b++) for (let a = 0; a < b; a++) {
+    first[a + two[b]] = a;
+    second[a + two[b]] = b;
+  }
+  // Each posting stores two residual masks and its multiplicity, which
+  // fits in a signed word since all pair counts are safe integers.
+  const row = new Int32Array(3 * ids.length), common = new Uint8Array(m2.length);
+  return function correctBucket(postings, start, end, ab, cd) {
+    const bucket = [first[ab], second[ab], first[cd], second[cd]];
+    const d = second[cd];
+    let lo = 0, hi = 0;
+    for (const p of bucket) {
+      if (p < 32) lo |= 1 << p;
+      else hi |= 1 << (p - 32);
+    }
+    // Removing the four bucket bits leaves the extra columns. An
+    // intersection below d means an earlier quadruple owns this pair.
+    const belowLo = d < 32 ? (1 << d) - 1 : -1;
+    const belowHi = d < 32 ? 0 : (1 << (d - 32)) - 1;
+    const base = ab * ids.length;
+    let sum2 = 0, sum3 = 0;
+    for (let i = start, used = 0; i < end; i++) {
+      const index = postings[i] - base, n = counts[index];
+      const l = low[index] ^ lo, h = high[index] ^ hi;
+      for (let k = 0; k < used; k += 3) {
+        let x = row[k] & l, y = row[k + 1] & h;
+        if ((x & belowLo) | (y & belowHi)) continue;
+        const mass = n * row[k + 2];
+        if (!(x | y)) {
+          sum2 += mass;
+          sum3 += 2 * mass;
+          continue;
+        }
+        let t = 4;
+        for (; x; x &= x - 1) common[t++] = 31 - Math.clz32(x & -x);
+        for (; y; y &= y - 1) common[t++] = 63 - Math.clz32(y & -y);
+        const u = mass * (t - 3), v = mass * (two[t - 1] - 1);
+        sum2 += u;
+        sum3 += v;
+        for (let j = 4; j < t; j++) {
+          m2[common[j]] -= u;
+          m3[common[j]] -= v;
+        }
+      }
+      row[used++] = l;
+      row[used++] = h;
+      row[used++] = n;
+    }
+    for (const p of bucket) {
+      m2[p] -= sum2;
+      m3[p] -= sum3;
+    }
+  };
 }

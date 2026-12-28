@@ -1,12 +1,16 @@
 import { primeMemory } from './memory.js';
 
 const original = 'colonization.memory.v1';
-const phase = 'colonization.memory.v2';
+const snapshots = [
+  ['colonization.memory.v3', 4645248.693079365],
+  ['colonization.memory.v2', 1462764.0271599658],
+  [original, 9151048.199885942],
+];
 
 // Storage belongs to this presentation and origin. Opening it on the
 // first gesture includes time spent on an idle page in the away interval.
 export function memoryStore(win, trace, medium) {
-  const key = trace.buds ? 'colonization.memory.v3' : original;
+  const key = trace.buds ? 'colonization.memory.v4' : original;
   let previous, fallback, pending;
 
   function open() {
@@ -16,14 +20,18 @@ export function memoryStore(win, trace, medium) {
       // Local snapshots already contain materialized source-prime moments.
       // Carry them forward once, applying the new graph's decay from
       // savedAt. Leave the prior keys intact for old tabs and rollback.
-      if (!data && key !== original) {
-        const recent = win.localStorage.getItem(phase);
-        const old = JSON.parse(recent ?? win.localStorage.getItem(original));
-        if (old?.unit === (recent === null ? 9151048.199885942 : 1462764.0271599658)) {
+      if (!fallback && previous === null && key !== original) {
+        for (const [name, unit] of snapshots) {
+          const raw = win.localStorage.getItem(name);
+          if (raw === null) continue;
+          const old = JSON.parse(raw);
+          // An invalid newer snapshot cannot revive an older pattern.
+          if (old?.unit !== unit) break;
           const active = new Set(trace.targets.map(t => t.label));
           const edges = old.edges.filter(([p, q]) => active.has(p) && active.has(q))
             .map(([p, q, mass, moment, via]) => [p, q, mass, moment, via.filter(([r]) => active.has(r))]);
           data = { ...old, edges, unit: trace.weightUnit };
+          break;
         }
       }
       return primeMemory(trace.targets, trace.weightUnit, data, win.Date.now());

@@ -16,10 +16,10 @@ function witnesses(targets) {
     weights[index.get(label)][index.get(partner)] = BigInt(weight);
   const d = weights.map(row => row.reduce((a, b) => a + b));
   const B = matrix.map(row => Array.from(row, fixed));
-  assert.equal(B.length, 126);
+  assert.equal(B.length, 58);
   assert.equal(spectrum.length, B.length);
   // Check |B/S - L| entrywise by squaring positive quantities. Thus
-  // the operator error is at most the Frobenius bound 126/S < 10^-14.
+  // the operator error is at most the Frobenius bound 58/S < 10^-14.
   for (let i = 0; i < B.length; i++) {
     assert.equal(B[i][i], S);
     for (let j = 0; j < i; j++) {
@@ -43,7 +43,7 @@ function witnesses(targets) {
     const r = B.map((row, i) => dot(row, X) - m * X[i]);
     assert.ok(dot(r, r) * 10n ** 28n < square(S) * norm2);
     // Each interval of radius 2e-14 about m/S contains an eigenvalue.
-    // The 126 disjoint intervals exhaust the dimension, including zero.
+    // The 58 disjoint intervals exhaust the dimension, including zero.
     if (k < 1 || k > 3) continue;
     const cube = X.reduce((sum, x) => sum + x ** 3n, 0n);
     const oriented = cube < 0n ? X.map(x => -x) : X;

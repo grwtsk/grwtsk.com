@@ -29,9 +29,9 @@ test('the three lowest positive modes satisfy the normalized collision equations
     for (let k = 0; k < 3; k++)
       product.get(p)[k] -= weight * coordinates.get(q)[k] / Math.sqrt(d.get(p)) / Math.sqrt(d.get(q));
   }
-  assert.equal(coordinates.size, 126);
+  assert.equal(coordinates.size, 58);
   // Independently reproduced with a dense symmetric eigensolve.
-  [0, 1.002074874913818, 1.00219508211061, 1.002355688392803, 1.002474168094702]
+  [0, 1.013907824764573, 1.014088817596600, 1.014227152965118, 1.014470144622231]
     .forEach((value, i) => near(value, values[i]));
   const total = [...d.values()].reduce((a, b) => a + b);
   for (let k = 0; k < 3; k++) {
@@ -68,7 +68,7 @@ test('renaming primes and reversing nodes, contacts and voters leaves the same p
 test('the published rest positions are distinct and every internal joint is harmonic', () => {
   const { roots, nodes, limbs, buds, positions } = trace;
   assert.equal(positions.size, catalog.buds.length);
-  assert.ok(catalog.laplacian.minDistance > 0.00135);
+  assert.ok(catalog.laplacian.minDistance > 0.00167);
   assert.equal(catalog.laplacian.octants.reduce((a, b) => a + b), catalog.budCount);
   assert.ok(catalog.laplacian.octants.every(n => n > 0));
   const packed = new Set();
