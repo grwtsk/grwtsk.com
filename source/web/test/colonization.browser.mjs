@@ -7,7 +7,7 @@ import { createStaticServer } from '../server.mjs';
 import { openCollective } from '../collective.mjs';
 import { treeField } from '../src/colonization/field.js';
 import { growthTrace } from '../src/colonization/trace.js';
-import { budIdentities } from '../src/colonization/bud-primes.js';
+import { spatialTrace } from '../src/colonization/spatial.js';
 import { pianoRows } from '../src/colonization/zero-piano.js';
 import packed from '../.generated/zero-piano.js';
 
@@ -17,8 +17,7 @@ const { chromium } = await import(pathToFileURL(resolve(modulePath)).href);
 const output = resolve(process.env.LAYOUT_ARTIFACT_DIR ?? '.layout-check');
 mkdirSync(output, { recursive: true });
 const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
-const trace = growthTrace(treeField(state));
-trace.buds = budIdentities(trace);
+const trace = spatialTrace(growthTrace(treeField(state)));
 const nodeForPrime = new Map(Array.from(trace.buds, ([node, { prime }]) => [prime, node]));
 const spectrum = pianoRows(state.primes, packed);
 const collective = openCollective(':memory:', { trace });

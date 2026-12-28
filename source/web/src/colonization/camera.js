@@ -65,14 +65,17 @@ function axis(decay, angle = 0) {
 }
 
 export function orbit(canvas, signal, invalidate, duration, {
-  releaseTime = () => referenceTime, onPause = () => {}, pick, onPlay,
+  releaseTime = () => referenceTime, onPause = () => {}, pick, onPlay, focus,
 } = {}) {
   const camera = new PerspectiveCamera(24, 1, 0.1, 16);
   const options = { signal };
-  let start = duration * 0.74, time = start, elapsed = 0, rewindFrom = 0;
+  let start = focus ? duration : duration * 0.74, time = start, elapsed = 0, rewindFrom = 0;
   let tau = releaseTime(time);
   const decay = () => tau;
-  const yaw = axis(decay, 0.22), elevation = axis(decay, 0.075);
+  // A deep link faces the selected rest position without moving any bud.
+  let previousYaw = focus ? Math.atan2(focus[0], focus[2]) : 0.22;
+  let previousElevation = focus ? Math.atan2(focus[1], Math.hypot(focus[0], focus[2])) : 0.075;
+  const yaw = axis(decay, previousYaw), elevation = axis(decay, previousElevation);
   const pan = axis(decay), tilt = axis(decay);
   let drag = null, reducedMotion = false, sampledTime = 0, played = false, hovered;
   const arrows = new Map([
@@ -100,7 +103,6 @@ export function orbit(canvas, signal, invalidate, duration, {
   }, options);
   const spin = 0.045;
   let angle = 0, speed = spin, paused = false;
-  let previousYaw = 0.22, previousElevation = 0.075;
 
   // Use the last displayed frame only when the mouse actually moves.
   // Camera rotation under a resting pointer must never play a note.

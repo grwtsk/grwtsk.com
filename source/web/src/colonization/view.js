@@ -1,7 +1,7 @@
 import { canvasStage } from '../components/canvas-stage.js';
-import { treeField } from './field.js';
+import { bankField } from './field.js';
 import { growthTrace, visibleAt } from './trace.js';
-import { budIdentities } from './bud-primes.js';
+import { spatialTrace } from './spatial.js';
 import { circleAnchors } from './circle.js';
 import { rotationFlow } from './flow.js';
 import { ambientInput } from './ambient.js';
@@ -65,11 +65,11 @@ function microphone(canvas, signal) {
   };
 }
 
-export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectrum, field = treeField, ...settings } = {}) {
+export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectrum, field = bankField, ...settings } = {}) {
   host.present(signal => {
     const input = field(state, settings);
-    const trace = growthTrace(input);
-    if (field === treeField && state.ordinates) trace.buds = budIdentities(trace);
+    const history = growthTrace(input);
+    const trace = field === bankField && state.ordinates ? spatialTrace(history) : history;
     return canvasStage({
       label: 'Space colonization in three dimensions',
       signal,
@@ -83,7 +83,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
           viscosity: flow.viscosity, slip: flow.slip, releaseTime: () => flow.releaseTime(cut),
         });
         const store = memoryStore(win, trace, medium);
-        const collective = import.meta.env?.MODE === 'production' && field === treeField
+        const collective = import.meta.env?.MODE === 'production' && field === bankField
           ? collectivePlayer(win, medium) : undefined;
         const predictor = primePredictor(trace, () => flow, store, collective);
         const piano = budPiano(canvas.ownerDocument, signal, invalidate, {
@@ -96,6 +96,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         });
         const renderer = createRenderer(canvas, trace, focusPrime);
         const advance = orbit(canvas, signal, invalidate, trace.duration, {
+          focus: trace.positions?.get(focusPrime),
           releaseTime: time => flow.releaseTime(visibleAt(trace, time)),
           pick: renderer.pick,
           onPlay: (node, hover) => piano.play(node, trace.votes[node], hover),

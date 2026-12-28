@@ -60,8 +60,9 @@ tests unsigned 32-bit labels exactly. Larger labels through 2,048 bits
 use the asynchronous Node probable-prime test with 64 checks to bound
 work on public requests. The current drawing contains 168 primes through
 1,000 and 2,134 [individual bud primes](src/colonization/README.md#prime-identity-of-a-bud).
-A source prime emphasizes all tips that sound it. A bud prime emphasizes
-its single tip in both renderers. Other points keep their own metadata and show
+A source prime emphasizes all tips that sound it. A bud prime opens the mature
+tree facing its tip in both renderers. The [collision Laplacian](src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
+determines the rest positions from the recorded histories. Other points keep their own metadata and show
 the unchanged drawing. No page visit triggers a note or training event.
 
 ## First-time setup
@@ -198,7 +199,8 @@ The [Dockerfile](../../Dockerfile) generates the shell with `--homepage`.
 The [colony compiler](scripts/compile-colony.mjs) writes
 `.generated/colony.json`, `zero-piano.js` and `bud-primes.json` from the same selections.
 The [bud index](https://grwtsk.com/bud-primes.json) is a separate static
-asset. Ordinary visits derive the addresses locally without fetching it.
+asset with each address, its history totals and its rest position.
+Ordinary visits derive the addresses and solve the graph locally without fetching it.
 Vite bundles the growth and piano tables with the active view.
 The runtime serves the public distribution, the shared predictor and
 the independent traffic snapshot. Only `dist/` is served as static

@@ -90,9 +90,14 @@ function fromContacts({ primes, ordinates, groups }, support, rootLabels) {
   };
 }
 
+// The production view needs only the packed graph. Keep the quadratic
+// reference selector and its arithmetic imports out of the browser bundle.
+export function bankField(state) {
+  return fromContacts(state, decodeSupport(state.support, state.primes.length), decodeIncidence(state));
+}
+
 export function treeField(state) {
-  if (state.ordinates !== undefined)
-    return fromContacts(state, decodeSupport(state.support, state.primes.length), decodeIncidence(state));
+  if (state.ordinates !== undefined) return bankField(state);
 
   // The reference field computes the same counts directly from the rows.
   const terms = k0(state.total);

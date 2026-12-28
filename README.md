@@ -11,8 +11,8 @@ Each prime has its own address. For example, [the point (23)](https://grwtsk.com
 emphasizes the buds that sound 23. Each of the 2,134 terminal buds also
 has its own [prime derived from its collision history](source/web/src/colonization/README.md#prime-identity-of-a-bud).
 For example, [722311427](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/722311427/)
-selects a single tip. The [index](https://grwtsk.com/bud-primes.json)
-lists all addresses. Opening a point is silent and leaves shared memory unchanged.
+opens facing a single tip. The [index](https://grwtsk.com/bud-primes.json)
+lists all addresses and rest positions. Opening a point is silent and leaves shared memory unchanged.
 
 The homepage projects this state into a [three-dimensional wire drawing](source/web/src/colonization/README.md).
 Each of the six million stored zeta-zero ordinates selects five of the
@@ -25,6 +25,10 @@ The 501 transparent roots are equally spaced around a circle enclosing
 61.8% of the canvas area. Its plane passes through the center of the
 volume, with playable buds in front and behind. The branches reach all 28,056 directed
 collision targets in 25 generations.
+
+The three lowest positive modes of the [collision graph Laplacian](source/web/src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
+give the axes. Each bud takes its position from the directed votes along
+its path. Interior joints sit at the mean of their neighbors when at rest.
 
 The branches are one CSS pixel wide. Opacity increases from 13% to 87%
 with accumulated collision weight. A bud's volume is proportional to

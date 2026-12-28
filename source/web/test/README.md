@@ -24,6 +24,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Cyclic layout](colonization-circle.test.mjs) | Check full turns, equal spacing, transparent branch starts and 61.8% area through orbit and resize. |
 | [Root projection](colonization-projection.test.mjs) | Check every selection count and directed target against an exhaustive fixture. Verify identical output and growth after shuffling the zeros, eligibility, complete capture and invariance under relabeling. |
 | [Bud primes](colonization-bud-primes.test.mjs) | Replay all 2,134 certified histories, reverse growth inputs and node numbering, reject duplicate successors and verify single-tip focus and shared playback. |
+| [Collision Laplacian](colonization-laplacian.test.mjs) | Recompute the three mode equations, permute histories and labels, check all rest positions and harmonic joints, and pick a linked bud behind an overlapping tip. |
 | [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, shared tangents, uniform width, collision opacity and bud volume in both renderers. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and fixed roots. |

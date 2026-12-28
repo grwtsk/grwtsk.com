@@ -170,7 +170,9 @@ export function drawingGeometry(trace, focusPrime) {
   }
 
   // A bud prime selects one tip. A source prime selects its whole support.
-  // Only the resting grey changes. Hit testing and playback use the same buds.
+  // Keep an individually linked tip pickable if another silhouette
+  // overlaps the center. A source link changes only the resting grey.
+  const individual = trace.positions?.has(focusPrime);
   const focused = focusPrime && indices.map(i =>
     i >= trace.roots && (trace.buds?.get(i)?.prime === focusPrime ||
       trace.votes[i].some(vote => vote.label === focusPrime)));
@@ -202,7 +204,7 @@ export function drawingGeometry(trace, focusPrime) {
         const i = indices[j];
         const selected = i === next?.node && i >= trace.roots;
         const level = i < trace.roots ? 0 : Math.max(active?.get(i) ?? 0, selected ? preview : 0);
-        const layer = selected ? 2 : level > 0 ? 1 : 0;
+        const layer = selected ? 2 : level > 0 || (individual && focused[j]) ? 1 : 0;
         if (!themeChanged && levels[j] === level && priority.getX(j) === layer) continue;
         priority.setX(j, layer);
         levels[j] = level;

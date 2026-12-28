@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { spatialTrace } from '../src/colonization/spatial.js';
 import { budIdentities } from '../src/colonization/bud-primes.js';
 import { treeField } from '../src/colonization/field.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
@@ -9,8 +10,7 @@ import { openCollective } from '../collective.mjs';
 
 const read = name => JSON.parse(readFileSync(new URL('../.generated/' + name, import.meta.url)));
 const state = read('colony.json');
-const trace = growthTrace(treeField(state));
-trace.buds = budIdentities(trace);
+const trace = spatialTrace(growthTrace(treeField(state)));
 
 test('every terminal history has a separate certified successor interval', () => {
   const { ordinates, buds, budCount, minSeparation, maxAdvance } = read('bud-primes.json');
@@ -68,8 +68,7 @@ test('reversing roots and targets before growth preserves the identities at ever
     if (!mapped.has(t.eligible)) mapped.set(t.eligible, t.eligible.map(i => field.roots.length - 1 - i));
     t.eligible = mapped.get(t.eligible);
   }
-  const other = growthTrace(field);
-  other.buds = budIdentities(other);
+  const other = spatialTrace(growthTrace(field));
   function addresses(t) {
     const result = new Map();
     for (const [node, { prime }] of t.buds) {
@@ -82,6 +81,8 @@ test('reversing roots and targets before growth preserves the identities at ever
     return result;
   }
   assert.deepEqual(addresses(other), addresses(trace));
+  for (const [prime, point] of other.positions)
+    point.forEach((x, k) => assert.ok(Math.abs(x - trace.positions.get(prime)[k]) < 1e-11));
 });
 
 test('a shared successor is rejected even for unequal histories', () => {

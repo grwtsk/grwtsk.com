@@ -7,6 +7,7 @@ import { circleAnchors, circlePoint, referenceRadius } from '../src/colonization
 import { treeField } from '../src/colonization/field.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { drawingGeometry } from '../src/colonization/render.js';
+import { spatialTrace } from '../src/colonization/spatial.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { primesThrough } from '../src/k-theory/k0.js';
 
@@ -72,7 +73,7 @@ test('transparent branch starts enclose 61.8% of the canvas through orbit and re
 
 test('the production circle stays at the origin’s depth with playable primes on both sides', t => {
   const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
-  const trace = growthTrace(treeField(state));
+  const trace = spatialTrace(growthTrace(treeField(state)));
   const anchors = circleAnchors(trace.roots), flow = rotationFlow(trace), drawing = drawingGeometry(trace);
   t.after(drawing.dispose);
   const camera = new PerspectiveCamera(24, 1, 0.1, 16), point = new Vector3();

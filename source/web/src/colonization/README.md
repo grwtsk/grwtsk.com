@@ -4,7 +4,8 @@ All six million stored zeta-zero ordinates contribute to the drawing.
 Each ordinate selects five primes. A pair of distinct zeros choosing
 the same prime counts as one **collision** at that prime. These
 collisions determine the directions of growth and how strongly each
-target attracts a branch.
+target attracts a branch. The [collision Laplacian](#spatial-distribution-from-the-collision-laplacian)
+then maps each terminal history into three dimensions.
 
 Sharing pairs of primes groups the zeros into 501 roots. These roots
 are equally spaced around a circle centered on the canvas. Its plane
@@ -46,10 +47,12 @@ and dependency licenses, along with the piano recordings.
 
 The [camera](camera.js) holds a centered 3.6× close-up, including
 during orbit, resize and replay. The edges of the tree extend beyond
-the frame. The view opens 74% of the way through the recorded
+the frame. The main view opens 74% of the way through the recorded
 generations. The remaining growth takes 12 seconds of animation time.
 Rotation continues after growth ends. Replay rewinds for 1.5 seconds,
-then shows the whole trace over 12 seconds.
+then shows the whole trace over 12 seconds. A link to an individual
+bud opens the mature tree facing that tip. Its silhouette stays pickable
+through overlaps without moving the tip or changing the zoom.
 
 Both axes rotate continuously. The camera rotates its screen basis
 with its position so the view stays upright relative to the orbit
@@ -443,8 +446,8 @@ $q\to p$ with weight $W_{pq}$. The six-million-row bank produces
 A target $p\to q$ carries the label and collision counts of $p$. The partner
 $q$ affects the target's weight and position.
 
-The horizontal coordinates compare the shares for exactly two and at
-least three primes. The vertical coordinate measures the overlap of
+In the reference growth calculation the horizontal coordinates compare
+the shares for exactly two and at least three primes. The vertical coordinate measures the overlap of
 the two collision sets.
 
 $$
@@ -502,7 +505,7 @@ The area refers to the whole disk. Parts of the circumference can lie
 outside the viewport. Growth uses a unit-area reference canvas. During
 orbit and resize the [view](view.js) maps the screen positions back
 onto the plane through the model origin perpendicular to the camera
-axis. The [joint solver](flow.js) enforces those positions without
+axis. The [joint solver](curves.js) enforces those positions without
 recomputing the growth trace or changing the zoom.
 
 The [compiler](compile.js) stores each score and group size, plus
@@ -540,8 +543,8 @@ or random directions enter the calculation.
 ## Prime identity of a bud
 
 The [public index](https://grwtsk.com/bud-primes.json) records the address,
-count, birth generation, counts on successive edges and terminal source
-primes of every mature bud. A source such as [887](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/887/)
+count, birth generation, counts on successive edges, terminal source
+primes and rest position of every mature bud. A source such as [887](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/887/)
 can sound at several tips. A bud address such as
 [722311427](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/722311427/)
 selects just one. Opening either page is silent.
@@ -632,8 +635,91 @@ Rebuild the index and replay the tests from `source/web` after setup.
 
 ```sh
 node scripts/compile-colony.mjs
-node --test test/colonization-bud-primes.test.mjs
+node --test test/colonization-bud-primes.test.mjs test/colonization-laplacian.test.mjs
 ```
+
+## Spatial distribution from the collision Laplacian
+
+The [growth solver](model.js) records parent links and the directed
+contacts voting at each step. Its reference coordinates still determine
+these events. The [spatial trace](spatial.js) keeps this history and
+replaces all nonroot positions. The roots retain their circle. The
+renderers, picker, fluid, prediction and spatial piano use the same
+embedded tree. The addresses above depend only on the recorded histories.
+
+### Three axes
+
+Use the 168 source primes as vertices. For each of the 14,028 unordered
+pairs set $W_{pq}=W_{qp}=\binom{n_{pq}}2$, with zero diagonal. The two
+directed targets supply one entry each. Write $d_p=\sum_q W_{pq}$,
+$D_W=\operatorname{diag}(d)$ and form the symmetric normalized Laplacian
+
+$$
+L=I-D_W^{-1/2} W D_W^{-1/2}.
+$$
+
+The zero mode is proportional to $\sqrt d$. The [eigensolver](laplacian.js)
+uses the three lowest positive eigenvalues in increasing order. Each
+Euclidean unit mode $u_k$ is oriented by $\sum_p u_k(p)^3>0$. Write
+$U(p)=(u_1(p),u_2(p),u_3(p))$. No axis uses a seed vertex, a prime's
+magnitude or a random perturbation. Degree fixes the floating-point
+summation order for this graph.
+
+| Mode | Eigenvalue | Oriented cubic moment |
+| --- | ---: | ---: |
+| First | 1.001475573679 | 0.007265060 |
+| Second | 1.001574976538 | 0.006260159 |
+| Third | 1.001815478988 | 0.000573001 |
+| Next, used to check separation | 1.001884831966 | |
+
+For a vertex permutation $P$, the new matrix is $PLP^T$. Each selected
+eigenvalue is simple, so its new unit vector is $\pm Pu_k$. The cubic
+moment is permutation invariant and changes sign under negation. It
+selects precisely $Pu_k$. The code rejects unresolved gaps or signs.
+The [public index](https://grwtsk.com/bud-primes.json) reports the first
+five eigenvalues, the three moments and the numerical residuals
+$\lVert Lu_k-\lambda_k u_k\rVert_2$. These are floating-point checks.
+The integer proof of address uniqueness is independent of them.
+
+### From directed votes to a position
+
+Write $s_{pq}=n_{pq}(m_p-n_{pq})$ for the split-pair count in the
+identity formula. For each recorded edge $e$, take its mean directed
+difference. Give each step on a root-to-bud path $P_b$ equal weight.
+
+$$
+g_e=\frac{\sum_{(p\to q)\in V_e}s_{pq}(U(p)-U(q))}
+              {\sum_{(p\to q)\in V_e}s_{pq}},\qquad
+v_b=\frac{1}{|P_b|}\sum_{e\in P_b} g_e.
+$$
+
+This keeps a large early vote from overwhelming subsequent steps.
+Let $\mu$ be the mean of the $v_b$ and let $r^2$ be the mean squared
+distance from $\mu$. The rest position in the index is
+
+$$
+X_b=\frac{v_b-\mu}{\sqrt{r^2+\lVert v_b-\mu\rVert^2}}.
+$$
+
+Every sum is over a set or multiset defined by the graph and history.
+Renumbering vertices, nodes or voters leaves the mathematical position
+unchanged. This choice of normalized modes, path means and radial scale
+defines one intrinsic embedding. Other graph embeddings are possible.
+The radial map preserves direction and has strictly increasing radius
+for $r>0$. The build compares every pair of positions and checks that
+all 2,134 remain distinct after Float32 rounding. The closest pair is
+about 0.00390415 model units apart. All eight octants are occupied.
+Perspective can still superimpose distinct positions on the screen.
+
+At fixed circle roots and tips, minimize the sum of squared chord lengths
+over the remaining tree nodes. Each free joint equals the mean of its
+neighbors. The minimizer is unique because any difference of solutions
+has zero Dirichlet energy and vanishes at the roots of every tree.
+[Tree elimination](curves.js) solves this system at rest and for the
+boundary displacements during motion. The
+[tests](../../test/colonization-laplacian.test.mjs) check the eigenvector
+equations, orthogonality, renaming, order invariance, harmonicity, shared
+tangents and selection through overlapping silhouettes.
 
 ## Read a bud and trace its color
 
@@ -786,11 +872,12 @@ node --input-type=module <<'JS'
 import { readFileSync } from 'node:fs';
 import { treeField } from './src/colonization/field.js';
 import { growthTrace } from './src/colonization/trace.js';
+import { spatialTrace } from './src/colonization/spatial.js';
 import { branchSignals } from './src/colonization/signals.js';
 
 const state = JSON.parse(readFileSync('.generated/colony.json', 'utf8'));
 const field = treeField(state);
-const trace = growthTrace(field);
+const trace = spatialTrace(growthTrace(field));
 const buds = branchSignals(trace).flatMap(({ leaf }, i) =>
   leaf && i >= trace.roots ? [trace.votes[i].map(t => t.label)] : []);
 console.log({
@@ -828,7 +915,9 @@ The ratios start at $1,1/2,2/3,3/5,5/8$. Depth counts parent links,
 including branches born after a stalled step. For an edge from $P$ to
 $Q$, the cubic has controls $P,P+H_P,Q-H_Q,Q$. In the reference geometry, every
 incident curve at a non-root joint shares derivative $3H$, including at
-forks. Handle lengths follow the ratios.
+forks. On the harmonic tree the same formula uses the smaller of the
+shortest incident chord and the distance to the unit sphere for $s$.
+Root controls use the midpoint of the first chord.
 The resulting arc lengths depend on the shape of each turn. The complete
 reference control hull lies in the unit ball on the production bank.
 
@@ -1055,7 +1144,8 @@ motion keeps the completed geometry at rest.
 ## Replace or remove the view
 
 The [entry](entry.js) passes the selected state to [presentColony](view.js).
-Pass `{ stylesheet, field }` as its third argument to supply another
+The default `bankField` reads the packed collision graph. Pass
+`{ stylesheet, field }` as the third argument to supply another
 field function. The function receives the state and settings and returns
 solver inputs. To select an entirely different presentation, change the
 default target in [Vite](../../vite.config.mjs). The `shell` mode builds

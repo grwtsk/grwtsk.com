@@ -1,3 +1,32 @@
+// Minimize the sum of squared differences of neighboring displacements.
+// A tree admits exact elimination in reverse birth order and a forward
+// substitution. Root and bud positions are boundary data. The topology
+// never changes, so the diagonal factors only need to be computed once.
+export function junctions({ nodes, roots }) {
+  const inverse = new Float64Array(nodes.length);
+  for (let i = nodes.length - 1; i >= roots; i--) {
+    if (inverse[i]) inverse[i] = 1 / (1 + inverse[i]);
+    inverse[nodes[i].parent] += 1 - inverse[i];
+  }
+  return offsets => {
+    for (let i = roots; i < nodes.length; i++) {
+      if (inverse[i]) offsets.fill(0, 3 * i, 3 * i + 3);
+    }
+    for (let i = nodes.length - 1; i >= roots; i--) {
+      const parent = nodes[i].parent;
+      if (parent < roots) continue;
+      const ratio = inverse[i] || 1;
+      for (let k = 0; k < 3; k++) offsets[3 * parent + k] += ratio * offsets[3 * i + k];
+    }
+    for (let i = roots; i < nodes.length; i++) {
+      if (!inverse[i]) continue;
+      const parent = nodes[i].parent;
+      for (let k = 0; k < 3; k++)
+        offsets[3 * i + k] = inverse[i] * (offsets[3 * i + k] + offsets[3 * parent + k]);
+    }
+  };
+}
+
 // Transport each original joint once per flow version. Every incident
 // curve uses the same derivative, including where several children meet.
 export function mappedCurves({ nodes, limbs, roots }) {

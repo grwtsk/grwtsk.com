@@ -4,7 +4,19 @@ import { createColony } from './model.js';
 // gives 1, 1/2, 2/3, 3/5, ... without storing growing integers.
 // One vector at a joint supplies both adjacent cubic handles, including
 // every outgoing handle at a fork. This makes their derivatives agree.
-function jointedCurves(nodes, roots, step, spherical) {
+export function jointedCurves(nodes, roots, step, spherical) {
+  // On the harmonic embedding spans vary. Keep both controls within the
+  // ball and shorter than half the shortest chord incident to the joint.
+  let spans;
+  if (step === undefined) {
+    spans = Float64Array.from(nodes, n => 1 - Math.hypot(...n.position));
+    for (let i = roots; i < nodes.length; i++) {
+      const { parent, position } = nodes[i];
+      const length = Math.hypot(...position.map((x, k) => x - nodes[parent].position[k]));
+      spans[i] = Math.min(spans[i], length);
+      spans[parent] = Math.min(spans[parent], length);
+    }
+  }
   const ratios = new Float64Array(nodes.length);
   const handles = new Array(nodes.length);
   const limbs = [];
@@ -22,11 +34,16 @@ function jointedCurves(nodes, roots, step, spherical) {
     ratios[i] = 1 / (1 + ratios[parent]);
     // Bisect the inherited tangent and the new collision-directed step.
     // In an exact reversal use the new chord, avoiding a zero derivative.
-    const sum = chord.map((x, j) => x + 2 * incoming[j] / ratios[parent]);
+    const span = spans ? spans[i] : step;
+    const chordLength = spans ? Math.hypot(...chord) : step;
+    const scale = spans && chordLength / (Math.hypot(...incoming) || 1);
+    const sum = spans
+      ? chord.map((x, j) => x + incoming[j] * scale)
+      : chord.map((x, j) => x + 2 * incoming[j] / ratios[parent]);
     const length = Math.hypot(...sum);
-    const outgoing = length > step * 1e-12
-      ? sum.map(x => x * step * ratios[i] / (2 * length))
-      : chord.map(x => x * ratios[i] / 2);
+    const outgoing = length > chordLength * 1e-12
+      ? sum.map(x => x * span * ratios[i] / (2 * length))
+      : chord.map(x => x * span * ratios[i] / (2 * (chordLength || 1)));
     handles[i] = outgoing;
     limbs.push({
       start, end, birth,

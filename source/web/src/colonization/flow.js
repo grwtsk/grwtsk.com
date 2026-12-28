@@ -1,4 +1,4 @@
-import { mappedCurves, writeCurve } from './curves.js';
+import { junctions, mappedCurves, writeCurve } from './curves.js';
 import { createFluid } from './fluid.js';
 import { branchSignals } from './signals.js';
 import { budResonance, terminalDirection } from './resonance.js';
@@ -37,35 +37,6 @@ function integrate(offsets, velocity, j, u, d, tau, dt, viscosity) {
   return moving;
 }
 
-// Minimize the sum of squared differences of neighboring displacements.
-// A tree admits exact elimination in reverse birth order and a forward
-// substitution. Root and bud positions are boundary data. The topology
-// never changes, so the diagonal factors only need to be computed once.
-function junctions({ nodes, roots }, signals) {
-  const inverse = new Float64Array(nodes.length);
-  for (let i = nodes.length - 1; i >= roots; i--) {
-    if (!signals[i].leaf) inverse[i] = 1 / (1 + inverse[i]);
-    inverse[nodes[i].parent] += 1 - inverse[i];
-  }
-  return offsets => {
-    for (let i = roots; i < nodes.length; i++) {
-      if (inverse[i]) offsets.fill(0, 3 * i, 3 * i + 3);
-    }
-    for (let i = nodes.length - 1; i >= roots; i--) {
-      const parent = nodes[i].parent;
-      if (parent < roots) continue;
-      const ratio = inverse[i] || 1;
-      for (let k = 0; k < 3; k++) offsets[3 * parent + k] += ratio * offsets[3 * i + k];
-    }
-    for (let i = roots; i < nodes.length; i++) {
-      if (!inverse[i]) continue;
-      const parent = nodes[i].parent;
-      for (let k = 0; k < 3; k++)
-        offsets[3 * i + k] = inverse[i] * (offsets[3 * i + k] + offsets[3 * parent + k]);
-    }
-  };
-}
-
 export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity,
   fluid = createFluid({ cells, viscosity }) } = {}) {
   // An injected grid owns its viscosity, including for the bud reactions.
@@ -79,7 +50,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   }
   const offsets = new Float64Array(3 * nodes.length);
   const velocity = new Float64Array(offsets.length);
-  const solve = junctions(trace, signals);
+  const solve = junctions(trace);
   const exchange = fluid.exchange(buds.length);
   const diameter = new Float64Array(buds.length), drag = new Float64Array(buds.length);
   const point = [0, 0, 0], u = [0, 0, 0], impulse = [0, 0, 0];
