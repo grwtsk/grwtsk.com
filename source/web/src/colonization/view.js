@@ -64,7 +64,7 @@ function microphone(canvas, signal) {
   };
 }
 
-export function presentColony(host, state, { stylesheet, field = treeField, ...settings } = {}) {
+export function presentColony(host, state, { stylesheet, focusPrime, field = treeField, ...settings } = {}) {
   host.present(signal => {
     const input = field(state, settings);
     const trace = growthTrace(input);
@@ -91,7 +91,7 @@ export function presentColony(host, state, { stylesheet, field = treeField, ...s
           },
           onStop: predictor.stop,
         });
-        const renderer = createRenderer(canvas, trace);
+        const renderer = createRenderer(canvas, trace, focusPrime);
         const advance = orbit(canvas, signal, invalidate, trace.duration, {
           releaseTime: time => flow.releaseTime(visibleAt(trace, time)),
           pick: renderer.pick,

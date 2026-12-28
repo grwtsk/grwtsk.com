@@ -6,7 +6,7 @@ export function integer(n) {
   throw new TypeError('Expected an exact integer');
 }
 
-function isPrime(p) {
+export function isPrime(p) {
   if (!Number.isInteger(p) || p < 2 || p > 0xffff_ffff) return false;
   if (p % 2 === 0) return p === 2;
   for (let d = 3; d * d <= p; d += 2) if (p % d === 0) return false;

@@ -8,7 +8,7 @@ template variables and document attributes.
 
 | Symbol | Responsibility |
 | --- | --- |
-| `HOME_TITLE`, `HOME_DESCRIPTION` | Shared title and description |
+| `SITE_TITLE`, `HOME_TITLE`, `HOME_DESCRIPTION`, `SPEC_PATH` | Site name, Spec Z page metadata and canonical path |
 | `templates`, `render_site` | Register MiniJinja templates and render the document tree |
 | `generate`, `main` | Select homepage or offline mode and write to a fresh directory |
 | `Parsed`, `Heading`, `Link` | C++ parser JSON contract |

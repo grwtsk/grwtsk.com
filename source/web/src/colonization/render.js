@@ -106,7 +106,7 @@ function strikeColor({ rgb }, range, dark, out) {
 // The same buffers drive both projections. An edge carries its child's
 // accumulated signal. The first slots retain root positions and signals
 // for geometry checks, but only terminal buds enter the draw range.
-export function drawingGeometry(trace) {
+export function drawingGeometry(trace, focusPrime) {
   const signals = branchSignals(trace);
   const wires = wireGeometry(trace.limbs);
   const edges = wires.geometry;
@@ -169,6 +169,10 @@ export function drawingGeometry(trace) {
     return lo;
   }
 
+  // Match the sounding source, never a partner or another prime on its key.
+  // Only the resting grey changes. Hit testing and playback use the same buds.
+  const focused = focusPrime && indices.map(i =>
+    i >= trace.roots && trace.votes[i].some(vote => vote.label === focusPrime));
   let dark, last, mapped, playing = false;
   const color = new Color(), strike = new Color();
   const levels = new Float64Array(indices.length);
@@ -202,6 +206,7 @@ export function drawingGeometry(trace) {
         priority.setX(j, layer);
         levels[j] = level;
         displayColor(signals[i], dark, color, trace.colorRange);
+        if (focused?.[j]) color.lerp(strike.setHex(dark ? white : charcoal), 0.65);
         if (level) color.lerp(strikeColor(signals[i], trace.colorRange, dark, strike), level);
         color.toArray(pointColors.array, j * 3);
         dirty = true;
@@ -380,10 +385,10 @@ function budProjection(points, indices) {
   return { frame, project, visible, pick, depth };
 }
 
-function wireRenderer(canvas, context, trace) {
+function wireRenderer(canvas, context, trace, focusPrime) {
   const renderer = new WebGLRenderer({ canvas, context, antialias: true });
   const scene = new Scene();
-  const drawing = drawingGeometry(trace);
+  const drawing = drawingGeometry(trace, focusPrime);
   // Use straight vertex alpha. A translucent wire must not occlude
   // the other wires passing behind it.
   const edges = new Mesh(drawing.quads, branchMaterial());
@@ -433,10 +438,10 @@ function paintGroups({ edges }) {
   return groups;
 }
 
-export function projectedRenderer(canvas, trace) {
+export function projectedRenderer(canvas, trace, focusPrime) {
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('A canvas rendering context is required');
-  const drawing = drawingGeometry(trace);
+  const drawing = drawingGeometry(trace, focusPrime);
   const { edges, points, quads } = drawing;
   const xyz = edges.attributes.position.array;
   const handles = quads.attributes.control1.data.array;
@@ -504,7 +509,7 @@ export function projectedRenderer(canvas, trace) {
   };
 }
 
-export function createRenderer(canvas, trace) {
+export function createRenderer(canvas, trace, focusPrime) {
   const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
-  return context ? wireRenderer(canvas, context, trace) : projectedRenderer(canvas, trace);
+  return context ? wireRenderer(canvas, context, trace, focusPrime) : projectedRenderer(canvas, trace, focusPrime);
 }

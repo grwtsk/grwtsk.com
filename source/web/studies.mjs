@@ -17,29 +17,36 @@ export function decodeStudies(encoded) {
   } catch {
     throw new RangeError('Unreadable collective studies');
   }
-  check(payload?.version === 1 && Array.isArray(payload.studies) && payload.studies.length);
+  check([1, 2].includes(payload?.version) && Array.isArray(payload.studies) && payload.studies.length);
+  const legacy = payload.version === 1;
   const key = k => Number.isInteger(k) && k >= 0 && k <= 127;
   const positive = v => Number.isFinite(v) && v > 0 && v <= Number.MAX_SAFE_INTEGER;
   return payload.studies.map(study => {
     const { transitions, entries } = study ?? {};
     check(Number.isSafeInteger(transitions) && transitions > 0 && Array.isArray(entries));
-    let pairs = 0, contexts = 0, last = -1;
+    let pairs = 0, contexts = 0, last = -1, lastGap, lastPrior;
     for (const entry of entries) {
       check(Array.isArray(entry) && entry.length === 6);
       const [p, r, q, mass, gap, priorGap] = entry;
       check(key(p) && key(q) && positive(mass) && positive(gap) &&
         (r === -1 ? priorGap === 0 : key(r) && positive(priorGap)));
       const index = (p * 129 + r + 1) * 128 + q;
-      check(index > last);
+      check(index > last || (!legacy && index === last &&
+        (gap > lastGap || (gap === lastGap && priorGap > lastPrior))));
+      lastGap = gap;
+      lastPrior = priorGap;
       last = index;
       if (r === -1) pairs += mass;
       else contexts += mass;
     }
-    // Allow rounding of the nine-significant-digit weights.
+    // Legacy weights were rounded to nine significant digits.
     check(Math.abs(pairs - transitions) < transitions * 1e-8 &&
       Math.abs(contexts - (transitions - 1)) < transitions * 1e-8);
-    const id = createHash('sha256').update(JSON.stringify(entries)).digest('hex');
-    return { id, transitions, entries };
+    const digest = createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+    if (legacy) return { id: digest, transitions, entries, legacy: true };
+    const { legacyId } = study;
+    check(typeof legacyId === 'string' && /^[a-f0-9]{64}$/.test(legacyId));
+    return { id: 'v2:' + digest, legacyId, transitions, entries };
   });
 }
 
@@ -66,9 +73,9 @@ export function keyShares(rows) {
   });
 }
 
-// One batch enters at a common exposure. Within each key aggregate use
-// its measured mean gap and zero external travel. All subsequent motion
-// and rest act on these moments exactly as they do on visitor training.
+// Zero external travel. Evaluate survival on each joint timing bin
+// before adding mass and its duration moment. The two gaps in a triple
+// must stay paired even when either gap occurs in several observations.
 export function learnStudy(entries, rows, tempoDiameter, add) {
   const keys = keyShares(rows);
   const sources = new Map();

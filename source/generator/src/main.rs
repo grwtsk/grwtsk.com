@@ -13,7 +13,9 @@ mod reading;
 
 const ORIGIN: &str = "https://grwtsk.com";
 const REPO: &str = "https://github.com/grwtsk/grwtsk.com/blob/main/source/data/articles";
-const HOME_TITLE: &str = "Spec ℤ";
+const SITE_TITLE: &str = "Spec ℤ";
+const HOME_TITLE: &str = "Spec Z: the prime spectrum of the ring of integers";
+const SPEC_PATH: &str = "/spec-z-the-prime-spectrum-of-the-ring-of-integers/";
 const HOME_DESCRIPTION: &str = "Explore the closed points of Spec ℤ.";
 
 #[derive(Deserialize)]
@@ -355,7 +357,7 @@ fn templates() -> Result<Environment<'static>> {
 
 fn website_schema() -> Value {
     json!({"@type":"WebSite","@id":format!("{ORIGIN}/#website"),"url":format!("{ORIGIN}/"),
-        "name":HOME_TITLE})
+        "name":SITE_TITLE})
 }
 
 fn page_schema(canonical: &str, title: &str, description: &str, language: &str,
@@ -372,7 +374,7 @@ fn page_schema(canonical: &str, title: &str, description: &str, language: &str,
 fn render_site(articles: &[Article]) -> Result<Vec<(PathBuf, String)>> {
     let env = templates()?;
     let mut pages = Vec::new();
-    let home_url = format!("{ORIGIN}/");
+    let home_url = format!("{ORIGIN}{SPEC_PATH}");
     let home_page = page_schema(&home_url, HOME_TITLE, HOME_DESCRIPTION, "en", None);
     let homepage = json!({
         "canonical": home_url, "page_type": "website",

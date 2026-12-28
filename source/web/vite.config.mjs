@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { join } from 'node:path';
 import { createReadStream, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { serveSpecPage } from './spec-pages.mjs';
 import { roots } from './src/chamber/voices.js';
 
 const root = fileURLToPath(new URL('./.generated/', import.meta.url));
@@ -20,6 +21,23 @@ function targetFor(mode) {
   if (mode === 'shell') return { directory: '.shell' };
   if (mode === 'colonization') return { directory: '.colonization', view: colonization, base: './' };
   return { directory: 'dist', view: colonization };
+}
+
+function specPages(directory) {
+  const middleware = render => (req, res, next) => {
+    if (!['GET', 'HEAD'].includes(req.method)) return next();
+    serveSpecPage(req, res, render).then(served => { if (!served) next(); }, next);
+  };
+  return {
+    name: 'spec-pages',
+    configureServer(server) {
+      server.middlewares.use(middleware(() =>
+        server.transformIndexHtml('/index.html', readFileSync(join(root, 'index.html'), 'utf8'))));
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(middleware(() => readFileSync(join(directory, 'index.html'))));
+    },
+  };
 }
 
 function presentationEntry({ entry, assets = [] }) {
@@ -58,16 +76,17 @@ function notices(licenses) {
 
 export default defineConfig(({ mode }) => {
   const { directory, view, base = '/' } = targetFor(mode);
+  const outDir = fileURLToPath(new URL('./' + directory + '/', import.meta.url));
   return {
     root,
     base,
     define: view?.define(),
-    plugins: [view && presentationEntry(view)],
+    plugins: [view && presentationEntry(view), directory === 'dist' && specPages(outDir)],
     // Keep the full spectral bank and local fixtures out of development and production.
     publicDir: false,
     esbuild: { legalComments: 'inline' },
     resolve: { alias: { '/src': src } },
-    // One application at /, with a real 404 for unknown paths.
+    // Serve only the defined spectrum paths and return 404 elsewhere.
     appType: 'mpa',
     server: {
       host: '127.0.0.1',
@@ -79,7 +98,7 @@ export default defineConfig(({ mode }) => {
     },
     preview: { host: '127.0.0.1' },
     build: {
-      outDir: fileURLToPath(new URL('./' + directory + '/', import.meta.url)),
+      outDir,
       // Keep the standalone and public entry within 600 KiB including
       // the growth data, Three.js, sampler and notices. Vite uses kB.
       ...(view && { chunkSizeWarningLimit: 600 * 1024 / 1000 }),

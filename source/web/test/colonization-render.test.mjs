@@ -59,6 +59,39 @@ function singleCurve(start, control1, control2, end) {
   };
 }
 
+test('prime focus changes only the resting grey of buds voting for that source', t => {
+  const curve = singleCurve([-0.5, 0, 0], [-0.5, 1, 0], [0.5, 1, 0], [0.5, 0, 0]);
+  curve.votes[1] = [
+    { label: 7, partner: 5, color: [2, 1, 0] },
+    { label: 3, partner: 5, color: [1, 0, 0] },
+  ];
+  const cut = visibleAt(curve, 1);
+  const draw = prime => {
+    const drawing = drawingGeometry(curve, prime);
+    t.after(drawing.dispose);
+    return drawing;
+  };
+  const normal = draw(), focused = draw(3), partner = draw(5), sameKey = draw(179);
+  const ink = drawing => drawing.points.attributes.color.array;
+  for (const dark of [true, false]) {
+    for (const drawing of [normal, focused, partner, sameKey]) drawing.update(cut, dark);
+    assert.deepEqual(ink(partner), ink(normal));
+    assert.deepEqual(ink(sameKey), ink(normal));
+    assert.deepEqual(ink(focused).slice(0, 3), ink(normal).slice(0, 3));
+    assert.deepEqual(focused.edges.attributes.color.array, normal.edges.attributes.color.array);
+    for (const attr of ['priority', 'diameter', 'position'])
+      assert.deepEqual(focused.points.attributes[attr].array, normal.points.attributes[attr].array);
+    const resting = ink(focused).slice();
+    const [r, g, b] = resting.slice(3);
+    assert.ok(r === g && g === b);
+    assert.ok(dark ? r > ink(normal)[3] : r < ink(normal)[3]);
+    for (const drawing of [normal, focused]) drawing.update(cut, dark, undefined, new Map([[1, 1]]));
+    assert.deepEqual(ink(focused), ink(normal));
+    focused.update(cut, dark);
+    assert.deepEqual(ink(focused), resting);
+  }
+});
+
 test('a partial strip traces the original cubic up to its growing bud, even after rewind', () => {
   const curve = singleCurve([-0.5, 0, 0], [-0.5, 1, 0.25], [0.5, 1, -0.25], [0.5, 0, 0]);
   const drawing = drawingGeometry(curve);

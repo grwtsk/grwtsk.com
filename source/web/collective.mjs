@@ -60,8 +60,17 @@ function advance(state, now, motion, unit) {
 // r=0 is the unconditional edge. Other r are preceding primes. The
 // all-zero row is the global tempo. Each row carries its own exposure
 // coordinates, so a query touches only the relevant prime rows.
-export function openCollective(filename, { trace = productionTrace(), now = Date.now, studies } = {}) {
-  const batch = studies ? decodeStudies(studies) : [];
+export function openCollective(filename, { trace = productionTrace(), now = Date.now, studies, corrections } = {}) {
+  const original = studies ? decodeStudies(studies) : [];
+  const legacy = new Map(original.filter(s => s.legacy).map(s => [s.id, s]));
+  const batch = corrections ? decodeStudies(corrections) : original.filter(s => !s.legacy);
+  if (corrections) {
+    // An upgrade is a one-to-one replacement of the owner's original
+    // batch. Never silently append an unrelated file or a second copy.
+    if (legacy.size !== batch.length || new Set(batch.map(s => s.legacyId)).size !== batch.length ||
+        !batch.every(s => legacy.get(s.legacyId)?.transitions === s.transitions))
+      throw new RangeError('Mismatched collective study correction');
+  }
   const { rows, unit, chord, tempoDiameter } = instrument(trace);
   const db = new DatabaseSync(filename);
   db.exec(`
@@ -78,6 +87,7 @@ export function openCollective(filename, { trace = productionTrace(), now = Date
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, expires INTEGER);
     CREATE TABLE IF NOT EXISTS studies (id TEXT PRIMARY KEY, transitions INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS study_corrections (original TEXT PRIMARY KEY, replacement TEXT UNIQUE);
     CREATE INDEX IF NOT EXISTS expiry ON receipts(expires);
   `);
   db.prepare('INSERT OR IGNORE INTO clock VALUES(1,?,?,0,0,0,?)').run(unit, now(), referenceTime);
@@ -106,14 +116,93 @@ export function openCollective(filename, { trace = productionTrace(), now = Date
     };
   }
 
-  // The receipts and all additions commit together. Restarting the service
-  // must never renew a study's decaying influence or replay visitor data.
-  const imported = [];
+  // A v1 receipt lacks its exposure. The importer wrote every affected
+  // statistic at that exposure and subsequent writes only move it forward.
+  // Require an untouched row (both moments match exactly) at the earliest
+  // coordinates, and reject conflicting evidence before changing anything.
+  function replaceStudy(old, study) {
+    let origin;
+    function verify(ok) {
+      if (!ok) throw new RangeError('Cannot establish original study exposure');
+    }
+    learnStudy(old.entries, rows, tempoDiameter, (p, r, q, d, mass, moment) => {
+      if (!mass) return;
+      const stat = get.get(p, r, q);
+      verify(stat);
+      if (stat.mass === mass && stat.moment === moment) {
+        verify(!origin || (origin.drag === stat.drag && origin.path === stat.path));
+        origin = stat;
+      }
+    });
+    verify(origin);
+
+    // Transport the difference to each row's existing timestamp. This
+    // preserves earlier and later visitor votes, even after active motion.
+    function adjust(sign) {
+      return (p, r, q, d, mass, moment) => {
+        if (!mass) return;
+        const stat = get.get(p, r, q);
+        if (sign > 0 && (!stat || stat.drag < origin.drag || stat.path < origin.path)) {
+          // The v1 mean could have underflowed to zero on this link.
+          return accumulator(origin)(p, r, q, d, mass, moment);
+        }
+        verify(stat && stat.drag >= origin.drag && stat.path >= origin.path);
+        const f = survival(stat.drag - origin.drag, stat.path - origin.path, d);
+        function combine(value, contribution) {
+          const result = value + sign * contribution * f;
+          verify(result >= -1e-11 * value);
+          return Math.max(0, result);
+        }
+        put.run(p, r, q, combine(stat.mass, mass), combine(stat.moment, moment), stat.drag, stat.path);
+      };
+    }
+    learnStudy(old.entries, rows, tempoDiameter, adjust(-1));
+    learnStudy(study.entries, rows, tempoDiameter, adjust(1));
+  }
+
+  // Keep the original receipts for rollback. Never train from averages
+  // on a fresh database or renew a study when the service restarts.
+  if (legacy.size && !corrections)
+    console.warn('Version 1 studies are read-only. Rebuild them from the original MIDI for exact timing.');
+  const imported = [], corrected = [];
   if (batch.length) {
+    // Snapshot only before an actual on-disk upgrade. VACUUM INTO includes
+    // committed WAL data and refuses to overwrite an existing database.
+    if (corrections && filename !== ':memory:') {
+      try {
+        const known = db.prepare('SELECT 1 FROM studies WHERE id=?');
+        if (batch.some(s => known.get(s.legacyId) && !known.get(s.id))) {
+          const snapshot = filename + '.before-timing-' + Date.now() + '.sqlite';
+          db.prepare('VACUUM INTO ?').run(snapshot);
+          const copy = new DatabaseSync(snapshot, { readOnly: true });
+          try {
+            if (copy.prepare('PRAGMA quick_check').get().quick_check !== 'ok')
+              throw new Error('Invalid collective backup');
+          } finally { copy.close(); }
+          console.log('Verified pre-correction SQLite backup');
+        }
+      } catch (error) {
+        db.close();
+        throw error;
+      }
+    }
     db.exec('BEGIN IMMEDIATE');
     try {
       const acceptStudy = db.prepare('INSERT OR IGNORE INTO studies VALUES(?,?)');
-      const fresh = batch.filter(s => acceptStudy.run(s.id, s.transitions).changes);
+      const receipt = db.prepare('SELECT transitions FROM studies WHERE id=?');
+      const replace = db.prepare('INSERT INTO study_corrections VALUES(?,?)');
+      const fresh = [];
+      for (const study of batch) {
+        if (!acceptStudy.run(study.id, study.transitions).changes) continue;
+        const prior = receipt.get(study.legacyId);
+        if (prior) {
+          if (!corrections || prior.transitions !== study.transitions)
+            throw new RangeError('Supply the original collective study bundle for correction');
+          replace.run(study.legacyId, study.id);
+          replaceStudy(legacy.get(study.legacyId), study);
+          corrected.push(study.transitions);
+        } else fresh.push(study);
+      }
       if (fresh.length) {
         const state = advance(clock.get(), now(), undefined, unit);
         const add = accumulator(state);
@@ -217,5 +306,5 @@ export function openCollective(filename, { trace = productionTrace(), now = Date
       throw error;
     }
   }
-  return { exchange, imported, close: () => db.close() };
+  return { exchange, imported, corrected, close: () => db.close() };
 }

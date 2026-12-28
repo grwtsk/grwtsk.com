@@ -11,7 +11,7 @@
   <meta name="color-scheme" content="light dark">
   <title>{{ page_title }}</title>
   <meta name="description" content="{{ description }}">
-  <meta name="robots" content="noindex, nofollow">
+  {% if page_type == "article" %}<meta name="robots" content="noindex, nofollow">{% endif %}
   {% if page_type == "article" %}<meta name="author" content="{{ article.author }}">{% endif %}
   <link rel="canonical" href="{{ canonical }}">
   <meta property="og:type" content="{{ page_type }}">

@@ -3,6 +3,7 @@ import { chmodSync, chownSync, lstatSync, mkdirSync, readFileSync } from 'node:f
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sirv from 'sirv';
+import { serveSpecPage } from './spec-pages.mjs';
 import { createDailyTraffic, previousPacificDay } from './daily-traffic.mjs';
 import { memoryHandler } from './memory-http.mjs';
 
@@ -23,6 +24,12 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Method not allowed\n');
+    }
+    try {
+      if (await serveSpecPage(req, res, () => homepage)) return;
+    } catch {
+      res.writeHead(503, { 'Cache-Control': 'no-store' });
+      return res.end();
     }
     let pathname = (req.url ?? '/').split('?')[0];
     try { pathname = decodeURI(pathname); } catch { /* Leave malformed paths to the static handler. */ }
@@ -83,10 +90,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const { openCollective } = await import('./collective.mjs');
   // Hosting providers limit individual values. Concatenate the numbered
   // parts of one private bundle before validating or opening the database.
-  const studies = Object.keys(process.env).filter(k => /^COLONY_STUDIES_\d+$/.test(k))
-    .sort((a, b) => Number(a.slice(a.lastIndexOf('_') + 1)) - Number(b.slice(b.lastIndexOf('_') + 1)))
-    .map(key => process.env[key]).join('');
-  const model = openCollective(path, { studies });
+  function bundle(prefix) {
+    return Object.keys(process.env).filter(k => k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length)))
+      .sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)))
+      .map(key => process.env[key]).join('');
+  }
+  const model = openCollective(path, {
+    studies: bundle('COLONY_STUDIES_'), corrections: bundle('COLONY_CORRECTION_'),
+  });
+  if (model.corrected.length) console.log('Collective study timing corrected', model.corrected);
   if (model.imported.length) console.log('Collective study transitions committed', model.imported);
   const server = createStaticServer(undefined, undefined, model.exchange);
   server.on('close', model.close);

@@ -11,7 +11,7 @@ FROM node:22-bookworm-slim AS vite
 WORKDIR /app/source/web
 COPY source/web/package.json source/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY source/web/vite.config.mjs ./
+COPY source/web/vite.config.mjs source/web/spec-pages.mjs ./
 COPY source/web/scripts/compile-colony.mjs ./scripts/
 COPY source/web/src ./src
 COPY source/web/public ./public
@@ -27,7 +27,7 @@ COPY --from=vite /app/source/web/node_modules ./node_modules
 COPY --from=vite /app/source/web/.generated/colony.json ./.generated/colony.json
 COPY source/web/src/colonization ./src/colonization
 COPY source/web/src/chamber/voices.js ./src/chamber/
-COPY source/web/studies.mjs ./
+COPY source/web/studies.mjs source/web/spec-pages.mjs ./
 COPY source/web/src/k-theory ./src/k-theory
 COPY source/web/src/domain/spectral-prefix.js ./src/domain/
 COPY source/web/package.json source/web/server.mjs source/web/collective.mjs source/web/memory-http.mjs source/web/daily-traffic.mjs source/web/traffic-snapshot.json ./

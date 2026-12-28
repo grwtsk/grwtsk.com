@@ -45,7 +45,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Predictions](colonization-predictor.test.mjs) | Check prime identity, retention over 500 intervening gestures, viscosity, measured slip, timing, player overrides, independent mounts and the feedback from forecast pressure to onset. |
 | [Saved memory](colonization-storage.test.mjs) | Check the integrated decay at rest, recall after a day, timing across sessions, clock changes, blocked storage, invalid records and cleanup across tabs. |
 | [Collective model](collective-model.test.mjs) | Check two independent predictors, single-player parity, overlapping exposure, delayed responses, contextual timing, duplicates and SQLite restart. |
-| [MIDI reader](collective-midi.test.mjs) and [study import](collective-studies.test.mjs) | Check tempo integration across tracks, weighted chords, nearest keys, context, phrase boundaries, rollback, decay and duplicate imports. |
+| [MIDI reader](collective-midi.test.mjs) and [study import](collective-studies.test.mjs) | Check tempo integration across tracks, weighted chords, joint interval survival, nearest keys, context, file boundaries, migration with visitors, rollback and restart. |
 | [Memory endpoint](collective-http.test.mjs) | Check same-origin requests, size and rate limits, malformed inputs and error responses. |
 | [Geometry](geometry.test.mjs) and [helix](polar.test.mjs) | Check projection, camera continuity, marker positions and resize behavior independently of the homepage. |
 | [Frame pipeline](frame-pipeline.test.mjs) | Check lookahead, cache bounds, out-of-order replies and worker fallback. |
@@ -59,7 +59,7 @@ from the current data. It parses the resulting DOM with parse5.
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files. Response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
-| Real site | The production build has one HTML page, the drawing and the licensed piano recordings. The raw bank, archive paths and MCP routes are absent. |
+| Real site | One HTML shell serves the Spec Z permalink and each prime with distinct metadata and source emphasis. Check slash redirects and composite rejection alongside the drawing and piano recordings. The raw bank, archive paths and MCP routes are absent. |
 | Visual layout | Verify the fixed footer and static logo across replacement, both color schemes and scriptless fallback. |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 

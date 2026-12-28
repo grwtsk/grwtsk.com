@@ -4,4 +4,5 @@ import { presentColony } from './view.js';
 
 const host = document.querySelector('spec-z-app');
 const state = __COLONY__;
-presentColony(host, state, { stylesheet });
+const focusPrime = Number(host.dataset.prime) || undefined;
+presentColony(host, state, { stylesheet, focusPrime });

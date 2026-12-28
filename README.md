@@ -5,6 +5,11 @@ at prime ideals. Its support determines a closed set in Spec ℤ. The same
 state can be restricted to an open set, inspected at a prime or projected
 into a presentation.
 
+[Spec Z: the prime spectrum of the ring of integers](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/)
+has one address per prime. For example, [the point (23)](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
+emphasizes the buds that sound 23. Opening a point is silent and leaves
+the shared memory unchanged.
+
 The homepage projects this state into a [three-dimensional wire drawing](source/web/src/colonization/README.md).
 Each of the six million stored zeta-zero ordinates selects five of the
 168 primes through 1,000. Two zeros selecting the same prime count as a
@@ -88,7 +93,7 @@ npm --prefix source/web test
 npm --prefix source/web run dev
 ```
 
-The public site has one page. Only `source/web/dist/` is deployed as static
+The server uses one HTML shell for all points. Only `source/web/dist/` is deployed as static
 content. The build reads the entire frequency bank and sends the browser
 a compact set of growth inputs. The piano loads samples on demand.
 The raw bank and optional helix stay outside the public bundle. The

@@ -254,16 +254,21 @@ simultaneous attacks into a single chord. Each attack receives its
 fraction of the chord's total velocity. Successive chords contribute
 one vote split over directed key pairs by the product of their fractions.
 When a preceding chord exists, its key fractions also weight a separate
-contextual vote. Each file contributes its own unordered totals and
-weighted mean gaps for those pairs and triples. The playback limits
+contextual vote. Each file keeps unordered totals for identical keys
+and gaps. A triple retains its two gaps together. The playback limits
 apply only when scheduling a prediction.
 
 The [importer](../../studies.mjs) maps each key to the closest sounding
 key in the current prime graph. Equidistant keys split the vote evenly.
 Primes on the same key share it in proportion to their collision volumes.
-For each link the importer evaluates viscous survival at the mean gap
-with zero external travel. It applies the same rule to the previous
-gap for context. The unconditional pairs also train the global tempo.
+For each observation with gap $g$, share $w$ and link diameter $d$,
+the retained mass is $m=w\exp(-g/(0.08d^2))$ at zero external travel.
+Its timing moment is $mg$. For context, multiply both by the preceding
+share and the survival of that observation's preceding gap at its
+own source diameter. Sum these contributions after decay. Evaluating
+survival at a mean gap loses the effect of variation and gives too
+little weight to short intervals. The unconditional pairs also train
+the global tempo.
 
 The server merges all contributions at one physical time. It commits
 a digest of each study and its transition count in the same transaction.

@@ -76,7 +76,13 @@ function temporary(t) {
   return dir;
 }
 
-function checkHomepage(doc) {
+const specPath = '/spec-z-the-prime-spectrum-of-the-ring-of-integers/';
+const specTitle = 'Spec Z: the prime spectrum of the ring of integers';
+
+function checkHomepage(doc, prime) {
+  const canonical = 'https://grwtsk.com' + specPath + (prime ? prime + '/' : '');
+  assert.equal(attr(elements(doc, 'spec-z-app')[0], 'data-prime'), prime);
+  assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'property') === 'og:url'), 'content'), canonical);
   const [main] = elements(doc, 'main');
   assert.equal(attr(main, 'id'), 'main');
   assert.equal(attr(main, 'tabindex'), '-1');
@@ -101,15 +107,16 @@ function checkHomepage(doc) {
   assert.equal(text(entry).trim(), '');
   const graph = JSON.parse(text(structured))['@graph'];
   assert.equal(graph.find(entry => entry['@type'] === 'WebSite').name, 'Spec ℤ');
-  const page = graph.find(entry => entry['@id'] === 'https://grwtsk.com/');
+  const page = graph.find(entry => entry['@id'] === canonical);
+  assert.equal(page.url, canonical);
   assert.equal(page['@type'], 'WebPage');
-  assert.equal(page.name, 'Spec ℤ');
-  assert.equal(page.description, 'Explore the closed points of Spec ℤ.');
+  assert.equal(page.name, prime ? '(' + prime + ') — ' + specTitle : specTitle);
+  assert.equal(page.description, prime ? 'The closed point (' + prime + ') in Spec ℤ.' : 'Explore the closed points of Spec ℤ.');
   assert.equal(text(elements(doc, 'title')[0]), page.name);
   assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'property') === 'og:title'), 'content'), page.name);
   assert.equal(attr(elements(doc, 'meta').find(node => attr(node, 'name') === 'description'), 'content'), page.description);
   assert.ok(!graph.some(entry => entry['@type'] === 'Article'));
-  assert.equal(attr(elements(doc, 'link').find(node => attr(node, 'rel') === 'canonical'), 'href'), 'https://grwtsk.com/');
+  assert.equal(attr(elements(doc, 'link').find(node => attr(node, 'rel') === 'canonical'), 'href'), canonical);
   return { src: attr(entry, 'src') };
 }
 
@@ -356,4 +363,36 @@ test('production serves only the homepage and its assets', async t => {
   const head = await fetch(origin + '/', { method: 'HEAD' });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
+});
+
+test('Spec Z and closed points have direct, canonical, query-independent pages', async t => {
+  const server = createStaticServer(dist).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const root = origin + specPath;
+  const index = await (await fetch(origin + '/')).text();
+  const { src } = checkHomepage(parse(index));
+  for (const prime of [undefined, '2', '23', '997', '1009', '4294967291', '18446744073709551557']) {
+    const url = root + (prime ? prime + '/' : '');
+    const response = await fetch(url);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    if (!prime) assert.equal(html, index);
+    assert.equal(checkHomepage(parse(html), prime).src, src);
+    assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(self), geolocation=()');
+    assert.equal(await (await fetch(url + '?prime=7')).text(), html);
+    const head = await fetch(url, { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get('content-length'), String(Buffer.byteLength(html)));
+    assert.equal(await head.text(), '');
+    const redirect = await fetch(url.slice(0, -1) + '?a=2', { redirect: 'manual' });
+    assert.equal(redirect.status, 308);
+    assert.equal(redirect.headers.get('location'), new URL(url).pathname + '?a=2');
+  }
+  for (const part of ['/', '1/', '0/', '-2/', '04/', '023/', '9', '91/', '997.0/', '1e3/', '2/3/',
+    '2//', '3/index.html', '%32/', '%2f', '4294967295/', '18446744073709551615/', '7'.repeat(618)]) {
+    assert.equal((await fetch(root + part, { redirect: 'manual' })).status, 404, part);
+  }
+  assert.equal((await fetch(root + '2/', { method: 'POST' })).status, 405);
 });

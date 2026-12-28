@@ -43,6 +43,24 @@ The [MIDI monitor and stdio MCP tools](monitor/README.md) are local only.
 The public server has no MCP endpoint. Its `/healthz` and `/traffic.json`
 routes operate independently of the homepage.
 
+## Spec Z permalinks
+
+The canonical path is `/spec-z-the-prime-spectrum-of-the-ring-of-integers/`.
+The homepage and old index addresses keep serving the same document.
+Append a positive decimal prime and a slash, for example `23/`, for a
+closed point. [The route handler](spec-pages.mjs) generates the title,
+canonical URL, Open Graph fields and structured data before scripts run.
+A missing slash redirects permanently. Composite numbers, leading zeros
+and extra segments return 404. The scriptless link graph is deferred.
+
+The Node server and Vite use the same routes. The [arithmetic model](src/k-theory/k0.js)
+tests unsigned 32-bit labels exactly. Larger labels through 2,048 bits
+use the asynchronous Node probable-prime test with 64 checks to bound
+work on public requests. The current drawing contains 168 primes through
+1,000. Buds carrying the selected source prime gain contrast in both
+renderers. Points outside the drawing keep their own metadata and show
+the unchanged drawing. No page visit triggers a note or training event.
+
 ## First-time setup
 
 Use a terminal at the repository root, the directory containing README.md
@@ -264,8 +282,8 @@ does not display or request this report.
    poles, then release. Check that the camera speeds up, turns without
    flipping and slows to rest. Repeat with Right. Enable reduced motion
    and check that the mature model holds still. The original logo should
-   stay centered and static throughout. Check that only the homepage
-   enables same-origin microphone access. No capture should start on load.
+   stay centered and static throughout. Check that only the drawing pages
+   enable same-origin microphone access. No capture should start on load.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Sweep across buds, then click or tap one. Check that each
@@ -274,7 +292,7 @@ does not display or request this report.
    replies and press Space to stop. Loading or dragging alone should
    leave the piano silent. There should be no analytics, spectrum,
    worker, WebAssembly or monitor requests.
-4. Compare the served HTML with the tested build. Confirm one HTML page,
+4. Compare the served HTML with the tested build. Check the canonical route, individual primes, composite rejection,
    successful health and traffic responses, and a 404 for unknown paths.
 
 ```sh
