@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { openCollective } from '../collective.mjs';
+import { treeField } from '../src/colonization/field.js';
 import { graphDatabase } from '../src/colonization/collective-migration.js';
 import { primesThrough } from '../src/k-theory/k0.js';
 
 // Synthetic data on the old prime alphabet. Only the old normalization,
 // 2 -> 3 diameter and tempo diameter below are from the public bank.
 const oldUnit = 9151048.199885942, phaseUnit = 1462764.0271599658;
-const rangeUnit = 4645248.693079365, unit = 1e6;
+const rangeUnit = 4645248.693079365, sharedUnit = 105431468.70659406, unit = 1e6;
 const primes = [...primesThrough(1000)];
 const trace = {
   roots: 1, nodes: [-1, 0, 0, 0].map(parent => ({ parent })), weightUnit: unit,
@@ -28,8 +29,9 @@ function fixture(t, destination = trace) {
   const file = join(directory, 'memory.sqlite');
   const phase = join(directory, 'memory-b1ea0e6a3cbcb607aa485f48224c6ac384e563e8ccd125b22a0972c2cba6ab95.sqlite');
   const range = join(directory, 'memory-86e2f47c6ed20d0327ec819038a66db0b2876a40768e5aad0d0ec28f8c8ef717.sqlite');
+  const shared = join(directory, 'memory-6957b0a06fc8e7c2f97747a55ff1b3ef1c63a1c818110299ea42594f3ccd4a85.sqlite');
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  return { file, phase, range, next: graphDatabase(file, destination) };
+  return { file, phase, range, shared, next: graphDatabase(file, destination) };
 }
 
 function oldDatabase(file, weightUnit = oldUnit) {
@@ -45,22 +47,22 @@ function oldDatabase(file, weightUnit = oldUnit) {
   return db;
 }
 
-for (const [release, priorUnit, last, link, tempo] of [
-  ['ce6df39', phaseUnit, 997, 15.815009348239629, 15.772615203651284],
-  ['648fce5', rangeUnit, 701, 12.920361772592276, 13.000728292544586],
+for (const [release, source, priorUnit, last, link, tempo] of [
+  ['ce6df39', 'phase', phaseUnit, 997, 15.815009348239629, 15.772615203651284],
+  ['648fce5', 'range', rangeUnit, 701, 12.920361772592276, 13.000728292544586],
+  ['e46ce94', 'shared', sharedUnit, 271, 7.5716048398372555, 7.7015109824548365],
 ]) test('the latest available graph preserves only supported edges and contexts from ' + release, t => {
   const narrow = { ...trace, targets: trace.targets.slice(0, 3).map((target, i) =>
     i === 2 ? { ...target, partner: 2 } : target) };
-  const { file, phase, range, next } = fixture(t, narrow);
-  const stale = oldDatabase(file);
-  stale.exec('UPDATE stats SET mass=42');
-  stale.close();
-  if (priorUnit === rangeUnit) {
-    const older = oldDatabase(phase, phaseUnit);
-    older.exec('UPDATE stats SET mass=73');
-    older.close();
+  const files = fixture(t, narrow);
+  const { file, next } = files;
+  for (const [name, scale] of [['file', oldUnit], ['phase', phaseUnit], ['range', rangeUnit]]) {
+    if (name === source) break;
+    const stale = oldDatabase(files[name], scale);
+    stale.exec('UPDATE stats SET mass=42');
+    stale.close();
   }
-  const old = oldDatabase(priorUnit === rangeUnit ? range : phase, priorUnit);
+  const old = oldDatabase(files[source], priorUnit);
   const open = () => openCollective(file, { trace: narrow, hosted: true, now: () => 10000 });
   try {
     old.exec(`
@@ -96,6 +98,40 @@ for (const [release, priorUnit, last, link, tempo] of [
       read.close();
       model.close();
     }
+  } finally { old.close(); }
+});
+
+test('the prime-derived graph inherits e46ce94 ownership and receipts exactly once', t => {
+  const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url)));
+  const { attractors, weightUnit } = treeField(state);
+  const { file, shared, next } = fixture(t, { targets: attractors, weightUnit });
+  assert.notEqual(next, shared);
+  const old = oldDatabase(shared, sharedUnit);
+  // Keep the largest source as both a context and a destination.
+  old.exec('INSERT INTO stats VALUES(2,271,271,3,2,4,2)');
+  const open = () => openCollective(file, { hosted: true, now: () => 1000 });
+  try {
+    const model = open();
+    const read = new DatabaseSync(next, { readOnly: true });
+    try {
+      assert.deepEqual(model.exchange({ note: -2, before: -271 }).edges.find(e => e[1] === 271),
+        [2, 271, 3, 2]);
+      assert.equal(model.exchange({ note: -2 }).edges.some(e => e[1] === 271), false);
+      assert.equal(read.prepare('SELECT count(*) AS n FROM stats').get().n, 4);
+      for (const table of ['receipts', 'studies', 'study_corrections']) {
+        const query = 'SELECT * FROM ' + table + ' ORDER BY 1';
+        assert.deepEqual(read.prepare(query).all(), old.prepare(query).all());
+      }
+    } finally {
+      read.close();
+      model.close();
+    }
+    old.exec('UPDATE stats SET mass=42');
+    const reopened = open();
+    try {
+      assert.deepEqual(reopened.exchange({ note: -2, before: -271 }).edges.find(e => e[1] === 271),
+        [2, 271, 3, 2]);
+    } finally { reopened.close(); }
   } finally { old.close(); }
 });
 

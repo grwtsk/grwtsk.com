@@ -8,14 +8,17 @@ into a presentation.
 [Spec Z: the prime spectrum of the ring of integers](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/)
 is the permanent destination of [the homepage](https://grwtsk.com/).
 Each prime has its own address. For example, [the point (23)](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
-emphasizes the buds that sound 23. Each of the 1,891 terminal buds also
+emphasizes the buds that sound 23. Each of the 1,890 terminal buds also
 has its own [prime derived from its collision history](source/web/src/colonization/README.md#prime-identity-of-a-bud).
-For example, [26142336097](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/26142336097/)
+For example, [52374441367](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/52374441367/)
 opens facing a single tip. The [index](https://grwtsk.com/bud-primes.json)
 lists all addresses and rest positions. Opening a point is silent and leaves shared memory unchanged.
 
 The homepage projects this state into a [three-dimensional wire drawing](source/web/src/colonization/README.md).
-The six million packed heights determine a [common prime range](source/web/src/colonization/README.md#the-prime-range).
+The [numerical generator](source/web/src/colonization/README.md#generating-the-ordinates)
+uses multiplicative prime terms and analytic continuation to approximate
+six million positive zeta-zero heights. The stored catalogue and GUE spacing
+benchmark enter only the tests. The generated heights determine a [common prime range](source/web/src/colonization/README.md#the-prime-range).
 For every height, find two primes whose positive contributions straddle
 the phase peak both here and at another height. The first prime range
 that covers every height has 58 primes through 271. With these primes,
@@ -26,11 +29,11 @@ zeros selecting the same prime collide there. When the same pair of
 zeros shares two primes, it links those primes.
 
 The [zero phases](source/web/src/colonization/README.md#how-the-zeros-drive-the-vortex)
-form a visible ring through the center of the volume. The local thickness
-shows how many zeros fall there. For each source prime, the mean direction
-of its zeros rotates its [all-prime mark](source/web/src/colonization/README.md#angular-distribution-of-the-roots).
+locate the branch starts on a transparent circle through the center of
+the volume. The mean direction of the zeros selecting each prime rotates
+its [all-prime mark](source/web/src/colonization/README.md#angular-distribution-of-the-roots).
 The signed motion from each zero to the next sets the speed along the
-helix. The ring and 58 branch starts turn together once every 282.5
+helix. The 58 transparent roots turn together once every 282.5
 active seconds. All 3,306 targets resolve in 45 generations.
 
 The three lowest positive modes of the [collision graph Laplacian](source/web/src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
@@ -112,9 +115,9 @@ npm --prefix source/web run dev
 ```
 
 The server uses one HTML shell for all points. Only `source/web/dist/` is deployed as static
-content. The build reads the entire frequency bank and sends the browser
+content. The build computes the spectrum and sends the browser
 a compact set of growth inputs. The piano loads samples on demand.
-The raw bank and optional helix stay outside the public bundle. The
+The raw heights, reference bank and optional helix stay outside the public bundle. The
 [local monitor](source/web/monitor/README.md) builds separately.
 A passing build checks the source. Verify the served revision separately.
 

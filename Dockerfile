@@ -4,6 +4,10 @@ RUN rustup target add wasm32-unknown-unknown
 COPY source/generator source/generator
 RUN cargo build --locked --release --manifest-path source/generator/Cargo.toml
 RUN mkdir -p source/web && source/generator/target/release/site-generator --homepage source/web/.generated
+# Generate the numerical spectrum from scratch in a layer with no reference data.
+COPY source/web/scripts/prime-ordinates.cpp /app/
+RUN g++ -O3 -std=c++17 -ffp-contract=off prime-ordinates.cpp -o prime-ordinates && \
+    ./prime-ordinates > source/web/.generated/prime-ordinates.bin
 COPY source/affine source/affine
 RUN cargo build --locked --release --target wasm32-unknown-unknown --manifest-path source/affine/Cargo.toml
 
@@ -14,7 +18,7 @@ RUN npm ci --no-audit --no-fund
 COPY source/web/vite.config.mjs source/web/spec-pages.mjs ./
 COPY source/web/scripts/compile-colony.mjs ./scripts/
 COPY source/web/src ./src
-COPY source/web/public ./public
+COPY source/web/public/piano ./public/piano
 COPY --from=generator /app/source/affine/target/wasm32-unknown-unknown/release/affine.wasm ./public/affine.wasm
 COPY --from=generator /app/source/web/.generated .generated
 RUN node scripts/compile-colony.mjs && npm run build:static && npm prune --omit=dev

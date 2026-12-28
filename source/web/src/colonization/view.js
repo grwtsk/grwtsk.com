@@ -77,7 +77,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         canvas.tabIndex = 0;
         canvas.setAttribute('aria-description', 'Hover, click or tap a bud to play and start piano replies. Click once if audio needs activation. Drag or hold arrow keys to orbit. Press M or tap the logo to toggle the microphone. Space pauses and stops sound. Double-click the background or press R to replay growth.');
         const mic = microphone(canvas, signal);
-        const { spin, axialSpeed, density } = input;
+        const { spin, axialSpeed } = input;
         let phase = 0, flow = rotationFlow(trace, { spin, axialSpeed }), cut, reduced = false, paused = false;
         const win = canvas.ownerDocument.defaultView;
         const medium = () => ({
@@ -95,7 +95,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
           },
           onStop: predictor.stop,
         });
-        const renderer = createRenderer(canvas, trace, focusPrime, density);
+        const renderer = createRenderer(canvas, trace, focusPrime);
         const advance = orbit(canvas, signal, invalidate, trace.duration, {
           focus: trace.positions?.get(focusPrime),
           releaseTime: time => flow.releaseTime(visibleAt(trace, time)),
@@ -114,7 +114,9 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
             reduced = frame.reduced;
             // Advance the shadow and the fluid on the same signed zero clock.
             if (running && spin) phase = (phase + spin * frame.delta) % (2 * Math.PI);
-            if (anchors) flow.pin(anchors(frame, camera, scale, phase));
+            if (anchors) flow.pin(anchors({
+              width: win.innerWidth || frame.width, height: win.innerHeight || frame.height,
+            }, camera, scale, phase));
             cut = visibleAt(trace, time);
             const internal = piano.sample(reduced);
             const ambient = !paused && !reduced && mic.sample();
@@ -126,7 +128,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
               if (next && piano.answer(next)) predictor.reply(now);
               return next;
             }
-            renderer.draw(frame, camera, cut, scale, flow, piano.active, predictor.running ? predict : undefined, phase);
+            renderer.draw(frame, camera, cut, scale, flow, piano.active, predictor.running ? predict : undefined);
             piano.spatialize(camera, renderer.position);
             return moving || settling || !!internal || predictor.running;
           },

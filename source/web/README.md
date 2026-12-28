@@ -1,7 +1,8 @@
 # Build, preview, publish and recover
 
 The homepage mounts the [space colonization wire drawing](src/colonization/README.md).
-The build uses all six million zero ordinates in the frequency bank.
+The build [computes six million approximate ordinates](src/colonization/README.md#generating-the-ordinates)
+from prime terms. The reference bank and GUE comparison are for verification only.
 The [prime range](src/colonization/README.md#the-prime-range) is the shortest prime prefix in which every
 frequency shares a constructive phase crossing with another frequency.
 Each height selects the primes in its [balanced phase arc](src/colonization/README.md#the-phase-rule).
@@ -9,8 +10,9 @@ The [all-prime circulation](src/colonization/README.md#angular-distribution-of-t
 sets the reference marks and the rotation per unit of axial travel.
 The [zero phases](src/colonization/README.md#how-the-zeros-drive-the-vortex)
 position the roots and set the speed along the helix. Sorting by height
-makes the result independent of row order. The visible density ring
-encloses 61.8% of the largest square that fits the canvas.
+makes the result independent of row order. The root points and their circle
+are transparent. The full disk covers 61.18% of the CSS viewport area
+before clipping at the canvas edges.
 Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
 Each fork sums its children's raw RGB counts before conversion to grey.
@@ -63,7 +65,7 @@ The Node server and Vite use the same routes. The [arithmetic model](src/k-theor
 tests unsigned 32-bit labels exactly. Larger labels through 2,048 bits
 use the asynchronous Node probable-prime test with 64 checks to bound
 work on public requests. The current drawing contains 58 source primes through
-271 and 1,891 [individual bud primes](src/colonization/README.md#prime-identity-of-a-bud).
+271 and 1,890 [individual bud primes](src/colonization/README.md#prime-identity-of-a-bud).
 A source prime emphasizes all tips that sound it. A bud prime opens the mature
 tree facing its tip in both renderers. The [collision Laplacian](src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 determines the rest positions from the recorded histories. Other points keep their own metadata and show
@@ -145,15 +147,15 @@ npm --prefix source/web run dev
 
 This compiles C++ and Rust, generates the HTML and CSS and builds
 [`source/affine`](../affine/) into `source/web/public/affine.wasm`.
-Local kernel tests use this file. The public build reads `freq-00.bin`
-through `freq-05.bin` and embeds compact growth inputs. It excludes the
-Wasm module and raw bank. Keep generated binaries out of Git. Open the
+Local kernel tests use this file. The [ordinate generator](scripts/prime-ordinates.cpp)
+writes `.generated/prime-ordinates.bin` from scratch. Vite bundles
+compact growth inputs and omits the Wasm module and raw heights. Keep generated binaries out of Git. Open the
 address Vite prints in the terminal (normally http://localhost:5173/).
 Press Ctrl+C to stop it.
 
 Vite watches changes under `source/web/src/`. Rebuild the local monitor
 separately. Restart this command after changing either Rust crate,
-embedded templates, generator styles or the frequency bank. This refreshes
+embedded templates, generator styles or the numerical generator. This refreshes
 `.generated/`, `public/affine.wasm` and the drawing's growth inputs.
 
 To inspect the public distribution locally, build it and start the Node server.
@@ -172,7 +174,7 @@ for local inspection of the Vite build. Use the Node server in production.
 | Command (from repository root) | Result |
 | --- | --- |
 | npm --prefix source/web ci | Install exactly the npm lockfile dependencies |
-| npm --prefix source/web run generate | Build the native tools, homepage shell, colony.json, bud-primes.json, zero-piano.js and affine.wasm |
+| npm --prefix source/web run generate | Build the native tools, homepage shell, prime-ordinates.bin, colony.json, bud-primes.json, zero-piano.js and affine.wasm |
 | npm --prefix source/web run dev | Generate and start local Vite |
 | npm --prefix source/web test | Build, run native tests for both Rust crates and run Node tests including optional instrument and HTTP checks |
 | npm --prefix source/web run build | Build the public drawing in `dist/` and the separate local monitor |
@@ -200,7 +202,8 @@ the live deployment separately.
 ### Hosting configuration (one-time setup)
 
 The [Dockerfile](../../Dockerfile) generates the shell with `--homepage`.
-The [colony compiler](scripts/compile-colony.mjs) writes
+Its generator stage builds the prime spectrum without copying the
+reference bank. The [colony compiler](scripts/compile-colony.mjs) writes
 `.generated/colony.json`, `zero-piano.js` and `bud-primes.json` from the same selections.
 The [bud index](https://grwtsk.com/bud-primes.json) is a separate static
 asset with each address, its history totals and its rest position.
@@ -224,15 +227,15 @@ at `/data`. The container initializes only `/data/colonization`, drops
 to UID and GID 10001 and opens `memory-<graph digest>.sqlite` there. SQLite transactions
 serialize updates, with the write-ahead log on the same volume. Include
 the log in volume backups or use a SQLite online backup. On first launch the [graph migration](src/colonization/collective-migration.js)
-reads the newest available predecessor. It looks for the graph from
+reads the newest available predecessor. It looks first for the graph from
+`e46ce94`, which used the previous six-million-row bank, followed by
 `648fce5` (also used by `da3f9d2`), then `ce6df39`, then the original
 `memory.sqlite`. It imports only one snapshot. On a new volume it
 initializes the model directly. From an existing
 snapshot it retains tempo and transitions whose endpoints and context
 remain active. It applies the previous decay law through the transition
 and carries over study and request receipts in the same transaction.
-The former database, including evidence about the 68 retired source primes,
-stays available for rollback. Subsequent launches use the initialized
+The former database stays available for rollback. Subsequent launches use the initialized
 sibling directly. The archived graphs contain public counts only.
 Explicit `COLONY_DB` paths outside hosted mode retain strict unit checks.
 

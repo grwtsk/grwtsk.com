@@ -29,6 +29,12 @@ function verify(ok) {
 // evidence, so import exactly one complete snapshot, never a sum of files.
 const archives = [
   {
+    // The same contacts served both 14e658d and e46ce94.
+    url: new URL('./graph-e46ce94.json', import.meta.url),
+    hash: '4646d9c8b6cf860ef046e5e31a7df1b202d06e176c4c6bd933cc9ac762fe4be5',
+    unit: 105431468.70659406,
+  },
+  {
     url: new URL('./graph-648fce5.json', import.meta.url),
     hash: '99b595bd4a72849255976e0a6b249c76c3e0c13a9947afc0aa301ff63c44bbe8',
     unit: 4645248.693079365,

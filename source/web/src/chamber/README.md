@@ -38,8 +38,9 @@ crossings are numerical candidates. A finite agreement check does not
 establish primality or prove a statement about all integers.
 
 The source data used by this optional implementation and its tests are
-listed below. The [public drawing](../colonization/README.md) reads all
-six frequency chunks at build time and requests none of these files at runtime.
+listed below. The [public drawing](../colonization/README.md#generating-the-ordinates)
+generates its own heights. Only the [rank comparison](../../test/prime-ordinates.test.mjs)
+uses these six frequency chunks to verify the generated stream.
 
 | Files in [public/spectrum](../../public/spectrum/) | Encoding |
 | --- | --- |

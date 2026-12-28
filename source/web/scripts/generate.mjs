@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, renameSync, rmSync, existsSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, renameSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
@@ -36,6 +36,12 @@ const old = join(stage, 'previous');
 const live = join(web, '.generated');
 try {
   run(generator, ['--homepage', candidate]);
+  const solver = join(stage, 'prime-ordinates' + suffix);
+  run(process.env.CXX ?? 'c++', ['-O3', '-std=c++17', '-ffp-contract=off',
+    join(web, 'scripts', 'prime-ordinates.cpp'), '-o', solver]);
+  // The staged solver takes no file inputs. Keep its raw output for verification.
+  const ordinates = execFileSync(solver, [], { cwd: stage, maxBuffer: 20_000_000 });
+  writeFileSync(join(candidate, 'prime-ordinates.bin'), ordinates);
   run(process.execPath, [join(web, 'scripts', 'compile-colony.mjs'), candidate]);
   const wasm = join(stage, 'affine.wasm');
   copyFileSync(join(output, target, 'release', 'affine.wasm'), wasm);

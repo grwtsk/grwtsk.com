@@ -27,10 +27,10 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(state.ordinates, 6_000_000);
   assert.ok(!('count' in state));
   const catalog = JSON.parse(readFileSync(new URL('../.generated/bud-primes.json', import.meta.url)));
-  assert.equal(state.incidences, 17_999_496);
+  assert.equal(state.incidences, 17_999_488);
   assert.equal(catalog.selection.incidences, state.incidences);
   assert.equal(catalog.selection.oneSided, 0);
-  assert.equal(catalog.selection.refined, 23);
+  assert.equal(catalog.selection.refined, 25);
   assert.equal(state.first, 14.134725570678711);
   assert.equal(state.last, 3112287.1270923615);
   assert.equal(state.range.rule, 'first-shared-phase-crossing');
@@ -54,7 +54,7 @@ test('the compact projection covers every ordinate and every selected prime reac
     pairs += count * (count - 1) / 2;
   }
   assert.equal(total, state.incidences);
-  assert.equal(pairs, 2_793_354_579_982);
+  assert.equal(pairs, 2_793_352_052_218);
   assert.equal(catalog.collisions, pairs);
   assert.equal(new Set(state.primes.map(row => row[2].join(','))).size, primes.length);
 
@@ -68,8 +68,8 @@ test('the compact projection covers every ordinate and every selected prime reac
   let current = 0, prevX = 0, prevY = 0;
   let directed = 0;
   let ticks = 0, rank = 0;
-  for (let file = 0; file < 6; file++) {
-    const bytes = readFileSync(new URL('../public/spectrum/freq-0' + file + '.bin', import.meta.url));
+  {
+    const bytes = readFileSync(new URL('../.generated/prime-ordinates.bin', import.meta.url));
     for (let i = 0; i < bytes.length; i += 3, rank++) {
       ticks += bytes.readUIntLE(i, 3);
       const height = ticks / 524288;
@@ -177,14 +177,14 @@ test('the compact projection covers every ordinate and every selected prime reac
     const start = ray - remaining + Math.atan2(moments[i][1], moments[i][0]);
     assert.ok(Math.hypot(u - Math.cos(start), v - Math.sin(start)) < 1e-12);
     assert.equal(z, 0);
-    assert.ok(Math.abs(Math.PI * (x * x + y * y) - 0.618) < 1e-12);
+    assert.ok(Math.abs(Math.PI * (x * x + y * y) - 0.6118) < 1e-12);
     assert.ok(Math.abs(x * v - y * u) < 1e-12 && x * u + y * v > 0);
   }
   const permitted = new Map(primes.map((p, i) => [p, [i]]));
   assert.equal(field.ordinates, state.ordinates);
   assert.equal(field.collisions, pairs);
   const channels = [0, 1, 2].map(c => state.primes.reduce((sum, row) => sum + row[2][c], 0));
-  assert.deepEqual(channels, [2470394725404, 299565524472, 23394330106]);
+  assert.deepEqual(channels, [2470393051760, 299564799920, 23394200538]);
   for (const dark of [false, true]) {
     const display = state.primes.map(([, , rgb]) =>
       displayColor({ rgb }, dark, undefined, field.colorRange).getHex());
@@ -330,6 +330,7 @@ test('development selects the active view without changing the generated documen
   assert.equal(server.config.publicDir, '');
   checkProjection(server.config);
   assert.ok(server.config.server.fs.deny.includes('colony.json'));
+  assert.ok(server.config.server.fs.deny.includes('prime-ordinates.bin'));
   const source = readFileSync(new URL('../.generated/index.html', import.meta.url), 'utf8');
   assert.match(source, /src="\/src\/main\.js"/);
   const page = await server.transformIndexHtml('/', source);

@@ -12,11 +12,14 @@ flowchart TD
   Z --> A["Incidence for an optional projection"]
   Z --> I["Headless inspection"]
   P --> I
-  B["Spectral bank"] --> F["Six million ordinates"]
-  F --> D["Five prime selections per zero"]
+  B["Prime terms and analytic continuation"] --> F["Six million approximate ordinates"]
+  F --> D["Balanced phase selections"]
+  F --> A1["Circular root positions and vortex speed"]
+  B --> A2["All-prime reference marks"]
+  A2 --> A1
   D --> K
   K --> M["Collision counts per prime"]
-  M --> A1["Root levels"]
+  M --> C
   D --> A1
   D --> C["Counts by intersection size"]
   D --> Q["Shared zero pairs per prime pair"]
@@ -31,8 +34,10 @@ flowchart TD
   H --> V["Greyscale contrast"]
   R --> V
   L["Local decimal selection"] --> K
-  L --> M["MIDI projection"]
-  B --> W["Optional piano and helix"]
+  L --> MIDI["MIDI projection"]
+  Ref["Stored reference bank"] --> W["Optional piano and helix"]
+  Ref --> Check["Rank comparison"]
+  F --> Check
 ```
 
 ## Responsibilities
@@ -44,7 +49,7 @@ flowchart TD
 | [Local coefficients](web/src/k-theory/prismatic.js) | Finite residues and a capped filtration index | Exact multiplicities stay in the source class |
 | [Affine kernel](affine/README.md) | Rust point validation, membership, spectral decoding and packing | The WebAssembly adapter copies outgoing records from its own instance |
 | [Dependency space](web/src/domain/dependency-space.js) | Reachability and readiness for finite inputs | This graph has its own topology |
-| [Space colonization](web/src/colonization/README.md) | Collision levels, directed targets, recorded growth and wire drawing | After prime selection, only shared selections and their counts determine the geometry. |
+| [Space colonization](web/src/colonization/README.md) | Transparent roots, directed targets, growth and wire drawing | Generated phases govern root positions and motion. Shared selections and their counts drive branching. |
 | [Presentation host](web/src/presentation.js) | One fresh shadow root and lifetime per mount | Each view owns its own inputs and cleanup |
 | [Piano and optional helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | The drawing shares the piano voices and samples. The helix remains separate. |
 | [Local monitor](web/monitor/README.md) | MIDI projection, export, loopback transport | Separate build and process |
@@ -60,10 +65,10 @@ outside the mount. The verification build in `web/.shell/` exercises the
 same host without a view.
 
 The [web build](web/scripts/README.md) compiles the kernel for local use.
-The build counts all 30 million prime selections before finding which
-roots can receive target votes. The browser receives compact growth
+It [generates the spectrum](web/scripts/prime-ordinates.cpp) and counts
+17,999,488 prime selections across the six million heights. The browser receives compact growth
 inputs and loads piano samples for the buds the visitor plays.
-The raw bank, WebAssembly module and workers stay separate.
+Raw heights, the reference bank, WebAssembly and workers stay separate.
 The [Docker build](../Dockerfile) skips the offline parser and local monitor.
 The [verification suite](web/test/README.md) exercises those boundaries.
 

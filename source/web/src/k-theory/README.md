@@ -109,14 +109,14 @@ are outside its scope.
   frame adds its class again. Rounded decimal weights stay separate from
   multiplicity. The immutable result supports [inspection](inspect.js)
   and [MIDI](../score.js) independently.
-- The [bank selector](../colonization/bank.js) ranks 168 primes at each
-  of six million ordinates. Each ordinate contributes once to each of
-  five primes, so the total class has length 30 million. A coefficient
+- The [bank selector](../colonization/bank.js) finds the shortest
+  shared-crossing prefix for six million generated ordinates. This
+  prefix has 58 primes. Each row contributes one copy per prime in its
+  balanced arc, giving a total class of length 17,999,488. A coefficient
   $m_p$ gives $m_p(m_p-1)/2$ pairs of distinct zeros selecting $p$.
-  Each [root](../colonization/README.md#collision-groups-and-eligibility)
-  collects zeros with the same largest number of neighbors at a prime
-  pair. Its support is the union of their selections. Group membership
-  is invariant under permutations of the rows.
+  The [root](../colonization/README.md#how-the-zeros-drive-the-vortex)
+  at each source prime uses the mean phase of its selecting rows to
+  rotate the corresponding all-prime mark.
   The individual rows also determine how many pairs of zeros selected
   both $p$ and $q$. These counts weight the [directed targets](../colonization/README.md#directed-targets).
   The total class determines the sum of the [three RGB channels](../colonization/README.md#how-shared-selections-determine-rgb)

@@ -8,10 +8,10 @@ export function circlePoint(index, count, radius) {
   return [radius * Math.sin(angle), radius * Math.cos(angle), 0];
 }
 
-export const referenceRadius = Math.sqrt(0.618 / Math.PI);
+export const referenceRadius = Math.sqrt(0.6118 / Math.PI);
 
-// Keep the complete zero circle in the canvas's largest inscribed square.
-export const shadowRadius = (width, height) => referenceRadius * Math.min(width, height);
+// Size the full disk by viewport area. Clip at the canvas without stretching.
+export const shadowRadius = (width, height) => referenceRadius * Math.sqrt(width * height);
 
 // Project the circle back to the camera-facing plane through the origin.
 export function circleAnchors(roots) {

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Color, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { displayColor, charcoal, white } from '../src/colonization/signals.js';
-import { zeroMesh } from '../src/colonization/zero-ring.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { frameCamera, orbit } from '../src/colonization/camera.js';
 import { projectedRenderer, wireGeometry, drawingGeometry } from '../src/colonization/render.js';
@@ -576,70 +575,4 @@ test('Canvas perspective handles preserve the projected tangents at both joints'
   // Both joints have depth 2. The controls have depths 1.5 and 2.5.
   assert.deepEqual(path.map(Math.fround), [25, 50, 18.75, 25, 68.75, 25, 75, 50]);
   renderer.dispose();
-});
-
-test('both renderers close the measured zero density around the same rotating circle', () => {
-  const density = [20, 25, 0, 30, 20, 25, 20, 30];
-  const ring = zeroMesh(density);
-  const { geometry, material } = ring.mesh;
-  const { uniforms } = material;
-  const vertices = geometry.attributes.position;
-  assert.equal(vertices.count, 2 * density.length);
-  assert.deepEqual([...geometry.index.array.slice(-6)], [14, 15, 0, 0, 15, 1]);
-  assert.equal(material.depthWrite, false);
-  const version = vertices.version;
-
-  // Capture the filled boundary coordinates, including the Canvas rotation.
-  let rotation, center, paths, ink, alpha;
-  const ctx = {
-    setTransform() {}, fillRect() {}, beginPath() {}, stroke() {}, bezierCurveTo() {}, arc() {},
-    save() { paths = []; },
-    translate(x, y) { center = [x, y]; },
-    rotate(a) { rotation = a; },
-    moveTo(x, y) { paths.push([]); this.lineTo(x, y); },
-    lineTo(x, y) {
-      const c = Math.cos(rotation), s = Math.sin(rotation);
-      paths.at(-1).push([c * x - s * y, s * x + c * y]);
-    },
-    closePath() {},
-    fill() { ink = this.fillStyle; alpha = this.globalAlpha; },
-    restore() { this.globalAlpha = 1; },
-  };
-  const renderer = projectedRenderer({ getContext: () => ctx }, trace, undefined, density);
-  const camera = new PerspectiveCamera();
-  for (const [width, height, phase, dark] of [[390, 760, 0, false], [990, 580, Math.PI / 2, true]]) {
-    const frame = { width, height, ratio: 2, dark };
-    const scale = frameCamera(camera, width, height, 1.2, -0.7);
-    ring.update(frame, phase);
-    renderer.draw(frame, camera, visibleAt(trace, 0), scale, undefined, undefined, undefined, phase);
-    assert.deepEqual(center, [width / 2, height / 2]);
-    assert.equal(ink, dark ? '#fff' : '#1e1e1e');
-    assert.equal(alpha, uniforms.alpha.value);
-    assert.equal(uniforms.ink.value.getHex(), dark ? white : charcoal);
-    assert.deepEqual(uniforms.viewport.value.toArray(), [width, height]);
-    assert.deepEqual(uniforms.turn.value.toArray(), [Math.cos(phase), Math.sin(phase)]);
-    assert.equal(vertices.version, version);
-    const r = Math.sqrt(0.618 * Math.min(width, height) ** 2 / Math.PI);
-    assert.ok(Math.abs(uniforms.radius.value - r) < 1e-10);
-    assert.deepEqual(paths.map(p => p.length), [density.length, density.length]);
-    for (const [i, count] of density.entries()) {
-      const [outer, inner] = [paths[0][i], paths[1].at(-1 - i)];
-      const angle = 2 * Math.PI * (i + 0.5) / density.length;
-      const thickness = count ? 0.5 + 3 * (count - 20) / 10 : 0;
-      assert.equal(vertices.getZ(2 * i + 1) - vertices.getZ(2 * i), thickness);
-      for (const [side, point] of [inner, outer].entries()) {
-        const j = 2 * i + side, d = r + (side - 0.5) * thickness;
-        assert.ok(Math.abs(vertices.getX(j) - Math.cos(angle)) < 1e-7);
-        assert.ok(Math.abs(vertices.getY(j) - Math.sin(angle)) < 1e-7);
-        assert.ok(Math.abs(point[0] - d * Math.cos(angle + phase)) < 1e-4);
-        assert.ok(Math.abs(point[1] + d * Math.sin(angle + phase)) < 1e-4);
-      }
-    }
-  }
-  let released = 0;
-  geometry.addEventListener('dispose', () => released++);
-  material.addEventListener('dispose', () => released++);
-  renderer.dispose();
-  ring.dispose();
-  assert.equal(released, 2);
 });

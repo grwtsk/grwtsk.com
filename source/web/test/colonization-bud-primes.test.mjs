@@ -15,7 +15,7 @@ const trace = spatialTrace(growthTrace(treeField(state)));
 test('every terminal history has a separate certified successor interval', () => {
   const { ordinates, buds, budCount, minSeparation, maxAdvance } = read('bud-primes.json');
   assert.equal(ordinates, 6_000_000);
-  assert.equal(budCount, 1891);
+  assert.equal(budCount, 1890);
   assert.ok(budCount > state.primes.length);
   assert.equal(buds.length, budCount);
   const ordered = buds.toSorted((a, b) => a.count - b.count);
@@ -26,7 +26,7 @@ test('every terminal history has a separate certified successor interval', () =>
   assert.equal(expected.size, budCount);
   assert.equal(trace.buds.size, budCount);
   const splits = new Map(trace.targets.map(t => [t.label + '/' + t.partner, t.splitPairs]));
-  const directed = new Map(), splitCounts = new Set();
+  const directed = new Set(), splitCounts = new Set();
   for (const [node, { count, prime }] of trace.buds) {
     const entry = expected.get(prime);
     assert.ok(expected.delete(prime));
@@ -49,18 +49,14 @@ test('every terminal history has a separate certified successor interval', () =>
     }
     assert.equal(entry.rootPrime, state.vortex.roots[i].prime);
     assert.deepEqual(entry.sources, [entry.rootPrime]);
-    if (!directed.has(sum)) directed.set(sum, []);
-    directed.get(sum).push(prime);
+    directed.add(sum);
     splitCounts.add(count);
     assert.deepEqual(entry.steps, steps.reverse());
     assert.equal(steps.reduce((a, b) => a + b, 0), count);
   }
   assert.equal(expected.size, 0);
-  // A one-way count now ties two paths. Including the reverse split
-  // separates them without a special case in the address rule.
-  assert.equal(directed.size, budCount - 1);
-  assert.deepEqual(directed.get(967_472_050_154).sort((a, b) => a - b),
-    [1_946_672_406_733, 1_946_682_048_719]);
+  // Verify both totals on the independently generated phase section.
+  assert.equal(directed.size, budCount);
   assert.equal(splitCounts.size, budCount);
 });
 

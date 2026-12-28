@@ -19,15 +19,16 @@ from the current data. It parses the resulting DOM with parse5.
 | --- | --- |
 | [K₀ and topology](k-theory.test.mjs) | Add and cancel classes, take closures, restrict and glue sections, compare JS and Wasm, and reduce local coordinates at different depths |
 | [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans and check target votes, blocked forks, Fibonacci handle lengths, joint continuity, budgets and multiple roots. |
+| [Generated ordinates](prime-ordinates.test.mjs) | Match all six million generated ranks against the reference bank. Report the spacing comparison with the 2×2 GUE Wigner surmise. |
 | [Bank selection](colonization-bank.test.mjs) | Check the packed stream, shared crossings, the last uncovered frequency, banks with equal maximum height and different ranges, closed phase arcs, integer interval decisions and independent Decimal references. |
 | [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check prime lineages, directed targets and weights. |
-| [Cyclic layout](colonization-circle.test.mjs) | Check the circular fixture, branch starts and the full ring inside the largest inscribed square through orbit and resize. |
+| [Cyclic layout](colonization-circle.test.mjs) | Check the branch starts and 61.18% disk area through orbit and resize, including clipped circles. |
 | [Root angles](colonization-root-angles.test.mjs) | Check phase shifts, signed and balanced currents, contact rewiring and a full turn through the camera. |
 | [All-prime vortex](colonization-vortex.test.mjs) | Compare to complex Hermitian products, growing prime sections and the angular tail estimate. |
 | [Variable row widths](colonization-ragged.test.mjs) | Verify shared subsets, wide intersections and repeated rows by direct comparison. |
 | [Shared memory migration](collective-migration.test.mjs) | Check old-graph decay, atomic receipt transfer, rollback and restart. |
 | [Root projection](colonization-projection.test.mjs) | Check every selection count and directed target against an exhaustive fixture. Verify identical output and growth after shuffling the zeros, eligibility, complete capture and invariance under column permutations. |
-| [Bud primes](colonization-bud-primes.test.mjs) | Replay all 1,891 certified histories, reverse growth inputs and node numbering, reject duplicate successors and verify single-tip focus and shared playback. |
+| [Bud primes](colonization-bud-primes.test.mjs) | Replay all 1,890 certified histories, reverse growth inputs and node numbering, reject duplicate successors and verify single-tip focus and shared playback. |
 | [Collision Laplacian](colonization-laplacian.test.mjs) | Check [integer bounds](colonization-laplacian-certificate.mjs) for all eigenvalues and all pairs of tips, recompute the three mode equations, permute histories and labels, check all rest positions and harmonic joints, and pick linked tips across the address range. |
 | [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, shared tangents, uniform width, collision opacity and bud volume in both renderers. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
@@ -94,7 +95,7 @@ Chromium exercises two builds through the same HTTP server.
   It requires a live WebGL2 context under SwiftShader and repeats with
   WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
   color before compositing, exposed paper in landscape, equal channels
-  in every drawing pixel, the ring's angular coverage and contrast, motion and
+  in every drawing pixel, the absence of a drawn root circle, motion and
   a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
   motion samples. Desktop,
   portrait and landscape views must show the drawing without overlays.

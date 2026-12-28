@@ -97,7 +97,7 @@ export default defineConfig(({ mode }) => {
       fs: {
         strict: true, allow: [root, src],
         // Retain Vite's default denies and keep the generation input private to the build.
-        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', 'colony.json'],
+        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', 'colony.json', 'prime-ordinates.bin'],
       },
     },
     preview: { host: '127.0.0.1' },

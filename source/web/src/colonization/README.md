@@ -1,17 +1,18 @@
 # Space colonization in three dimensions
 
-All six million stored zeta-zero ordinates contribute to the drawing.
+The build [generates six million approximate zeta-zero ordinates](#generating-the-ordinates)
+from prime terms.
 Each ordinate selects a set of primes by phase. A pair of distinct zeros choosing
 the same prime counts as one **collision** at that prime. These
 collisions determine the directions of growth and how strongly each
 target attracts a branch. The [collision Laplacian](#spatial-distribution-from-the-collision-laplacian)
 then maps each terminal history into three dimensions.
 
-Each zero contributes a phase to the [visible ring](#how-the-zeros-drive-the-vortex).
-Their distribution places the 58 branch starts relative to the
-[all-prime marks](#angular-distribution-of-the-roots). Consecutive phases
-set the speed of the vortex. The ring faces the camera through the
-volume's center, with playable buds on both sides.
+The [zero phases](#how-the-zeros-drive-the-vortex) place the 58 branch
+starts relative to the [all-prime marks](#angular-distribution-of-the-roots).
+Consecutive phases set the speed of the vortex. The roots and their
+circle are transparent. The circle faces the camera through the center
+of the volume, with playable buds on both sides.
 
 Each cubic Bézier curve connects a parent to its child. Grey buds
 mark terminal nodes. Their volumes reflect the weights of
@@ -361,14 +362,54 @@ the listener. Microphone audio remains on a separate analysis path.
 
 ## From zero ordinates to roots and prime targets
 
-1. The [build script](../../scripts/compile-colony.mjs) reads `freq-00.bin` through
-   `freq-05.bin` as one stream. The [decoder](bank.js) accumulates
-   positive unsigned 24-bit differences in little-endian order, each in
-   units of $2^{-19}$. The [bank notes](../chamber/README.md#numerical-score)
-   describe the source table and the numerically reconstructed ordinates.
-2. Find the shortest prime prefix in which each frequency takes part
-   in a shared crossing. The [selector](bank.js) then narrows the
-   phases at each height to its smallest balanced arc.
+### Generating the ordinates
+
+The [numerical generator](../../scripts/prime-ordinates.cpp) takes only
+a count, six million by default. At a prime $p$ and height $t$, the term
+is $p^{-1/2}e^{-it\log p}$. For products, including prime powers, add
+the logarithms and multiply the amplitudes.
+
+The [signed Euler generator](https://github.com/grwtsk/math/tree/7c0c0df6f682c5dae22e35efc1823ffc89efbbdb/GRWTSK/NumberTheory/ZetaAndLFunctionsAnalyticTheory/PrimePhaseGenerator)
+in Lean starts with the convergent Euler product and uses an analytic
+completion and Taylor continuation. The repository's
+[PrimePhaseIdentity.eigen_iff_zero](https://github.com/grwtsk/math/blob/7c0c0df6f682c5dae22e35efc1823ffc89efbbdb/GRWTSK/NumberTheory/ZetaAndLFunctionsAnalyticTheory/PrimePhaseIdentity/PrimePhaseIdentity.lean)
+relates its eigenvalues $\mu$ to nontrivial zeros at $1/2+i\mu$. That
+argument also uses the repository's arithmetic comparison. The abstract
+multiplication law alone permits arbitrary real frequencies.
+
+The site estimates positive heights by finding sign changes of Hardy's
+$Z(t)$ on the critical line. It uses Euler–Maclaurin summation below
+$t=1024$ and the Riemann–Siegel formula through the fourth correction
+$C_4$ above that point. A grid with spacing $1/16$ supports local
+interpolation through 20 samples. Checking for an intervening extremum
+can separate two crossings in a single cell. A bracketed Newton step
+refines each crossing. This finite search has no certificate of zero
+isolation or completeness.
+
+The generator rounds each height to units of $2^{-19}$. It writes the
+successive positive differences as unsigned little-endian 24-bit words
+to `prime-ordinates.bin`. The [build script](../../scripts/compile-colony.mjs)
+[decodes](bank.js) this stream and finds the shortest prime prefix
+where each row shares a crossing. It then narrows each selection to
+the smallest balanced arc.
+
+### Independent checks
+
+The [test](../../test/prime-ordinates.test.mjs) compares the generated
+heights by rank with the [reference bank](../chamber/README.md#numerical-score).
+In the six-million-row run, 5,811,755 rounded heights agreed exactly.
+The largest discrepancy was eight ticks at rank 2,163,216. The smallest
+reference gap was 1,551 ticks, so the neighborhoods of radius eight
+ticks around different reference heights are disjoint. This gives a
+unique numerical match at every rank.
+
+For the 5,999,999 consecutive gaps, the test unfolds the generated
+heights with $x(\log x-1)$, where $x=t/(2\pi)$. The observed variance
+was 0.16749. The $2\times2$ Gaussian unitary ensemble (GUE) Wigner
+surmise gives $3\pi/8-1\approx0.17810$. The largest absolute difference
+between the cumulative distributions on the grid $0.01,0.02,\ldots,6$
+was 0.01074. Both comparisons run after generation. Neither the stored
+zero heights nor GUE enter the choice of phases or the flow.
 
 ### The prime range
 
@@ -448,19 +489,19 @@ two arctangent series. Each series uses 64 terms with an allowance of
 one unit per truncated term and one for the tail. The double-precision
 scan sends any uncertain phase side, wrap or boundary comparison to
 integer interval arithmetic. Its arithmetic guard never enlarges the arc.
-An unresolved membership stops the build. This bank required 23 refined
+An unresolved membership stops the build. This bank required 25 refined
 rows. The [full-bank test](../../test/colonization-build.test.mjs)
 also reconstructs the phases in radians and checks every multiplicity
 and all 5,104 packed piano energies.
 
-The first two stored ordinates select $\{107,167,257\}$ and
+The first two generated ordinates select $\{107,167,257\}$ and
 $\{23,103\}$. Two rows select 23 primes, the largest cardinality. The [public index](https://grwtsk.com/bud-primes.json)
 reports the full histogram indexed by cardinality. There are
-**17,999,496 incidences** across six million rows. For prime $p$ the set
+**17,999,488 incidences** across six million rows. For prime $p$ the set
 of its rows is $S_p$, and $m_p=|S_p|$ is the coefficient of
 $[\mathbb F_p]$ in the total K₀ class. The number of unordered pairs of
 distinct zeros selecting $p$ is $M_p=\binom{m_p}{2}$. Summing over the
-58 primes gives **2,793,354,579,982 collisions**. A pair counts once at
+58 primes gives **2,793,352,052,218 collisions**. A pair counts once at
 each prime it shares.
 
 ## How shared selections determine RGB
@@ -471,9 +512,9 @@ $p\in I_{ij}$, add one to exactly one category of that prime.
 
 | Count | What the pair shared | Count across all primes |
 | --- | --- | ---: |
-| $R_p$ | Only $p$ | 2,470,394,725,404 |
-| $G_p$ | $p$ and exactly one other prime | 299,565,524,472 |
-| $B_p$ | $p$ and at least two other primes | 23,394,330,106 |
+| $R_p$ | Only $p$ | 2,470,393,051,760 |
+| $G_p$ | $p$ and exactly one other prime | 299,564,799,920 |
+| $B_p$ | $p$ and at least two other primes | 23,394,200,538 |
 
 Writing $[A]$ for 1 when $A$ holds and 0 otherwise gives
 
@@ -548,7 +589,9 @@ The [build evaluator](vortex.js) follows the [Hermitian collision flow](https://
 and [vortex roots](https://github.com/grwtsk/math/tree/3fb7f04781603da59ea19cda4ad59ec6bf0c7401/GRWTSK/NumberTheory/ZetaAndLFunctionsAnalyticTheory/VortexRoots).
 The vortex axis represents the generic point $(0)$ of Spec ℤ. Each
 marked orbit represents a closed point $(p)$. An angular mark is the intersection of such a trajectory with the
-height-zero plane. The construction makes no identification with the zeros of ζ.
+height-zero plane. This bounded Hermitian operator
+supplies reference marks and a rotation rate. The signed Euler generator
+above supplies the spectral interpretation of the heights.
 
 $$
 H_{pq}=\frac1{pq(\log(pq)+i(\log p-\log q))},\qquad
@@ -612,7 +655,7 @@ products, independent finite sections and a longer sum.
 #### How the zeros drive the vortex
 
 At unit log-distance, a frequency $\gamma_j$ has phase $z_j=e^{i\gamma_j}$.
-The [site model](zero-vortex.js) uses the stored ordinates in increasing
+The [site model](zero-vortex.js) uses the generated ordinates in increasing
 order. For each prime, sum the phases of the rows that selected it and
 rotate its all-prime mark by their mean direction.
 
@@ -622,7 +665,7 @@ $$
 
 A vanishing resultant would leave the angle undefined, so the build
 rejects it. All 58 resultants here are nonzero. The widest gap between
-successive branch starts is about 26.78 degrees.
+successive branch starts is about 27.51 degrees.
 
 Project the chord $z_{j+1}-z_j$ onto the unit tangent $iz_j$ and give
 each consecutive pair equal weight. The constant that minimizes the
@@ -637,23 +680,21 @@ We use $J$ as the axial velocity and $\omega J$ as the angular velocity.
 For this bank, $J\approx0.48321342$ and $\omega J\approx0.02224164$
 radians per active second. The [build verifier](bud-certificate.js)
 checks the sine sum against determinants of successive unit vectors.
-The phase projection and choice of clock are modeling decisions for the
-drawing. They establish no spectral identity between the prime operator
-and the zeros of ζ.
-
-The [ring](zero-ring.js) displays one count per angular sector, with
-$\lceil\sqrt{N}\rceil=2{,}450$ sectors. The counts run from 2,304 to
-2,609 and sum to six million. Stroke width varies linearly from 0.5
-to 3.5 CSS pixels across that range. The dynamics and branch directions
-use the individual phases before binning.
+The phase projection and choice of clock are modeling decisions for
+the drawing. The index records 2,450 angular sectors with 2,304 to
+2,609 phases in each. This histogram measures coverage. All velocities
+and branch directions use the individual phases before binning.
 
 #### From the shadow to the tree
 
-At active time $t$, project $e^{i\omega Jt}u_p=x+iy$ to
-$(W/2+rx,H/2-ry)$ with $r=\sqrt{0.618/\pi}\min(W,H)$. The disk fills
-61.8% of the largest square inside the canvas, keeping the complete
-ring visible. Growth uses a unit square. The [view](view.js) pins the roots on
-the camera-facing plane through the origin during orbit and resize.
+Let $W,H$ be the browser viewport dimensions in CSS pixels and $c$
+the canvas center. At active time $t$, project $e^{i\omega Jt}u_p=x+iy$
+to $c+(rx,-ry)$, where $r=\sqrt{0.6118\,WH/\pi}$. The full disk
+occupies 61.18% of the viewport area before clipping. A narrow or wide
+canvas can clip some branch starts. The [view](view.js) preserves the
+circular shape and pins the roots in the camera-facing plane through
+the origin during orbit and resize. Both renderers leave the circle
+and root points transparent.
 
 The [field](field.js) assigns a directed target $p\to q$ exclusively
 to the tree rooted at $p$. Each tree checks occupancy among its own
@@ -683,12 +724,12 @@ The [public index](https://grwtsk.com/bud-primes.json) records the address,
 count, birth generation, counts on successive edges, terminal source
 primes and rest position of every mature bud. A source such as [233](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/233/)
 can sound at several tips. A bud address such as
-[26142336097](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/26142336097/)
+[52374441367](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/52374441367/)
 selects just one. Opening either page is silent.
 
 ### Count the pairs that separate
 
-Use the phase selections per stored ordinate [defined above](#from-zero-ordinates-to-roots-and-prime-targets).
+Use the phase selections per generated ordinate [defined above](#from-zero-ordinates-to-roots-and-prime-targets).
 For a directed vote $p \to q$, let $m_p=|S_p|$ and
 $n_{pq}=|S_p\cap S_q|$. The existing attraction weight
 $\binom{n_{pq}}2$ counts pairs that selected both primes together. This is
@@ -718,13 +759,9 @@ I(b)=\min\{r\in\mathbb P:r>H(b)\}.
 $$
 
 Each repeated vote counts on every step where it occurs. For example,
-one path from 89 has three votes for the link to 71. Each contributes
-$14670(311184+312165-2\cdot14670)=8714112030$. Its count is
-26,142,336,090 and the first larger prime is 26,142,336,097.
-
-Two paths share a forward count of 967,472,050,154. Including the reverse
-votes distinguishes their counts and yields the separate addresses
-1,946,672,406,733 and 1,946,682,048,719.
+one path from 263 has six votes for the link to 7. Each contributes
+$14694(306336+317109-2\cdot14694)=8729073558$. Its count is
+52,374,441,348 and the first larger prime is 52,374,441,367.
 
 This address rule is a choice of encoding. Once chosen, the calculation
 is local to the path. A bijection of node names preserving parents and
@@ -743,21 +780,21 @@ of pairs at $p$, then exchanging the two endpoints. It follows parents independe
 the edge counts with integer arithmetic and checks the browser's result.
 For every candidate from $H(b)+1$ through $I(b)$, trial division by all
 primes through its square root verifies the first prime. The verifier
-compares all 1,786,995 unordered pairs of mature buds.
+compares all 1,785,105 unordered pairs of mature buds.
 
 | Quantity | Verified result |
 | --- | ---: |
-| Terminal paths | 1,891 |
-| Smallest absolute difference between distinct paths' counts | 1,649,760 |
-| Largest difference between a prime and its count | 210 |
-| Smallest prime | 26,142,336,097 |
-| Largest prime | 11,373,221,402,113 |
+| Terminal paths | 1,890 |
+| Smallest absolute difference between distinct paths' counts | 1,881,776 |
+| Largest difference between a prime and its count | 234 |
+| Smallest prime | 52,374,441,367 |
+| Largest prime | 11,365,004,975,851 |
 
 For any two different buds, name the one with smaller count $b$ and the
 other $c$. The positive minimum guarantees this is possible. Then
 
 $$
-I(b)\le H(b)+210 < H(b)+1649760\le H(c)<I(c).
+I(b)\le H(b)+234 < H(b)+1881776\le H(c)<I(c).
 $$
 
 Thus the prime intervals are disjoint and the map is one-to-one. This
@@ -773,7 +810,7 @@ exact BigInt modular arithmetic inside the safe integer range
 The independent trial division above suffices for the finite proof.
 The 58 source primes still determine the sounds and learned
 transitions. The larger primes encode these histories. The frequency
-selector does not search for the larger primes or certify the stored
+selector does not search for the larger primes or certify the generated
 ordinates as isolated zeta zeros.
 
 Rebuild the index and replay the tests from `source/web` after setup.
@@ -812,10 +849,10 @@ summation order for this graph.
 
 | Mode | Eigenvalue | Oriented cubic moment |
 | --- | ---: | ---: |
-| First | 1.013907824765 | 0.017853848 |
-| Second | 1.014088817597 | 0.024517425 |
-| Third | 1.014227152965 | 0.039204793 |
-| Next, used to check separation | 1.014470144622 | |
+| First | 1.013908477045 | 0.018262142 |
+| Second | 1.014090061766 | 0.025617293 |
+| Third | 1.014228059361 | 0.038807372 |
+| Next, used to check separation | 1.014469052569 | |
 
 For a vertex permutation $P$, the new matrix is $PLP^T$. Each selected
 eigenvalue is simple, so its new unit vector is $\pm Pu_k$. The cubic
@@ -852,8 +889,8 @@ unchanged. This choice of normalized modes, path means and radial scale
 defines one intrinsic embedding. Other graph embeddings are possible.
 The radial map preserves direction and has strictly increasing radius
 for $r>0$. The build compares every pair of positions and checks that
-all 1,891 remain distinct after Float32 rounding. The closest pair is
-about 0.00118040 model units apart. All eight octants are occupied.
+all 1,890 remain distinct after Float32 rounding. The closest pair is
+about 0.00116924 model units apart. All eight octants are occupied.
 Perspective can still superimpose distinct positions on the screen.
 
 At fixed circle roots and tips, minimize the sum of squared chord lengths
@@ -965,7 +1002,7 @@ Overlapping lines can appear denser as they blend.
 
 ### Make small differences visible
 
-Single-prime overlaps account for about 95.9% of all counts. To make
+Single-prime overlaps account for about 88.4% of all counts. To make
 small differences visible, stretch each channel separately after mixing.
 Divide the accumulated RGB counts by their sum. For each channel, map
 the smallest and largest shares over all primes with positive counts
@@ -1049,8 +1086,8 @@ time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
 All 58 roots grow. No targets are captured at generation zero.
-The run consumes all 3,306 targets by generation 45, with 11,613 nodes,
-11,555 curves and 1,891 buds. Each bud has one source prime, which can
+The run consumes all 3,306 targets by generation 45, with 11,603 nodes,
+11,545 curves and 1,890 buds. Each bud has one source prime, which can
 contribute many piano keys. All 58 sources reach playable tips.
 Previous bud addresses remain valid Spec Z pages. The
 [shared memory migration](../../README.md#collective-storage) preserves

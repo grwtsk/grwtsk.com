@@ -1,5 +1,5 @@
 // Generate once alongside the HTML. Every Vite mode can reuse the projection
-// without reading the six source banks or importing the build-only selector.
+// without loading the generated phase stream or importing the build-only selector.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,13 +9,11 @@ import { projectBank } from '../src/colonization/compile.js';
 import { projectPiano } from '../src/colonization/zero-piano.js';
 
 const output = process.argv[2] ?? fileURLToPath(new URL('../.generated/', import.meta.url));
-const chunks = Array.from({ length: 6 }, (_, i) => {
-  const path = new URL('../public/spectrum/freq-0' + i + '.bin', import.meta.url);
-  const bytes = readFileSync(path);
-  if (bytes.length !== 3_000_000) throw new Error('Unexpected spectrum bank size: ' + path.pathname);
-  return bytes;
-});
-const bank = selectBank(chunks);
+// No reference catalogue is used by the build. Only the independent
+// prime expansion writes this stream in the staging directory.
+const bytes = readFileSync(join(output, 'prime-ordinates.bin'));
+if (bytes.length !== 6_000_000 * 3) throw new Error('Incomplete prime spectrum');
+const bank = selectBank([bytes]);
 console.log('Shared crossings cover every zero through prime', bank.range.lastPrime,
   'with critical ordinate', bank.range.critical.rank);
 const state = projectBank(bank);

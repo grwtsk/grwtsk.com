@@ -53,8 +53,8 @@ test('the camera keeps every spectral angle through an orbit and resize', () => 
     const positions = anchors({ width, height }, camera, scale);
     for (const [i, [x, y]] of roots.entries()) {
       const point = new Vector3().fromArray(positions, 3 * i).project(camera);
-      near(point.x * width / 2, x * Math.min(width, height));
-      near(point.y * height / 2, y * Math.min(width, height));
+      near(point.x * width / 2, x * Math.sqrt(width * height));
+      near(point.y * height / 2, y * Math.sqrt(width * height));
       near(point.z, new Vector3().project(camera).z);
     }
   }

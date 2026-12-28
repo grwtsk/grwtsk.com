@@ -8,8 +8,8 @@ behind each coefficient. For example, the active drawing uses pairs of
 zeros selecting the same two primes to position and weight its targets.
 The [prime loop sum](colonization/vortex.js) assigns a reference mark to
 each source prime. The [zero phases](colonization/zero-vortex.js) rotate
-these marks and set the velocity of the helical flow. The [visible ring](colonization/zero-ring.js)
-shows the density of all six million phases. The fluid grid,
+these marks and set the velocity of the helical flow. The branch starts
+and their circle are transparent. The fluid grid,
 two-way coupling, moving buds and Bézier joints belong to the view.
 Changing a projection should leave arithmetic, numerical inputs and
 offline records untouched.
@@ -74,9 +74,10 @@ entry. Keep view CSS inside the shadow root. For a canvas,
 [canvasStage](components/canvas-stage.js) handles resizing, visibility,
 frame scheduling, color scheme, reduced motion and cleanup.
 
-The public build projects all six million ordinates into the
+The public build [generates](../scripts/prime-ordinates.cpp) six million
+approximate ordinates and projects them into the
 [growth inputs](colonization/README.md). The drawing borrows the
-[piano voices](chamber/voices.js) and recordings. The raw bank,
+[piano voices](chamber/voices.js) and recordings. The raw heights, reference bank,
 helix, its styles and workers stay separate. The [local MIDI monitor](../monitor/README.md)
 has its own entry and output. Browser tests cover the
 [bare host](../test/layout.browser.mjs) and

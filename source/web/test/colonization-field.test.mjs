@@ -89,7 +89,7 @@ test('each selected prime has its own mark on the same circle', () => {
   const labels = Array.from(masses.keys(), p => [p]);
   assert.deepEqual(field.rootLabels, labels);
   for (const [x, y, z] of field.roots) {
-    near(Math.PI * (x * x + y * y), 0.618);
+    near(Math.PI * (x * x + y * y), 0.6118);
     assert.equal(z, 0);
   }
   for (const { label, eligible } of field.attractors)
