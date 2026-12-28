@@ -2,11 +2,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { checkpoints } from '../src/chamber/score/apertures.js';
-import { prefixState, treeField } from '../src/colonization/field.js';
+import { selectState } from '../src/k-theory/selection.js';
+import { treeField } from '../src/colonization/field.js';
 import { createColony } from '../src/colonization/model.js';
 import { createAffine } from '../src/domain/affine.js';
 import { decodePrefix } from '../src/domain/spectral-prefix.js';
 import { add, pointClass, primesThrough } from '../src/k-theory/k0.js';
+
+// Fixed-width fixture for comparing the original short Wasm prefix
+// against decimal arithmetic. The public projection uses bankField.
+function prefixState(bytes) {
+  const frames = decodePrefix(bytes).map(height => [height]);
+  return selectState({ frames, limit: 97, count: 5, precision: 15 });
+}
 
 const count = checkpoints.at(-1)[1];
 const prefix = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url)).subarray(0, 3 * count);

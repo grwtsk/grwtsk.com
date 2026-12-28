@@ -19,12 +19,15 @@ from the current data. It parses the resulting DOM with parse5.
 | --- | --- |
 | [K₀ and topology](k-theory.test.mjs) | Add and cancel classes, take closures, restrict and glue sections, compare JS and Wasm, and reduce local coordinates at different depths |
 | [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans and check target votes, blocked forks, Fibonacci handle lengths, joint continuity, budgets and multiple roots. |
-| [Bank selection](colonization-bank.test.mjs) | Check the packed ordinate stream, prime choices and multiplicity counts. |
+| [Bank selection](colonization-bank.test.mjs) | Check the packed stream, closed phase arcs, integer interval decisions and independent Decimal references. |
 | [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check collision groups, directed targets and weights. |
-| [Cyclic layout](colonization-circle.test.mjs) | Check full turns, equal spacing, transparent branch starts and 61.8% area through orbit and resize. |
+| [Cyclic layout](colonization-circle.test.mjs) | Check the circular fixture, transparent branch starts and 61.8% area through orbit and resize. |
+| [Root angles](colonization-root-angles.test.mjs) | Project group multiplicities, permute prime names and group order, and reject degenerate directions. |
+| [Variable row widths](colonization-ragged.test.mjs) | Verify shared subsets, wide intersections and repeated rows by direct comparison. |
+| [Shared memory migration](collective-migration.test.mjs) | Check old-graph decay, atomic receipt transfer, rollback and restart. |
 | [Root projection](colonization-projection.test.mjs) | Check every selection count and directed target against an exhaustive fixture. Verify identical output and growth after shuffling the zeros, eligibility, complete capture and invariance under relabeling. |
-| [Bud primes](colonization-bud-primes.test.mjs) | Replay all 2,134 certified histories, reverse growth inputs and node numbering, reject duplicate successors and verify single-tip focus and shared playback. |
-| [Collision Laplacian](colonization-laplacian.test.mjs) | Check [integer bounds](colonization-laplacian-certificate.mjs) for all eigenvalues and all pairs of tips, recompute the three mode equations, permute histories and labels, check all rest positions and harmonic joints, and pick a linked bud behind an overlapping tip. |
+| [Bud primes](colonization-bud-primes.test.mjs) | Replay all 1,210 certified histories, reverse growth inputs and node numbering, reject duplicate successors and verify single-tip focus and shared playback. |
+| [Collision Laplacian](colonization-laplacian.test.mjs) | Check [integer bounds](colonization-laplacian-certificate.mjs) for all eigenvalues, all pairs of root directions and all pairs of tips, recompute the three mode equations, permute histories and labels, check all rest positions and harmonic joints, and pick a linked bud behind an overlapping tip. |
 | [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, shared tangents, uniform width, collision opacity and bud volume in both renderers. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and fixed roots. |

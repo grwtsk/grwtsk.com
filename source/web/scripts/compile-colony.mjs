@@ -17,6 +17,8 @@ const chunks = Array.from({ length: 6 }, (_, i) => {
 });
 const bank = selectBank(chunks);
 const state = projectBank(bank);
+console.log('Balanced phase arcs selected', state.incidences, 'incidences with',
+  bank.refined, 'interval refinements and', bank.oneSided, 'one-sided rows.');
 const certificate = certifyBuds(bank, state);
 writeFileSync(join(output, 'bud-primes.json'), JSON.stringify(certificate));
 console.log('Certified', certificate.budCount, 'bud primes. Minimum separation',

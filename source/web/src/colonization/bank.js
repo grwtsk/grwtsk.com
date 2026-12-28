@@ -1,4 +1,4 @@
-import Decimal from 'decimal.js';
+import { phaseRate, resolveArc } from './phase-bounds.js';
 import { primesThrough } from '../k-theory/k0.js';
 
 // A difference can straddle two chunks, and the prefix sum never restarts.
@@ -29,73 +29,70 @@ function decodeBank(chunks) {
   return heights;
 }
 
-// Match selectState at 24 significant digits, including its 18 guard digits.
-// Only close comparisons pay the cost of decimal logarithms and cosines.
-function tieBreaker(primes) {
-  const D = Decimal.clone({ precision: 42 });
-  const logs = [];
-  return (height, candidate, incumbent) => {
-    const h = new D(height.toFixed(19));
-    const score = i => (logs[i] ??= new D(primes[i]).ln()).times(h).cos().neg().toSD(24);
-    // Candidates arrive in ascending prime order, so the incumbent wins ties.
-    return score(candidate).gt(score(incumbent));
-  };
+// The target phase is the maximum of -cos, half a turn. Expand a
+// symmetric closed arc just until both directions are represented.
+// A one-sided row must traverse the far side of the circle, hence covers
+// the full set. The production bank has no one-sided rows.
+export function arcRadius(r, guard = 0) {
+  let left = -1, right = -1;
+  for (let i = 0; i < r.length; i++) {
+    const d = Math.abs(r[i]);
+    if (d < guard || 0.5 - d < guard) return NaN;
+    if (r[i] <= 0 && (left < 0 || r[i] > r[left])) left = i;
+    if (r[i] >= 0 && (right < 0 || r[i] < r[right])) right = i;
+  }
+  if (left < 0 || right < 0) return 0.5;
+  const radius = Math.max(-r[left], r[right]);
+  // Both defining points belong even when their distances nearly tie.
+  // Any other ambiguous membership goes to the interval calculation.
+  if (guard) for (let i = 0; i < r.length; i++)
+    if (i !== left && i !== right && Math.abs(Math.abs(r[i]) - radius) <= guard) return NaN;
+  return radius;
 }
 
-/**
- * One height per row. The count entries starting at row * count in picks
- * index the ascending primes array, in decreasing score order.
- */
-export function selectBank(chunks, { limit = 1000, count = 5 } = {}) {
+export function selectBank(chunks, { limit = 1000, count } = {}) {
+  if (count !== undefined) throw new RangeError('The phase arc has no selection count');
   if (!Number.isInteger(limit) || limit < 2 || limit > 1000)
     throw new RangeError('Expected a prime limit from 2 to 1000');
-  const primes = [...primesThrough(limit)];
-  if (!Number.isInteger(count) || count < 1 || count > Math.min(32, primes.length))
-    throw new RangeError('Invalid selection count');
-  const heights = decodeBank(chunks);
-  const picks = new Uint8Array(heights.length * count);
-  const counts = new Uint32Array(primes.length);
-  const sums = new Float64Array(primes.length);
-  const correction = new Float64Array(primes.length);
-  const logs = Float64Array.from(primes, Math.log);
-  const rates = logs.map(log => log / (2 * Math.PI));
-  const prefer = tieBreaker(primes);
-  const distances = new Float64Array(count);
-  const selected = new Uint8Array(count);
-  const last = count - 1;
-
+  const primes = [...primesThrough(limit)], heights = decodeBank(chunks);
+  const offsets = new Uint32Array(heights.length + 1);
+  const counts = new Uint32Array(primes.length), histogram = new Uint32Array(primes.length + 1);
+  const sums = new Float64Array(primes.length), correction = new Float64Array(primes.length);
+  const bounds = primes.map(phaseRate), rates = Float64Array.from(bounds, b => b.rate);
+  const logs = Float64Array.from(primes, Math.log), r = new Float64Array(primes.length);
+  let data = new Uint8Array(heights.length), size = 0, refined = 0, oneSided = 0;
   for (let row = 0; row < heights.length; row++) {
     const h = heights[row];
-    // -cos is largest at half-integer turns. The roundoff guard grows
-    // with the unreduced phase and applies inside the retained list too.
-    const guard = 16 * Number.EPSILON * Math.max(1, h * rates[rates.length - 1]);
-    distances.fill(Infinity);
+    // Dyadic heights are exact. The bounds are narrower than 2^-140.
+    // Allow for rate conversion, multiplication, phase reduction and
+    // comparisons on both sides of the boundary. This guard only selects
+    // arithmetic precision. It never widens the accepted arc.
+    const guard = 32 * Number.EPSILON * Math.max(1, h * rates[r.length - 1]);
     for (let i = 0; i < rates.length; i++) {
       const turns = h * rates[i];
-      const d = Math.abs(turns - Math.floor(turns) - 0.5);
-      if (d > distances[last] + guard) continue;
-      if (d >= distances[last] - guard && !prefer(h, i, selected[last])) continue;
-      let j = last;
-      while (j > 0) {
-        const gap = d - distances[j - 1];
-        if (gap > guard || (gap >= -guard && !prefer(h, i, selected[j - 1]))) break;
-        distances[j] = distances[j - 1];
-        selected[j] = selected[j - 1];
-        j--;
-      }
-      distances[j] = d;
-      selected[j] = i;
+      r[i] = turns - Math.floor(turns) - 0.5;
     }
-    for (let j = 0; j < count; j++) {
-      const i = selected[j];
-      picks[row * count + j] = i;
+    const radius = arcRadius(r, guard);
+    const resolved = Number.isNaN(radius) ? resolveArc(h, bounds) : null;
+    if (resolved) refined++;
+    if (resolved ? resolved.oneSided : radius === 0.5) oneSided++;
+    for (let i = 0; i < r.length; i++) {
+      if (resolved ? !resolved.mask[i] : Math.abs(r[i]) > radius) continue;
+      if (size === data.length) {
+        const next = new Uint8Array(2 * size);
+        next.set(data);
+        data = next;
+      }
+      data[size++] = i;
       counts[i]++;
-      // Compensated sum of the selected scores in the original phase.
       const value = -Math.cos(h * logs[i]) - correction[i];
       const next = sums[i] + value;
       correction[i] = (next - sums[i]) - value;
       sums[i] = next;
     }
+    offsets[row + 1] = size;
+    histogram[size - offsets[row]]++;
   }
-  return { heights, primes, picks, counts, sums, count };
+  return { heights, primes, offsets, picks: data.subarray(0, size), counts, sums,
+    histogram: Array.from(histogram), refined, oneSided };
 }

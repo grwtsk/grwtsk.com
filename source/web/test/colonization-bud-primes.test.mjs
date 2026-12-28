@@ -15,10 +15,10 @@ const trace = spatialTrace(growthTrace(treeField(state)));
 test('every terminal history has a separate certified successor interval', () => {
   const { ordinates, buds, budCount, minSeparation, maxAdvance } = read('bud-primes.json');
   assert.equal(ordinates, 6_000_000);
-  assert.equal(budCount, 2134);
+  assert.equal(budCount, 1210);
   assert.equal(buds.length, budCount);
-  assert.equal(minSeparation, 62190);
-  assert.equal(maxAdvance, 190);
+  assert.equal(minSeparation, 107795);
+  assert.equal(maxAdvance, 131);
   const expected = new Map(buds.map(b => [b.prime, b]));
   assert.equal(expected.size, budCount);
   assert.equal(trace.buds.size, budCount);
@@ -31,7 +31,8 @@ test('every terminal history has a separate certified successor interval', () =>
     assert.deepEqual(new Set(entry.sources), new Set(trace.votes[node].map(t => t.label)));
     let sum = 0;
     const steps = [];
-    for (let i = node; trace.nodes[i].parent >= 0; i = trace.nodes[i].parent) {
+    let i = node;
+    for (; trace.nodes[i].parent >= 0; i = trace.nodes[i].parent) {
       let step = 0;
       for (const vote of trace.votes[i]) {
         sum += vote.weight;
@@ -39,16 +40,17 @@ test('every terminal history has a separate certified successor interval', () =>
       }
       steps.push(step);
     }
+    assert.equal(entry.rootScore, state.groups[i][0]);
     weights.add(sum);
     assert.deepEqual(entry.steps, steps.reverse());
     assert.equal(steps.reduce((a, b) => a + b, 0), count);
   }
   assert.equal(expected.size, 0);
-  assert.equal(weights.size, 2108, 'undirected shared weights alone lose information');
-  const first = buds.find(b => b.prime === 722311427);
-  assert.equal(first.count, 722311410);
-  assert.deepEqual(first.sources, [887]);
-  assert.equal(buds.find(b => b.prime === 4385161446433).count, 4385161446424);
+  assert.equal(weights.size, budCount);
+  const first = buds.find(b => b.prime === 348666869);
+  assert.equal(first.count, 348666868);
+  assert.deepEqual(first.sources, [937]);
+  assert.equal(buds.find(b => b.prime === 595642947307).count, 595642947301);
 });
 
 test('arbitrary node renumbering, reversing voters and removing labels preserve each address', () => {
@@ -94,7 +96,7 @@ test('a shared successor is rejected even for unequal histories', () => {
 });
 
 test('a large prime emphasizes exactly its own tip and retrieves its original source shares', t => {
-  const prime = 4385161446433;
+  const prime = 595642947307;
   const selected = [...trace.buds].find(([, b]) => b.prime === prime)[0];
   const plain = drawingGeometry(trace), focused = drawingGeometry(trace, prime);
   t.after(plain.dispose);
@@ -110,6 +112,7 @@ test('a large prime emphasizes exactly its own tip and retrieves its original so
   }
   const collective = openCollective(':memory:', { trace, now: () => 1000 });
   t.after(collective.close);
-  assert.deepEqual(collective.exchange({ note: prime }), collective.exchange({ note: selected }));
+  assert.doesNotThrow(() => collective.exchange({ note: prime }));
+  assert.throws(() => collective.exchange({ note: selected }), RangeError);
   assert.throws(() => collective.exchange({ note: prime - 1 }), RangeError);
 });

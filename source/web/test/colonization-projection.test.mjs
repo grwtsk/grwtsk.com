@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { selectBank } from '../src/colonization/bank.js';
-import { projectBank } from '../src/colonization/compile.js';
+import { projectBank as project } from '../src/colonization/compile.js';
 import { treeField } from '../src/colonization/field.js';
 import { growthTrace } from '../src/colonization/trace.js';
 import { add, pointClass } from '../src/k-theory/k0.js';
 
+// Compare the reference solver in its regular-polygon fixture, independently of the spectral layout.
+const projectBank = bank => project(bank, { spectralRoots: false });
 const prefix = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url)).subarray(0, 3 * 512);
 const bank = selectBank([prefix], { limit: 97 });
 const pairs = n => n * (n - 1) / 2;
@@ -14,7 +16,7 @@ const ascending = (a, b) => a - b;
 
 // Reconstruct every selection directly from the original row indices.
 const rows = Array.from(bank.heights, (_, i) => Array.from(
-  bank.picks.subarray(i * bank.count, (i + 1) * bank.count), j => bank.primes[j]));
+  bank.picks.subarray(bank.offsets[i], bank.offsets[i + 1]), j => bank.primes[j]));
 const support = new Map(bank.primes.map(p => [p, rows.filter(row => row.includes(p))]));
 const projection = projectBank(bank);
 const compact = treeField(JSON.parse(JSON.stringify(projection)));
@@ -54,7 +56,7 @@ function checkRoots(field, original = p => p) {
 
 test('the compact bit table recovers each collision group and each prime’s eligible roots', () => {
   assert.equal(projection.ordinates, rows.length);
-  assert.equal(projection.count, bank.count);
+  assert.equal(projection.incidences, bank.picks.length);
   assert.equal(projection.first, bank.heights[0]);
   assert.equal(projection.last, bank.heights.at(-1));
   for (const key of ['roots', 'minLevel', 'meanLevel', 'maxLevel', 'balance', 'origin'])
@@ -65,7 +67,7 @@ test('the compact bit table recovers each collision group and each prime’s eli
   checkRoots(compact);
   checkRoots(reference);
   assert.deepEqual(compact.roots, reference.roots);
-  assert.equal(projection.primes.reduce((sum, [, n]) => sum + n, 0), rows.length * bank.count);
+  assert.equal(projection.primes.reduce((sum, [, n]) => sum + n, 0), bank.picks.length);
   assert.deepEqual(compact.attractors, reference.attractors);
   assert.deepEqual(compact.colorRange, reference.colorRange);
   assert.equal(compact.weightUnit, reference.weightUnit);
@@ -148,6 +150,8 @@ test('geometry is invariant under relabeling, column permutations and rescoring'
   const columns = bank.primes.map((_, i) => (7 * i + 3) % n);
   const labels = bank.primes.map((_, i) => bank.primes[(11 * i + 4) % n]);
   const undo = new Map(labels.map((p, i) => [p, bank.primes[i]]));
+  const flipped = bank.picks.slice();
+  for (let r = 0; r < rows.length; r++) flipped.subarray(bank.offsets[r], bank.offsets[r + 1]).reverse();
   const variants = [
     [{ primes: labels }, p => undo.get(p)],
     [{
@@ -156,7 +160,7 @@ test('geometry is invariant under relabeling, column permutations and rescoring'
       sums: Float64Array.from(columns, i => bank.sums[i]),
       picks: bank.picks.map(i => columns.indexOf(i)),
     }],
-    [{ picks: bank.picks.map((_, i) => bank.picks[i + bank.count - 1 - 2 * (i % bank.count)]) }],
+    [{ picks: flipped }],
     [{
       heights: bank.heights.map((_, i) => (i + 1) ** 2),
       scores: Float64Array.from(bank.picks, () => -0.5),
@@ -174,11 +178,13 @@ test('permuting zeros and their selections preserves every projected byte and th
   // 73 is coprime to 512. This mixes the groups and moves both height extrema.
   const order = frames.map((_, i) => (73 * i + 17) % frames.length);
   const heights = Float64Array.from(order, i => bank.heights[i]);
-  const picks = bank.picks.map((_, i) => {
-    const row = Math.floor(i / bank.count);
-    return bank.picks[order[row] * bank.count + (i + row) % bank.count];
-  });
-  const shuffled = projectBank({ ...bank, heights, picks });
+  const picks = new Uint8Array(bank.picks.length), offsets = new Uint32Array(order.length + 1);
+  for (const [i, r] of order.entries()) {
+    const row = bank.picks.slice(bank.offsets[r], bank.offsets[r + 1]);
+    picks.set(row.reverse(), offsets[i]);
+    offsets[i + 1] = offsets[i] + row.length;
+  }
+  const shuffled = projectBank({ ...bank, heights, picks, offsets });
   assert.equal(JSON.stringify(shuffled), JSON.stringify(projection));
   assert.deepEqual(history(treeField(shuffled)), baseline);
   const reordered = treeField({ frames: order.map(i => frames[i]), total: add(...frames.map(f => f.value)) });
@@ -199,7 +205,7 @@ test('group metadata must describe a strictly increasing partition of all zeros'
 
 test('removing unused columns retains ties, support bits and unequal group capacities', () => {
   const input = {
-    heights: [1, 2, 3, 4, 5], count: 3,
+    heights: [1, 2, 3, 4, 5], offsets: Uint32Array.of(0, 3, 6, 9, 12, 15),
     primes: [2, 3, 5, 7, 11, 13, 17, 19], counts: [3, 0, 4, 3, 2, 1, 1, 1],
     picks: Uint8Array.of(0, 2, 3, 0, 2, 4, 2, 3, 4, 3, 2, 0, 5, 6, 7),
   };
@@ -224,7 +230,7 @@ test('invalid support lengths and empty root or column incidence are rejected', 
 test('symmetric contacts coincide without a label-based displacement', () => {
   const bank = {
     heights: [1, 2], primes: [7, 2, 11], counts: [2, 2, 2],
-    picks: Uint8Array.of(0, 1, 2, 2, 1, 0), count: 3,
+    picks: Uint8Array.of(0, 1, 2, 2, 1, 0), offsets: Uint32Array.of(0, 3, 6),
   };
   const state = projectBank(bank);
   assert.equal(state.support.bits, 0);
@@ -238,7 +244,7 @@ test('symmetric contacts coincide without a label-based displacement', () => {
     assert.equal(point.weight, 1);
   }
   const empty = treeField(projectBank({
-    heights: [1, 2], primes: [7, 2], counts: [1, 1], picks: Uint8Array.of(0, 1), count: 1,
+    heights: [1, 2], primes: [7, 2], counts: [1, 1], picks: Uint8Array.of(0, 1), offsets: Uint32Array.of(0, 1, 2),
   }));
   assert.equal(empty.attractors.length, 0);
   assert.equal(empty.ordinates, 2);

@@ -363,7 +363,7 @@ test('each ordinate sounds on its actual source primes, including across the 88-
   const heights = [21, 108, 109, 197].map(key => hertz(key) / 17);
   assert.deepEqual(heights.map(zeroRank), [0, 87, 0, 0]);
   const data = projectPiano({
-    heights, count: 2, primes: [2, 3, 5, 7], counts: [2, 0, 3, 3],
+    heights, offsets: [0, 2, 4, 6, 8], primes: [2, 3, 5, 7], counts: [2, 0, 3, 3],
     picks: [0, 2, 0, 3, 2, 3, 3, 2],
   });
   const packed = Buffer.from(data).toString('base64');

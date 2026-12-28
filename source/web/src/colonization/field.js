@@ -1,15 +1,8 @@
 import { k0 } from '../k-theory/k0.js';
-import { selectState } from '../k-theory/selection.js';
-import { decodePrefix } from '../domain/spectral-prefix.js';
 import { channelRanges, collisionColors } from './collisions.js';
 import { circlePoint, referenceRadius } from './circle.js';
 import { collisionGroups } from './groups.js';
 import { collisionTargets, countLinks, pairsOf, influence } from './space.js';
-
-export function prefixState(bytes) {
-  const frames = decodePrefix(bytes).map(height => [height]);
-  return selectState({ frames, limit: 97, count: 5, precision: 15 });
-}
 
 function decodeSupport({ base, bits, data }, width) {
   const bytes = atob(data);
@@ -54,7 +47,18 @@ function decodeIncidence({ ordinates, primes, groups, incidence }) {
   }));
 }
 
-function fromContacts({ primes, ordinates, groups }, support, rootLabels) {
+function decodeAxes(axes, count) {
+  const bytes = Uint8Array.from(atob(axes), c => c.charCodeAt(0));
+  if (bytes.length !== 16 * count) throw new RangeError('Invalid root axes');
+  const data = new DataView(bytes.buffer);
+  return Array.from({ length: count }, (_, i) => {
+    const x = data.getFloat64(16 * i, true), y = data.getFloat64(16 * i + 8, true);
+    if (!(Math.abs(Math.hypot(x, y) - 1) < 1e-12)) throw new RangeError('Invalid root direction');
+    return [referenceRadius * x, referenceRadius * y, 0];
+  });
+}
+
+function fromContacts({ primes, ordinates, groups, axes }, support, rootLabels) {
   let collisions = 0;
   for (const [, m, color] of primes) {
     const mass = pairsOf(m);
@@ -66,10 +70,11 @@ function fromContacts({ primes, ordinates, groups }, support, rootLabels) {
   }
   // Growth uses a unit-area reference canvas. Resize only the rendered circle.
   const eligible = new Map(primes.map(([p]) => [p, []]));
+  const positions = axes === undefined ? null : decodeAxes(axes, rootLabels.length);
   const roots = rootLabels.map((labels, i) => {
     if (!labels.length) throw new RangeError('Empty root support');
     for (const p of labels) eligible.get(p).push(i);
-    return circlePoint(i, rootLabels.length, referenceRadius);
+    return positions ? positions[i] : circlePoint(i, rootLabels.length, referenceRadius);
   });
   const all = roots.map((_, i) => i);
   for (const [p, m] of primes) {
@@ -92,12 +97,18 @@ function fromContacts({ primes, ordinates, groups }, support, rootLabels) {
 
 // The production view needs only the packed graph. Keep the quadratic
 // reference selector and its arithmetic imports out of the browser bundle.
-export function bankField(state) {
+function packedField(state) {
   return fromContacts(state, decodeSupport(state.support, state.primes.length), decodeIncidence(state));
 }
 
+export function bankField(state) {
+  if (typeof state.axes !== 'string') throw new RangeError('Missing spectral root axes');
+  return packedField(state);
+}
+
 export function treeField(state) {
-  if (state.ordinates !== undefined) return bankField(state);
+  // Small reference fixtures may explicitly model a regular polygon.
+  if (state.ordinates !== undefined) return packedField(state);
 
   // The reference field computes the same counts directly from the rows.
   const terms = k0(state.total);

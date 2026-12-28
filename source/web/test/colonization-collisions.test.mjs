@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { selectBank } from '../src/colonization/bank.js';
 import { bankColors, collisionColors } from '../src/colonization/collisions.js';
-import { projectBank } from '../src/colonization/compile.js';
+import { projectBank as project } from '../src/colonization/compile.js';
 import { treeField } from '../src/colonization/field.js';
+
+const projectBank = bank => project(bank, { spectralRoots: false });
 
 function packed(width, rows) {
   return bankColors(width, Uint8Array.from(rows.flat()), rows[0].length);
@@ -74,7 +76,7 @@ test('the compiled palette follows incidence through relabeling and projection',
   assert.equal(original.ordinates, bank.heights.length);
   assert.equal(treeField(original).roots.length, original.groups.length);
   const rows = Array.from(bank.heights, (_, i) =>
-    picks.subarray(i * bank.count, (i + 1) * bank.count));
+    picks.subarray(bank.offsets[i], bank.offsets[i + 1]));
   const direct = collisionColors(primes.length, rows);
   assert.deepEqual(primes.map(p => expected.get(p)), direct);
   assert.ok(new Set(direct.map(rgb => rgb.join(','))).size > 10);

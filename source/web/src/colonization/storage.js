@@ -1,16 +1,24 @@
 import { primeMemory } from './memory.js';
 
-const key = 'colonization.memory.v1';
+const original = 'colonization.memory.v1';
 
 // Storage belongs to this presentation and origin. Opening it on the
 // first gesture includes time spent on an idle page in the away interval.
 export function memoryStore(win, trace, medium) {
+  const key = trace.buds ? 'colonization.memory.v2' : original;
   let previous, fallback, pending;
 
   function open() {
     try {
       if (!fallback) previous = win.localStorage.getItem(key);
-      const data = fallback ?? JSON.parse(previous);
+      let data = fallback ?? JSON.parse(previous);
+      // Local snapshots already contain materialized source-prime moments.
+      // Carry them forward once, applying the new graph's decay from
+      // savedAt. Leave the prior key intact for old tabs and rollback.
+      if (!data && key !== original) {
+        const old = JSON.parse(win.localStorage.getItem(original));
+        if (old?.unit === 9151048.199885942) data = { ...old, unit: trace.weightUnit };
+      }
       return primeMemory(trace.targets, trace.weightUnit, data, win.Date.now());
     } catch {
       // A storage denial or a malformed snapshot must never block a chord.

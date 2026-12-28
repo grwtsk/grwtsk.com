@@ -8,23 +8,28 @@ into a presentation.
 [Spec Z: the prime spectrum of the ring of integers](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/)
 is the permanent destination of [the homepage](https://grwtsk.com/).
 Each prime has its own address. For example, [the point (23)](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
-emphasizes the buds that sound 23. Each of the 2,134 terminal buds also
+emphasizes the buds that sound 23. Each of the 1,210 terminal buds also
 has its own [prime derived from its collision history](source/web/src/colonization/README.md#prime-identity-of-a-bud).
-For example, [722311427](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/722311427/)
+For example, [348666869](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/348666869/)
 opens facing a single tip. The [index](https://grwtsk.com/bud-primes.json)
 lists all addresses and rest positions. Opening a point is silent and leaves shared memory unchanged.
 
 The homepage projects this state into a [three-dimensional wire drawing](source/web/src/colonization/README.md).
-Each of the six million stored zeta-zero ordinates selects five of the
-168 primes through 1,000. Two zeros selecting the same prime count as a
-collision there. When the same pair of zeros shares two primes, it links
-those primes. For each zero, count how many other zeros selected each
-of its ten prime pairs. Zeros with the same largest count form one
-[group](source/web/src/colonization/README.md#collision-groups-and-eligibility).
-The 501 transparent roots are equally spaced around a circle enclosing
-61.8% of the canvas area. Its plane passes through the center of the
-volume, with playable buds in front and behind. The branches reach all 28,056 directed
-collision targets in 25 generations.
+For each of the six million stored zero ordinates, evaluate the phases
+of the 168 source primes through 1,000. Expand a closed arc around the
+half-turn until it contains a phase on each side. All primes in the
+arc participate. The observed sizes range from 2 to 31. Two distinct
+zeros selecting the same prime collide there. When the same pair of
+zeros shares two primes, it links those primes.
+
+Each zero belongs to the [group](source/web/src/colonization/README.md#collision-groups-and-eligibility)
+given by its most frequently shared pair. There are 346 groups.
+The first two nonconstant Laplacian modes give each group a
+[direction on the circle](source/web/src/colonization/README.md#angular-distribution-of-the-roots)
+from its prime frequencies relative to the whole bank. The circle
+encloses 61.8% of the canvas and passes through the center of the
+volume. The growth trace resolves all 28,056 directed targets in 19
+generations. Five roots receive no outgoing branch.
 
 The three lowest positive modes of the [collision graph Laplacian](source/web/src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 give the axes. Each bud takes its position from the directed votes along

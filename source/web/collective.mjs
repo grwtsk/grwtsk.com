@@ -4,6 +4,7 @@ import { decodeStudies, learnStudy, matchCorrections, recoverLegacy } from './st
 import { treeField } from './src/colonization/field.js';
 import { growthTrace } from './src/colonization/trace.js';
 import { budIdentities } from './src/colonization/bud-primes.js';
+import { graphDatabase, seedCollective } from './src/colonization/collective-migration.js';
 import { diameter, memoryGraph, primeShares, survival, unforced } from './src/colonization/memory.js';
 import { referenceDiameter, referenceTime, referenceViscosity } from './src/colonization/dynamics.js';
 
@@ -37,13 +38,14 @@ function instrument(trace) {
   for (let i = trace.roots; i < trace.nodes.length; i++) {
     if (parents.has(i)) continue;
     const shares = primeShares(trace.votes[i]);
-    // Keep requests from already open pages valid across a deployment.
-    chords.set(i, shares);
+    // A slot on the old graph may now name an unrelated chord. Only
+    // unaddressed reference traces use node indices as their note IDs.
     if (trace.buds) {
       const { prime } = trace.buds.get(i);
-      if (prime < trace.nodes.length || chords.has(prime)) throw new RangeError('Ambiguous bud address');
+      if (!Number.isSafeInteger(prime) || prime < 2 || chords.has(prime))
+        throw new RangeError('Ambiguous bud address');
       chords.set(prime, shares);
-    }
+    } else chords.set(i, shares);
   }
   function chord(note) {
     if (chords.has(note)) return chords.get(note);
@@ -71,12 +73,16 @@ function advance(state, now, motion, unit) {
 // r=0 is the unconditional edge. Other r are preceding primes. The
 // all-zero row is the global tempo. Each row carries its own exposure
 // coordinates, so a query touches only the relevant prime rows.
-export function openCollective(filename, { trace = productionTrace(), now = Date.now, studies, corrections } = {}) {
+export function openCollective(filename, {
+  trace = productionTrace(), now = Date.now, studies, corrections, hosted = false,
+} = {}) {
   const replacements = corrections ? decodeStudies(corrections) : [];
   const original = studies ? decodeStudies(studies) : replacements.map(recoverLegacy);
   const legacy = new Map(original.filter(s => s.legacy).map(s => [s.id, s]));
   const batch = corrections ? matchCorrections(original, replacements) : original.filter(s => !s.legacy);
   const { rows, unit, chord, tempoDiameter } = instrument(trace);
+  const previous = filename;
+  if (hosted) filename = graphDatabase(previous, trace);
   const db = new DatabaseSync(filename);
   db.exec(`
     PRAGMA busy_timeout=2000;
@@ -95,11 +101,22 @@ export function openCollective(filename, { trace = productionTrace(), now = Date
     CREATE TABLE IF NOT EXISTS study_corrections (original TEXT PRIMARY KEY, replacement TEXT UNIQUE);
     CREATE INDEX IF NOT EXISTS expiry ON receipts(expires);
   `);
-  db.prepare('INSERT OR IGNORE INTO clock VALUES(1,?,?,0,0,0,?)').run(unit, now(), referenceTime);
   const clock = db.prepare('SELECT * FROM clock WHERE id=1');
-  if (clock.get().unit !== unit) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (!clock.get()) {
+      const stamp = now();
+      const copied = hosted && seedCollective(previous, db, rows, unit,
+        old => advance(old, stamp, undefined, old.unit));
+      if (!copied)
+        db.prepare('INSERT INTO clock VALUES(1,?,?,0,0,0,?)').run(unit, stamp, referenceTime);
+    }
+    if (clock.get().unit !== unit) throw new Error('Incompatible collective collision graph');
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
     db.close();
-    throw new Error('Incompatible collective collision graph');
+    throw error;
   }
   const move = db.prepare('UPDATE clock SET savedAt=?, drag=?, path=?, slip=?, release=? WHERE id=1');
   const expire = db.prepare('DELETE FROM receipts WHERE expires<=?');

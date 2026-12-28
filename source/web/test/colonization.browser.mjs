@@ -26,11 +26,13 @@ const server = createStaticServer(fileURLToPath(new URL('../dist/', import.meta.
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
-const zeroCount = 501;
+const zeroCount = trace.roots;
+const unitRoots = trace.nodes.slice(0, zeroCount).map(({ position: [x, y] }) =>
+  [x / Math.hypot(x, y), y / Math.hypot(x, y)]);
 
 // Record browser resources without coupling the test to the renderer or model.
 // Test waits use the original frame scheduler and never enter the pending set.
-function observePage({ force2D, zeroCount }) {
+function observePage({ force2D, zeroCount, unitRoots }) {
   // Listen to the actual sampler before enabling the synthetic microphone.
   const piano = { notes: [], contexts: new Set(), voices: 0, heard: false, tinted: false };
   // Follow each recording through its level, shared envelope and
@@ -132,9 +134,8 @@ function observePage({ force2D, zeroCount }) {
   // draw, including the parts outside the viewport on wide or tall screens.
   const draws = new WeakMap();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const step = 2 * Math.PI / zeroCount;
   function ringError(i, dx, dy, radius) {
-    return Math.hypot(dx - radius * Math.sin(i * step), dy + radius * Math.cos(i * step));
+    return Math.hypot(dx - radius * unitRoots[i][0], dy + radius * unitRoots[i][1]);
   }
   const radius = (w, h) => Math.sqrt(0.618 * w * h / Math.PI);
   function projectZeros(gl) {
@@ -174,8 +175,8 @@ function observePage({ force2D, zeroCount }) {
     const draw = draws.get(this.canvas);
     if (draw && reduced.matches) {
       const dx = x - draw.width / 2, dy = y - draw.height / 2;
-      const nearest = Math.round(Math.atan2(dx, -dy) / step);
-      if (ringError(nearest, dx, dy, draw.radius) < 0.001) draw.zeros++;
+      if (Math.abs(Math.hypot(dx, dy) - draw.radius) < 0.001 &&
+          unitRoots.some((_, i) => ringError(i, dx, dy, draw.radius) < 0.001)) draw.zeros++;
       draw.dots++;
     }
     return arc.apply(this, arguments);
@@ -584,7 +585,7 @@ async function verifyPiano(page, canvas, touch, recordings) {
   // A new document has a new performance clock and no live predictor.
   // One fresh gesture cannot teach a transition, so any evidence it
   // saves must have survived the previous document.
-  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('colonization.memory.v1')));
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('colonization.memory.v2')));
   const learned = await saved();
   assert.ok(learned?.edges.length && learned.tempo[0] > 0 && learned.tempo[1] > 0,
     'the two manual gestures must persist prime and timing evidence');
@@ -807,7 +808,7 @@ async function verifyPresentation(browser, force2D) {
   });
   // Measure browser automation on the same document with no application
   // script. Playwright may install its own observer on the document.
-  await page.addInitScript(observePage, { force2D, zeroCount });
+  await page.addInitScript(observePage, { force2D, zeroCount, unitRoots });
   assert.equal((await page.goto(origin)).status(), 200);
   assert.equal(page.url(), origin + '/spec-z-the-prime-spectrum-of-the-ring-of-integers/');
   await page.screenshot();
@@ -874,7 +875,7 @@ async function verifyPresentation(browser, force2D) {
         assert.equal(draw.zeros, 0, 'Canvas must omit all zero dots');
       } else {
         assert.equal(draw.first, zeroCount, 'WebGL must skip every zero in the point pass');
-        assert.equal(draw.count, 2134, 'WebGL must draw all mature terminal buds');
+        assert.equal(draw.count, trace.buds.size, 'WebGL must draw all mature terminal buds');
         assert.ok(draw.error < 0.001, name + ' maximum zero projection error in CSS pixels: ' + draw.error);
       }
       await canvas.evaluate(el => {

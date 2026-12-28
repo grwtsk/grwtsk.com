@@ -102,7 +102,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
           onPlay: (node, hover) => piano.play(node, trace.votes[node], hover),
           onPause(value) { paused = value; mic.onPause(value); piano.stop(); },
         });
-        const anchors = input.circular && circleAnchors(trace.roots);
+        const anchors = input.circular && circleAnchors(input.roots);
         return {
           draw(frame, now) {
             const { camera, time, moving, scale, angularVelocity } = advance(frame);

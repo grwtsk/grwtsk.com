@@ -74,7 +74,7 @@ test('transparent branch starts enclose 61.8% of the canvas through orbit and re
 test('the production circle stays at the origin’s depth with playable primes on both sides', t => {
   const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
   const trace = spatialTrace(growthTrace(treeField(state)));
-  const anchors = circleAnchors(trace.roots), flow = rotationFlow(trace), drawing = drawingGeometry(trace);
+  const anchors = circleAnchors(trace.nodes.slice(0, trace.roots).map(n => n.position)), flow = rotationFlow(trace), drawing = drawingGeometry(trace);
   t.after(drawing.dispose);
   const camera = new PerspectiveCamera(24, 1, 0.1, 16), point = new Vector3();
   const cut = visibleAt(trace, trace.duration);

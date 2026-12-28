@@ -2,10 +2,11 @@
 // multiplicities, collision channels and pair counts.
 import { bankCollisions } from './collisions.js';
 import { collisionGroups } from './groups.js';
+import { encodeRootAxes } from './root-angles.js';
 import { pairsOf, pairSlot } from './space.js';
 
 // Store the upper triangle losslessly. All entries share the same offset
-// and bit width. In the production bank this costs 10 bits per pair.
+// and bit width. In the production bank this costs 9 bits per pair.
 function encodeSupport(support) {
   let base = support[0] ?? 0, max = base;
   for (const n of support) {
@@ -28,16 +29,17 @@ function encodeSupport(support) {
   return { base, bits, data: bytes.toString('base64') };
 }
 
-export function projectBank(bank) {
-  const { heights, primes: labels, picks, counts, count } = bank;
-  const { colors, support } = bankCollisions(labels.length, picks, count);
+export function projectBank(bank, { spectralRoots = true } = {}) {
+  const { heights, primes: labels, picks, counts, offsets } = bank;
+  if (offsets.length !== heights.length + 1 || offsets[0] || offsets.at(-1) !== picks.length)
+    throw new RangeError('Invalid row count');
+  const { colors, support } = bankCollisions(labels.length, picks, offsets);
   const selected = labels.flatMap((_, i) => counts[i] ? [i] : []);
   const primes = selected.map(i => [labels[i], counts[i], colors[i]]);
   const links = new Uint32Array(pairsOf(primes.length));
   for (const [i, a] of selected.entries())
     for (let j = 0; j < i; j++) links[pairSlot(i, j)] = support[pairSlot(a, selected[j])];
 
-  if (heights.length * count !== picks.length) throw new RangeError('Invalid row count');
   // Heights provide range metadata only. Grouping reads selections alone.
   let first = Infinity, last = -Infinity;
   for (const height of heights) {
@@ -45,9 +47,13 @@ export function projectBank(bank) {
     last = Math.max(last, height);
   }
   function* rows() {
-    for (let i = 0; i < picks.length; i += count) yield picks.subarray(i, i + count);
+    for (let i = 0; i < heights.length; i++) yield picks.subarray(offsets[i], offsets[i + 1]);
   }
-  const classes = collisionGroups(support, rows());
+  const classes = collisionGroups(support, rows(), spectralRoots ? labels.length : undefined);
+  // The generic reference tests also use small graphs with no simple
+  // spectral plane. The deployed bank requires an oriented frame.
+  const axes = spectralRoots ? encodeRootAxes(primes, links,
+    classes.map(g => selected.map(i => g.counts[i]))) : undefined;
   // Pack columns in the projection's order, independent of which row
   // first introduced a prime to its group.
   const bits = Buffer.alloc(Math.ceil(classes.length * primes.length / 8));
@@ -59,6 +65,6 @@ export function projectBank(bank) {
     }
     return [score, size];
   });
-  return { ordinates: heights.length, first, last, count, primes,
+  return { ordinates: heights.length, first, last, incidences: picks.length, axes, primes,
     support: encodeSupport(links), groups, incidence: bits.toString('base64') };
 }

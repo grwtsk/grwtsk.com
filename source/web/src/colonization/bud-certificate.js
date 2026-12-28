@@ -1,17 +1,19 @@
 // Build-only verification. Recount directly from the selected rows, without
 // decoding the packed triangle or using the renderer’s collision channels.
 import assert from 'node:assert/strict';
-import { treeField } from './field.js';
+import { bankField } from './field.js';
+import { referenceRadius } from './circle.js';
 import { growthTrace } from './trace.js';
 import { spatialTrace } from './spatial.js';
 
-function recount({ primes, count, picks }) {
+function recount({ primes, offsets, picks }, roots) {
   const width = primes.length;
   const index = new Map(primes.map((p, i) => [p, i]));
   const sizes = new Uint32Array(width);
   const common = new Uint32Array(width * width);
-  for (let row = 0; row < picks.length; row += count) {
-    for (let i = row; i < row + count; i++) {
+  for (let r = 0; r + 1 < offsets.length; r++) {
+    const row = offsets[r];
+    for (let i = row; i < offsets[r + 1]; i++) {
       const p = picks[i];
       sizes[p]++;
       for (let j = row; j < i; j++) {
@@ -20,6 +22,17 @@ function recount({ primes, count, picks }) {
         common[q * width + p]++;
       }
     }
+  }
+  // Independently recover all group profiles used to position the roots.
+  const groups = new Map(roots.map(root => [root.score, root]));
+  for (let r = 0; r + 1 < offsets.length; r++) {
+    let score = 0;
+    for (let i = offsets[r]; i < offsets[r + 1]; i++)
+      for (let j = offsets[r]; j < i; j++)
+        score = Math.max(score, common[picks[i] * width + picks[j]] - 1);
+    const root = groups.get(score);
+    root.size++;
+    for (let i = offsets[r]; i < offsets[r + 1]; i++) root.counts[picks[i]]++;
   }
   return ({ label, partner, weight, splitPairs }) => {
     const i = index.get(label), j = index.get(partner);
@@ -55,11 +68,19 @@ function trialDivision(maximum) {
 }
 
 export function certifyBuds(bank, state) {
-  const trace = spatialTrace(growthTrace(treeField(state)));
+  const field = bankField(state);
+  const trace = spatialTrace(growthTrace(field));
   assert.equal(trace.reason, 'exhausted');
   const { buds, laplacian } = trace;
-  assert.equal(buds.size, 2134);
-  const check = recount(bank);
+  assert.ok(buds.size > 0);
+  const roots = field.groups.map(([score], i) => ({
+    score, size: 0, counts: bank.primes.map(() => 0),
+    axis: field.roots[i].slice(0, 2).map(x => x / referenceRadius),
+  }));
+  const check = recount(bank, roots);
+  assert.deepEqual(roots.map(g => [g.score, g.size]), field.groups);
+  for (const [i, g] of roots.entries())
+    assert.deepEqual(bank.primes.filter((_, k) => g.counts[k]), field.rootLabels[i]);
   const splits = new Map(trace.targets.map(t => [t, check(t)]));
   const steps = trace.votes.map(row => row.reduce((sum, vote) => sum + splits.get(vote), 0));
   const children = new Set(trace.nodes.map(n => n.parent));
@@ -73,7 +94,11 @@ export function certifyBuds(bank, state) {
     const { prime, count } = buds.get(i);
     assert.ok(prime >= trace.nodes.length && !sources.has(prime));
     const path = [];
-    for (let v = i; trace.nodes[v].parent >= 0; v = trace.nodes[v].parent) path.push(steps[v]);
+    let root = i;
+    while (trace.nodes[root].parent >= 0) {
+      path.push(steps[root]);
+      root = trace.nodes[root].parent;
+    }
     assert.equal(path.reduce((sum, step) => sum + BigInt(step), 0n), BigInt(count));
     assert.ok(prime > count && isPrime(prime));
     for (let k = count + 1; k < prime; k++) assert.ok(!isPrime(k));
@@ -88,7 +113,7 @@ export function certifyBuds(bank, state) {
         (x - position[0]) ** 2 + (y - position[1]) ** 2 + (z - position[2]) ** 2);
     }
     maxAdvance = Math.max(maxAdvance, prime - count);
-    records.push({ prime, count, birth, steps: path.reverse(),
+    records.push({ prime, count, birth, rootScore: roots[root].score, steps: path.reverse(),
       sources: [...new Set(trace.votes[i].map(t => t.label))], position });
   }
   assert.equal(records.length, buds.size);
@@ -96,6 +121,10 @@ export function certifyBuds(bank, state) {
   assert.equal(packed.size, buds.size, 'Two buds coincide at rendering precision');
   assert.ok(octants.every(n => n > 0));
   return { ordinates: state.ordinates, budCount: buds.size, minSeparation, maxAdvance,
+    selection: { rule: 'minimal-balanced-phase-arc', incidences: state.incidences,
+      histogram: bank.histogram.slice(0, bank.histogram.findLastIndex(n => n > 0) + 1),
+      oneSided: bank.oneSided, refined: bank.refined },
+    primes: bank.primes, roots,
     laplacian: { ...laplacian, vertices: bank.primes.length, edges: trace.targets.length / 2,
       minDistance: Math.sqrt(minDistance2), octants }, buds: records };
 }

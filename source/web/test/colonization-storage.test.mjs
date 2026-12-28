@@ -169,3 +169,19 @@ test('bad snapshots cannot inject a partial pattern or block later learning', ()
     assert.equal(JSON.parse(db.get(key)).edges.length, 1);
   }
 });
+
+test('the new bank carries source moments forward once and leaves the previous snapshot intact', () => {
+  const old = { ...learn(), unit: 9151048.199885942 };
+  const raw = JSON.stringify(old), db = new Map([[key, raw]]);
+  const next = 'colonization.memory.v2';
+  const { win } = visit(db, start + 1000);
+  const store = memoryStore(win, { ...trace, buds: new Map() }, () => ({}));
+  store.close(store.open());
+  const migrated = JSON.parse(db.get(next));
+  assert.equal(migrated.unit, unit);
+  assert.equal(migrated.edges.length, old.edges.length);
+  assert.ok(migrated.tempo[0] > 0 && migrated.tempo[0] < old.tempo[0]);
+  assert.equal(db.get(key), raw);
+  store.close(store.open());
+  assert.deepEqual(JSON.parse(db.get(next)), migrated);
+});

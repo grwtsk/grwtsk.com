@@ -17,7 +17,7 @@ const catalog = read('bud-primes.json');
 const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-11, x + ' differs from ' + y);
 
 test('integer enclosures certify simple modes and pairwise distinct exact positions', () => {
-  certifySpatialSeparation(trace);
+  certifySpatialSeparation(trace, catalog);
 });
 
 test('the three lowest positive modes satisfy the normalized collision equations', () => {
@@ -31,7 +31,7 @@ test('the three lowest positive modes satisfy the normalized collision equations
   }
   assert.equal(coordinates.size, 168);
   // Independently reproduced with a dense symmetric eigensolve.
-  [0, 1.0014755736789, 1.00157497653792, 1.00181547898788, 1.00188483196621]
+  [0, 0.998744133212068, 0.99902896393184, 0.99920147420443, 0.99953639571058]
     .forEach((value, i) => near(value, values[i]));
   const total = [...d.values()].reduce((a, b) => a + b);
   for (let k = 0; k < 3; k++) {
@@ -61,15 +61,15 @@ test('renaming primes and reversing nodes, contacts and voters leaves the same p
   const votes = history.votes.toReversed().map(row => row.toReversed().map(rename));
   const tips = new Set([...trace.buds.keys()].toReversed().map(reverse));
   const points = budPositions({ nodes, votes }, tips, coordinates);
-  assert.equal(points.size, 2134);
+  assert.equal(points.size, 1210);
   for (const [i, point] of points) point.forEach((x, k) => near(x, trace.nodes[reverse(i)].position[k]));
 });
 
 test('the published rest positions are distinct and every internal joint is harmonic', () => {
   const { roots, nodes, limbs, buds, positions } = trace;
   assert.equal(positions.size, catalog.buds.length);
-  assert.ok(catalog.laplacian.minDistance > 0.003);
-  assert.equal(catalog.laplacian.octants.reduce((a, b) => a + b), 2134);
+  assert.ok(catalog.laplacian.minDistance > 0.006);
+  assert.equal(catalog.laplacian.octants.reduce((a, b) => a + b), 1210);
   assert.ok(catalog.laplacian.octants.every(n => n > 0));
   const packed = new Set();
   for (const { prime, position } of catalog.buds) {
@@ -97,7 +97,7 @@ test('the published rest positions are distinct and every internal joint is harm
 
 test('an individual address opens with its mature tip in the center', () => {
   // The middle example otherwise sits behind a second projected bud.
-  for (const prime of [722311427, 1504493299, 4385161446433]) {
+  for (const prime of [348666869, 82457195497, 595642947307]) {
     const life = new AbortController(), focus = trace.positions.get(prime);
     const tick = orbit(new EventTarget(), life.signal, () => {}, trace.duration, { focus });
     const { camera, time, angularVelocity, scale } = tick({ width: 390, height: 740, delta: 0, reduced: false });

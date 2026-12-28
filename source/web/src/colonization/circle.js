@@ -12,8 +12,17 @@ export const referenceRadius = Math.sqrt(0.618 / Math.PI);
 
 // Project the circle back to the camera-facing plane through the origin.
 // Width and height are CSS pixels of the canvas alone. Do not clamp to fit.
-export function circleAnchors(count) {
-  const axes = Array.from({ length: count }, (_, i) => circlePoint(i, count, 1));
+export function circleAnchors(roots) {
+  // Keep the reference directions through every camera move and resize.
+  // A bare count is the regular polygon used by synthetic circle fixtures.
+  const axes = typeof roots === 'number'
+    ? Array.from({ length: roots }, (_, i) => circlePoint(i, roots, 1))
+    : roots.map(([x, y]) => {
+      const norm = Math.hypot(x, y);
+      if (!(norm > 0)) throw new RangeError('Invalid root direction');
+      return [x / norm, y / norm];
+    });
+  const count = axes.length;
   const out = new Float64Array(3 * count);
   return ({ width, height }, camera, scale) => {
     const m = camera.matrixWorld.elements;

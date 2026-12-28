@@ -5,14 +5,14 @@ export function zeroRank(height) {
   return (key % 88 + 88) % 88;
 }
 
-// Run only at build time. Reuse the five actual selections for every
+// Run only at build time. Reuse every phase-arc selection for each
 // zero. Accumulate in double precision before packing one row per prime.
-export function projectPiano({ heights, picks, primes, count, counts }) {
+export function projectPiano({ heights, picks, primes, offsets, counts }) {
   const rows = primes.map(() => new Float64Array(88));
   for (let i = 0; i < heights.length; i++) {
     const h = heights[i], rank = zeroRank(h);
     const power = 1 / (0.25 + h * h);
-    for (let j = i * count; j < (i + 1) * count; j++) rows[picks[j]][rank] += power;
+    for (let j = offsets[i]; j < offsets[i + 1]; j++) rows[picks[j]][rank] += power;
   }
   const selected = rows.filter((_, i) => counts[i]);
   const out = new DataView(new ArrayBuffer(selected.length * 88 * 4));
