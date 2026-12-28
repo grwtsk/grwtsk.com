@@ -58,6 +58,58 @@ test('orbit decay uses the grid viscosity and only the revealed collision volume
 const sound = { binHz: 100, power: Float64Array.from({ length: 200 }, (_, j) => j === 10 ? 0.0001 : 0) };
 const silence = { binHz: 100, power: new Float64Array(200) };
 
+test('a forecast applies cross-sectional pressure along only the selected tangent', () => {
+  const trace = pair();
+  trace.limbs[2].control2 = [0.2, -0.1, -0.1];
+  for (const strength of [0.2, 1, 2]) {
+    const impulses = [], flow = rotationFlow(trace, { fluid: uniform(still, [], impulses) });
+    flow.advance(dt, still, undefined, undefined, { node: 3, strength });
+    assert.deepEqual(impulses[0], still);
+    assert.deepEqual([...flow.offsets.slice(6, 11)], [0, 0, 0, 0, 0]);
+    const s = flow.offsets[11], v = s / dt;
+    assert.ok(s > 0);
+    const d = 2, drag = 3 * Math.PI * 0.035 * 0.025 * d;
+    const pressure = 0.08 * drag * d * Math.min(1, strength);
+    near(impulses[1][2], dt * (pressure - drag * v), 1e-17);
+    const amplitude = Math.hypot(s, v / Math.sqrt(3.5 / (0.08 * d)));
+    near(flow.activity(3), amplitude / (amplitude + 0.08 / 3.5));
+    for (const i of [0, 1, 2]) assert.equal(flow.activity(i), 0);
+  }
+});
+
+test('predicted motion alone drives the fluid and feeds back into neighboring buds', () => {
+  const fluid = createFluid({ cells: 8 });
+  const flow = rotationFlow(pair(), { fluid });
+  const forecast = { node: 2, strength: 0.75 };
+  assert.ok(flow.advance(dt, still, undefined, undefined, forecast));
+  assert.ok(flow.activity(2) > 0);
+  assert.equal(flow.activity(3), 0);
+  assert.ok(fluid.diagnostics().energy > 0);
+  assert.ok(fluid.diagnostics().after < 1e-12);
+  flow.advance(dt, still);
+  assert.ok(flow.activity(3) > 0);
+  for (let i = 0; i < 30; i++) {
+    forecast.strength = flow.activity(2);
+    flow.advance(dt, [1, -0.5, 0.2], undefined, sound, forecast);
+    for (const node of [2, 3]) assert.ok(flow.activity(node) > 0 && flow.activity(node) < 1);
+  }
+  flow.advance(dt, still, { complete: 0, edges: 0, growth: 0 }, undefined, forecast);
+  assert.equal(flow.activity(2), 0);
+  assert.equal(flow.activity(3), 0);
+});
+
+test('hidden, interior and zero-strength predictions leave the solver undriven', () => {
+  const flow = rotationFlow(pair(), { cells: 8 });
+  for (const forecast of [{ node: 2, strength: 0 }, { node: 1, strength: 1 }, { node: 3, strength: 1 }])
+    assert.equal(flow.advance(dt, still, { complete: 2, edges: 2, growth: 0 }, undefined, forecast), false);
+  assert.equal(flow.version, 0);
+  const drive = [1, -0.5, 0.2];
+  const control = rotationFlow(pair(), { cells: 8 });
+  flow.advance(0.1, drive, undefined, sound, { node: 3, strength: 0 });
+  control.advance(0.1, drive, undefined, sound);
+  assert.deepEqual(flow.offsets, control.offsets);
+});
+
 test('sound alone flexes the buds along their branches and the tether relaxes in silence', () => {
   const fluid = createFluid({ cells: 8 });
   const flow = rotationFlow(pair(), { fluid });

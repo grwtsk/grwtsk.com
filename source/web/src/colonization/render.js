@@ -324,6 +324,7 @@ function budProjection(points, indices) {
       if (!(radius > 0)) continue;
       const dot = pool[dots.length] ??= {};
       dot.i = i;
+      dot.node = indices[i];
       dot.x = x;
       dot.y = y;
       dot.radius = radius;
@@ -362,6 +363,7 @@ function wireRenderer(canvas, context, trace) {
   let width, height, ratio;
   return {
     pick: drawing.projection.pick,
+    visible: drawing.projection.visible,
     draw(frame, camera, cut, scale, flow, active) {
       if (width !== frame.width || height !== frame.height || ratio !== frame.ratio) {
         ({ width, height, ratio } = frame);
@@ -411,7 +413,7 @@ export function projectedRenderer(canvas, trace) {
   const a = new Vector4(), b = new Vector4(), c = new Vector4(), d = new Vector4();
   let theme, paint;
   return {
-    pick,
+    pick, visible,
     draw({ width, height, ratio, dark }, camera, cut, scale, flow, active) {
       const w = Math.round(width * ratio), h = Math.round(height * ratio);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { canvasStage } from '../src/components/canvas-stage.js';
 
 test('the canvas coalesces frames, sleeps when hidden or idle and releases on abort', t => {
-  const pending = new Map(), draws = [], attributes = new Map();
+  const pending = new Map(), draws = [], times = [], attributes = new Map();
   const bounds = { width: 480.5, height: 320 };
   const canvas = {
     width: 300, height: 150,
@@ -46,7 +46,7 @@ test('the canvas coalesces frames, sleeps when hidden or idle and releases on ab
       assert.equal(redraw, undefined);
       redraw = invalidate;
       return {
-        draw(state) { draws.push(state); return !state.reduced; },
+        draw(state, time) { draws.push(state); times.push(time); return !state.reduced; },
         dispose() { disposed++; },
       };
     },
@@ -68,6 +68,7 @@ test('the canvas coalesces frames, sleeps when hidden or idle and releases on ab
   tick(510);
   assert.deepEqual(draws[0], { ...bounds, ratio: 2, dark: false, reduced: false, delta: 0 });
   assert.deepEqual(draws.map(frame => frame.delta), [0, 0.016, 0.1]);
+  assert.deepEqual(times, [0, 0.016, 0.51]);
   document.hidden = true;
   document.dispatchEvent(new Event('visibilitychange'));
   redraw();

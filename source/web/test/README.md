@@ -42,6 +42,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Trace](trace.test.mjs) and [convolution](convolution.test.mjs) | Compare spectral bands and folded contributions with direct calculations. |
 | [Piano](piano.test.mjs) and [meter](meter.test.mjs) | Check sample selection, playback offsets, expression, gain and silence using source fixtures. |
 | [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, hover entry and re-entry, audio activation, tap and drag separation, visibility, chord color, sample reuse, acoustic forcing, simultaneous microphone input and cleanup. |
+| [Predictions](colonization-predictor.test.mjs) | Check collision estimates, prime identity, bounded motif memory, timing, player overrides, independent mounts and the feedback from forecast pressure to onset. |
 | [Geometry](geometry.test.mjs) and [helix](polar.test.mjs) | Check projection, camera continuity, marker positions and resize behavior independently of the homepage. |
 | [Frame pipeline](frame-pipeline.test.mjs) | Check lookahead, cache bounds, out-of-order replies and worker fallback. |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
@@ -89,7 +90,9 @@ Chromium exercises two builds through the same HTTP server.
   portrait and landscape views must show the drawing without overlays.
   Moving the mouse onto a bud must trigger stereo piano playback, a
   measurable internal spectrum and a colored bud. Moving within the bud
-  must stay quiet until a new click or tap. A drag must stay silent.
+  must not retrigger its chord. After a click or tap the test checks
+  two distinct single-note replies against the prime keys. Pause and
+  page hiding must stop playback. Dragging alone must stay silent.
   A synthetic stream exercises microphone opt-in, simultaneous detection
   of four frequencies and shutdown through the logo, M key, pause and replacement.
   Replacement must cancel pending frames and return observer

@@ -1,0 +1,72 @@
+import { primeMemory, primeShares } from './memory.js';
+
+// One causal loop per presentation. Prime evidence changes at an onset.
+// Motion and visibility can change the winner and its clock on every draw.
+export function primePredictor(trace) {
+  const tips = new Map(), recent = new Map();
+  let memory, current, estimates, last, phase, forecast;
+  function tip(node) {
+    if (!tips.has(node)) tips.set(node, primeShares(trace.votes[node]));
+    return tips.get(node);
+  }
+
+  function begin(chord, before, now) {
+    last = now;
+    current = chord;
+    phase = 0;
+    forecast = undefined;
+    for (const [p, w] of recent) recent.set(p, w * 0.75);
+    for (const [p, w] of chord) recent.set(p, (recent.get(p) ?? 0) + w);
+    estimates = memory.predict(chord, before);
+  }
+
+  function observe(node, now) {
+    const chord = tip(node);
+    if (!chord.size) return;
+    memory ??= primeMemory(trace.targets);
+    begin(chord, memory.observe(chord, now), now);
+  }
+
+  function advance(now, visible, activity) {
+    if (!current) return;
+    const dt = Math.max(0, now - last);
+    last += dt;
+    let best = 0, label, node, interval;
+    for (const dot of visible) {
+      const motion = activity(dot.node);
+      for (const [p, share] of tip(dot.node)) {
+        const e = estimates.get(p);
+        if (!e) continue;
+        const score = e.mass * (1 + motion) * Math.sqrt(share) / (1 + (recent.get(p) ?? 0));
+        if (score <= best) continue;
+        best = score;
+        node = dot.node;
+        label = p;
+        interval = e.interval / (1 + 0.25 * motion);
+      }
+    }
+    if (!best) {
+      forecast = undefined;
+      return;
+    }
+    // Integrate tempo instead of moving a deadline backwards. A late
+    // frame can produce at most one note and never a burst of attacks.
+    phase = Math.min(1, phase + dt / interval);
+    forecast = { node, label, interval, strength: Math.sin(Math.PI * phase) ** 2, due: phase === 1 };
+    return forecast;
+  }
+
+  function reply(now) {
+    if (forecast?.due) begin(new Map([[forecast.label, 1]]), current, now);
+  }
+
+  function stop() {
+    memory?.breakPhrase();
+    recent.clear();
+    current = estimates = forecast = undefined;
+  }
+  return { observe, advance, reply, stop,
+    get running() { return !!current; },
+    get pressure() { return forecast; },
+  };
+}

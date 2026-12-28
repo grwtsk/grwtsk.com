@@ -73,10 +73,11 @@ function startNote(context, output, note, buffer, when, ended) {
   source.stop(end);
 }
 
-export function budPiano(doc, signal, invalidate) {
+export function budPiano(doc, signal, invalidate, { onInput, onStop } = {}) {
   const active = new Map(), chords = new Set();
   let session;
   function stop() {
+    onStop?.();
     if (!session) return;
     session.requests.abort();
     session.context.close().catch(() => {});
@@ -106,9 +107,53 @@ export function budPiano(doc, signal, invalidate) {
     if (![...chords].some(other => other.node === chord.node)) active.delete(chord.node);
     if (!chords.size) {
       session.read = undefined;
-      session.context.suspend().catch(() => {});
+      if (!session.armed) session.context.suspend().catch(() => {});
     }
     invalidate();
+  }
+
+  function sound(player, chord, notes, buffers) {
+    const { context, output } = player;
+    player.read ??= spectrumReader(context, player.analyser);
+    const when = context.currentTime + 0.01;
+    chord.end = when;
+    for (const [i, note] of notes.entries()) {
+      if (!buffers[i]) continue;
+      startNote(context, output, note, buffers[i], when, () => {
+        if (!--chord.playing) finish(chord);
+      });
+      chord.playing++;
+      chord.end = Math.max(chord.end, when + note.remaining);
+    }
+    if (!chord.playing) finish(chord);
+    else invalidate();
+  }
+
+  // Decode ahead of the expected onset. A completion only fills its
+  // own cue, never schedules sound. The next frame rechecks the winner.
+  function answer({ node, label, interval, due }) {
+    const player = session;
+    if (!player?.armed || !player.ready || doc.hidden || player.context.state !== 'running') return false;
+    if (player.cue?.label !== label) {
+      const voice = budVoices([{ label }])[0];
+      voice.level = 0.48;
+      const cue = player.cue = { label, voice };
+      Promise.resolve(player.load(voice.root)).then(buffer => {
+        cue.buffer = buffer;
+        cue.loaded = true;
+      });
+    }
+    const cue = player.cue;
+    if (!due || !cue.loaded) return false;
+    player.cue = undefined;
+    // Advance past an unavailable recording without inventing a sound.
+    if (!cue.buffer) return true;
+    const chord = { node, playing: 0 };
+    chords.add(chord);
+    active.set(node, 1);
+    const notes = strikes({ voices: [cue.voice] }, Math.min(4, 2 * interval));
+    sound(player, chord, notes, [cue.buffer]);
+    return true;
   }
 
   // A browser can defer resume() until a trusted gesture. Discard the
@@ -128,7 +173,7 @@ export function budPiano(doc, signal, invalidate) {
     const chord = { node, end: Infinity, playing: 0 };
     try {
       const player = session ??= open();
-      const { context, output, load } = player;
+      const { context, load } = player;
       const now = performance.now();
       if (!hover) {
         player.pendingHover = undefined;
@@ -151,26 +196,24 @@ export function budPiano(doc, signal, invalidate) {
         chord.at = now;
         player.lastHover = chord;
       }
+      // Learn in gesture order, independently of network completion order.
+      player.cue = undefined;
+      player.manual = chord;
+      player.ready = false;
+      player.armed = onInput?.(node, now / 1000);
       chords.add(chord);
       active.set(node, 1);
       invalidate();
       const ready = hover ? undefined : context.resume();
       const [, buffers] = await Promise.all([ready, Promise.all(notes.map(n => load(n.root)))]);
       if (session !== player) return;
-      player.read ??= spectrumReader(context, player.analyser);
-      const when = context.currentTime + 0.01;
-      chord.end = when;
-      for (const [i, note] of notes.entries()) {
-        if (!buffers[i]) continue;
-        startNote(context, output, note, buffers[i], when, () => {
-          if (!--chord.playing) finish(chord);
-        });
-        chord.playing++;
-        chord.end = Math.max(chord.end, when + note.remaining);
+      if (player.manual === chord) {
+        player.ready = buffers.some(Boolean);
+        if (player.armed && !player.ready) stop();
       }
-      if (!chord.playing) finish(chord);
-      else invalidate();
+      if (session === player) sound(player, chord, notes, buffers);
     } catch {
+      if (session?.manual === chord && session.armed) stop();
       if (!chord.playing) finish(chord);
     }
   }
@@ -187,5 +230,5 @@ export function budPiano(doc, signal, invalidate) {
     }
     if (playing && !reduced) return session.read();
   }
-  return { play, sample, stop, active };
+  return { play, answer, sample, stop, active };
 }

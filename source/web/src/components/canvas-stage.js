@@ -44,10 +44,12 @@ export function canvasStage({ signal, label, setup }) {
     if (!width || !height) return pause();
     const delta = last === null ? 0 : Math.max(0, Math.min(0.1, (time - last) / 1000));
     last = time;
+    // Keep absolute presentation time available for musical onsets even
+    // when a slow frame requires a shorter numerical integration step.
     const more = renderer.draw({
       width, height, ratio: Math.min(2, globalThis.devicePixelRatio || 1),
       dark: dark.matches, reduced: reduced.matches, delta,
-    });
+    }, time / 1000);
     if (more) invalidate();
     else last = null;
   }

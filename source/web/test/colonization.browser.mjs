@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
+import { primesThrough } from '../src/k-theory/k0.js';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 assert.ok(modulePath, 'Set PLAYWRIGHT_MODULE to the installed playwright-core/index.mjs');
@@ -20,13 +21,30 @@ const zeroCount = 501;
 // Test waits use the original frame scheduler and never enter the pending set.
 function observePage({ force2D, zeroCount }) {
   // Listen to the actual sampler before enabling the synthetic microphone.
-  const piano = { starts: 0, contexts: new Set(), heard: false, tinted: false };
+  const piano = { notes: [], contexts: new Set(), heard: false, tinted: false };
+  // Recover the played key from the actual recording and its detuning.
+  const roots = new WeakMap();
+  const bytes = Response.prototype.arrayBuffer;
+  Response.prototype.arrayBuffer = async function (...args) {
+    const data = await bytes.apply(this, args);
+    const root = this.url.match(/\/piano\/(\d+)\.mp3$/);
+    if (root) roots.set(data, Number(root[1]));
+    return data;
+  };
+  const decode = BaseAudioContext.prototype.decodeAudioData;
+  BaseAudioContext.prototype.decodeAudioData = async function (data, ...args) {
+    const buffer = await decode.call(this, data, ...args);
+    if (roots.has(data)) roots.set(buffer, roots.get(data));
+    return buffer;
+  };
   const start = AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start = function (...args) {
     const result = start.apply(this, args);
     piano.contexts.add(this.context);
-    if (this.buffer?.numberOfChannels === 2 && Math.abs(this.buffer.duration - 12) < 0.1)
-      piano.starts++;
+    if (this.buffer?.numberOfChannels === 2 && Math.abs(this.buffer.duration - 12) < 0.1) {
+      const midi = roots.get(this.buffer) + 12 * Math.log2(this.playbackRate.value);
+      piano.notes.push({ when: args[0], midi });
+    }
     return result;
   };
   // Two peaks inside the former midrange and one beyond each old cutoff.
@@ -339,9 +357,13 @@ async function verifyCanvasOnly(page) {
 }
 
 async function verifyPiano(page, canvas, touch, recordings) {
+  const starts = () => page.evaluate(() => window.probe.piano.notes.length);
+  const waitForStarts = n => page.waitForFunction(count => window.probe.piano.notes.length >= count,
+    n, { timeout: 30000 });
   const pick = () => canvas.evaluate(async el => {
     const { piano, frames } = window.probe;
     piano.canvas = el;
+    if (!piano.hold) piano.time = undefined;
     piano.hold = true;
     piano.target = null;
     await frames(2);
@@ -367,30 +389,74 @@ async function verifyPiano(page, canvas, touch, recordings) {
   assert.equal(await page.evaluate(() => window.probe.piano.tinted), false);
 
   await page.mouse.move(target.x, target.y);
-  await page.waitForFunction(() => window.probe.piano.starts > 0, undefined, { timeout: 15000 });
+  await waitForStarts(1);
   assert.ok(recordings.length > 0 && recordings.every(code => code === 200), 'expected real piano recordings');
   await page.waitForFunction(() => window.probe.piano.heard, undefined, { timeout: 15000 });
   await page.waitForFunction(() => window.probe.piano.tinted, undefined, { timeout: 15000 });
   assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
 
   // Count starts, not requests. A bud can play a chord and reuse cached samples.
-  const starts = await page.evaluate(() => window.probe.piano.starts);
+  const hovered = await starts();
   await page.mouse.move(target.x + 0.25, target.y);
   // Let an intentional second strike fall outside hover/click de-duplication.
   await page.waitForFunction(at => performance.now() - at > 200, await page.evaluate(() => performance.now()));
-  assert.equal(await page.evaluate(() => window.probe.piano.starts), starts, 'moving inside one bud must not replay it');
+  assert.equal(await starts(), hovered, 'moving inside one bud must not replay it');
   if (touch) await page.touchscreen.tap(target.x, target.y);
   else {
     await page.mouse.down();
     await page.mouse.up();
   }
-  await page.waitForFunction(n => window.probe.piano.starts > n, starts, { timeout: 15000 });
-  await page.evaluate(() => {
+  await waitForStarts(hovered + 1);
+  const manual = await page.evaluate(() => {
     window.probe.piano.hold = false;
     window.probe.piano.canvas = null;
+    return window.probe.piano.notes.length;
   });
+
+  // No more input. The loop must strike two individual piano keys at
+  // separate times. All voices of a chord share the same Web Audio onset.
+  await waitForStarts(manual + 2);
+  const [last, a, b, next] = await page.evaluate(i => window.probe.piano.notes.slice(i - 1), manual);
+  assert.ok(last.when < a.when && a.when < b.when && (!next || b.when < next.when),
+    'expected two successive one-note replies');
+  const keys = new Set(Array.from(primesThrough(1000), p => 21 + p % 88));
+  for (const { midi } of [a, b])
+    assert.ok(keys.has(Math.round(midi)) && Math.abs(midi - Math.round(midi)) < 1e-4,
+      'expected a prime piano key, received ' + midi);
   assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
-  console.log('Verified sampled piano, internal spectrum and bud color on hover, then', touch ? 'tap' : 'click');
+
+  const stopped = async () => {
+    await page.waitForFunction(() => [...window.probe.piano.contexts].every(ctx => ctx.state === 'closed'));
+    await page.evaluate(() => window.probe.frames(2));
+    assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
+  };
+  await canvas.press('Space');
+  await stopped();
+  await canvas.press('Space');
+  await page.mouse.move(target.x, footerY);
+  const rearm = await pick();
+  assert.ok(rearm, 'expected a bud after resuming');
+  const before = await starts();
+  await page.mouse.move(rearm.x, rearm.y);
+  await waitForStarts(before + 1);
+  // Simulate hiding this page without relying on headless tab focus.
+  const hidden = await page.evaluate(() => {
+    const { piano } = window.probe;
+    piano.hold = false;
+    piano.canvas = null;
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    return piano.notes.length;
+  });
+  await stopped();
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(at => performance.now() - at > 2000, await page.evaluate(() => performance.now()));
+  assert.equal(await starts(), hidden, 'returning to a page must not restart predictions');
+  console.log('Verified sampled piano, internal spectrum and bud color on hover, then', touch ? 'tap' : 'click',
+    'and two predicted piano replies, pause and visibility cleanup');
 }
 
 async function verifyMicrophone(page, canvas, touch) {

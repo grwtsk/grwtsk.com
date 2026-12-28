@@ -94,7 +94,7 @@ test('the moving mouse enters each visible tip once, including coalesced motion 
   assert.deepEqual(played.map(hit => hit[0]), [0, 1, 1, 0, 0]);
 });
 
-function instrument(t, inline = false, blocked) {
+function instrument(t, inline = false, blocked, events) {
   const life = new AbortController(), requests = [], contexts = [];
   const doc = Object.assign(new EventTarget(), {
     defaultView: new EventTarget(),
@@ -145,8 +145,59 @@ function instrument(t, inline = false, blocked) {
     requests.push({ url, signal });
     return { ok: true, arrayBuffer: async () => new ArrayBuffer(2) };
   });
-  return { life, doc, requests, contexts, piano: budPiano(doc, life.signal, () => {}) };
+  return { life, doc, requests, contexts, piano: budPiano(doc, life.signal, () => {}, events) };
 }
+
+test('only accepted gestures train memory, and predictions play a single colored prime on the same bus', async t => {
+  const input = [];
+  const { contexts, requests, piano, doc } = instrument(t, false, undefined, {
+    onInput(node, now) { input.push([node, now]); return true; },
+    onStop() { input.push('stopped'); },
+  });
+  t.mock.method(performance, 'now', () => 1500);
+  const next = { label: 13, node: 3, interval: 0.5, due: false };
+  assert.equal(piano.answer(next), false);
+  assert.equal(contexts.length, 0);
+  await piano.play(1, votes, true);
+  await piano.play(1, votes);
+  assert.deepEqual(input, [[1, 1.5]]);
+  const [ctx] = contexts;
+  assert.equal(piano.answer(next), false);
+  await Promise.resolve();
+  assert.equal(ctx.sources.length, 2);
+  ctx.currentTime = 0.5;
+  assert.ok(piano.answer({ ...next, due: true }));
+  assert.equal(ctx.sources.length, 3);
+  const reply = ctx.sources.at(-1);
+  near(reply.playbackRate.value * hertz(33), hertz(34));
+  near(reply.end - reply.time, 1);
+  assert.equal(reply.to.to, ctx.master);
+  assert.equal(piano.active.get(3), 1);
+  assert.equal(requests.length, 2);
+  assert.ok(piano.sample().power[90] > 0);
+  assert.equal(input.length, 1);
+  doc.hidden = true;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.deepEqual(input.at(-1), 'stopped');
+  assert.equal(piano.active.size, 0);
+  assert.equal(ctx.state, 'closed');
+  assert.equal(piano.answer({ ...next, due: true }), false);
+});
+
+test('a superseded forecast finishing its download cannot sound or relight the bud', async t => {
+  const { piano, contexts } = instrument(t, false, undefined, { onInput: () => true });
+  await piano.play(1, votes);
+  const [ctx] = contexts;
+  const next = { label: 59, node: 3, interval: 1, due: true };
+  const gate = Promise.withResolvers();
+  ctx.decodeAudioData = () => gate.promise;
+  assert.equal(piano.answer(next), false);
+  await piano.play(2, votes);
+  gate.resolve({ numberOfChannels: 2, duration: 12 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(ctx.sources.length, 4);
+  assert.equal(piano.active.has(3), false);
+});
 
 test('hover plays once, merges an immediate click, and permits deliberate repeats', async t => {
   const { contexts, piano } = instrument(t);

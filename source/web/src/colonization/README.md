@@ -94,6 +94,81 @@ shows its collision color immediately and returns to grey over the last
 Space stops playback and freezes the physics. You can still play a bud
 while inspecting the paused geometry. Leaving the page stops the piano.
 
+### Predict the next prime
+
+Playing a bud while the drawing runs starts a sequence of single piano
+notes. Each note predicts the next prime you might play among the buds
+in view. Each answer becomes the starting point for the next prediction.
+Moving over another bud, clicking or tapping replaces the pending answer.
+Rotation changes the visible candidates and stirs the fluid. The optional
+microphone and both kinds of piano notes drive the same resonances.
+
+The [memory](memory.js) represents a gesture by a distribution over the
+source primes on its bud. For each prime, sum its vote weights and divide
+by the total at the bud. Keep the prime identities separate even when
+they produce the same piano key. The underlying collision graph gives
+the first estimate. Normalize each source prime's outgoing target weights
+and mix those rows in proportion to the current gesture.
+
+Only the player's gestures teach the model. Retain the last 64 completed
+transitions, including the preceding gesture and elapsed seconds. A gap
+over eight seconds starts a new phrase. Limit learned intervals to
+0.25–4 seconds. The first interval replaces the initial one-second
+estimate. Each subsequent interval contributes 35% to the updated tempo.
+
+For two distributions, measure overlap by the sum of their common
+mass, $O(x,y)=\sum_p\min(x_p,y_p)$. For a stored transition from
+$a$ to $b$ with preceding gesture $c$, age $k$ in transitions and
+duration $t$, add the following evidence for prime $q$ given current
+gesture $x$ and preceding gesture $y$.
+
+$$
+w_q=2^{-k/16}O(x,a)\bigl(1+3O(y,c)\bigr)b_q.
+$$
+
+A missing predecessor has zero overlap. Combine this evidence with
+the collision estimate to get mass $M_q$. The interval $T_q$ is the
+weighted mean of the matching durations and the current tempo, using
+the collision estimate as the tempo's weight.
+
+The [predictor](predictor.js) rescans the projected buds after each
+physics step. For a bud with displacement $r$, velocity $v$ and
+[resonance](#ambient-vibrations) $\omega$, measure its activity as
+
+$$
+D=\sqrt{\|r\|^2+\|v\|^2/\omega^2},\qquad
+A=\frac{D}{D+0.08/3.5}.
+$$
+
+The reference displacement $0.08/3.5$ comes from the linear tether
+under unit pressure. On each new gesture or reply multiply recent
+prime mass $R$ by 0.75 and add the new distribution. For each prime
+of share $s_q$ on a visible bud, score the pair by
+
+$$
+M_q(1+A)\sqrt{s_q}/(1+R_q).
+$$
+
+The highest scoring pair sets the clock rate $(1+0.25A)/T_q$. Integrate
+that rate over elapsed seconds to get phase $u$ from zero to one.
+The [solver](flow.js) applies a force of magnitude
+$m_0d^2\sin^2(\pi u)$ along the selected bud's terminal tangent
+and returns the opposite impulse to the fluid. The resulting activity
+can change the winner or the rate on the next frame.
+
+At phase one the piano plays the winning prime alone and colors its bud.
+The sampler prepares the expected recording in advance and checks the
+winner again before playback. A slow frame can trigger only one reply.
+If decoding runs late the note waits for its sample. A missing recording
+leaves that beat silent. Generated notes influence the next forecast
+through context, recent mass and measured sound. They never enter the
+player's transition history.
+
+Space, replay and hiding the page stop the sequence. Play another bud
+while running to restart. Reduced motion keeps the geometry still and
+uses the learned timing without fluid modulation. All memory stays in
+this mount and disappears when the presentation is replaced or reloaded.
+
 ## From zero ordinates to roots and prime targets
 
 1. The [build script](../../scripts/compile-colony.mjs) reads `freq-00.bin` through

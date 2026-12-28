@@ -29,6 +29,14 @@ keys plays them together, weighted by collisions. Its color comes
 from the underlying collision counts and fades as the notes end.
 The sound of the piano drives the fluid even with the microphone off.
 
+**Play a bud to start a continuing piano response.** The
+[predictor](source/web/src/colonization/README.md#predict-the-next-prime)
+learns which primes you play together and how long you wait between
+gestures. It plays one predicted prime at a time. The forecast pushes
+on its bud, and the resulting motion affects both the next choice and
+its timing. Play again to redirect it. Space stops the loop. The
+memory lasts only for this presentation.
+
 Rotation drives a three-dimensional incompressible Navier–Stokes solver.
 A bud's collision-weighted volume determines its mass. The fluid and
 each bud exchange equal and opposite drag impulses. The branches flex

@@ -5,6 +5,7 @@ import { circleAnchors } from './circle.js';
 import { rotationFlow } from './flow.js';
 import { ambientInput } from './ambient.js';
 import { budPiano } from './piano.js';
+import { primePredictor } from './predictor.js';
 import { orbit } from './camera.js';
 import { createRenderer } from './render.js';
 
@@ -70,31 +71,46 @@ export function presentColony(host, state, { stylesheet, field = treeField, ...s
       signal,
       setup(canvas, invalidate) {
         canvas.tabIndex = 0;
-        canvas.setAttribute('aria-description', 'Move the mouse over buds, click or tap to play the piano. Click once if audio needs activation. Drag or hold arrow keys to orbit. Press M or tap the logo to toggle the microphone. Space pauses and stops sound. Double-click the background or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'Hover, click or tap a bud to play and start piano replies. Click once if audio needs activation. Drag or hold arrow keys to orbit. Press M or tap the logo to toggle the microphone. Space pauses and stops sound. Double-click the background or press R to replay growth.');
         const mic = microphone(canvas, signal);
-        const piano = budPiano(canvas.ownerDocument, signal, invalidate);
+        const predictor = primePredictor(trace);
+        let flow = rotationFlow(trace), reduced = false, paused = false;
+        const piano = budPiano(canvas.ownerDocument, signal, invalidate, {
+          onInput(node, now) {
+            if (!paused) predictor.observe(node, now);
+            return predictor.running;
+          },
+          onStop: predictor.stop,
+        });
         const renderer = createRenderer(canvas, trace);
-        let flow = rotationFlow(trace), reduced = false;
         const advance = orbit(canvas, signal, invalidate, trace.duration, {
           releaseTime: time => flow.releaseTime(visibleAt(trace, time)),
           pick: renderer.pick,
           onPlay: (node, hover) => piano.play(node, trace.votes[node], hover),
-          onPause(paused) { mic.onPause(paused); piano.stop(); },
+          onPause(value) { paused = value; mic.onPause(value); piano.stop(); },
         });
         const anchors = input.circular && circleAnchors(trace.roots);
         return {
-          draw(frame) {
-            const { camera, time, moving, scale, angularVelocity, paused } = advance(frame);
-            if (frame.reduced && !reduced) flow = rotationFlow(trace);
+          draw(frame, now) {
+            const { camera, time, moving, scale, angularVelocity } = advance(frame);
+            if (frame.reduced && !reduced) {
+              piano.stop();
+              flow = rotationFlow(trace);
+            }
             reduced = frame.reduced;
             if (anchors) flow.pin(anchors(frame, camera, scale));
             const cut = visibleAt(trace, time);
             const internal = piano.sample(reduced);
             const ambient = !paused && !reduced && mic.sample();
             const spectrum = ambient && internal ? [ambient, internal] : ambient || internal;
-            const settling = !paused && !reduced && flow.advance(frame.delta, angularVelocity, cut, spectrum);
+            const settling = !paused && !reduced &&
+              flow.advance(frame.delta, angularVelocity, cut, spectrum, predictor.pressure);
             renderer.draw(frame, camera, cut, scale, flow, piano.active);
-            return moving || settling || !!internal;
+            if (predictor.running) {
+              const next = predictor.advance(now, renderer.visible(), flow.activity);
+              if (next && piano.answer(next)) predictor.reply(now);
+            }
+            return moving || settling || !!internal || predictor.running;
           },
           dispose: renderer.dispose,
         };

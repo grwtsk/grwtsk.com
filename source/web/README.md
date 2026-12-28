@@ -22,6 +22,11 @@ all interaction. Move the mouse over a bud, click it or tap it to hear
 its source primes on the sampled upright piano. Some browsers need
 one click to enable audio. The selected bud shows its collision color
 while the notes sound. The piano spectrum drives the model directly.
+Your first gesture on a bud starts a [sequence of piano replies](src/colonization/README.md#predict-the-next-prime).
+Play another bud to redirect the sequence. Press Space to stop it.
+The model remembers up to 64 transitions in the current view.
+Replacing the view discards the entire history.
+
 Press M or tap the logo to toggle local microphone
 analysis while the drawing runs. Every positive frequency in the
 microphone spectrum contributes to [each bud's response](src/colonization/README.md#ambient-vibrations).
@@ -240,7 +245,8 @@ does not display or request this report.
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Sweep across buds, then click or tap one. Check that each
    bud plays once on entry, its color appears and the
-   needed recordings load from `/piano/`. Loading and dragging should
+   needed recordings load from `/piano/`. Wait for two single-note
+   replies and press Space to stop. Loading or dragging alone should
    leave the piano silent. There should be no analytics, spectrum,
    worker, WebAssembly or monitor requests.
 4. Compare the served HTML with the tested build. Confirm one HTML page,

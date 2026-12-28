@@ -1,8 +1,8 @@
 import { mappedCurves, writeCurve } from './curves.js';
 import { createFluid } from './fluid.js';
 import { branchSignals } from './signals.js';
-import { budResonance } from './resonance.js';
-import { dragCoefficient, referenceMass, referenceRate, referenceViscosity, rotationalDecay } from './dynamics.js';
+import { budResonance, terminalDirection } from './resonance.js';
+import { dragCoefficient, referenceMass, referenceRate, referenceTime, referenceViscosity, rotationalDecay } from './dynamics.js';
 
 // With fixed density the mass scales as diameter cubed, Stokes drag
 // as diameter and the tether's cross section as diameter squared.
@@ -10,6 +10,8 @@ import { dragCoefficient, referenceMass, referenceRate, referenceViscosity, rota
 // an elastic return rate proportional to d. Units are normalized to
 // one mean collision weight and one second.
 const maxExtension = 0.2;
+// Linearized static displacement under unit pressure, m₀ d² / K.
+const referenceDeflection = referenceTime / referenceRate;
 
 // Implicit drag and a spring that stiffens as its extension approaches L.
 // Solve |b| = r(1 + a/(1-r/L)) for r < L, without subtractive cancellation.
@@ -70,16 +72,34 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   viscosity = fluid.viscosity ?? viscosity;
   const { nodes, roots, weightUnit } = trace;
   const signals = branchSignals(trace);
-  const buds = [];
-  for (let i = roots; i < nodes.length; i++) if (signals[i].leaf) buds.push(i);
+  const buds = [], slot = new Int32Array(nodes.length).fill(-1);
+  for (let i = roots; i < nodes.length; i++) if (signals[i].leaf) {
+    slot[i] = buds.length;
+    buds.push(i);
+  }
   const offsets = new Float64Array(3 * nodes.length);
   const velocity = new Float64Array(offsets.length);
   const solve = junctions(trace, signals);
   const exchange = fluid.exchange(buds.length);
   const diameter = new Float64Array(buds.length), drag = new Float64Array(buds.length);
   const point = [0, 0, 0], u = [0, 0, 0], impulse = [0, 0, 0];
+  const pressure = [0, 0, 0];
   const tip = new Float64Array(6), handles = new Float64Array(6);
   let version = 0, solved = 0, moving = false, partial, resonance;
+
+  // Convert kinetic and linearized spring energy into a displacement
+  // amplitude. The inverse squared frequency is m/K = d times the
+  // reference deflection in model units. No drawing pass is needed.
+  function activity(node) {
+    const d = diameter[slot[node]];
+    if (!d) return 0;
+    const j = 3 * node;
+    let amplitude2 = 0;
+    for (let k = j; k < j + 3; k++)
+      amplitude2 += offsets[k] ** 2 + referenceDeflection * d * velocity[k] ** 2;
+    const amplitude = Math.sqrt(amplitude2);
+    return amplitude / (amplitude + referenceDeflection);
+  }
 
   // Constrain the root vertices independently of the fluid. Boundary
   // motion propagates through the same junction solve as bud motion.
@@ -113,10 +133,11 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       drag[count] = dragCoefficient(viscosity) * d;
       count++;
     }
+    diameter.fill(0, count);
     return count;
   }
 
-  function couple(dt, count, cut, sounding) {
+  function couple(dt, count, cut, sounding, target) {
     moving = false;
     const growing = cut && buds[count - 1] - roots >= cut.complete;
     if (growing) {
@@ -142,6 +163,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       const mass = referenceMass * d ** 3;
       exchange.gather(b, u);
       if (sounding) resonance.excite(b, h, u);
+      if (b === target) for (let k = 0; k < 3; k++) u[k] += pressure[k];
       if (integrate(offsets, velocity, j, u, d, mass / drag[b], h, viscosity)) moving = true;
       // Pressure and drag act equally and oppositely on the fluid.
       // The elastic force belongs to the branch.
@@ -152,12 +174,12 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     return h;
   }
 
-  function advance(dt, angularVelocity, cut, spectrum) {
+  function advance(dt, angularVelocity, cut, spectrum, forecast) {
     if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid rotation step');
     if (!dt) return false;
     const steps = Math.ceil(dt / fluid.maxStep), h = dt / steps;
-    let changed = false, count, sounding = false;
+    let changed = false, count, sounding = false, target = -1;
     if (spectrum) {
       count = reveal(cut);
       resonance ??= budResonance(trace, buds, viscosity);
@@ -165,14 +187,26 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     } else {
       resonance = undefined;
     }
+    if (forecast?.strength > 0 && slot[forecast.node] >= 0) {
+      count ??= reveal(cut);
+      const b = slot[forecast.node];
+      if (b < count) {
+        target = b;
+        // Divide the predicted force by drag, just as for sound. Adding
+        // it before integration includes its reaction in the same impulse.
+        const speed = referenceMass * diameter[b] ** 2 * Math.min(1, forecast.strength) / drag[b];
+        terminalDirection(trace, forecast.node, pressure);
+        for (let k = 0; k < 3; k++) pressure[k] *= speed;
+      }
+    }
     for (let sub = 0; sub < steps; sub++) {
       const driven = fluid.step(h, angularVelocity);
-      if (!driven && !moving && !sounding) break;
+      if (!driven && !moving && !sounding && target < 0) break;
       count ??= reveal(cut);
       if (!count) moving = false;
       else {
         let left = h;
-        while (left > 0) left -= couple(left, count, cut, sounding);
+        while (left > 0) left -= couple(left, count, cut, sounding, target);
       }
       changed = true;
     }
@@ -181,7 +215,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   }
 
   return {
-    advance, pin, releaseTime: rotationalDecay(trace, signals, viscosity),
+    advance, activity, pin, releaseTime: rotationalDecay(trace, signals, viscosity),
     get version() { return version; },
     get offsets() {
       if (solved !== version) {
