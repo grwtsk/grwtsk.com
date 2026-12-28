@@ -3,6 +3,49 @@ import { junctions } from './curves.js';
 import { collisionFrame } from './laplacian.js';
 import { jointedCurves } from './trace.js';
 
+// Resolve contacts in the original growth coordinates, before the harmonic
+// embedding moves the joints. A target can be captured by a sibling of the
+// branch it voted for. Search the whole generation in its own lineage.
+export function collisionBridges({ nodes, roots, targets }) {
+  const generations = Array.from({ length: roots }, () => []);
+  const lineage = new Uint32Array(nodes.length);
+  for (const [i, { parent, birth }] of nodes.entries()) {
+    const root = lineage[i] = parent < 0 ? i : lineage[parent];
+    (generations[root][birth] ??= []).push(i);
+  }
+  function capture({ eligible, death, position: [x, y, z] }) {
+    const hits = [];
+    let best = Infinity;
+    for (const i of generations[eligible[0]][death] ?? []) {
+      const [u, v, w] = nodes[i].position;
+      const d = Math.hypot(u - x, v - y, w - z);
+      if (d < best) { best = d; hits.length = 0; }
+      if (d === best) hits.push(i);
+    }
+    if (!hits.length) throw new RangeError('Missing collision capture');
+    return hits;
+  }
+
+  // Targets arrive in capture order. The second direction completes the
+  // pair. An exact tie shares the weight instead of using a node index.
+  const pending = new Map(), bridges = [];
+  for (const t of targets) {
+    const reverse = t.partner + '/' + t.label;
+    const other = pending.get(reverse);
+    if (!other) {
+      pending.set(t.label + '/' + t.partner, t);
+      continue;
+    }
+    pending.delete(reverse);
+    const left = capture(other), right = capture(t);
+    const weight = t.weight / (left.length * right.length);
+    const birth = Math.max(other.death, t.death);
+    for (const a of left) for (const b of right) bridges.push({ a, b, weight, birth });
+  }
+  if (pending.size) throw new RangeError('Missing reciprocal collision');
+  return bridges.sort((a, b) => a.birth - b.birth);
+}
+
 // Each accepted step has one vote-weighted gradient. Average the steps
 // along the entire ancestry so a populous fork cannot drown out its tip.
 // All nonroot positions from the reference growth calculation are discarded.
@@ -51,6 +94,7 @@ export function spatialTrace(history) {
   const { roots } = history;
   const buds = budIdentities(history);
   const { coordinates, ...laplacian } = collisionFrame(history.targets);
+  const bridges = collisionBridges(history);
   const points = budPositions(history, buds, coordinates);
   const xyz = new Float64Array(3 * history.nodes.length), positions = new Map();
   for (let i = 0; i < roots; i++) xyz.set(history.nodes[i].position, 3 * i);
@@ -62,5 +106,5 @@ export function spatialTrace(history) {
   const nodes = history.nodes.map((node, i) => ({
     ...node, position: Array.from(xyz.subarray(3 * i, 3 * i + 3)),
   }));
-  return { ...history, nodes, buds, positions, laplacian, limbs: jointedCurves(nodes, roots) };
+  return { ...history, nodes, buds, positions, laplacian, bridges, limbs: jointedCurves(nodes, roots) };
 }

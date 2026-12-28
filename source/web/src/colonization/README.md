@@ -14,7 +14,9 @@ Consecutive phases set the speed of the vortex. The roots and their
 circle are transparent. The circle faces the camera through the center
 of the volume, with playable buds on both sides.
 
-Each cubic Bézier curve connects a parent to its child. Grey buds
+Short cubic Bézier curves connect each parent to its children.
+[Longer curves](#connections-between-trees) join different trees where
+they capture the two directions of a shared collision. Grey buds
 mark terminal nodes. Their volumes reflect the weights of
 the prime targets that drove each final step. Each fork adds the raw
 RGB counts of its children. The display uses the luminance of the
@@ -718,6 +720,34 @@ distance to $d-0.05$. The endpoint must be unoccupied in that tree. The same eli
 and capture tests apply to the new node. No extra roots, target positions
 or random directions enter the calculation.
 
+### Connections between trees
+
+For each supported pair $p,q$, find the first generation in which the
+tree of $p$ reaches the capture radius of the target $p\to q$. Among
+the nodes born in that tree in that generation, take the one closest
+to the target. Repeat in the other direction. The [attachment rule](spatial.js)
+uses the original growth coordinates, before the Laplacian embedding,
+fluid displacement or camera projection. A sibling can reach a target
+that another branch voted for. The nearest capture differs from the
+last voter for 30 directed targets in this drawing.
+
+Join the two captured nodes once both have arrived. The connection
+carries $W_{pq}$, the number of pairs of distinct zeros selecting both
+primes. Exact ties divide that weight equally across all minimizing
+endpoint pairs. The six-million-row run has no ties. Its 1,653 connections
+meet 3,012 distinct nodes across all 58 trees. A crossing in projection
+creates no extra joint.
+
+The [connecting curves](bridge-geometry.js) use the current branch
+endpoints. Each Bézier handle averages the direction of the incoming
+branch and the direction toward the opposite endpoint, both scaled to
+one third of the span. The endpoints follow the flow and replay.
+For weight normalized to $u$ between the weakest and strongest links,
+resting opacity is $0.015+0.14u^3$. This keeps overlapping spans light.
+A source-prime address emphasizes all its connections. A bud address,
+piano strike or prediction emphasizes links meeting that tip.
+The links add no growth votes, forces, bud addresses or piano notes.
+
 ## Prime identity of a bud
 
 The [public index](https://grwtsk.com/bud-primes.json) records the address,
@@ -1087,7 +1117,8 @@ takes another iteration to detect a stall.
 
 All 58 roots grow. No targets are captured at generation zero.
 The run consumes all 3,306 targets by generation 45, with 11,603 nodes,
-11,545 curves and 1,890 buds. Each bud has one source prime, which can
+11,545 tree curves, 1,653 connections between trees and 1,890 buds.
+Each bud has one source prime, which can
 contribute many piano keys. All 58 sources reach playable tips.
 Previous bud addresses remain valid Spec Z pages. The
 [shared memory migration](../../README.md#collective-storage) preserves
@@ -1151,8 +1182,9 @@ The resulting arc lengths depend on the shape of each turn. The complete
 reference control hull lies in the unit ball on the production bank.
 
 [Rendering](render.js) uses [de Casteljau subdivision](curves.js) to reveal a growing
-curve. The bud follows the exact tip. WebGL evaluates each cubic at six
-parameter values and draws a strip perpendicular to its projected tangent.
+curve. The bud follows the exact tip. WebGL samples each tree curve at six
+parameter values and each connection between trees at seventeen. It
+draws a strip perpendicular to the projected tangent.
 Canvas 2D uses a screen cubic with matching projected endpoint derivatives.
 The two renderers share widths, opacities, point positions and the camera.
 Replay restores the previous partial curves before evaluating a new cut.

@@ -36,9 +36,16 @@ The signed motion from each zero to the next sets the speed along the
 helix. The 58 transparent roots turn together once every 282.5
 active seconds. All 3,306 targets resolve in 45 generations.
 
+The 58 trees form one visible network. A [shared-zero connection](source/web/src/colonization/README.md#connections-between-trees)
+joins the two branches that reach the reciprocal targets of a prime pair.
+All 1,653 pairs connect. Stronger collisions draw clearer curves. Open a
+[source prime](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
+to emphasize its 57 connections. Playing a bud highlights any connections
+that meet it.
+
 The three lowest positive modes of the [collision graph Laplacian](source/web/src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 give the axes. Each bud takes its position from the directed votes along
-its path. Interior joints sit at the mean of their neighbors when at rest.
+its path. Interior joints sit at the mean of their tree neighbors when at rest.
 
 The branches are one CSS pixel wide. Opacity increases from 13% to 87%
 with accumulated collision weight. A bud's volume is proportional to

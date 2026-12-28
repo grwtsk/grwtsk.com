@@ -3,6 +3,7 @@ import {
   InstancedInterleavedBuffer, InterleavedBufferAttribute,
   Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
+import { bridgeCurves } from './bridge-geometry.js';
 import { mappedCurves, writeCurve } from './curves.js';
 import { branchSignals, charcoal, displayColor, stretchChannels, white } from './signals.js';
 
@@ -63,9 +64,8 @@ export function wireGeometry(limbs) {
 
 // Each growth step instances the same strip of (curve parameter, side)
 // pairs. All subdivisions share the original controls and RGBA endpoints.
-function branchQuads({ endpoints, controls }, colors) {
+function branchQuads({ endpoints, controls }, colors, divisions = 5) {
   const geometry = new InstancedBufferGeometry();
-  const divisions = 5;
   const vertices = [], triangles = [];
   for (let j = 0; j <= divisions; j++) {
     const t = j / divisions, i = 2 * j;
@@ -82,6 +82,34 @@ function branchQuads({ endpoints, controls }, colors) {
   geometry.setAttribute('endColor', new InterleavedBufferAttribute(colors, 4, 4));
   geometry.instanceCount = 0;
   return geometry;
+}
+
+// One extra instanced draw for the longer curves between trees. Both
+// renderers consume the same positions, controls and collision opacities.
+function bridgeDrawing(trace, wires, focusPrime) {
+  if (!trace.bridges?.length) return;
+  const curves = bridgeCurves(trace, wires, focusPrime);
+  const dynamic = (data, size) => new InstancedInterleavedBuffer(data, size).setUsage(DynamicDrawUsage);
+  const endpoints = dynamic(curves.positions, 6), controls = dynamic(curves.handles, 6);
+  const colors = dynamic(curves.rgba, 8);
+  const quads = branchQuads({ endpoints, controls }, colors, 16);
+  const ink = new Color();
+  let dirty;
+  return {
+    ...curves, quads,
+    move(time, changed, rootPositions) {
+      const count = curves.move(time, changed, rootPositions);
+      dirty = count > quads.instanceCount;
+      if (dirty || changed) endpoints.needsUpdate = controls.needsUpdate = true;
+      quads.instanceCount = count;
+    },
+    shade(dark, levels, slots, recolor) {
+      if (!dirty && !recolor) return;
+      curves.shade(ink.setHex(dark ? white : charcoal).r, levels, slots);
+      colors.needsUpdate = true;
+      dirty = false;
+    },
+  };
 }
 
 // Remove the common grey component of a collision mixture so even a
@@ -109,6 +137,7 @@ function strikeColor({ rgb }, range, dark, out) {
 export function drawingGeometry(trace, focusPrime) {
   const signals = branchSignals(trace);
   const wires = wireGeometry(trace.limbs);
+  const links = bridgeDrawing(trace, wires, focusPrime);
   const edges = wires.geometry;
   const points = new BufferGeometry();
   points.setDrawRange(trace.roots, 0);
@@ -197,7 +226,8 @@ export function drawingGeometry(trace, focusPrime) {
       colors.needsUpdate = edgeColors.needsUpdate = true;
     }
     // A note can start or finish without any change in camera or growth.
-    if (themeChanged || playing || active?.size || next) {
+    const recolor = themeChanged || playing || active?.size || next;
+    if (recolor) {
       playing = Boolean(active?.size || next);
       let dirty = false;
       for (let j = 0; j < indices.length; j++) {
@@ -216,6 +246,7 @@ export function drawingGeometry(trace, focusPrime) {
       }
       if (dirty) pointColors.needsUpdate = priority.needsUpdate = true;
     }
+    links?.shade(dark, levels, slots, recolor);
   }
   function move(cut, flow) {
     const changed = flow !== last?.flow || flow?.version !== last?.version;
@@ -229,6 +260,7 @@ export function drawingGeometry(trace, focusPrime) {
       if (flow) position.array.set(mapped.positions.subarray(0, 3 * trace.roots));
       else for (let j = 0; j < trace.roots; j++) position.array.set(trace.nodes[j].position, 3 * j);
     }
+    links?.move(cut.time, changed, position.array);
     // Read terminal points directly from the final (possibly cut) curves.
     function attach(begin, end) {
       for (let j = begin; j < end; j++)
@@ -247,8 +279,8 @@ export function drawingGeometry(trace, focusPrime) {
     markChanges(diameter, 1, last, current);
     last = current;
   }
-  return { edges, quads, points, update, projection, position: budPosition,
-    dispose() { edges.dispose(); quads.dispose(); points.dispose(); } };
+  return { edges, quads, links, points, update, projection, position: budPosition,
+    dispose() { edges.dispose(); quads.dispose(); links?.quads.dispose(); points.dispose(); } };
 }
 
 // Extrude half a CSS pixel to either side of the projected centerline.
@@ -398,6 +430,12 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   const buds = new Points(drawing.points, budMaterial());
   // Partial generations change the bounds of both geometries.
   edges.frustumCulled = buds.frustumCulled = false;
+  if (drawing.links) {
+    const links = new Mesh(drawing.links.quads, edges.material);
+    links.frustumCulled = false;
+    links.renderOrder = -1;
+    scene.add(links);
+  }
   scene.add(edges, buds);
   let width, height, ratio;
   return {
@@ -445,7 +483,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('A canvas rendering context is required');
   const drawing = drawingGeometry(trace, focusPrime);
-  const { edges, points, quads } = drawing;
+  const { edges, points, quads, links } = drawing;
   const xyz = edges.attributes.position.array;
   const handles = quads.attributes.control1.data.array;
   const { project, visible, pick, depth } = drawing.projection;
@@ -468,6 +506,30 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       }
       ctx.lineWidth = 1;
       const pad = 0.5 + 1 / ratio;
+      function curve(xyz, handles, offset) {
+        project(a, xyz, offset);
+        project(b, handles, offset);
+        project(c, handles, offset + 3);
+        project(d, xyz, offset + 3);
+        // Canvas takes an ordinary cubic. Scale its handles by the
+        // clip-weight ratios to match both projected endpoint tangents.
+        const bx = a.x + (b.x - a.x) * b.w / a.w, by = a.y + (b.y - a.y) * b.w / a.w;
+        const cx = d.x + (c.x - d.x) * c.w / d.w, cy = d.y + (c.y - d.y) * c.w / d.w;
+        if (Math.max(a.x, bx, cx, d.x) < -pad || Math.min(a.x, bx, cx, d.x) > width + pad ||
+            Math.max(a.y, by, cy, d.y) < -pad || Math.min(a.y, by, cy, d.y) > height + pad) return false;
+        ctx.moveTo(a.x, a.y);
+        ctx.bezierCurveTo(bx, by, cx, cy, d.x, d.y);
+        return true;
+      }
+      if (links) {
+        ctx.strokeStyle = dark ? '#fff' : '#1e1e1e';
+        for (let i = 0; i < links.quads.instanceCount; i++) {
+          ctx.beginPath();
+          if (!curve(links.positions, links.handles, i * 6)) continue;
+          ctx.globalAlpha = links.rgba[8 * i + 3];
+          ctx.stroke();
+        }
+      }
       for (const { ink, alpha, indices } of paint.values()) {
         if (indices[0] >= edges.drawRange.count) break;
         ctx.strokeStyle = ink;
@@ -483,20 +545,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
             ctx.beginPath();
             dirty = false;
           }
-          const offset = i * 3;
-          project(a, xyz, offset);
-          project(b, handles, offset);
-          project(c, handles, offset + 3);
-          project(d, xyz, offset + 3);
-          // Canvas takes an ordinary cubic. Scale its handles by the
-          // clip-weight ratios to match both projected endpoint tangents.
-          const bx = a.x + (b.x - a.x) * b.w / a.w, by = a.y + (b.y - a.y) * b.w / a.w;
-          const cx = d.x + (c.x - d.x) * c.w / d.w, cy = d.y + (c.y - d.y) * c.w / d.w;
-          if (Math.max(a.x, bx, cx, d.x) < -pad || Math.min(a.x, bx, cx, d.x) > width + pad ||
-              Math.max(a.y, by, cy, d.y) < -pad || Math.min(a.y, by, cy, d.y) > height + pad) continue;
-          ctx.moveTo(a.x, a.y);
-          ctx.bezierCurveTo(bx, by, cx, cy, d.x, d.y);
-          dirty = true;
+          if (curve(xyz, handles, i * 3)) dirty = true;
         }
         if (dirty) ctx.stroke();
       }
