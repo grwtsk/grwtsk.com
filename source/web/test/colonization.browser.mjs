@@ -29,6 +29,9 @@ const origin = 'http://127.0.0.1:' + server.address().port;
 const unitRoots = state.vortex.roots.map(({ x, y }) => [x, y]);
 const rootCount = unitRoots.length;
 assert.equal(rootCount, trace.roots);
+const density = state.vortex.zeros.density;
+assert.equal(density.reduce((n, count) => n + count, 0), state.ordinates);
+assert.ok(density.every(count => count > 0), 'the zero bank must cover the whole circle');
 
 // Record browser resources without coupling the test to the renderer or model.
 // Test waits use the original frame scheduler and never enter the pending set.
@@ -130,14 +133,13 @@ function observePage({ force2D, rootCount, unitRoots }) {
     return context;
   };
 
-  // The ring itself is invisible. Check the positions skipped by the point
-  // draw, including the parts outside the viewport on wide or tall screens.
+  // The zero density trace is visible. The point draw skips prime anchors.
   const draws = new WeakMap();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   function ringError(i, dx, dy, radius) {
     return Math.hypot(dx - radius * unitRoots[i][0], dy + radius * unitRoots[i][1]);
   }
-  const radius = (w, h) => Math.sqrt(0.618 * w * h / Math.PI);
+  const radius = (w, h) => Math.sqrt(0.618 / Math.PI) * Math.min(w, h);
   function projectRoots(gl) {
     const program = gl.getParameter(gl.CURRENT_PROGRAM);
     const position = gl.getAttribLocation(program, 'position');
@@ -278,7 +280,7 @@ function observePage({ force2D, rootCount, unitRoots }) {
   }
 
   window.probe = {
-    mic, piano,
+    mic, piano, radius,
     points: canvas => draws.get(canvas),
     context(canvas) {
       const ctx = contexts.get(canvas);
@@ -329,7 +331,7 @@ async function capture(page, dark, moving = false) {
   // A software WebGL driver may still have queued frames after pause.
   const png = await page.screenshot({ clip, timeout: 120_000 });
   if (moving) await toggle();
-  const stats = await page.evaluate(async ({ encoded, paper }) => {
+  const stats = await page.evaluate(async ({ encoded, paper, bins }) => {
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
     const { width, height } = bitmap;
@@ -369,9 +371,29 @@ async function capture(page, dark, moving = false) {
     }
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
+    // Read the actual composited arc at every bin center. Compare
+    // with both sides to distinguish the ring from nearby wires and buds.
+    const radius = window.probe.radius(width, height);
+    let inked = 0, contrast = 0;
+    for (let i = 0; i < bins; i++) {
+      const angle = 2 * Math.PI * (i + 0.5) / bins;
+      const x = Math.cos(angle), y = -Math.sin(angle);
+      const sample = r => {
+        const u = Math.floor(width / 2 + r * x), v = Math.floor(height / 2 + r * y);
+        if (u < 0 || u >= width || v < 0 || v >= height) throw new Error('Clipped zero circle');
+        return Math.abs(pixels[4 * (v * width + u)] - paper);
+      };
+      const inside = sample(radius - 4), outside = sample(radius + 4);
+      const ink = sample(radius);
+      if (ink > 40) inked++;
+      contrast += ink - (inside + outside) / 2;
+    }
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { colored, shades: shades.size, background, foreground, quadrants, changed, center, drift };
-  }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
+    return { colored, shades: shades.size, background, foreground, quadrants, changed, center, drift,
+      coverage: inked / bins, contrast: contrast / bins };
+  }, { encoded: png.toString('base64'), paper: dark ? 30 : 255, bins: density.length });
+  assert.ok(stats.coverage > 0.8, 'expected a visible zero circle, observed coverage ' + stats.coverage);
+  assert.ok(stats.contrast > 25, 'expected the zero circle to stand out, observed contrast ' + stats.contrast);
   assert.equal(stats.colored, 0, 'a greyscale drawing must have equal channels in every pixel');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
   // The wide landscape fixture also exposes bare pixels at the sides.
@@ -732,7 +754,7 @@ async function verifyReplacement(page, baseline) {
   console.log('Verified four simultaneous ambient peaks, opt-in capture, shutdown and logo restoration.');
 }
 
-// Pause automatic rotation so only the touch gesture can move the camera.
+// Hold the vortex and growth still while measuring the manual camera orbit.
 // Chromium generates real pointer capture and the automatic loss on lift.
 async function verifyTouchCoast(page, canvas) {
   const session = await page.context().newCDPSession(page);
@@ -922,7 +944,7 @@ try {
   });
   await verifyPresentation(browser, false);
   await verifyPresentation(browser, true);
-  console.log('Verified WebGL2 and Canvas2D rendering, transparent vortex roots, greyscale, canvas-only layout, motion and clean replacement.');
+  console.log('Verified WebGL2 and Canvas2D rendering, visible zero density, transparent prime anchors, greyscale, canvas-only layout, motion and clean replacement.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

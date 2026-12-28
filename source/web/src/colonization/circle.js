@@ -10,8 +10,10 @@ export function circlePoint(index, count, radius) {
 
 export const referenceRadius = Math.sqrt(0.618 / Math.PI);
 
+// Keep the complete zero circle in the canvas's largest inscribed square.
+export const shadowRadius = (width, height) => referenceRadius * Math.min(width, height);
+
 // Project the circle back to the camera-facing plane through the origin.
-// Width and height are CSS pixels of the canvas alone. Do not clamp to fit.
 export function circleAnchors(roots) {
   // Keep the reference directions through every camera move and resize.
   // A bare count is the regular polygon used by synthetic circle fixtures.
@@ -27,7 +29,7 @@ export function circleAnchors(roots) {
   return ({ width, height }, camera, scale, phase = 0) => {
     const m = camera.matrixWorld.elements;
     const cos = Math.cos(phase), sin = Math.sin(phase);
-    const radius = referenceRadius * Math.sqrt(width * height) / scale;
+    const radius = shadowRadius(width, height) / scale;
     for (let i = 0; i < count; i++) {
       const [u, v] = axes[i];
       const x = u * cos - v * sin, y = u * sin + v * cos;

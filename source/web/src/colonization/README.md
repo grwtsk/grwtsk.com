@@ -7,12 +7,11 @@ collisions determine the directions of growth and how strongly each
 target attracts a branch. The [collision Laplacian](#spatial-distribution-from-the-collision-laplacian)
 then maps each terminal history into three dimensions.
 
-The [all-prime circulation](#angular-distribution-of-the-roots) gives
-the angular speed and one root for each prime. The drawing shows the
-58 roots with active source channels. The circle's plane
-faces the camera through the volume's center, with playable buds on
-both sides. The disk encloses 61.8% of the canvas area. The circle
-and its roots are invisible. The branches begin on its circumference.
+Each zero contributes a phase to the [visible ring](#how-the-zeros-drive-the-vortex).
+Their distribution places the 58 branch starts relative to the
+[all-prime marks](#angular-distribution-of-the-roots). Consecutive phases
+set the speed of the vortex. The ring faces the camera through the
+volume's center, with playable buds on both sides.
 
 Each cubic Bézier curve connects a parent to its child. Grey buds
 mark terminal nodes. Their volumes reflect the weights of
@@ -573,14 +572,12 @@ $$
 w_p=\frac{Z}{|Z|}\exp\left(2\pi i\frac{\sum_{s<p}A_s}{\operatorname{Im}Z}\right).
 $$
 
-All sums include prime labels outside the display. Neither zero heights
-nor a statistical ensemble enter these equations. The [compiler](compile.js)
-requests the marks of the active channels and stores the circulation,
-tail estimates and angles in the projection. The [public index](https://grwtsk.com/bud-primes.json)
-exposes this metadata and the unrounded double-precision marks.
-The first two arcs are about 6.14272 and 0.13627 radians. Many later
+These reference marks use prime labels outside the display. The first
+two arcs are about 6.14272 and 0.13627 radians. Many later reference
 directions share a screen pixel. We sum the remaining arc backwards
-to preserve the small gaps and keep their lineages separate.
+to preserve the small gaps. The [compiler](compile.js) then applies the
+zero phases below. The [public index](https://grwtsk.com/bud-primes.json)
+records both the prime loop data and the rotated directions.
 
 #### Evaluating the infinite sums
 
@@ -612,12 +609,50 @@ relative accuracy of individual microscopic gaps are separate questions.
 [Tests](../../test/colonization-vortex.test.mjs) compare direct complex
 products, independent finite sections and a longer sum.
 
+#### How the zeros drive the vortex
+
+At unit log-distance, a frequency $\gamma_j$ has phase $z_j=e^{i\gamma_j}$.
+The [site model](zero-vortex.js) uses the stored ordinates in increasing
+order. For each prime, sum the phases of the rows that selected it and
+rotate its all-prime mark by their mean direction.
+
+$$
+F_p=\sum_{j\in S_p}z_j,\qquad u_p=w_p\frac{F_p}{|F_p|}.
+$$
+
+A vanishing resultant would leave the angle undefined, so the build
+rejects it. All 58 resultants here are nonzero. The widest gap between
+successive branch starts is about 26.78 degrees.
+
+Project the chord $z_{j+1}-z_j$ onto the unit tangent $iz_j$ and give
+each consecutive pair equal weight. The constant that minimizes the
+sum of squared differences from those projections is their mean,
+
+$$
+J=\frac{1}{N-1}\sum_{j=1}^{N-1}\operatorname{Im}(\overline{z_j}z_{j+1})
+ =\frac{1}{N-1}\sum_{j=1}^{N-1}\sin(\gamma_{j+1}-\gamma_j).
+$$
+
+We use $J$ as the axial velocity and $\omega J$ as the angular velocity.
+For this bank, $J\approx0.48321342$ and $\omega J\approx0.02224164$
+radians per active second. The [build verifier](bud-certificate.js)
+checks the sine sum against determinants of successive unit vectors.
+The phase projection and choice of clock are modeling decisions for the
+drawing. They establish no spectral identity between the prime operator
+and the zeros of ζ.
+
+The [ring](zero-ring.js) displays one count per angular sector, with
+$\lceil\sqrt{N}\rceil=2{,}450$ sectors. The counts run from 2,304 to
+2,609 and sum to six million. Stroke width varies linearly from 0.5
+to 3.5 CSS pixels across that range. The dynamics and branch directions
+use the individual phases before binning.
+
 #### From the shadow to the tree
 
-At active time $t$, project $e^{i\omega t}w_p=x+iy$ to
-$(W/2+rx,H/2-ry)$ with $r=\sqrt{0.618\,WH/\pi}$. The area refers to
-the entire disk, including portions outside the viewport. Growth uses
-a unit-area reference canvas. The [view](view.js) pins the roots on
+At active time $t$, project $e^{i\omega Jt}u_p=x+iy$ to
+$(W/2+rx,H/2-ry)$ with $r=\sqrt{0.618/\pi}\min(W,H)$. The disk fills
+61.8% of the largest square inside the canvas, keeping the complete
+ring visible. Growth uses a unit square. The [view](view.js) pins the roots on
 the camera-facing plane through the origin during orbit and resize.
 
 The [field](field.js) assigns a directed target $p\to q$ exclusively
@@ -648,7 +683,7 @@ The [public index](https://grwtsk.com/bud-primes.json) records the address,
 count, birth generation, counts on successive edges, terminal source
 primes and rest position of every mature bud. A source such as [233](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/233/)
 can sound at several tips. A bud address such as
-[17426363359](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/17426363359/)
+[26142336097](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/26142336097/)
 selects just one. Opening either page is silent.
 
 ### Count the pairs that separate
@@ -683,9 +718,13 @@ I(b)=\min\{r\in\mathbb P:r>H(b)\}.
 $$
 
 Each repeated vote counts on every step where it occurs. For example,
-one path from 5 has two votes for the link to 131. Each contributes
-$14638(315109+309411-2\cdot14638)=8713181672$. Its count is
-17,426,363,344 and the first larger prime is 17,426,363,359.
+one path from 89 has three votes for the link to 71. Each contributes
+$14670(311184+312165-2\cdot14670)=8714112030$. Its count is
+26,142,336,090 and the first larger prime is 26,142,336,097.
+
+Two paths share a forward count of 967,472,050,154. Including the reverse
+votes distinguishes their counts and yields the separate addresses
+1,946,672,406,733 and 1,946,682,048,719.
 
 This address rule is a choice of encoding. Once chosen, the calculation
 is local to the path. A bijection of node names preserving parents and
@@ -704,21 +743,21 @@ of pairs at $p$, then exchanging the two endpoints. It follows parents independe
 the edge counts with integer arithmetic and checks the browser's result.
 For every candidate from $H(b)+1$ through $I(b)$, trial division by all
 primes through its square root verifies the first prime. The verifier
-compares all 1,740,045 unordered pairs of mature buds.
+compares all 1,786,995 unordered pairs of mature buds.
 
 | Quantity | Verified result |
 | --- | ---: |
-| Terminal paths | 1,866 |
-| Smallest absolute difference between distinct paths' counts | 2,521,614 |
-| Largest difference between a prime and its count | 173 |
-| Smallest prime | 17,426,363,359 |
-| Largest prime | 839,041,917,247 |
+| Terminal paths | 1,891 |
+| Smallest absolute difference between distinct paths' counts | 1,649,760 |
+| Largest difference between a prime and its count | 210 |
+| Smallest prime | 26,142,336,097 |
+| Largest prime | 11,373,221,402,113 |
 
 For any two different buds, name the one with smaller count $b$ and the
 other $c$. The positive minimum guarantees this is possible. Then
 
 $$
-I(b)\le H(b)+173 < H(b)+2521614\le H(c)<I(c).
+I(b)\le H(b)+210 < H(b)+1649760\le H(c)<I(c).
 $$
 
 Thus the prime intervals are disjoint and the map is one-to-one. This
@@ -813,8 +852,8 @@ unchanged. This choice of normalized modes, path means and radial scale
 defines one intrinsic embedding. Other graph embeddings are possible.
 The radial map preserves direction and has strictly increasing radius
 for $r>0$. The build compares every pair of positions and checks that
-all 1,866 remain distinct after Float32 rounding. The closest pair is
-about 0.00167317 model units apart. All eight octants are occupied.
+all 1,891 remain distinct after Float32 rounding. The closest pair is
+about 0.00118040 model units apart. All eight octants are occupied.
 Perspective can still superimpose distinct positions on the screen.
 
 At fixed circle roots and tips, minimize the sum of squared chord lengths
@@ -1010,8 +1049,8 @@ time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
 All 58 roots grow. No targets are captured at generation zero.
-The run consumes all 3,306 targets by generation 47, with 11,734 nodes,
-11,676 curves and 1,866 buds. Each bud has one source prime, which can
+The run consumes all 3,306 targets by generation 45, with 11,613 nodes,
+11,555 curves and 1,891 buds. Each bud has one source prime, which can
 contribute many piano keys. All 58 sources reach playable tips.
 Previous bud addresses remain valid Spec Z pages. The
 [shared memory migration](../../README.md#collective-storage) preserves
@@ -1085,15 +1124,14 @@ Replay restores the previous partial curves before evaluating a new cut.
 
 #### Vortex time and the circular shadow
 
-The [prime loop sum](vortex.js) $Z$ gives the spin
-$\omega=\operatorname{Im}Z/\operatorname{Re}Z$. The [view](view.js)
-chooses one unit of axial log-distance per active animation second.
-Writing $w=x+iy$ and $s$ for that accumulated distance, a free
-trajectory and its velocity in model coordinates are
+The [prime loop sum](vortex.js) gives the rotation per axial unit
+$\omega=\operatorname{Im}Z/\operatorname{Re}Z$. The [zero current](#how-the-zeros-drive-the-vortex)
+sets the signed axial displacement $s=Jt$ in active time $t$.
+Writing $w=x+iy$, a free trajectory and its velocity per active second are
 
 $$
 \Phi_s(w,z)=(e^{i\omega s}w,z+s),\qquad
-\mathbf U(x,y,z)=(-\omega y,\omega x,1).
+\mathbf U(x,y,z)=J(-\omega y,\omega x,1).
 $$
 
 The [stage](../components/canvas-stage.js) caps each animation step
@@ -1103,8 +1141,8 @@ holding a drag or enabling reduced motion holds the phase. The growth
 cut has its own clock, so rewinding or completing the trace does not
 reset the phase.
 
-For a unit root direction $w_p$, the [circular shadow](circle.js)
-uses $e^{i\omega s}w_p$ in the camera's right and up basis. A positive
+For a unit root direction $u_p$, the [circular shadow](circle.js)
+uses $e^{i\omega s}u_p$ in the camera's right and up basis. A positive
 spin carries right toward up. Projection drops the axial displacement
 and keeps the circle in the plane through the origin. The renderer
 pins the branch starts there on every frame. The fluid uses the full
@@ -1164,7 +1202,7 @@ Holding a drag sets $\mathbf U=0$ temporarily while the solver keeps
 responding to the camera and the buds. Space suspends the solver.
 
 The free helix solves the steady equations in the unit ball with
-pressure $\omega^2(x^2+y^2)/2$. To fit a periodic cube of side 2.5,
+pressure $(\omega J)^2(x^2+y^2)/2$. To fit a periodic cube of side 2.5,
 the solver extends the background outside the ball. In each transverse
 coordinate separately it wraps $r$ into $[-1.25,1.25)$ and replaces it by
 

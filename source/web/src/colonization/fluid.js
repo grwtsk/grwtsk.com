@@ -44,16 +44,21 @@ function poisson(n, h) {
   };
 }
 
-export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spin } = {}) {
+export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spin,
+  axialSpeed = spin === undefined ? 0 : 1 } = {}) {
   if (!Number.isInteger(n) || n < 4 || n > 64 || !Number.isFinite(viscosity) || viscosity <= 0)
     throw new RangeError('Expected 4 to 64 cells per axis and positive viscosity');
   if (spin !== undefined && !Number.isFinite(spin)) throw new RangeError('Expected a finite spin');
+  if (!Number.isFinite(axialSpeed)) throw new RangeError('Expected a finite axial speed');
   const h = width / n, plane = n * n, size = n ** 3;
   // The grid stores the perturbation v to the prescribed vortex U.
-  // In the unit ball U = (-ωy, ωx, 1) exactly, even on a coarse grid.
+  // In the unit ball U = (-ωy, ωx, J) exactly, even on a coarse grid.
+  // Both supplied rates already include the signed current. Only the
+  // hold switch acts on them here.
   // Taper each transverse coordinate separately to make the field C¹
   // periodic without introducing divergence. Axial translation is periodic.
-  let axial = spin === undefined ? 0 : 1;
+  const driven = Boolean(spin || axialSpeed);
+  let enabled = driven;
   function twist(x) {
     if (!spin) return 0;
     x -= width * Math.floor(x / width + 0.5);
@@ -62,9 +67,9 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   }
   function background(point, out, j = 0) {
     const x = point[0];
-    out[j] = axial ? -twist(point[1]) : 0;
-    out[j + 1] = axial ? twist(x) : 0;
-    out[j + 2] = axial;
+    out[j] = enabled ? -twist(point[1]) : 0;
+    out[j + 1] = enabled ? twist(x) : 0;
+    out[j + 2] = enabled ? axialSpeed : 0;
   }
   const edge = Float64Array.from({ length: n }, (_, i) => twist(i * h - width / 2));
   const mid = edge.map((_, i) => twist((i + 0.5) * h - width / 2));
@@ -120,6 +125,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   // the four surrounding faces for each transverse component of velocity.
   function transport(dt) {
     const d = dt / h, [u, v, w] = velocity, [xp, yp, zp] = next;
+    const gate = enabled ? 1 : 0, axial = gate * axialSpeed;
     for (let k = 0; k < 3; k++) {
       const field = velocity[k], dest = advected[k], low = prev[k];
       for (let i = 0; i < size; i++) {
@@ -130,11 +136,11 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
         // Backtrace v along U + v and include -(v · ∇)U. Subtracting
         // the steady background balance keeps the free vortex exact.
         const x = i % n, y = Math.floor(i / n) % n;
-        const ux = vx - axial * (k === 1 ? edge[y] : mid[y]);
-        const uy = vy + axial * (k === 0 ? edge[x] : mid[x]);
+        const ux = vx - gate * (k === 1 ? edge[y] : mid[y]);
+        const uy = vy + gate * (k === 0 ? edge[x] : mid[x]);
         const shear = k === 0 ? vy * slope[y] : k === 1 ? -vx * slope[x] : 0;
         dest[i] = interpolate(field, x - d * ux, y - d * uy,
-          Math.floor(i / plane) - d * (vz + axial)) + dt * axial * shear;
+          Math.floor(i / plane) - d * (vz + axial)) + dt * gate * shear;
       }
     }
   }
@@ -185,8 +191,8 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid fluid step');
     if (!dt) return false;
     // A drag holds the vortex but still stirs the perturbation.
-    axial = running && spin !== undefined ? 1 : 0;
-    if (!active && !angularVelocity.some(Boolean)) return !!axial;
+    enabled = running && driven;
+    if (!active && !angularVelocity.some(Boolean)) return enabled;
     const steps = Math.ceil(dt / limit);
     elapsed = dt / steps;
     for (let s = 0; s < steps; s++) {
@@ -271,11 +277,12 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   }
 
   function diagnostics() {
+    const gate = enabled ? 1 : 0, axial = gate * axialSpeed;
     let after = 0, energy = 0, pressure = 0;
     for (let i = 0; i < size; i++) {
       after = Math.max(after, Math.abs(divergence(i)));
-      energy += (velocity[0][i] - axial * mid[Math.floor(i / n) % n]) ** 2 +
-        (velocity[1][i] + axial * mid[i % n]) ** 2 + (velocity[2][i] + axial) ** 2;
+      energy += (velocity[0][i] - gate * mid[Math.floor(i / n) % n]) ** 2 +
+        (velocity[1][i] + gate * mid[i % n]) ** 2 + (velocity[2][i] + axial) ** 2;
       pressure += potential[i] ** 2;
     }
     return { before, after, energy: energy / (2 * size), rmsPressure: elapsed ? Math.sqrt(pressure / size) / elapsed : 0 };

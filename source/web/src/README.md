@@ -6,9 +6,10 @@ or a local coefficient at a chosen depth. Preserve the source class.
 Keep the input frames if a view needs to distinguish the observations
 behind each coefficient. For example, the active drawing uses pairs of
 zeros selecting the same two primes to position and weight its targets.
-The [all-prime vortex](colonization/vortex.js) assigns a mark to each
-source prime on a circle enclosing 61.8% of the canvas area. Its spin
-governs the projected roots and helical flow. The fluid grid,
+The [prime loop sum](colonization/vortex.js) assigns a reference mark to
+each source prime. The [zero phases](colonization/zero-vortex.js) rotate
+these marks and set the velocity of the helical flow. The [visible ring](colonization/zero-ring.js)
+shows the density of all six million phases. The fluid grid,
 two-way coupling, moving buds and Bézier joints belong to the view.
 Changing a projection should leave arithmetic, numerical inputs and
 offline records untouched.

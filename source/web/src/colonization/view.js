@@ -77,8 +77,8 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         canvas.tabIndex = 0;
         canvas.setAttribute('aria-description', 'Hover, click or tap a bud to play and start piano replies. Click once if audio needs activation. Drag or hold arrow keys to orbit. Press M or tap the logo to toggle the microphone. Space pauses and stops sound. Double-click the background or press R to replay growth.');
         const mic = microphone(canvas, signal);
-        const { spin } = input;
-        let phase = 0, flow = rotationFlow(trace, { spin }), cut, reduced = false, paused = false;
+        const { spin, axialSpeed, density } = input;
+        let phase = 0, flow = rotationFlow(trace, { spin, axialSpeed }), cut, reduced = false, paused = false;
         const win = canvas.ownerDocument.defaultView;
         const medium = () => ({
           viscosity: flow.viscosity, slip: flow.slip, releaseTime: () => flow.releaseTime(cut),
@@ -95,7 +95,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
           },
           onStop: predictor.stop,
         });
-        const renderer = createRenderer(canvas, trace, focusPrime);
+        const renderer = createRenderer(canvas, trace, focusPrime, density);
         const advance = orbit(canvas, signal, invalidate, trace.duration, {
           focus: trace.positions?.get(focusPrime),
           releaseTime: time => flow.releaseTime(visibleAt(trace, time)),
@@ -109,10 +109,10 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
             const { camera, time, moving, scale, angularVelocity, running } = advance(frame);
             if (frame.reduced && !reduced) {
               piano.stop();
-              flow = rotationFlow(trace, { spin });
+              flow = rotationFlow(trace, { spin, axialSpeed });
             }
             reduced = frame.reduced;
-            // Follow the axial cross-section at one log-height per active second.
+            // Advance the shadow and the fluid on the same signed zero clock.
             if (running && spin) phase = (phase + spin * frame.delta) % (2 * Math.PI);
             if (anchors) flow.pin(anchors(frame, camera, scale, phase));
             cut = visibleAt(trace, time);
@@ -126,7 +126,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
               if (next && piano.answer(next)) predictor.reply(now);
               return next;
             }
-            renderer.draw(frame, camera, cut, scale, flow, piano.active, predictor.running ? predict : undefined);
+            renderer.draw(frame, camera, cut, scale, flow, piano.active, predictor.running ? predict : undefined, phase);
             piano.spatialize(camera, renderer.position);
             return moving || settling || !!internal || predictor.running;
           },

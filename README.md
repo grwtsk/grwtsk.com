@@ -8,9 +8,9 @@ into a presentation.
 [Spec Z: the prime spectrum of the ring of integers](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/)
 is the permanent destination of [the homepage](https://grwtsk.com/).
 Each prime has its own address. For example, [the point (23)](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
-emphasizes the buds that sound 23. Each of the 1,866 terminal buds also
+emphasizes the buds that sound 23. Each of the 1,891 terminal buds also
 has its own [prime derived from its collision history](source/web/src/colonization/README.md#prime-identity-of-a-bud).
-For example, [17426363359](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/17426363359/)
+For example, [26142336097](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/26142336097/)
 opens facing a single tip. The [index](https://grwtsk.com/bud-primes.json)
 lists all addresses and rest positions. Opening a point is silent and leaves shared memory unchanged.
 
@@ -25,12 +25,13 @@ arc participate. The observed sizes range from 2 to 23. Two distinct
 zeros selecting the same prime collide there. When the same pair of
 zeros shares two primes, it links those primes.
 
-The [all-prime vortex](source/web/src/colonization/README.md#angular-distribution-of-the-roots)
-sets the angular velocity and marks one root per source prime.
-Its oriented triangle sum uses primes beyond the displayed range.
-The circular shadow encloses 61.8% of the canvas and passes through
-the center of the volume. Each directed target grows from its own
-source prime's mark. All 3,306 targets resolve in 47 generations.
+The [zero phases](source/web/src/colonization/README.md#how-the-zeros-drive-the-vortex)
+form a visible ring through the center of the volume. The local thickness
+shows how many zeros fall there. For each source prime, the mean direction
+of its zeros rotates its [all-prime mark](source/web/src/colonization/README.md#angular-distribution-of-the-roots).
+The signed motion from each zero to the next sets the speed along the
+helix. The ring and 58 branch starts turn together once every 282.5
+active seconds. All 3,306 targets resolve in 45 generations.
 
 The three lowest positive modes of the [collision graph Laplacian](source/web/src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 give the axes. Each bud takes its position from the directed votes along

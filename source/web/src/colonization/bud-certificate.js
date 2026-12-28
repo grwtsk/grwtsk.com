@@ -118,11 +118,39 @@ function trialDivision(maximum) {
   };
 }
 
+// Recover the current from planar determinants, independently of the
+// sine-of-gap calculation. Recount sectors and moments from the raw rows.
+function certifyZeros({ heights, primes, offsets, picks }, { roots, zeros, primeSpin, spin }) {
+  const density = new Array(Math.ceil(Math.sqrt(heights.length))).fill(0);
+  const moments = primes.map(() => [0, 0, 0]);
+  let a = 0, b = 0, total = 0;
+  for (let i = 0; i < heights.length; i++) {
+    const x = Math.cos(heights[i]), y = Math.sin(heights[i]);
+    const phase = Math.atan2(y, x) / (2 * Math.PI);
+    density[Math.floor((phase < 0 ? phase + 1 : phase) * density.length)]++;
+    total += a * y - b * x;
+    a = x;
+    b = y;
+    for (let k = offsets[i]; k < offsets[i + 1]; k++) {
+      const point = moments[picks[k]];
+      point[0] += x;
+      point[1] += y;
+      point[2]++;
+    }
+  }
+  assert.deepEqual(zeros.density, density);
+  assert.equal(zeros.count, heights.length);
+  assert.ok(Math.abs(total / (heights.length - 1) - zeros.current) < 1e-12);
+  assert.equal(spin, primeSpin * zeros.current);
+  assert.deepEqual(roots.map(m => [m.sumX, m.sumY, m.count]), moments);
+}
+
 export function certifyBuds(bank, state) {
   assert.equal(state.last, bank.heights.at(-1));
   assert.deepEqual(state.range, bank.range);
   const crossings = certifyCrossings(bank);
   assert.deepEqual(state.primes.map(([p]) => p), bank.primes);
+  certifyZeros(bank, state.vortex);
   const field = bankField(state);
   const trace = spatialTrace(growthTrace(field));
   assert.equal(trace.reason, 'exhausted');
@@ -133,11 +161,12 @@ export function certifyBuds(bank, state) {
   assert.equal(new Set(field.roots.map(p => p.join())).size, roots.length);
   assert.ok(vortex.lastPrime > bank.primes.at(-1) && vortex.bounds.angle <= 1e-4);
   let theta = Math.atan2(vortex.imaginary, vortex.real);
-  for (const [i, { prime, mass, arc }] of roots.entries()) {
+  for (const [i, { prime, mass, arc, sumX, sumY }] of roots.entries()) {
     assert.deepEqual(field.rootLabels[i], [prime]);
     const [x, y] = field.roots[i];
-    assert.ok(Math.hypot(x / referenceRadius - Math.cos(theta),
-      y / referenceRadius - Math.sin(theta)) < 1e-12);
+    const active = theta + Math.atan2(sumY, sumX);
+    assert.ok(Math.hypot(x / referenceRadius - Math.cos(active),
+      y / referenceRadius - Math.sin(active)) < 1e-12);
     assert.ok(Math.abs(arc - 2 * Math.PI * mass / vortex.imaginary) < 1e-14);
     theta += arc;
   }

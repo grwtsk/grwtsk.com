@@ -5,6 +5,7 @@ import { frameCamera } from '../src/colonization/camera.js';
 import { circleAnchors, referenceRadius } from '../src/colonization/circle.js';
 import { bankField } from '../src/colonization/field.js';
 import { projectBank } from '../src/colonization/compile.js';
+import { zeroVortex } from '../src/colonization/zero-vortex.js';
 
 const labels = [2, 3, 5, 7, 11, 13, 17];
 function paired(rows) {
@@ -20,12 +21,14 @@ const state = paired([...ring, ...ring]);
 const { roots } = bankField(state);
 const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-11);
 
-test('changing contact multiplicities and wiring does not move the vortex marks', () => {
+test('rewiring the same zeros changes the channel angles and preserves the global current', () => {
   const chords = ring.map(([i]) => [i, (i + 2) % labels.length]);
-  const altered = paired([...chords, ...chords, ...chords]);
+  const altered = paired([...chords, ...chords]);
   assert.notDeepEqual(altered.support, state.support);
   assert.notDeepEqual(bankField(altered).attractors, bankField(state).attractors);
-  assert.deepEqual(altered.vortex, state.vortex);
+  assert.deepEqual(altered.vortex.zeros, state.vortex.zeros);
+  assert.equal(altered.vortex.spin, state.vortex.spin);
+  assert.notDeepEqual(bankField(altered).roots, roots);
 });
 
 test('the projected flow makes one positive turn per 2π / ω seconds', () => {
@@ -50,9 +53,40 @@ test('the camera keeps every spectral angle through an orbit and resize', () => 
     const positions = anchors({ width, height }, camera, scale);
     for (const [i, [x, y]] of roots.entries()) {
       const point = new Vector3().fromArray(positions, 3 * i).project(camera);
-      near(point.x * width / 2, x * Math.sqrt(width * height));
-      near(point.y * height / 2, y * Math.sqrt(width * height));
+      near(point.x * width / 2, x * Math.min(width, height));
+      near(point.y * height / 2, y * Math.min(width, height));
       near(point.z, new Vector3().project(camera).z);
     }
   }
+});
+
+function oneChannel(heights) {
+  return zeroVortex({ heights, primes: [2],
+    offsets: heights.map((_, i) => i).concat(heights.length),
+    picks: heights.map(() => 0) }, [0]);
+}
+
+test('quarter turns, reverse turns and balanced turns set the signed vortex clock', () => {
+  const forward = oneChannel([0, Math.PI / 2, Math.PI]);
+  const reverse = oneChannel([0, 3 * Math.PI / 2, 3 * Math.PI]);
+  const balanced = oneChannel([0, Math.PI / 2, 2 * Math.PI]);
+  near(forward.zeros.current, 1);
+  near(reverse.zeros.current, -1);
+  near(forward.spin, forward.primeSpin);
+  near(reverse.spin, -forward.primeSpin);
+  near(balanced.spin, 0);
+  assert.deepEqual(forward, oneChannel([Math.PI, 0, Math.PI / 2]));
+  assert.throws(() => oneChannel([0, Math.PI]), /Undefined zero phase/);
+  assert.throws(() => oneChannel([0, Infinity]), /Invalid ordinate/);
+  assert.throws(() => oneChannel([0]), /requires two/);
+});
+
+test('a common phase shift rotates the roots and preserves the speed', () => {
+  const heights = [0, 0.4, 0.8, 1.1];
+  const before = oneChannel(heights);
+  const after = oneChannel(heights.map(x => x + Math.PI / 2));
+  near(after.roots[0].x, -before.roots[0].y);
+  near(after.roots[0].y, before.roots[0].x);
+  near(after.spin, before.spin);
+  near(Math.hypot(after.roots[0].x, after.roots[0].y), 1);
 });

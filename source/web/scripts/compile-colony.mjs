@@ -30,4 +30,4 @@ writeFileSync(join(output, 'zero-piano.js'), `export default '${piano}';\n`);
 writeFileSync(join(output, 'colony.json'), JSON.stringify(state));
 console.log('Projected', state.ordinates, 'ordinates onto', state.primes.length, 'primes across',
   state.vortex.roots.length, 'vortex marks. Spin', state.vortex.spin,
-  'with series tail bounds', state.vortex.bounds);
+  'with zero current', state.vortex.zeros.current, 'and all-prime tail bounds', state.vortex.bounds);

@@ -37,8 +37,8 @@ function integrate(offsets, velocity, j, u, d, tau, dt, viscosity) {
   return moving;
 }
 
-export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity, spin,
-  fluid = createFluid({ cells, viscosity, spin }) } = {}) {
+export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity, spin, axialSpeed,
+  fluid = createFluid({ cells, viscosity, spin, axialSpeed }) } = {}) {
   // An injected grid owns its viscosity, including for the bud reactions.
   viscosity = fluid.viscosity ?? viscosity;
   const { nodes, roots, weightUnit } = trace;

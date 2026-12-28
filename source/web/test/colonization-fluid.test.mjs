@@ -21,6 +21,38 @@ test('the unperturbed helix is exact throughout the unit ball at any grid resolu
     assert.ok(fluid.diagnostics().energy >= 0.5);
   }
   assert.throws(() => createFluid({ spin: NaN }), RangeError);
+  assert.throws(() => createFluid({ axialSpeed: Infinity }), RangeError);
+  assert.throws(() => createFluid({ spin: 0, axialSpeed: NaN }), RangeError);
+});
+
+test('signed axial speed and spin enter the background exactly once and resume together', () => {
+  const cells = 8;
+  for (const [spin, axialSpeed] of [[0.23, 0.5], [-0.23, -0.5], [0.23, 0], [0, -0.5], [0, 0]]) {
+    const fluid = createFluid({ cells, spin, axialSpeed });
+    assert.equal(fluid.step(dt, still, false), false);
+    assert.deepEqual(fluid.sample(point, []), still);
+    assert.equal(fluid.diagnostics().energy, 0);
+    assert.equal(fluid.step(dt, still), Boolean(spin || axialSpeed));
+    const expected = [-spin * point[1], spin * point[0], axialSpeed];
+    const batch = fluid.exchange(1);
+    batch.place(0, point, 1);
+    assert.equal(distance(batch.gather(0, []), expected), 0);
+    assert.equal(distance(fluid.sample(point, []), expected), 0);
+    const planar = createFluid({ cells, spin, axialSpeed: 0 });
+    const change = fluid.diagnostics().energy - planar.diagnostics().energy;
+    assert.ok(Math.abs(change - axialSpeed ** 2 / 2) < 1e-14);
+  }
+});
+
+test('reversing the current conjugates transport under a half turn around x', () => {
+  const turn = ([x, y, z]) => [x, -y, -z];
+  const forward = createFluid({ cells: 8, spin: 0.23, axialSpeed: 0.5 });
+  const reverse = createFluid({ cells: 8, spin: -0.23, axialSpeed: -0.5 });
+  for (const drive of [omega, still]) {
+    forward.step(0.2, drive);
+    reverse.step(0.2, turn(drive));
+    assert.ok(distance(forward.sample(point, []), turn(reverse.sample(turn(point), []))) < 1e-12);
+  }
 });
 
 test('a hold suspends both vortex components while manual stirring and projection remain active', () => {

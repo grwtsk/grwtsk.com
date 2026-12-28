@@ -23,7 +23,7 @@ function checkProjection(config) {
 test('the compact projection covers every ordinate and every selected prime reaches a bud', () => {
   const text = readFileSync(projection, 'utf8');
   const state = JSON.parse(text);
-  assert.ok(Buffer.byteLength(text) < 64 * 1024, 'the collision groups need no per-ordinate position table');
+  assert.ok(Buffer.byteLength(text) < 64 * 1024, 'the zero ring needs no per-ordinate position table');
   assert.equal(state.ordinates, 6_000_000);
   assert.ok(!('count' in state));
   const catalog = JSON.parse(readFileSync(new URL('../.generated/bud-primes.json', import.meta.url)));
@@ -63,6 +63,9 @@ test('the compact projection covers every ordinate and every selected prime reac
   const power = new Float64Array(88 * primes.length);
   const logs = Float64Array.from(primes, Math.log), phase = new Float64Array(primes.length);
   const histogram = Array(primes.length + 1).fill(0), sizes = new Uint32Array(primes.length);
+  const density = new Array(Math.ceil(Math.sqrt(state.ordinates))).fill(0);
+  const moments = primes.map(() => [0, 0]);
+  let current = 0, prevX = 0, prevY = 0;
   let directed = 0;
   let ticks = 0, rank = 0;
   for (let file = 0; file < 6; file++) {
@@ -70,6 +73,12 @@ test('the compact projection covers every ordinate and every selected prime reac
     for (let i = 0; i < bytes.length; i += 3, rank++) {
       ticks += bytes.readUIntLE(i, 3);
       const height = ticks / 524288;
+      const u = Math.cos(height), v = Math.sin(height);
+      current += prevX * v - prevY * u;
+      prevX = u;
+      prevY = v;
+      const turn = Math.atan2(v, u) / (2 * Math.PI);
+      density[Math.floor((turn < 0 ? 1 + turn : turn) * density.length)]++;
       const key = Math.round(69 + 12 * Math.log2(17 * height / 440));
       let left = Infinity, right = Infinity, members = 0, sides = 0;
       for (let j = 0; j < logs.length; j++) {
@@ -92,6 +101,8 @@ test('the compact projection covers every ordinate and every selected prime reac
       for (let j = 0; j < logs.length; j++) if (Math.abs(phase[j]) <= radius) {
         power[88 * j + (key - 21) % 88] += 1 / (0.25 + height ** 2);
         sizes[j]++;
+        moments[j][0] += u;
+        moments[j][1] += v;
         for (let k = 0; k < members; k++) {
           const i = membersAt[k];
           if (phase[i] * phase[j] < 0) crossings[j * primes.length + i]++;
@@ -133,7 +144,17 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.ok(vortex.primeCount >= primes.length + 2, 'every displayed prime leads a triangle');
   assert.ok(vortex.lastPrime > primes.at(-1));
   assert.ok(vortex.real > 0 && vortex.imaginary > 0);
-  assert.equal(vortex.spin, vortex.imaginary / vortex.real);
+  assert.deepEqual(vortex.zeros.density, density);
+  assert.equal(density.reduce((a, b) => a + b), state.ordinates);
+  assert.ok(density.every(n => n > 0));
+  assert.ok(Math.abs(vortex.zeros.current - current / (state.ordinates - 1)) < 1e-12);
+  assert.equal(vortex.primeSpin, vortex.imaginary / vortex.real);
+  assert.equal(field.axialSpeed, vortex.zeros.current);
+  assert.equal(vortex.spin, vortex.zeros.current * vortex.primeSpin);
+  const angles = marks.map(m => Math.atan2(m.y, m.x)).sort((a, b) => a - b);
+  for (const [i, angle] of angles.entries())
+    assert.ok(angle - (i ? angles[i - 1] : angles.at(-1) - 2 * Math.PI) < Math.PI / 4,
+      'the active root directions cover the circle');
   assert.equal(field.spin, vortex.spin);
   assert.equal(field.roots.length, primes.length);
   assert.equal(new Set(field.roots.map(p => p.join())).size, primes.length);
@@ -152,7 +173,9 @@ test('the compact projection covers every ordinate and every selected prime reac
       assert.ok(next < remaining);
       assert.ok(Math.abs((arc + next) / remaining - 1) < 1e-12);
     }
-    assert.ok(Math.hypot(u - Math.cos(ray - remaining), v - Math.sin(ray - remaining)) < 1e-12);
+    assert.deepEqual([marks[i].sumX, marks[i].sumY], moments[i]);
+    const start = ray - remaining + Math.atan2(moments[i][1], moments[i][0]);
+    assert.ok(Math.hypot(u - Math.cos(start), v - Math.sin(start)) < 1e-12);
     assert.equal(z, 0);
     assert.ok(Math.abs(Math.PI * (x * x + y * y) - 0.618) < 1e-12);
     assert.ok(Math.abs(x * v - y * u) < 1e-12 && x * u + y * v > 0);
@@ -190,7 +213,7 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(trace.remaining, 0);
   assert.equal(trace.targets.length, contacts.size);
   assert.equal(trace.targets.length, 3306);
-  assert.equal(trace.iteration, 47);
+  assert.equal(trace.iteration, 45);
   const growingRoots = new Set(trace.nodes.map(n => n.parent).filter(i => i >= 0 && i < trace.roots));
   assert.equal(growingRoots.size, primes.length);
   assert.equal(trace.iteration, trace.duration);

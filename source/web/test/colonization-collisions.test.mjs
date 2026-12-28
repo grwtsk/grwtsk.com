@@ -86,7 +86,10 @@ test('the compiled palette follows incidence through relabeling and projection',
   assert.deepEqual(colors(reversed), expected);
   assert.deepEqual(reversed.vortex, original.vortex);
   const renamed = projectBank({ ...bank, primes: primes.toReversed() });
-  assert.deepEqual(renamed.vortex, original.vortex);
+  assert.deepEqual(renamed.vortex.zeros, original.vortex.zeros);
+  assert.notDeepEqual(renamed.vortex.roots, original.vortex.roots);
+  assert.deepEqual(renamed.vortex.roots.map(m => [m.sumX, m.sumY]),
+    original.vortex.roots.toReversed().map(m => [m.sumX, m.sumY]));
   const palette = colors(renamed);
   assert.deepEqual(primes.toReversed().map(p => palette.get(p)), primes.map(p => expected.get(p)));
 });

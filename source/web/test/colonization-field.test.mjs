@@ -159,18 +159,21 @@ test('isolated primes contribute to the display ranges while singletons do not',
   assert.deepEqual(treeField(data).colorRange, [[2 / 3, 1], [0, 1 / 3], [0, 1]]);
 });
 
-test('fixed selections ignore heights, spectral scores and numerical prime order', () => {
+test('fixed selections retain contact weights while new heights change the motion and angles', () => {
   const rescored = structuredClone(state);
   for (const [i, frame] of rescored.frames.entries()) {
     frame.heights = [String(i + 1)];
     for (const observation of frame.weights) observation.weight = i % 2 ? '-1' : '1';
   }
-  assert.deepEqual(treeField(rescored), field);
+  const updated = treeField(rescored);
+  assert.deepEqual(updated.attractors, field.attractors);
+  assert.notDeepEqual(updated.roots, field.roots);
+  assert.notEqual(updated.spin, field.spin);
   const primes = [...masses.keys()];
   const rename = new Map(primes.map((p, i) => [p, primes.at(-i - 1)]));
   rename.set(null, null);
   const renamed = treeField(selection(rows.map(row => row.map(p => rename.get(p)))));
-  assert.deepEqual(renamed.roots, field.roots);
+  assert.deepEqual(renamed.rootLabels, field.rootLabels);
   assert.equal(renamed.attractors.length, field.attractors.length);
   for (const { label, partner, position, weight, eligible, color } of field.attractors) {
     const target = renamed.attractors.find(t => t.label === rename.get(label) && t.partner === rename.get(partner));

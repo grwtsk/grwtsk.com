@@ -26,7 +26,7 @@ test('regular polygon fixtures close after one turn at every order', () => {
   assert.throws(() => circlePoint(0, 0, 1), RangeError);
 });
 
-test('transparent branch starts enclose 61.8% of the canvas through orbit and resize', () => {
+test('transparent branch starts enclose 61.8% of the inscribed square through orbit and resize', () => {
   const count = 501;
   const roots = Array.from({ length: count }, (_, i) => circlePoint(i, count, referenceRadius));
   const attractors = roots.map(([x, y], i) => ({ position: [x, y, 0.12], eligible: [i] }));
@@ -54,7 +54,8 @@ test('transparent branch starts enclose 61.8% of the canvas through orbit and re
       if (width === 390) flow.advance(1 / 60, [0.2, 1.1, -0.2], cut);
       drawing.update(cut, false, flow);
       assert.deepEqual(drawing.points.drawRange, { start: count, count });
-      const r = Math.sqrt(0.618 * width * height / Math.PI);
+      const r = Math.sqrt(0.618 * Math.min(width, height) ** 2 / Math.PI);
+      assert.ok(r + 2 < Math.min(width, height) / 2);
       for (let i = 0; i < count; i++) {
         const root = trace.nodes[count + i].parent;
         projected.fromBufferAttribute(starts, i);
@@ -76,7 +77,7 @@ test('the prime roots turn at the vortex rate about the origin with playable bud
   const field = treeField(state);
   const trace = spatialTrace(growthTrace(field));
   const anchors = circleAnchors(field.roots);
-  const flow = rotationFlow(trace, { spin: field.spin }), drawing = drawingGeometry(trace);
+  const flow = rotationFlow(trace, { spin: field.spin, axialSpeed: field.axialSpeed }), drawing = drawingGeometry(trace);
   const { real, imaginary, roots } = state.vortex;
   assert.equal(roots.length, trace.roots);
   t.after(drawing.dispose);
@@ -96,10 +97,11 @@ test('the prime roots turn at the vortex rate about the origin with playable bud
     // Compare rendered world coordinates to the camera axis. A circle
     // painted at the right screen radius could still sit at the wrong depth.
     const normal = camera.position.clone().normalize();
-    const radius = referenceRadius * Math.sqrt(width * height);
+    const radius = referenceRadius * Math.min(width, height);
     for (let i = 0; i < trace.roots; i++) {
       assert.ok(Math.abs(point.fromBufferAttribute(position, i).dot(normal)) < 1e-7);
-      const theta = Math.atan2(imaginary, real) - roots[i].remaining + seconds * imaginary / real;
+      const theta = Math.atan2(imaginary, real) - roots[i].remaining +
+        Math.atan2(roots[i].sumY, roots[i].sumX) + seconds * field.axialSpeed * imaginary / real;
       point.project(camera);
       assert.ok(Math.hypot(point.x * width / 2 - radius * Math.cos(theta),
         point.y * height / 2 - radius * Math.sin(theta)) < 0.0001);

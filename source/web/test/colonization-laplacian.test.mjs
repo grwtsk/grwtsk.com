@@ -68,7 +68,7 @@ test('renaming primes and reversing nodes, contacts and voters leaves the same p
 test('the published rest positions are distinct and every internal joint is harmonic', () => {
   const { roots, nodes, limbs, buds, positions } = trace;
   assert.equal(positions.size, catalog.buds.length);
-  assert.ok(catalog.laplacian.minDistance > 0.00167);
+  assert.ok(catalog.laplacian.minDistance > 0.00118);
   assert.equal(catalog.laplacian.octants.reduce((a, b) => a + b), catalog.budCount);
   assert.ok(catalog.laplacian.octants.every(n => n > 0));
   const packed = new Set();

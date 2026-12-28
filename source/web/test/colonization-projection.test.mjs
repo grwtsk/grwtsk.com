@@ -18,7 +18,8 @@ const rows = Array.from(bank.heights, (_, i) => Array.from(
 const support = new Map(bank.primes.map(p => [p, rows.filter(row => row.includes(p))]));
 const projection = projectBank(bank);
 const compact = treeField(JSON.parse(JSON.stringify(projection)));
-const frames = rows.map(row => ({
+const frames = rows.map((row, i) => ({
+  heights: [bank.heights[i]],
   weights: row.map(p => ({ p, weight: '0' })), value: pointClass(row),
 }));
 const reference = treeField({ frames, total: add(...frames.map(frame => frame.value)) });
@@ -39,7 +40,7 @@ test('the projected bank recovers each prime’s direction and lineage', () => {
   for (const key of ['roots', 'minLevel', 'meanLevel', 'maxLevel', 'balance', 'origin'])
     assert.ok(!Object.hasOwn(projection, key), key);
   for (const key of ['groups', 'incidence', 'axes']) assert.ok(!(key in projection));
-  assert.equal(compact.spin, projection.vortex.imaginary / projection.vortex.real);
+  assert.equal(compact.spin, projection.vortex.primeSpin * projection.vortex.zeros.current);
   checkRoots(compact);
   checkRoots(reference);
   assert.deepEqual(compact.roots, reference.roots);
@@ -132,7 +133,6 @@ test('storage order and scores leave the vortex and growth invariant', () => {
     },
     { picks: flipped },
     {
-      heights: bank.heights.map((_, i) => (i + 1) ** 2),
       scores: Float64Array.from(bank.picks, () => -0.5),
       sums: bank.sums.map((_, i) => -0.5 * bank.counts[i]),
     },
@@ -165,8 +165,11 @@ test('permuting zeros and their selections preserves every projected byte and th
 test('the compact field rejects malformed or reordered circulation marks', () => {
   const v = projection.vortex;
   for (const vortex of [undefined, {}, { ...v, spin: -v.spin }, { ...v, roots: [] },
+    { ...v, zeros: undefined }, { ...v, zeros: { ...v.zeros, density: [] } },
+    { ...v, zeros: { ...v.zeros, current: NaN } },
+    { ...v, zeros: { ...v.zeros, current: String(v.zeros.current) } },
     { ...v, roots: v.roots.toReversed() }, ...[{ x: 0, y: 0 }, { arc: -1 },
-      { remaining: 0 }, { mass: 0 }, { prime: 4 }].map(change => ({
+      { sumX: String(v.roots[0].sumX) }, { remaining: 0 }, { mass: 0 }, { prime: 4 }].map(change => ({
       ...v, roots: [{ ...v.roots[0], ...change }, ...v.roots.slice(1)],
     }))]) assert.throws(() => treeField({ ...projection, vortex }), RangeError);
   const support = { ...projection.support, data: '' };
@@ -207,6 +210,7 @@ test('symmetric contacts coincide without a label-based displacement', () => {
   assert.equal(empty.attractors.length, 0);
   assert.equal(empty.ordinates, 2);
   assert.deepEqual(empty.rootLabels, [[2], [7]]);
-  assert.deepEqual(empty.roots, field.roots.slice(0, 2));
+  assert.notDeepEqual(empty.roots, field.roots.slice(0, 2));
+  assert.equal(empty.spin, field.spin);
   assert.equal(growthTrace(empty).reason, 'exhausted');
 });

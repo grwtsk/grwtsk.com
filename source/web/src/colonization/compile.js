@@ -1,7 +1,7 @@
-// Contacts and sounds depend on the selected rows. Only prime labels
-// pass from this layer to the all-prime circulation calculation.
+// Resolve the full zero phase distribution and the all-prime reference
+// at build time. Keep the measured contact graph separate.
 import { bankCollisions } from './collisions.js';
-import { vortexRoots } from './vortex.js';
+import { zeroVortex } from './zero-vortex.js';
 import { pairsOf, pairSlot } from './space.js';
 
 // Store the upper triangle losslessly. All entries share the same offset
@@ -44,7 +44,7 @@ export function projectBank(bank) {
     first = Math.min(first, height);
     last = Math.max(last, height);
   }
-  const vortex = vortexRoots(primes.map(([p]) => p));
+  const vortex = zeroVortex(bank, selected);
   return { ordinates: heights.length, first, last, range: bank.range, incidences: picks.length,
     primes, support: encodeSupport(links), vortex };
 }

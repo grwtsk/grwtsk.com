@@ -389,6 +389,25 @@ test('the vortex drives both buds at their own coordinates before any manual orb
   assert.deepEqual(run(30), run(60));
 });
 
+test('the signed current reverses the first bud impulse and zero current leaves manual input available', () => {
+  const pitch = 0.37;
+  const run = current => rotationFlow(pair(), { cells: 8, spin: pitch * current, axialSpeed: current });
+  const positive = run(0.25), negative = run(-0.25), quiet = run(0);
+  assert.equal(quiet.advance(dt, still), false);
+  assert.ok(quiet.offsets.every(x => x === 0));
+  assert.ok(quiet.advance(dt, [0.6, -0.2, 0.7]));
+  assert.ok(quiet.slip > 0);
+  for (const flow of [positive, negative]) {
+    assert.equal(flow.advance(0, still), false);
+    assert.equal(flow.advance(dt, still, undefined, undefined, undefined, false), false);
+    assert.ok(flow.advance(dt, still));
+    near(flow.offsets[6] / flow.offsets[8], -pitch * 0.1);
+    near(flow.offsets[7] / flow.offsets[8], pitch * 0.2);
+  }
+  assert.ok(positive.offsets[8] > 0 && negative.offsets[8] < 0);
+  positive.offsets.forEach((x, i) => near(x, -negative.offsets[i]));
+});
+
 test('real orbit velocity includes only manual drag, elevation and coast', () => {
   const canvas = Object.assign(new EventTarget(), {
     clientWidth: 800, clientHeight: 600, setPointerCapture() {},

@@ -3,7 +3,7 @@
 | Script | Purpose |
 | --- | --- |
 | [generate.mjs](generate.mjs) | Compile the native tools and Wasm. Stage a fresh public document. |
-| [compile-colony.mjs](compile-colony.mjs) | Read six frequency chunks and write the all-prime vortex marks, spin, tail bounds and contact data to `colony.json`, plus one piano spectrum per source prime to `zero-piano.js`. |
+| [compile-colony.mjs](compile-colony.mjs) | Read six frequency chunks and write the zero density, current, rotated marks, prime loop bounds and contact data to `colony.json`, plus one piano spectrum per source prime to `zero-piano.js`. |
 | [export-colonization.mjs](export-colonization.mjs) | Inline the portable build, logo, styles and licenses into `.colonization/Space-Colonization.html`. |
 | [mcp.mjs](mcp.mjs) | Provide headless state inspection, MIDI export and the isolated [local monitor](../monitor/README.md). |
 | [generate-clock.mjs](generate-clock.mjs) | Regenerate the optional instrument's block timing from the offline reference. |

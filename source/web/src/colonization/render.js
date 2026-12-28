@@ -3,6 +3,7 @@ import {
   InstancedInterleavedBuffer, InterleavedBufferAttribute,
   Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
+import { zeroMesh, zeroPainter } from './zero-ring.js';
 import { mappedCurves, writeCurve } from './curves.js';
 import { branchSignals, charcoal, displayColor, stretchChannels, white } from './signals.js';
 
@@ -388,7 +389,7 @@ function budProjection(points, indices) {
   return { frame, project, visible, pick, depth };
 }
 
-function wireRenderer(canvas, context, trace, focusPrime) {
+function wireRenderer(canvas, context, trace, focusPrime, density) {
   const renderer = new WebGLRenderer({ canvas, context, antialias: true });
   const scene = new Scene();
   const drawing = drawingGeometry(trace, focusPrime);
@@ -399,12 +400,14 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   // Partial generations change the bounds of both geometries.
   edges.frustumCulled = buds.frustumCulled = false;
   scene.add(edges, buds);
+  const ring = density?.length && zeroMesh(density);
+  if (ring) scene.add(ring.mesh);
   let width, height, ratio;
   return {
     pick: drawing.projection.pick,
     visible: drawing.projection.visible,
     position: drawing.position,
-    draw(frame, camera, cut, scale, flow, active, predict) {
+    draw(frame, camera, cut, scale, flow, active, predict, phase) {
       if (width !== frame.width || height !== frame.height || ratio !== frame.ratio) {
         ({ width, height, ratio } = frame);
         renderer.setPixelRatio(ratio);
@@ -415,10 +418,12 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       buds.material.uniforms.unit.value = unitSize(scale) * ratio;
       drawing.projection.frame(width, height, camera, scale);
       drawing.update(cut, frame.dark, flow, active, predict, frame.reduced);
+      if (ring) ring.update(frame, phase);
       renderer.render(scene, camera);
     },
     dispose() {
       drawing.dispose();
+      if (ring) ring.dispose();
       edges.material.dispose();
       buds.material.dispose();
       renderer.dispose();
@@ -441,7 +446,8 @@ function paintGroups({ edges }) {
   return groups;
 }
 
-export function projectedRenderer(canvas, trace, focusPrime) {
+export function projectedRenderer(canvas, trace, focusPrime, density) {
+  const ring = density?.length && zeroPainter(density);
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('A canvas rendering context is required');
   const drawing = drawingGeometry(trace, focusPrime);
@@ -454,7 +460,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
   let theme, paint;
   return {
     pick, visible, position: drawing.position,
-    draw({ width, height, ratio, dark, reduced }, camera, cut, scale, flow, active, predict) {
+    draw({ width, height, ratio, dark, reduced }, camera, cut, scale, flow, active, predict, phase) {
       const w = Math.round(width * ratio), h = Math.round(height * ratio);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -501,6 +507,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         if (dirty) ctx.stroke();
       }
       ctx.globalAlpha = 1;
+      if (ring) ring(ctx, width, height, dark, phase);
       for (const { i, x, y, radius } of visible().sort((a, b) => depth(b) - depth(a))) {
         ctx.fillStyle = color.fromBufferAttribute(points.attributes.color, i).getStyle();
         ctx.beginPath();
@@ -512,7 +519,8 @@ export function projectedRenderer(canvas, trace, focusPrime) {
   };
 }
 
-export function createRenderer(canvas, trace, focusPrime) {
+export function createRenderer(canvas, trace, focusPrime, density) {
   const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
-  return context ? wireRenderer(canvas, context, trace, focusPrime) : projectedRenderer(canvas, trace, focusPrime);
+  return context ? wireRenderer(canvas, context, trace, focusPrime, density)
+    : projectedRenderer(canvas, trace, focusPrime, density);
 }

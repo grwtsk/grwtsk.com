@@ -6,11 +6,11 @@ The [prime range](src/colonization/README.md#the-prime-range) is the shortest pr
 frequency shares a constructive phase crossing with another frequency.
 Each height selects the primes in its [balanced phase arc](src/colonization/README.md#the-phase-rule).
 The [all-prime circulation](src/colonization/README.md#angular-distribution-of-the-roots)
-determines the starting ray, unequal root angles and default helical flow.
-The zero bank selects the displayed prime channels and provides the
-directed contacts and sound. Reordering the zeros preserves the growth trace.
-The full circle encloses 61.8% of the canvas area, even when some of
-the transparent roots fall outside the viewport.
+sets the reference marks and the rotation per unit of axial travel.
+The [zero phases](src/colonization/README.md#how-the-zeros-drive-the-vortex)
+position the roots and set the speed along the helix. Sorting by height
+makes the result independent of row order. The visible density ring
+encloses 61.8% of the largest square that fits the canvas.
 Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
 Each fork sums its children's raw RGB counts before conversion to grey.
@@ -63,7 +63,7 @@ The Node server and Vite use the same routes. The [arithmetic model](src/k-theor
 tests unsigned 32-bit labels exactly. Larger labels through 2,048 bits
 use the asynchronous Node probable-prime test with 64 checks to bound
 work on public requests. The current drawing contains 58 source primes through
-271 and 1,866 [individual bud primes](src/colonization/README.md#prime-identity-of-a-bud).
+271 and 1,891 [individual bud primes](src/colonization/README.md#prime-identity-of-a-bud).
 A source prime emphasizes all tips that sound it. A bud prime opens the mature
 tree facing its tip in both renderers. The [collision Laplacian](src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 determines the rest positions from the recorded histories. Other points keep their own metadata and show
