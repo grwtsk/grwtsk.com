@@ -488,6 +488,46 @@ async function verifyPiano(page, canvas, touch, recordings) {
   assert.equal(await starts(), hidden, 'returning to a page must not restart predictions');
   console.log('Verified sampled piano, internal spectrum and bud color on hover, then', touch ? 'tap' : 'click',
     'and a visible forecast before playback, two predicted piano replies, pause and visibility cleanup');
+
+  // A new document has a new performance clock and no live predictor.
+  // One fresh gesture cannot teach a transition, so any evidence it
+  // saves must have survived the previous document.
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('colonization.memory.v1')));
+  const learned = await saved();
+  assert.ok(learned?.edges.length && learned.tempo[0] > 0 && learned.tempo[1] > 0,
+    'the two manual gestures must persist prime and timing evidence');
+  await page.mouse.move(1, footerY);
+  const requests = recordings.length;
+  await page.reload();
+  await verifyLayout(page, false);
+  const fresh = await pick();
+  assert.ok(fresh, 'expected a bud on a fresh page');
+  assert.equal(await starts(), 0);
+  assert.equal(recordings.length, requests, 'restoring memory must not load the piano');
+  assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
+  // Activate audio away from the canvas, then play exactly one bud.
+  await page.mouse.click(1, footerY);
+  await page.mouse.move(fresh.x, fresh.y);
+  await waitForStarts(1);
+  await canvas.press('Space');
+  await stopped();
+  const restored = await saved();
+  assert.ok(restored.savedAt > learned.savedAt);
+  const prior = new Map(learned.edges.map(([p, q, ...stat]) => [p + '/' + q, stat]));
+  assert.equal(restored.edges.length, prior.size, 'no transition may bridge two sessions');
+  function checkDecay([mass, moment], [prevMass, prevMoment]) {
+    assert.ok(mass > 0 && mass < prevMass, 'the saved evidence should decay between visits');
+    assert.ok(Math.abs(moment / mass - prevMoment / prevMass) < 1e-8,
+      'time away must not be learned as a musical interval');
+  }
+  checkDecay(restored.tempo, learned.tempo);
+  for (const [p, q, ...stat] of restored.edges) checkDecay(stat, prior.get(p + '/' + q));
+  await page.evaluate(() => {
+    window.probe.piano.hold = false;
+    window.probe.piano.canvas = null;
+  });
+  await canvas.press('Space');
+  console.log('Verified silent reload, a fresh piano gesture and decayed prime and timing memory.');
 }
 
 async function verifyMicrophone(page, canvas, touch) {

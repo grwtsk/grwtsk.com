@@ -27,7 +27,9 @@ Play another bud to redirect the sequence. Press Space to stop it.
 The next bud lights up before its note sounds. Both your chords and
 the replies follow the moving buds in [spatial audio](src/colonization/README.md#spatial-piano).
 Collision weights and the fluid determine [memory retention](src/colonization/README.md#retention-from-collisions-and-drag).
-Replacing the view discards the learned patterns.
+The browser saves the learned patterns and their timing [between visits](src/colonization/README.md#between-visits).
+Clear site data to start fresh. If storage is unavailable, the drawing
+still learns while the page is open.
 
 Press M or tap the logo to toggle local microphone
 analysis while the drawing runs. Every positive frequency in the

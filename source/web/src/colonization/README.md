@@ -210,8 +210,49 @@ player's transition history.
 
 Space, replay and hiding the page stop the sequence. Play another bud
 while running to restart. Reduced motion keeps the geometry still and
-uses the learned timing without fluid modulation. All memory stays in
-this mount and disappears when the presentation is replaced or reloaded.
+uses the learned timing without fluid modulation.
+
+### Between visits
+
+The [store](storage.js) saves transition, context and tempo totals in
+`localStorage` under `colonization.memory.v1` on this origin. It writes
+after learned transitions and flushes on pause, replay, hiding the page
+or replacing the view. The record includes the time, mean link weight,
+viscosity, slip speed and rotational release time at the current growth
+stage. No audio, microphone settings, pointer coordinates or playback
+queue are saved. The model stays on the device.
+
+The first gesture of the next session reads those totals. It starts a
+new phrase, so the gap between visits never becomes a piano interval.
+Elapsed seconds $t$ come from the wall clock, clamped at zero if the
+clock moved backwards. The live simulation then resumes on its own
+monotonic clock. Automatic replies and the recent-note penalty start
+fresh. Clearing this site's data resets the model. When browser storage
+is blocked or full, learning can continue in the open presentation.
+
+For an inactive pattern we model the whole set of collisions as one
+aggregate. Each individual collision contributes one unit of volume
+at rest. During playback a mean link contributes one unit. This modeling
+choice gives the resting diameter $d_* = d_{pq}\sqrt[3]{\bar W}$
+and retains the same mass and drag laws. Tempo uses the analogous
+diameter for the mean source volume.
+
+Without new input, approximate residual slip by the free rotational
+decay $U(t)=U_0 e^{-t/\tau}$, where $\tau$ is the ratio of rotational
+inertia to the rotational drag coefficient at departure. Integrating the two rates
+above gives the fraction of both weight and duration retained
+
+$$
+F_*(t)=\exp\left[-\frac{\gamma_0 t}{m_0 d_*^2}
+-\frac{U_0\tau(1-e^{-t/\tau})}{D_0 d_*}\right].
+$$
+
+This uses one calculation per stored statistic, with no background
+simulation or expiry timer. For the current six million ordinates the
+viscous time constant ranges from 5.29 to 6.77 days across directed
+links. At one time constant, viscosity alone leaves about 37% of the
+original weight. As this evidence fades the collision prior gains
+influence again.
 
 ### Spatial piano
 

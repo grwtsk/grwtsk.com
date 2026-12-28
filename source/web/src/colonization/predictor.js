@@ -2,7 +2,7 @@ import { primeMemory, primeShares } from './memory.js';
 
 // One causal loop per presentation. Prime evidence changes at an onset.
 // Motion and visibility can change the winner and its clock on every draw.
-export function primePredictor(trace, medium = () => undefined) {
+export function primePredictor(trace, medium = () => undefined, store) {
   const tips = new Map();
   let memory, current, context, last, phase, forecast;
   function tip(node) {
@@ -22,8 +22,10 @@ export function primePredictor(trace, medium = () => undefined) {
   function observe(node, now) {
     const chord = tip(node);
     if (!chord.size) return;
-    memory ??= primeMemory(trace.targets, trace.weightUnit);
-    begin(chord, memory.observe(chord, now, medium()), now);
+    memory ??= store?.open() ?? primeMemory(trace.targets, trace.weightUnit);
+    const before = memory.observe(chord, now, medium());
+    begin(chord, before, now);
+    if (before) store?.checkpoint(memory);
   }
 
   function advance(now, visible, activity) {
@@ -63,7 +65,10 @@ export function primePredictor(trace, medium = () => undefined) {
   }
 
   function stop() {
-    memory?.breakPhrase();
+    if (store && memory) {
+      store.close(memory);
+      memory = undefined;
+    } else memory?.breakPhrase();
     current = context = forecast = undefined;
   }
   return { observe, advance, reply, stop,
