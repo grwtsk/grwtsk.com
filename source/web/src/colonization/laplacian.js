@@ -37,7 +37,7 @@ function diagonalize(matrix) {
   throw new RangeError('Collision Laplacian did not converge');
 }
 
-export function collisionFrame(targets) {
+export function collisionSpectrum(targets) {
   // Both directed contacts exist. Each supplies one matrix entry.
   const degrees = new Map();
   for (const { label, partner, weight } of targets) {
@@ -61,7 +61,11 @@ export function collisionFrame(targets) {
     for (let j = 0; j < i; j++)
       if (row[j] !== matrix[j][i]) throw new RangeError('Asymmetric collision graph');
   }
-  const spectrum = diagonalize(matrix);
+  return { labels, matrix, spectrum: diagonalize(matrix) };
+}
+
+export function collisionFrame(targets) {
+  const { labels, matrix, spectrum } = collisionSpectrum(targets);
   const values = spectrum.slice(0, 5).map(m => m.value);
   if (values.length < 5 || Math.abs(values[0]) > 1e-11 ||
       values.some((x, i) => i && !(x - values[i - 1] > 1e-9)))

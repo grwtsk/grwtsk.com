@@ -721,6 +721,55 @@ boundary displacements during motion. The
 equations, orthogonality, renaming, order invariance, harmonicity, shared
 tangents and selection through overlapping silhouettes.
 
+### Integer certificate for the spatial modes
+
+The [independent check](../../test/colonization-laplacian-certificate.mjs)
+takes the computed vectors as proposals. With $S=2^{54}$ it rounds the
+matrix, each eigenvalue and its vector to integers $B,m,X$ in units of
+$1/S$. For $i\ne j$, put $a=-B_{ij}$. The positive weights give $a>0$.
+Integer comparisons verify
+
+$$
+(a-1)^2d_i d_j\le (SW_{ij})^2\le(a+1)^2d_i d_j.
+$$
+
+The diagonal is exact. Thus $\lVert B/S-L\rVert_2\le 168/S$ by the
+Frobenius bound. For each of the 168 proposed modes the check verifies
+
+$$
+S-18000<\lVert X\rVert_2<S+18000,\qquad
+10^{26}\lVert BX-mX\rVert_2^2 < S^2\lVert X\rVert_2^2.
+$$
+
+For $x=X/\lVert X\rVert_2$ this gives
+$\lVert (L-(m/S)I)x\rVert_2<10^{-12}$. Expand $x$ in an orthonormal
+eigenbasis. Some eigenvalue must lie within $10^{-12}$ of $m/S$, since
+otherwise the squared residual would be at least $10^{-24}$. The checked
+centers increase by more than $5\times10^{-6}$ apiece. These 168 disjoint
+intervals exhaust the dimension, so every eigenvalue is simple. The
+graph is connected and the normalized Laplacian is positive semidefinite,
+so the first interval contains zero.
+
+For any selected mode, the component of $x$ perpendicular to its true
+eigenline has norm at most $10^{-12}/(5\times10^{-6}-10^{-12})$ by the
+same expansion. The nearer unit eigenvector is within $\sqrt 2$ times
+that distance of $x$. Including the normalization error, it lies within
+$4\times10^{-7}$ of $X/S$. The oriented integer witness has cubic
+moment $\sum_i (X_i/S)^3>1/2000$. The moment function has gradient norm
+at most $3\lVert x\rVert_2^2$, hence less than 4 on the segment to the
+true vector. Its sign is therefore certified too.
+
+A directed difference incurs at most twice the vector error per axis.
+Positive weighted means and path means preserve that bound. Truncating
+the two averages adds less than $2/S$ per axis. Each unscaled point
+therefore differs from its integer witness by less than $2\times10^{-6}$
+in Euclidean norm. The integer check compares every pair of witnesses
+and finds distances greater than $10^{-4}$. Thus all exact points are
+distinct before centering, and the common translation and injective
+radial map preserve distinctness. This argument concerns the fixed
+recorded graph and histories. The separate Float32 test covers the
+coordinates used for rendering.
+
 ## Read a bud and trace its color
 
 Let $T_v$ be the targets that voted to create a terminal node $v$.

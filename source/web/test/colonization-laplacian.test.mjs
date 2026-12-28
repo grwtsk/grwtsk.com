@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Vector3 } from 'three';
+import { certifySpatialSeparation } from './colonization-laplacian-certificate.mjs';
 import { orbit } from '../src/colonization/camera.js';
 import { treeField } from '../src/colonization/field.js';
 import { collisionFrame } from '../src/colonization/laplacian.js';
@@ -14,6 +15,10 @@ const history = growthTrace(treeField(read('colony.json')));
 const trace = spatialTrace(history);
 const catalog = read('bud-primes.json');
 const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-11, x + ' differs from ' + y);
+
+test('integer enclosures certify simple modes and pairwise distinct exact positions', () => {
+  certifySpatialSeparation(trace);
+});
 
 test('the three lowest positive modes satisfy the normalized collision equations', () => {
   const { coordinates, values, moments, residuals } = collisionFrame(history.targets);
