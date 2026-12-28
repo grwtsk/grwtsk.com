@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { frameCamera } from '../src/colonization/camera.js';
 import { circleAnchors, circlePoint, referenceRadius } from '../src/colonization/circle.js';
+import { treeField } from '../src/colonization/field.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { drawingGeometry } from '../src/colonization/render.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
+import { primesThrough } from '../src/k-theory/k0.js';
 
 test('the rotations close after one turn for any number of collision groups', () => {
   for (const order of [1, 2, 14, 193, 294, 501]) {
@@ -64,5 +67,44 @@ test('transparent branch starts enclose 61.8% of the canvas through orbit and re
     }
   } finally {
     drawing.dispose();
+  }
+});
+
+test('the production circle stays at the origin’s depth with playable primes on both sides', t => {
+  const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
+  const trace = growthTrace(treeField(state));
+  const anchors = circleAnchors(trace.roots), flow = rotationFlow(trace), drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const camera = new PerspectiveCamera(24, 1, 0.1, 16), point = new Vector3();
+  const cut = visibleAt(trace, trace.duration);
+  const { position } = drawing.points.attributes;
+  const { frame, visible, pick } = drawing.projection;
+  for (const [width, height, yaw, tilt] of [
+    [900, 900, 0, 0], [1280, 720, 0.22, 0.075], [390, 780, Math.PI / 2, 0],
+    [900, 900, Math.PI, 0], [1200, 800, 1.3, -1.43],
+  ]) {
+    const scale = frameCamera(camera, width, height, yaw, tilt);
+    flow.pin(anchors({ width, height }, camera, scale));
+    if (tilt < 0) flow.advance(1 / 60, [0.2, 1.1, -0.2], cut);
+    frame(width, height, camera, scale);
+    drawing.update(cut, false, flow);
+    // Compare rendered world coordinates to the camera axis. A circle
+    // painted at the right screen radius could still sit at the wrong depth.
+    const normal = camera.position.clone().normalize();
+    for (let i = 0; i < trace.roots; i++)
+      assert.ok(Math.abs(point.fromBufferAttribute(position, i).dot(normal)) < 1e-7);
+
+    const primes = new Set();
+    for (let i = trace.roots; i < trace.nodes.length; i++) {
+      if (drawing.position(i, point)) for (const { label } of trace.votes[i]) primes.add(label);
+    }
+    assert.deepEqual(primes, new Set(primesThrough(1000)));
+    const center = new Vector3().project(camera).z;
+    for (const side of [-1, 1]) {
+      // Witness a playable bud at least halfway into each half of the unit ball.
+      assert.ok(visible().some(({ i, node, x, y, depth }) =>
+        side * point.fromBufferAttribute(position, i).dot(normal) > 0.5 &&
+        side * (center - depth) > 0 && pick(x, y) === node));
+    }
   }
 });

@@ -7,7 +7,9 @@ collisions determine the directions of growth and how strongly each
 target attracts a branch.
 
 Sharing pairs of primes groups the zeros into 501 roots. These roots
-are equally spaced around a circle centered on the canvas. The disk encloses 61.8% of the canvas area. The circle
+are equally spaced around a circle centered on the canvas. Its plane
+faces the camera through the volume's center, with playable buds on
+both sides. The disk encloses 61.8% of the canvas area. The circle
 and its roots are invisible. The branches begin on its circumference.
 
 Each cubic Bézier curve connects a parent to its child. Grey buds
@@ -78,14 +80,34 @@ the same tip counts as one strike. Dragging past the tap tolerance
 cancels the click. If the browser blocks hover audio, click once to
 enable sound. Earlier movements never queue up for playback.
 
-The [piano](piano.js) reads the source prime $p$ from each target that
-voted for the terminal step. Its [key](../chamber/voices.js) is
-$21+(p\bmod 88)$ in MIDI numbering. Add the weights of votes on the
-same key and sound the distinct keys together. For example, 13 and
-101 both contribute to key 34. Each key's share of the total determines
-gain. Its weight relative to the strongest key selects the velocity layer.
-The [sampler](../chamber/piano.js) adjusts the nearest recorded root's
-playback rate to the requested pitch.
+### One note per bud
+
+The [piano](piano.js) uses the source primes that voted for the terminal
+step. Each source prime contributes in proportion to its collision weight.
+Its partner affects that weight without adding a second pitch.
+
+The [piano projection](zero-piano.js) assigns each ordinate $\gamma$ to
+the five primes it selected for the drawing. Use the chamber's $17\gamma$
+frequency scale, round to the nearest semitone above A0 and wrap around
+the 88-key keyboard. The resulting MIDI key and frequency in hertz are
+
+$$
+k = 21 + \left(\operatorname{round}(12\log_2(17\gamma/27.5))\bmod 88\right),
+\qquad f = 440\,2^{(k-69)/12}.
+$$
+
+For each prime, add $1/(1/4+\gamma^2)$ at the assigned key. This
+weight lets lower zeros remain audible among the more numerous high
+zeros. Normalize the 88 sums to unit total for each prime. Mix these
+rows using the bud's vote shares. The six million zeros produce 168
+different spectra, each covering the whole keyboard.
+
+The [sampler](../chamber/piano.js) tunes one recorded component per
+distinct key. The strongest component sets the reference for velocity
+layers. The combined signal has a single attack, release and spatial
+position. The envelope ends within the shortest safe sample slot.
+A new gesture damps the preceding manual note over 35 milliseconds.
+The only pitches in the sound come from the zeros.
 
 The public page loads the needed [upright recordings](../../public/piano/LICENSE.txt)
 on demand. The standalone file embeds the same recordings. The bud
@@ -106,7 +128,7 @@ microphone and both kinds of piano notes drive the same resonances.
 The [memory](memory.js) represents a gesture by a distribution over the
 source primes on its bud. For each prime, sum its vote weights and divide
 by the total at the bud. Keep the prime identities separate even when
-they produce the same piano key. The underlying collision graph gives
+their frequencies share piano keys. The underlying collision graph gives
 the first estimate. Normalize each source prime's outgoing target weights
 and mix those rows in proportion to the current gesture.
 
@@ -200,11 +222,11 @@ It stays visible where buds overlap. Changing the forecast immediately
 moves the preview. A sounding bud keeps its own color until its fade ends.
 Reduced motion holds the preview at half color.
 
-At phase one the piano plays the winning prime alone.
-The sampler prepares the expected recording in advance and checks the
-winner again before playback. A slow frame can trigger only one reply.
-If decoding runs late the note waits for its sample. A missing recording
-leaves that beat silent. Generated notes influence the next forecast
+At phase one the piano plays the combined zero note of the winning
+prime alone. Reply gain is 60% of manual gain. The sampler prepares
+the recordings in advance and checks the winner again before playback.
+A slow frame can trigger only one reply. A late decode delays the note.
+A missing recording leaves its components silent. Generated notes influence the next forecast
 through context, recent mass and measured sound. They never enter the
 player's transition history.
 
@@ -258,8 +280,10 @@ contextual vote. Each file keeps unordered totals for identical keys
 and gaps. A triple retains its two gaps together. The playback limits
 apply only when scheduling a prediction.
 
-The [importer](../../studies.mjs) maps each key to the closest sounding
-key in the current prime graph. Equidistant keys split the vote evenly.
+The [importer](../../studies.mjs) uses the stable MIDI label
+$21+(p\bmod 88)$ for each prime $p$. This keeps earlier training
+compatible when the audible timbre changes. Map each incoming key
+to the closest label in the prime graph. Equidistant keys split the vote evenly.
 Primes on the same key share it in proportion to their collision volumes.
 For each observation with gap $g$, share $w$ and link diameter $d$,
 the retained mass is $m=w\exp(-g/(0.08d^2))$ at zero external travel.
@@ -309,7 +333,7 @@ influence again.
 
 ### Spatial piano
 
-Each chord and each predicted note has its own Web Audio panner using
+Each manual and predicted note has its own Web Audio panner using
 a head-related transfer function (HRTF). The renderer supplies the
 displaced three-dimensional tip, including partial growth and positions
 outside the viewport. Transform the tip into camera coordinates, scale

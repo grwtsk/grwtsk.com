@@ -37,15 +37,9 @@ export function createStaticServer(directory = join(here, 'dist'), getTraffic = 
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(req.method === 'HEAD' ? undefined : 'ok\n');
     }
-    const json = pathname === '/traffic.json';
-    if (json || /^\/(?:index(?:\.html)?\/?)?$/.test(pathname)) {
+    if (pathname === '/traffic.json') {
       res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('Content-Type', (json ? 'application/json' : 'text/html') + '; charset=utf-8');
-      if (!json) {
-        res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
-        res.setHeader('Content-Length', homepage.length);
-        return res.end(req.method === 'HEAD' ? undefined : homepage);
-      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
       let report;
       try {
         report = await getTraffic();

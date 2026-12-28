@@ -3,7 +3,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compileBank } from '../src/colonization/compile.js';
+import { selectBank } from '../src/colonization/bank.js';
+import { projectBank } from '../src/colonization/compile.js';
+import { projectPiano } from '../src/colonization/zero-piano.js';
 
 const output = process.argv[2] ?? fileURLToPath(new URL('../.generated/', import.meta.url));
 const chunks = Array.from({ length: 6 }, (_, i) => {
@@ -12,7 +14,10 @@ const chunks = Array.from({ length: 6 }, (_, i) => {
   if (bytes.length !== 3_000_000) throw new Error('Unexpected spectrum bank size: ' + path.pathname);
   return bytes;
 });
-const state = compileBank(chunks);
+const bank = selectBank(chunks);
+const state = projectBank(bank);
+const piano = Buffer.from(projectPiano(bank)).toString('base64');
+writeFileSync(join(output, 'zero-piano.js'), `export default '${piano}';\n`);
 writeFileSync(join(output, 'colony.json'), JSON.stringify(state));
 console.log('Projected', state.ordinates, 'ordinates onto', state.primes.length, 'primes across',
   state.groups.length, 'collision groups.');

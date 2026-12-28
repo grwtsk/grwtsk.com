@@ -1,18 +1,24 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
 import { openCollective } from '../collective.mjs';
-import { primesThrough } from '../src/k-theory/k0.js';
+import { treeField } from '../src/colonization/field.js';
+import { growthTrace } from '../src/colonization/trace.js';
+import { pianoRows } from '../src/colonization/zero-piano.js';
+import packed from '../.generated/zero-piano.js';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 assert.ok(modulePath, 'Set PLAYWRIGHT_MODULE to the installed playwright-core/index.mjs');
 const { chromium } = await import(pathToFileURL(resolve(modulePath)).href);
 const output = resolve(process.env.LAYOUT_ARTIFACT_DIR ?? '.layout-check');
 mkdirSync(output, { recursive: true });
-const collective = openCollective(':memory:');
+const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
+const trace = growthTrace(treeField(state));
+const spectrum = pianoRows(state.primes, packed);
+const collective = openCollective(':memory:', { trace });
 const server = createStaticServer(fileURLToPath(new URL('../dist/', import.meta.url)),
   undefined, collective.exchange);
 server.listen(0, '127.0.0.1');
@@ -25,9 +31,14 @@ const zeroCount = 501;
 function observePage({ force2D, zeroCount }) {
   // Listen to the actual sampler before enabling the synthetic microphone.
   const piano = { notes: [], contexts: new Set(), voices: 0, heard: false, tinted: false };
-  // Follow the actual sample -> gain -> spatializer path. Keep the
-  // browser's live AudioParams so the test can read them after a draw.
-  const edges = new WeakMap(), panners = [], outputs = new Set();
+  // Follow each recording through its level, shared envelope and
+  // spatializer. Compare actual node identities across sample starts.
+  const edges = new WeakMap(), gains = new Map(), panners = [], outputs = new Set();
+  function gainId(node) {
+    if (!(node instanceof GainNode)) return null;
+    if (!gains.has(node)) gains.set(node, gains.size);
+    return gains.get(node);
+  }
   const connect = AudioNode.prototype.connect;
   AudioNode.prototype.connect = function (to, ...args) {
     const result = connect.call(this, to, ...args);
@@ -35,7 +46,8 @@ function observePage({ force2D, zeroCount }) {
     if (to instanceof PannerNode || to === this.context.destination) outputs.add(this.context);
     return result;
   };
-  piano.spatial = () => panners.map(p => p instanceof PannerNode && p.panningModel === 'HRTF' && {
+  piano.spatial = () => panners.map(p => p instanceof PannerNode && p.panningModel === 'HRTF' &&
+    edges.get(p) instanceof DynamicsCompressorNode && {
     id: panners.indexOf(p), xyz: [p.positionX.value, p.positionY.value, p.positionZ.value],
   });
   piano.isolated = () => [...outputs].every(context => piano.contexts.has(context));
@@ -60,8 +72,10 @@ function observePage({ force2D, zeroCount }) {
     piano.contexts.add(this.context);
     if (this.buffer?.numberOfChannels === 2 && Math.abs(this.buffer.duration - 12) < 0.1) {
       const midi = roots.get(this.buffer) + 12 * Math.log2(this.playbackRate.value);
-      panners.push(edges.get(edges.get(this)));
-      piano.notes.push({ when: args[0], midi });
+      const gain = edges.get(this), envelope = edges.get(gain);
+      panners.push(edges.get(envelope));
+      piano.notes.push({ when: args[0], midi, level: gain?.gain?.value,
+        component: gainId(gain), envelope: gainId(envelope) });
       piano.voices++;
       this.addEventListener('ended', () => piano.voices--, { once: true });
     }
@@ -210,7 +224,7 @@ function observePage({ force2D, zeroCount }) {
       const { x, y } = piano.target;
       piano.tinted = hasColor(pixels(x - 24, y - 24, 48, 48));
     } else if (piano.hold && !piano.voices && !piano.preview && piano.notes.length) {
-      // The audio clock has finished the manual chord. The frozen frame
+      // The audio clock has finished the manual note. The frozen frame
       // clock holds the first prediction before its note is due.
       if (hasColor(pixels(0, 0, canvas.width, canvas.height))) piano.preview = piano.notes.length;
     }
@@ -406,6 +420,40 @@ async function verifyCollective(browser, note) {
   }
 }
 
+// The memory request identifies the actual bud or winning prime. Check
+// the signal at each key against its share of that attack's zero spectrum.
+function verifyZeroNote(parts, spatial, note) {
+  const votes = note > 0 ? trace.votes[note] : [{ label: -note, weight: 1 }];
+  const total = votes.reduce((sum, vote) => sum + vote.weight, 0);
+  const level = note > 0 ? 0.8 : 0.48;
+  const keys = new Set(), gains = new Set();
+  let sum = 0;
+  assert.equal(parts.length, 88);
+  assert.ok(Number.isFinite(parts[0].when) && Number.isInteger(parts[0].envelope));
+  for (const part of parts) {
+    const key = Math.round(part.midi);
+    assert.ok(key >= 21 && key <= 108 && Math.abs(part.midi - key) < 1e-4,
+      'expected an equal-tempered piano key from A0 through C8, received ' + part.midi);
+    keys.add(key);
+    assert.ok(Number.isInteger(part.component) && part.component !== part.envelope);
+    gains.add(part.component);
+    assert.equal(part.when, parts[0].when, 'all components must start together');
+    assert.equal(part.envelope, parts[0].envelope, 'all components must share one envelope');
+    const expected = level * votes.reduce((v, { label, weight }) =>
+      v + weight * spectrum.get(label)[key - 21], 0) / total;
+    assert.ok(part.level > 0 && Math.abs(part.level - expected) <= 1e-6 * expected,
+      'wrong zero contribution for MIDI key ' + key + ' on note ' + note);
+    sum += part.level;
+  }
+  assert.equal(keys.size, 88, 'one component per key');
+  assert.equal(gains.size, 88, 'one independent level per component');
+  assert.ok(Math.abs(sum - level) < 1e-6, 'wrong total component gain');
+  assert.equal(spatial.length, parts.length);
+  assert.ok(spatial.every(p => p && p.id === spatial[0].id),
+    'all components must share one HRTF panner');
+  assert.ok(spatial[0].xyz.every(Number.isFinite) && Math.hypot(...spatial[0].xyz) > 0);
+}
+
 async function verifyPiano(page, canvas, touch, recordings) {
   const exchanges = [];
   function track(request) {
@@ -450,12 +498,13 @@ async function verifyPiano(page, canvas, touch, recordings) {
   await page.waitForFunction(() => window.probe.piano.tinted, undefined, { timeout: 15000 });
   assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
 
-  // Count starts, not requests. A bud can play a chord and reuse cached samples.
+  // All 88 components share the cached piano recordings.
   const hovered = await starts();
+  assert.equal(hovered, 88);
   await page.mouse.move(target.x + 0.25, target.y);
   await page.waitForFunction(() => window.probe.piano.preview, undefined, { timeout: 15000 });
   assert.equal(await page.evaluate(() => window.probe.piano.preview), hovered,
-    'a predicted bud must be lit after the manual chord ends and before the first reply starts');
+    'a predicted bud must be lit after the manual note ends and before the first reply starts');
   assert.equal(await starts(), hovered, 'moving inside one bud must not replay it');
   if (touch) await page.touchscreen.tap(target.x, target.y);
   else {
@@ -469,24 +518,26 @@ async function verifyPiano(page, canvas, touch, recordings) {
     return window.probe.piano.notes.length;
   });
 
-  // No more input. The loop must strike two individual piano keys at
-  // separate times. All voices of a chord share the same Web Audio onset.
-  await waitForStarts(manual + 2);
-  const [last, a, b, next] = await page.evaluate(i => window.probe.piano.notes.slice(i - 1), manual);
-  assert.ok(last.when < a.when && a.when < b.when && (!next || b.when < next.when),
-    'expected two successive one-note replies');
-  const keys = new Set(Array.from(primesThrough(1000), p => 21 + p % 88));
-  for (const { midi } of [a, b])
-    assert.ok(keys.has(Math.round(midi)) && Math.abs(midi - Math.round(midi)) < 1e-4,
-      'expected a prime piano key, received ' + midi);
-  const spatial = await page.evaluate(async () => {
+  // Two gestures and two replies produce four distinct attacks. Each
+  // attack sums all 88 components through a single envelope and panner.
+  assert.equal(manual, 2 * 88);
+  await waitForStarts(manual + 2 * 88);
+  const { notes, spatial } = await page.evaluate(async () => {
     await window.probe.frames(2);
-    return window.probe.piano.spatial();
+    const { piano } = window.probe;
+    return { notes: piano.notes, spatial: piano.spatial() };
   });
-  const attacks = spatial.slice(manual - 1, manual + 2);
-  assert.ok(attacks.every(p => p && p.xyz.every(Number.isFinite) && Math.hypot(...p.xyz) > 0),
-    'manual and predicted samples must pass through positioned HRTF panners');
-  assert.equal(new Set(attacks.map(p => p.id)).size, 3, 'each attack needs an independent spatial position');
+  const events = exchanges.map(request => request.postDataJSON().note).filter(Boolean).slice(0, 4);
+  assert.deepEqual(events.map(note => Math.sign(note)), [1, 1, -1, -1]);
+  const attacks = events.map((note, i) => {
+    const start = 88 * i, end = start + 88;
+    verifyZeroNote(notes.slice(start, end), spatial.slice(start, end), note);
+    assert.ok(!notes[end] || notes[start].when < notes[end].when, 'successive notes require distinct onsets');
+    return spatial[start];
+  });
+  assert.equal(new Set(events.map((_, i) => notes[i * 88].envelope)).size, 4,
+    'each note needs its own envelope');
+  assert.equal(new Set(attacks.map(p => p.id)).size, 4, 'each attack needs an independent spatial position');
   assert.ok(new Set(attacks.map(p => p.xyz.join(','))).size > 1, 'bud positions must vary');
   assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
 
@@ -755,6 +806,7 @@ async function verifyPresentation(browser, force2D) {
   // script. Playwright may install its own observer on the document.
   await page.addInitScript(observePage, { force2D, zeroCount });
   assert.equal((await page.goto(origin)).status(), 200);
+  assert.equal(page.url(), origin + '/spec-z-the-prime-spectrum-of-the-ring-of-integers/');
   await page.screenshot();
   const baseline = await page.locator('spec-z-app').evaluate(host => {
     if (host.firstChild) throw new Error('Control document mounted a presentation');

@@ -25,7 +25,6 @@ function targetFor(mode) {
 
 function specPages(directory) {
   const middleware = render => (req, res, next) => {
-    if (!['GET', 'HEAD'].includes(req.method)) return next();
     serveSpecPage(req, res, render).then(served => { if (!served) next(); }, next);
   };
   return {
@@ -99,9 +98,9 @@ export default defineConfig(({ mode }) => {
     preview: { host: '127.0.0.1' },
     build: {
       outDir,
-      // Keep the standalone and public entry within 600 KiB including
-      // the growth data, Three.js, sampler and notices. Vite uses kB.
-      ...(view && { chunkSizeWarningLimit: 600 * 1024 / 1000 }),
+      // Only the single-file export also inlines the 77 KiB piano table.
+      // The public chunks each retain their 600 KiB limit. Vite uses kB.
+      ...(view && { chunkSizeWarningLimit: (base === './' ? 680 : 600) * 1024 / 1000 }),
       modulePreload: false,
       copyPublicDir: false,
       emptyOutDir: true,
@@ -111,7 +110,10 @@ export default defineConfig(({ mode }) => {
         // The standalone exporter adds its own notices when inlining the script.
         output: view?.licenses && base === '/' ? {
           banner: chunk => chunk.isEntry ? notices(view.licenses) : '',
-          manualChunks: { memory: [join(src, 'colonization/memory.js'), join(src, 'colonization/collective.js')] },
+          manualChunks: {
+            memory: [join(src, 'colonization/memory.js'), join(src, 'colonization/collective.js'),
+              join(root, 'zero-piano.js')],
+          },
         } : {},
       },
     },

@@ -93,13 +93,14 @@ test('local Railway CLI queries the production homepage and rejects incomplete o
     invocation = { name, args, options };
     return { stdout: JSON.stringify(payload) };
   };
-  const responseWith = samples => ({ data: { httpMetrics: { samples } } });
+  const responseWith = (legacy, spectrum = []) => ({ data: { legacy: { samples: legacy }, spectrum: { samples: spectrum } } });
   payload = responseWith([{ ts: end - 3600, value: 7 }, { ts: start, value: 3 }, { ts: end, value: 99 }]);
   assert.equal(await loadRailwayCount(window, execute), 10);
   assert.equal(invocation.name, 'railway');
   const [subcommand, query, variablesFlag, variables, format] = invocation.args;
   assert.equal(subcommand, 'api');
   assert.match(query, /method: "GET", path: "\/", statusCode: 200, stepSeconds: 3600/);
+  assert.match(query, /method: "GET", path: "\/spec-z-the-prime-spectrum-of-the-ring-of-integers\/", statusCode: 200, stepSeconds: 3600/);
   assert.equal(variablesFlag, '--variables');
   assert.equal(format, '--compact');
   assert.deepEqual(JSON.parse(variables), {
@@ -108,9 +109,16 @@ test('local Railway CLI queries the production homepage and rejects incomplete o
   });
   payload = responseWith([]);
   assert.equal(await loadRailwayCount(window, execute), 0);
+  payload = responseWith([], [{ ts: start, value: 6 }]);
+  assert.equal(await loadRailwayCount(window, execute), 6);
+  payload = responseWith([{ ts: start, value: 3 }], [{ ts: start, value: 6 }, { ts: end, value: 99 }]);
+  assert.equal(await loadRailwayCount(window, execute), 9);
   for (const invalid of [
     {}, { ...responseWith([]), errors: [{ message: 'partial' }] },
+    { data: { legacy: { samples: [] } } }, { data: { spectrum: { samples: [] } } },
     responseWith([{ ts: start, value: 1 }, { ts: start, value: 1 }]),
+    responseWith([], [{ ts: start, value: 1 }, { ts: start, value: 1 }]),
+    responseWith([{ ts: start, value: Number.MAX_SAFE_INTEGER }], [{ ts: start, value: 1 }]),
     responseWith([{ ts: start + 2, value: 5 }]), responseWith([{ ts: start, value: -1 }])
   ]) {
     payload = invalid;

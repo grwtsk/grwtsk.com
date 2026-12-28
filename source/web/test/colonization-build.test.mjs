@@ -4,6 +4,8 @@ import { basename } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build, createServer } from 'vite';
+import packed from '../.generated/zero-piano.js';
+import { pianoRows } from '../src/colonization/zero-piano.js';
 import { roots } from '../src/chamber/voices.js';
 import { treeField } from '../src/colonization/field.js';
 import { growthTrace } from '../src/colonization/trace.js';
@@ -40,13 +42,32 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(total, state.ordinates * state.count);
   assert.equal(new Set(state.primes.map(row => row[2].join(','))).size, primes.length);
 
+  // Independently tally all six million heights, without reusing the
+  // selector. Each zero contributes to exactly five source primes.
+  const power = new Float64Array(88);
   let ticks = 0, rank = 0;
   for (let file = 0; file < 6; file++) {
     const bytes = readFileSync(new URL('../public/spectrum/freq-0' + file + '.bin', import.meta.url));
-    for (let i = 0; i < bytes.length; i += 3, rank++) ticks += bytes.readUIntLE(i, 3);
+    for (let i = 0; i < bytes.length; i += 3, rank++) {
+      ticks += bytes.readUIntLE(i, 3);
+      const height = ticks / 524288;
+      const key = Math.round(69 + 12 * Math.log2(17 * height / 440));
+      power[(key - 21) % 88] += state.count / (0.25 + height ** 2);
+    }
   }
   assert.equal(rank, state.ordinates);
   assert.equal(ticks / 524288, state.last);
+  const bytes = Buffer.from(packed, 'base64');
+  const actual = new Float64Array(88);
+  for (let i = 0; i < bytes.length; i += 4) actual[(i / 4) % 88] += bytes.readFloatLE(i);
+  for (const [i, total] of power.entries()) assert.ok(Math.abs(actual[i] / total - 1) < 1e-7);
+  const keyboard = pianoRows(state.primes, packed);
+  assert.equal(keyboard.size, primes.length);
+  assert.equal(new Set([...keyboard.values()].map(row => row.join())).size, primes.length);
+  for (const row of keyboard.values()) {
+    assert.ok(row.every(x => x > 0));
+    assert.ok(Math.abs(row.reduce((sum, x) => sum + x, 0) - 1) < 1e-12);
+  }
   const mass = new Map(state.primes.map(([p, m]) => [p, m * (m - 1) / 2]));
   const field = treeField(state);
   assert.equal(field.circular, true);

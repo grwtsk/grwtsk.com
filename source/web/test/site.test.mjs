@@ -291,6 +291,8 @@ test('production serves only the homepage and its assets', async t => {
     readFileSync(join(source, 'generator', 'assets', 'mark.webp')));
   const response = await fetch(origin + '/');
   assert.equal(response.status, 200);
+  assert.equal(response.redirected, true);
+  assert.equal(response.url, origin + specPath);
   assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(self), geolocation=()');
   assert.match(mark.headers.get('permissions-policy'), /microphone=\(\)/);
   const policy = response.headers.get('content-security-policy');
@@ -371,11 +373,23 @@ test('Spec Z and closed points have direct, canonical, query-independent pages',
   t.after(() => new Promise(resolve => server.close(resolve)));
   const origin = 'http://127.0.0.1:' + server.address().port;
   const root = origin + specPath;
-  const index = await (await fetch(origin + '/')).text();
+  const query = '?a=1&a=2&next=%2Fexample%3Fx%3D3&raw=a+b?c';
+  for (const alias of ['/', '/index', '/index/', '/index.html', '/index.html/', '/%69ndex.html']) {
+    for (const method of ['GET', 'HEAD']) {
+      const redirect = await fetch(origin + alias + query, { method, redirect: 'manual' });
+      assert.equal(redirect.status, 308, alias);
+      assert.equal(redirect.headers.get('location'), specPath + query);
+      assert.equal(redirect.headers.get('cache-control'), 'no-store');
+      assert.equal(redirect.headers.get('x-frame-options'), 'DENY');
+      assert.match(redirect.headers.get('content-security-policy'), /default-src 'none'/);
+      assert.equal(await redirect.text(), '');
+    }
+  }
+  const index = readFileSync(join(dist, 'index.html'), 'utf8');
   const { src } = checkHomepage(parse(index));
   for (const prime of [undefined, '2', '23', '997', '1009', '4294967291', '18446744073709551557']) {
     const url = root + (prime ? prime + '/' : '');
-    const response = await fetch(url);
+    const response = await fetch(url, { redirect: 'error' });
     assert.equal(response.status, 200);
     const html = await response.text();
     if (!prime) assert.equal(html, index);

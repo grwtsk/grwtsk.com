@@ -19,12 +19,13 @@ white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
 all interaction. Move the mouse over a bud, click it or tap it to hear
-its source primes on the sampled upright piano. Some browsers need
+one note combining the zero frequencies of its source primes on the
+sampled upright piano. Some browsers need
 one click to enable audio. The selected bud shows its collision color
 while the notes sound. The piano spectrum drives the model directly.
 Your first gesture on a bud starts a [sequence of piano replies](src/colonization/README.md#predict-the-next-prime).
 Play another bud to redirect the sequence. Press Space to stop it.
-The next bud lights up before its note sounds. Both your chords and
+The next bud lights up before its note sounds. Both your notes and
 the replies follow the moving buds in [spatial audio](src/colonization/README.md#spatial-piano).
 Collision weights and the fluid determine [memory retention](src/colonization/README.md#retention-from-collisions-and-drag).
 The live site shares [learned patterns and timing](src/colonization/README.md#collective-memory)
@@ -46,7 +47,8 @@ routes operate independently of the homepage.
 ## Spec Z permalinks
 
 The canonical path is `/spec-z-the-prime-spectrum-of-the-ring-of-integers/`.
-The homepage and old index addresses keep serving the same document.
+The homepage and old index addresses redirect there permanently (HTTP 308)
+and retain the query string.
 Append a positive decimal prime and a slash, for example `23/`, for a
 closed point. [The route handler](spec-pages.mjs) generates the title,
 canonical URL, Open Graph fields and structured data before scripts run.
@@ -164,7 +166,7 @@ for local inspection of the Vite build. Use the Node server in production.
 | Command (from repository root) | Result |
 | --- | --- |
 | npm --prefix source/web ci | Install exactly the npm lockfile dependencies |
-| npm --prefix source/web run generate | Build the native tools, homepage shell, colony.json and affine.wasm |
+| npm --prefix source/web run generate | Build the native tools, homepage shell, colony.json, zero-piano.js and affine.wasm |
 | npm --prefix source/web run dev | Generate and start local Vite |
 | npm --prefix source/web test | Build, run native tests for both Rust crates and run Node tests including optional instrument and HTTP checks |
 | npm --prefix source/web run build | Build the public drawing in `dist/` and the separate local monitor |
@@ -193,7 +195,8 @@ the live deployment separately.
 
 The [Dockerfile](../../Dockerfile) generates the shell with `--homepage`.
 The [colony compiler](scripts/compile-colony.mjs) writes
-`.generated/colony.json` before Vite embeds it in the active entry.
+`.generated/colony.json` and `zero-piano.js` from the same selections.
+Vite bundles the growth and piano tables with the active view.
 The runtime serves the public distribution, the shared predictor and
 the independent traffic snapshot. Only `dist/` is served as static
 files. The server reconstructs the same buds from the private build
@@ -260,8 +263,10 @@ immediately, use `launchctl kickstart "gui/$(id -u)/com.grwtsk.traffic"`.
 
 Each count covers one calendar day in `America/Los_Angeles`, from one local
 midnight to the next. This includes 23- and 25-hour days when the clocks
-change. Railway counts HTTP 200 responses to `GET /` across deployments of
-the service, including repeat and automated requests.
+change. The report sums successful GET requests (HTTP 200) to the old
+homepage and the Spec Z permalink across deployments. The redirect
+itself adds no visit. Repeat and automated requests count. Run the
+installer again to update an existing Mac publisher after the redirect.
 
 The server starts with the bundled snapshot. A request to `/traffic.json`
 can refresh it from the public repository. The endpoint returns the last
@@ -297,7 +302,7 @@ does not display or request this report.
 
 ```sh
 curl -fsS https://grwtsk.com/healthz
-curl -fsS -H 'Cache-Control: no-cache' https://grwtsk.com/ -o /tmp/verified-homepage.html
+curl -fsSL -H 'Cache-Control: no-cache' https://grwtsk.com/ -o /tmp/verified-homepage.html
 diff -u source/web/dist/index.html /tmp/verified-homepage.html
 curl -fsS https://grwtsk.com/traffic.json
 find source/web/dist -name '*.html'

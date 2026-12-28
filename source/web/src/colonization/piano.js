@@ -1,18 +1,29 @@
 import { Vector3 } from 'three';
 import { recording, strikes } from '../chamber/piano.js';
-import { primePitch, voices } from '../chamber/voices.js';
+import { hertz, primePitch, voices } from '../chamber/voices.js';
 import { spectrumReader } from './ambient.js';
 
-// Only source primes vote for this tip. Repeated votes and primes that
-// share an 88-key residue add their weights before choosing a sample.
-export function budVoices(votes) {
+// Sum each source prime's zero spectrum in proportion to its votes.
+// Combine unisons before selecting a layer. Only standalone fields
+// without a zero bank use the prime's direct keyboard mapping.
+export function budVoices(votes, zeroSpectrum) {
   const keys = new Map();
+  function add(rank, weight, prime) {
+    const key = keys.get(rank);
+    if (key) key.contribution += weight;
+    else keys.set(rank, { prime, rank, frequency: hertz(21 + rank), contribution: weight });
+  }
   for (const { label, weight = 1 } of votes) {
     if (!Number.isSafeInteger(label) || label < 2 || !(weight > 0)) continue;
-    const pitch = primePitch(label);
-    const key = keys.get(pitch.rank);
-    if (key) key.contribution += weight;
-    else keys.set(pitch.rank, { ...pitch, contribution: weight });
+    if (!zeroSpectrum) {
+      add(primePitch(label).rank, weight, label);
+      continue;
+    }
+    const row = zeroSpectrum.get(label);
+    if (!row) continue;
+    for (let rank = 0; rank < row.length; rank++) {
+      if (row[rank]) add(rank, weight * row[rank], label);
+    }
   }
   return voices([...keys.values()]);
 }
@@ -22,59 +33,81 @@ export function budVoices(votes) {
 function samples(context, signal, doc) {
   const data = doc.getElementById('piano-samples');
   const embedded = data && JSON.parse(data.textContent);
-  const cache = new Map(), loading = new Map();
+  // A full spectrum may touch all 23 recordings. Decode each at most
+  // once per session, at its native rate even on high-rate devices.
+  let decoder;
+  try { decoder = new OfflineAudioContext(2, 1, 32000); }
+  catch { decoder = context; }
+  const cache = new Map();
   async function decode(root) {
     const bytes = embedded
       ? Uint8Array.from(atob(embedded[root]), c => c.charCodeAt(0)).buffer
       : await recording(root, signal);
     if (!bytes || signal.aborted) return;
-    const buffer = await context.decodeAudioData(bytes);
+    const buffer = await decoder.decodeAudioData(bytes);
     if (buffer.numberOfChannels === 2 && Math.abs(buffer.duration - 12) < 0.1) return buffer;
   }
   return root => {
-    if (cache.has(root)) {
-      const buffer = cache.get(root);
-      cache.delete(root);
-      cache.set(root, buffer);
-      return buffer;
+    if (!cache.has(root)) {
+      cache.set(root, decode(root).catch(() => undefined).then(buffer => {
+        if (buffer && !signal.aborted) return buffer;
+        cache.delete(root);
+      }));
     }
-    // A sweep can cross more roots than the decoded cache holds.
-    // Share in-flight downloads until they finish, even during a sweep.
-    if (!loading.has(root)) {
-      const pending = decode(root).catch(() => undefined).then(buffer => {
-        loading.delete(root);
-        if (!buffer || signal.aborted) return;
-        cache.set(root, buffer);
-        if (cache.size > 12) cache.delete(cache.keys().next().value);
-        return buffer;
-      });
-      loading.set(root, pending);
-    }
-    return loading.get(root);
+    return cache.get(root);
   };
 }
 
-function startNote(context, output, note, buffer, when, ended) {
-  const source = context.createBufferSource(), gain = context.createGain();
-  source.buffer = buffer;
-  source.playbackRate.value = note.rate;
-  const end = when + note.remaining;
-  gain.gain.setValueAtTime(0, when);
-  gain.gain.linearRampToValueAtTime(note.level, when + note.attack);
-  gain.gain.setValueAtTime(note.level, end - note.release);
-  gain.gain.linearRampToValueAtTime(0, end);
-  source.connect(gain);
-  gain.connect(output);
-  source.onended = () => {
-    source.disconnect();
-    gain.disconnect();
-    ended();
+// Sum the tuned piano components before shaping the sound. One envelope
+// starts and releases the whole note within the shortest safe sample slot.
+function combinedNote(context, output, notes, buffers, chord, ended) {
+  const envelope = chord.envelope = context.createGain();
+  envelope.connect(output);
+  const parts = [];
+  for (const [i, note] of notes.entries()) {
+    if (!buffers[i]) continue;
+    const source = context.createBufferSource(), mix = context.createGain();
+    source.buffer = buffers[i];
+    source.playbackRate.value = note.rate;
+    mix.gain.value = note.level;
+    source.connect(mix);
+    mix.connect(envelope);
+    source.onended = () => {
+      source.disconnect();
+      mix.disconnect();
+      if (!--chord.playing) ended();
+    };
+    parts.push({ source, note });
+  }
+  if (!parts.length) return ended();
+  const when = context.currentTime + 0.01;
+  const end = chord.end = when + Math.min(...parts.map(p => p.note.remaining));
+  const { attack, release } = parts[0].note;
+  const gain = envelope.gain;
+  gain.setValueAtTime(0, when);
+  gain.linearRampToValueAtTime(1, when + attack);
+  gain.setValueAtTime(1, end - release);
+  gain.linearRampToValueAtTime(0, end);
+  for (const { source, note } of parts) {
+    source.start(when, note.offset);
+    source.stop(end);
+    chord.playing++;
+  }
+  // A fast sweep should leave one short release, not a stack of tails.
+  return () => {
+    const at = context.currentTime + 0.01;
+    if (at >= end - release) return;
+    if (at > when) {
+      gain.cancelScheduledValues(at);
+      gain.linearRampToValueAtTime(Math.min(1, (at - when) / attack), at);
+      gain.linearRampToValueAtTime(0, at + 0.035);
+    }
+    chord.end = at > when ? at + 0.035 : when;
+    for (const { source } of parts) source.stop(chord.end);
   };
-  source.start(when, note.offset);
-  source.stop(end);
 }
 
-export function budPiano(doc, signal, invalidate, { onInput, onStop } = {}) {
+export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectrum } = {}) {
   const active = new Map(), chords = new Set();
   const point = new Vector3();
   let session, listener, locate;
@@ -133,6 +166,8 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop } = {}) {
 
   function finish(chord) {
     if (!chords.delete(chord)) return;
+    if (session.damp === chord.damp) session.damp = undefined;
+    chord.envelope?.disconnect();
     chord.panner?.disconnect();
     if (![...chords].some(other => other.node === chord.node)) active.delete(chord.node);
     if (!chords.size) {
@@ -152,18 +187,12 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop } = {}) {
       position(chord, context, true);
       panner.connect(output);
     }
-    const when = context.currentTime + 0.01;
-    chord.end = when;
-    for (const [i, note] of notes.entries()) {
-      if (!buffers[i]) continue;
-      startNote(context, chord.panner ?? output, note, buffers[i], when, () => {
-        if (!--chord.playing) finish(chord);
-      });
-      chord.playing++;
-      chord.end = Math.max(chord.end, when + note.remaining);
+    const damp = combinedNote(context, chord.panner ?? output, notes, buffers, chord, () => finish(chord));
+    if (damp && zeroSpectrum && player.manual === chord) {
+      player.damp?.();
+      player.damp = chord.damp = damp;
     }
-    if (!chord.playing) finish(chord);
-    else invalidate();
+    if (chord.playing) invalidate();
   }
 
   // Decode ahead of the expected onset. A completion only fills its
@@ -172,24 +201,21 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop } = {}) {
     const player = session;
     if (!player?.armed || !player.ready || doc.hidden || player.context.state !== 'running') return false;
     if (player.cue?.label !== label) {
-      const voice = budVoices([{ label }])[0];
-      voice.level = 0.48;
-      const cue = player.cue = { label, voice };
-      Promise.resolve(player.load(voice.root)).then(buffer => {
-        cue.buffer = buffer;
-        cue.loaded = true;
-      });
+      // One predicted prime, with the same zero timbre as a manual strike.
+      const components = budVoices([{ label }], zeroSpectrum);
+      for (const component of components) component.level *= 0.6;
+      const cue = player.cue = { label, components };
+      Promise.all(components.map(c => player.load(c.root))).then(buffers => { cue.buffers = buffers; });
     }
     const cue = player.cue;
-    if (!due || !cue.loaded) return false;
+    if (!due || !cue.buffers) return false;
     player.cue = undefined;
-    // Advance past an unavailable recording without inventing a sound.
-    if (!cue.buffer) return true;
+    if (!cue.buffers.some(Boolean)) return true;
     const chord = { node, playing: 0 };
     chords.add(chord);
     active.set(node, 1);
-    const notes = strikes({ voices: [cue.voice] }, Math.min(4, 2 * interval));
-    sound(player, chord, notes, [cue.buffer]);
+    const notes = strikes({ voices: cue.components }, Math.min(4, 2 * interval));
+    sound(player, chord, notes, cue.buffers);
     return true;
   }
 
@@ -205,7 +231,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop } = {}) {
 
   async function play(node, votes, hover = false) {
     if (signal.aborted || doc.hidden) return;
-    const notes = strikes({ voices: budVoices(votes) }, 4);
+    const notes = strikes({ voices: budVoices(votes, zeroSpectrum) }, 4);
     if (!notes.length) return;
     const chord = { node, end: Infinity, playing: 0 };
     try {
@@ -244,6 +270,8 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop } = {}) {
       const ready = hover ? undefined : context.resume();
       const [, buffers] = await Promise.all([ready, Promise.all(notes.map(n => load(n.root)))]);
       if (session !== player) return;
+      // Still learn every gesture, but skip stale notes queued during decoding.
+      if (zeroSpectrum && player.manual !== chord) return finish(chord);
       if (player.manual === chord) {
         player.ready = buffers.some(Boolean);
         if (player.armed && !player.ready) stop();

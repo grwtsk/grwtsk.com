@@ -15,6 +15,7 @@ const server = createStaticServer(shell, async () => ({ date: '2026-12-01', coun
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
+const permalink = origin + '/spec-z-the-prime-spectrum-of-the-ring-of-integers/';
 const screens = [
   { name: 'desktop', viewport: { width: 1440, height: 900 } },
   { name: 'mobile', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
@@ -164,6 +165,7 @@ try {
       await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' });
       const path = dark ? '/index.html?reading=light&view=chamber&play=1#monitor' : '/';
       assert.equal((await page.goto(origin + path)).status(), 200);
+      assert.equal(page.url(), permalink + (dark ? '?reading=light&view=chamber&play=1#monitor' : ''));
       await page.waitForSelector('spec-z-app:defined', { state: 'attached' });
       assert.equal(await page.evaluate(() => !!(customElements.get('chamber-view') || customElements.get('locus-stage'))), false);
       await verifyShell(page, dark);
@@ -184,6 +186,7 @@ try {
   }
   const page = await browser.newPage({ viewport: screens[0].viewport, javaScriptEnabled: false, colorScheme: 'dark' });
   await page.goto(origin);
+  assert.equal(page.url(), permalink);
   await verifyShell(page, true);
   for (const path of ['/monitor/', '/events', '/src/main.js', '/affine.wasm', '/spectrum/freq-00.bin']) {
     assert.equal((await page.request.head(origin + path)).status(), 404, path);

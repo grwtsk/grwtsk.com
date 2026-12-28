@@ -40,9 +40,15 @@ export function previousPacificDay(now = Date.now()) {
   };
 }
 
+// Count successful page deliveries across the permalink rollout. A
+// redirect followed by a visit contributes only the destination's 200.
 const metricsQuery = `query HomepageTraffic($environmentId: String!, $serviceId: String!, $startDate: DateTime!, $endDate: DateTime!) {
-  httpMetrics(environmentId: $environmentId, serviceId: $serviceId, startDate: $startDate, endDate: $endDate,
-              method: "GET", path: "/", statusCode: 200, stepSeconds: 3600) {
+  legacy: httpMetrics(environmentId: $environmentId, serviceId: $serviceId, startDate: $startDate, endDate: $endDate,
+                      method: "GET", path: "/", statusCode: 200, stepSeconds: 3600) {
+    samples { ts value }
+  }
+  spectrum: httpMetrics(environmentId: $environmentId, serviceId: $serviceId, startDate: $startDate, endDate: $endDate,
+                        method: "GET", path: "/spec-z-the-prime-spectrum-of-the-ring-of-integers/", statusCode: 200, stepSeconds: 3600) {
     samples { ts value }
   }
 }`;
@@ -58,19 +64,22 @@ export async function loadRailwayCount({ startDate, endDate }, execute = runRail
     encoding: 'utf8', timeout: 30_000, maxBuffer: 64 * 1024
   });
   const result = JSON.parse(stdout);
-  const samples = result.data?.httpMetrics?.samples;
-  if (result.errors?.length || !Array.isArray(samples)) throw new Error('Incomplete Railway metrics');
+  if (result.errors?.length) throw new Error('Incomplete Railway metrics');
   const start = Date.parse(startDate) / 1000;
   const end = Date.parse(endDate) / 1000;
-  const seen = new Set();
   let total = 0;
-  // Railway returns one row per nonempty hour across all deployments.
-  for (const { ts, value } of samples) {
-    if (ts === end) continue; // The ending midnight belongs to the next day.
-    if (!Number.isInteger(ts) || ts < start || ts >= end || (ts - start) % 3600 !== 0 || seen.has(ts) ||
-        !Number.isSafeInteger(value) || value < 0) throw new Error('Invalid Railway hourly count');
-    seen.add(ts);
-    total += value;
+  // The same hour may appear once per path across all deployments.
+  for (const key of ['legacy', 'spectrum']) {
+    const samples = result.data?.[key]?.samples;
+    if (!Array.isArray(samples)) throw new Error('Incomplete Railway metrics');
+    const seen = new Set();
+    for (const { ts, value } of samples) {
+      if (ts === end) continue; // The ending midnight belongs to the next day.
+      if (!Number.isInteger(ts) || ts < start || ts >= end || (ts - start) % 3600 !== 0 || seen.has(ts) ||
+          !Number.isSafeInteger(value) || value < 0) throw new Error('Invalid Railway hourly count');
+      seen.add(ts);
+      total += value;
+    }
   }
   if (!Number.isSafeInteger(total)) throw new Error('Invalid Railway daily total');
   return total;

@@ -1,6 +1,5 @@
 // Keep the exact support of each collision group separate from the global
 // multiplicities, collision channels and pair counts.
-import { selectBank } from './bank.js';
 import { bankCollisions } from './collisions.js';
 import { collisionGroups } from './groups.js';
 import { pairsOf, pairSlot } from './space.js';
@@ -62,8 +61,4 @@ export function projectBank(bank) {
   });
   return { ordinates: heights.length, first, last, count, primes,
     support: encodeSupport(links), groups, incidence: bits.toString('base64') };
-}
-
-export function compileBank(chunks) {
-  return projectBank(selectBank(chunks));
 }

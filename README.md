@@ -6,7 +6,8 @@ state can be restricted to an open set, inspected at a prime or projected
 into a presentation.
 
 [Spec Z: the prime spectrum of the ring of integers](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/)
-has one address per prime. For example, [the point (23)](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
+is the permanent destination of [the homepage](https://grwtsk.com/).
+Each prime has its own address. For example, [the point (23)](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
 emphasizes the buds that sound 23. Opening a point is silent and leaves
 the shared memory unchanged.
 
@@ -18,7 +19,8 @@ those primes. For each zero, count how many other zeros selected each
 of its ten prime pairs. Zeros with the same largest count form one
 [group](source/web/src/colonization/README.md#collision-groups-and-eligibility).
 The 501 transparent roots are equally spaced around a circle enclosing
-61.8% of the canvas area. The branches reach all 28,056 directed
+61.8% of the canvas area. Its plane passes through the center of the
+volume, with playable buds in front and behind. The branches reach all 28,056 directed
 collision targets in 25 generations.
 
 The branches are one CSS pixel wide. Opacity increases from 13% to 87%
@@ -28,9 +30,10 @@ the additive RGB mixture to greyscale at rest.
 
 **Move the mouse across the buds to play the upright piano.** Each
 bud sounds once as you enter it. You can also click or tap a bud.
-If the browser blocks sound, click once to enable it. Each source prime
-$p$ sounds MIDI key $21+(p\bmod 88)$. A bud with several distinct
-keys plays them together, weighted by collisions. Its color comes
+If the browser blocks sound, click once to enable it. The zeros that
+selected the bud's source primes give it one combined piano note.
+Their frequencies fold onto the 88 keys. Collision weights determine
+how much each prime contributes to the sound. The bud's color comes
 from the underlying collision counts and fades as the notes end.
 The sound of the piano drives the fluid even with the microphone off.
 

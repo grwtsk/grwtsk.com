@@ -64,7 +64,7 @@ function microphone(canvas, signal) {
   };
 }
 
-export function presentColony(host, state, { stylesheet, focusPrime, field = treeField, ...settings } = {}) {
+export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectrum, field = treeField, ...settings } = {}) {
   host.present(signal => {
     const input = field(state, settings);
     const trace = growthTrace(input);
@@ -85,6 +85,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = tre
           ? collectivePlayer(win, medium) : undefined;
         const predictor = primePredictor(trace, () => flow, store, collective);
         const piano = budPiano(canvas.ownerDocument, signal, invalidate, {
+          zeroSpectrum,
           onInput(node, now) {
             if (!paused) predictor.observe(node, now);
             return predictor.running;

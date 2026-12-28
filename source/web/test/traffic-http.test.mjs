@@ -21,14 +21,17 @@ test('the entry is byte-stable across query strings, report changes and Pacific-
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   const origin = 'http://127.0.0.1:' + server.address().port;
+  const permalink = '/spec-z-the-prime-spectrum-of-the-ring-of-integers/';
   const headers = { 'If-None-Match': '*', Range: 'bytes=0-4' };
 
   for (const current of [report, { date: '2026-12-01', count: 1 }, { date: '2026-12-02', count: null }]) {
     report = current;
     const before = reads;
-    for (const path of ['/', '/?reading=dark', '/index.html']) {
+    for (const path of ['/', '/?reading=dark', '/index.html', permalink]) {
       const page = await fetch(origin + path, { headers });
       assert.equal(page.status, 200);
+      assert.equal(page.redirected, path !== permalink);
+      assert.equal(page.url, origin + permalink + new URL(origin + path).search);
       assert.equal(page.headers.get('cache-control'), 'no-store');
       assert.match(page.headers.get('content-type'), /text\/html/);
       assert.equal(await page.text(), html);

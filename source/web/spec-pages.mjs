@@ -28,19 +28,31 @@ function pointPage(html, label) {
     .replace('<spec-z-app>', '<spec-z-app data-prime="' + label + '">');
 }
 
+function entryAlias(path) {
+  try { return /^\/(?:index(?:\.html)?\/?)?$/.test(decodeURI(path)); }
+  catch { return false; }
+}
+
 // Serve the same HTML in development, preview and production. Preserve
-// query strings on slash redirects without using them to choose a point.
+// the original query on redirects without using it to choose a point.
 export async function serveSpecPage(req, res, render) {
   const [path] = req.url.split('?');
-  if (path !== '/' + slug && !path.startsWith(root)) return false;
+  const alias = entryAlias(path);
+  if (!alias && path !== '/' + slug && !path.startsWith(root)) return false;
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Method not allowed\n');
+    return true;
+  }
   const part = path.slice(root.length);
   const label = part.endsWith('/') ? part.slice(0, -1) : part;
-  res.setHeader('Cache-Control', 'no-store');
   if (part && !(await closedPoint(label))) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end(req.method === 'HEAD' ? undefined : 'Not found\n');
-  } else if (!path.endsWith('/')) {
-    res.writeHead(308, { Location: path + '/' + req.url.slice(path.length) });
+  } else if (alias || !path.endsWith('/')) {
+    const destination = alias ? root : path + '/';
+    res.writeHead(308, { Location: destination + req.url.slice(path.length) });
     res.end();
   } else {
     const html = await render();
