@@ -63,7 +63,38 @@ test('a tap plays the latched tip once, drags and cancellations never play, and 
   life.abort();
 });
 
-function instrument(t, inline = false) {
+test('the moving mouse enters each visible tip once, including coalesced motion and re-entry', () => {
+  const played = [], life = new AbortController();
+  const canvas = Object.assign(new EventTarget(), {
+    clientWidth: 600, clientHeight: 500, setPointerCapture() {},
+    getBoundingClientRect: () => ({ left: 10, top: 25 }),
+  });
+  const advance = orbit(canvas, life.signal, () => {}, 20, {
+    pick: (x, y, pad) => y === 75 && pad === 3 && x < 100 ? Math.floor(x / 50) : undefined,
+    onPlay: (node, hover) => played.push([node, hover]),
+  });
+  const point = clientX => ({ clientX, clientY: 100 });
+  const move = (x, extra = {}) => canvas.dispatchEvent(Object.assign(new Event('pointermove'),
+    { pointerType: 'mouse', ...point(x), ...extra }));
+  move(20, { pointerType: 'touch' });
+  move(20, { pointerType: 'pen' });
+  move(20, { buttons: 1 });
+  move(20, { isPrimary: false });
+  assert.equal(played.length, 0);
+  move(20);
+  move(22);
+  advance({ delta: 0.15, width: 600, height: 500, reduced: false });
+  assert.deepEqual(played, [[0, true]]);
+  move(20, { getCoalescedEvents: () => [21, 70, 71, 140, 80, 20].map(point) });
+  assert.deepEqual(played.map(hit => hit[0]), [0, 1, 1, 0]);
+  canvas.dispatchEvent(new Event('pointerleave'));
+  move(20);
+  life.abort();
+  move(70);
+  assert.deepEqual(played.map(hit => hit[0]), [0, 1, 1, 0, 0]);
+});
+
+function instrument(t, inline = false, blocked) {
   const life = new AbortController(), requests = [], contexts = [];
   const doc = Object.assign(new EventTarget(), {
     defaultView: new EventTarget(),
@@ -77,7 +108,10 @@ function instrument(t, inline = false) {
     destination = node();
     sources = [];
     constructor() { contexts.push(this); }
-    async resume() { this.state = 'running'; }
+    async resume() {
+      if (blocked) await blocked;
+      this.state = 'running';
+    }
     async suspend() { this.state = 'suspended'; }
     async close() { this.state = 'closed'; }
     createDynamicsCompressor() {
@@ -113,6 +147,55 @@ function instrument(t, inline = false) {
   });
   return { life, doc, requests, contexts, piano: budPiano(doc, life.signal, () => {}) };
 }
+
+test('hover plays once, merges an immediate click, and permits deliberate repeats', async t => {
+  const { contexts, piano } = instrument(t);
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  await piano.play(1, votes, true);
+  const [ctx] = contexts;
+  assert.equal(ctx.sources.length, 2);
+  assert.equal(piano.active.get(1), 1);
+  ctx.currentTime = 0.1;
+  assert.ok(piano.sample().power[90] > 0);
+  await piano.play(1, votes);
+  assert.equal(ctx.sources.length, 2);
+  await piano.play(1, votes);
+  assert.equal(ctx.sources.length, 4);
+  await piano.play(2, votes, true);
+  now += 200;
+  await piano.play(2, votes);
+  assert.equal(ctx.sources.length, 8);
+});
+
+test('a sweep wider than the sample cache shares every pending download', async t => {
+  const { contexts, requests, piano } = instrument(t);
+  await piano.play(1, votes, true);
+  const primes = [2, 5, 7, 11, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67];
+  const sweep = [...primes, ...primes].map(label => piano.play(label, [{ label }], true));
+  await Promise.all(sweep);
+  assert.ok(requests.length > 12);
+  assert.equal(requests.length, new Set(requests.map(r => r.url)).size);
+  assert.equal(contexts[0].sources.length, 2 + sweep.length);
+});
+
+test('locked hover never queues chords, downloads samples or colors buds on the first click', async t => {
+  const gate = Promise.withResolvers();
+  const { contexts, requests, doc, piano } = instrument(t, false, gate.promise);
+  const first = piano.play(1, votes, true);
+  await piano.play(2, votes, true);
+  assert.equal(requests.length, 0);
+  assert.equal(piano.active.size, 0);
+  doc.dispatchEvent(new Event('pointerdown'));
+  gate.resolve();
+  await first;
+  assert.equal(contexts[0].sources.length, 0);
+  assert.equal(requests.length, 0);
+  await piano.play(3, votes);
+  await piano.play(4, votes, true);
+  assert.equal(contexts[0].sources.length, 4);
+  assert.deepEqual([...piano.active.keys()], [3, 4]);
+});
 
 test('sampled chord reaches the output and excites the two-way fluid with no microphone', async t => {
   const { contexts, requests, piano, life } = instrument(t);

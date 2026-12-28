@@ -180,7 +180,7 @@ function observePage({ force2D, zeroCount }) {
   window.requestAnimationFrame = callback => {
     const id = request(time => {
       pending.delete(id);
-      // Hold only the drawing clock from target selection to pointer up.
+      // Freeze the scene for hit testing while the audio clock keeps running.
       if (piano.hold) piano.time ??= time;
       callback(piano.hold ? piano.time : time);
       if (piano.canvas) inspectBud(piano.canvas);
@@ -349,26 +349,48 @@ async function verifyPiano(page, canvas, touch, recordings) {
   });
   const first = await pick();
   assert.ok(first, 'expected a visible bud to drag');
+  // Approach with a button held from outside the canvas. This activates
+  // browser audio without hovering a bud before the actual orbit gesture.
+  const footerY = page.viewportSize().height - 1;
+  await page.mouse.move(first.x, footerY);
+  await page.mouse.down();
   await page.mouse.move(first.x, first.y);
+  await page.mouse.up();
   await page.mouse.down();
   await page.mouse.move(first.x + 32, first.y, { steps: 3 });
   await page.mouse.up();
+  await page.mouse.move(first.x, footerY);
   const target = await pick();
   assert.ok(target, 'expected a visible bud to play');
   assert.equal(recordings.length, 0, 'loading and dragging must not fetch samples');
   assert.equal(await page.evaluate(() => window.probe.piano.contexts.size), 0);
   assert.equal(await page.evaluate(() => window.probe.piano.tinted), false);
 
-  if (touch) await page.touchscreen.tap(target.x, target.y);
-  else await page.mouse.click(target.x, target.y);
-  await page.evaluate(() => { window.probe.piano.hold = false; });
+  await page.mouse.move(target.x, target.y);
   await page.waitForFunction(() => window.probe.piano.starts > 0, undefined, { timeout: 15000 });
   assert.ok(recordings.length > 0 && recordings.every(code => code === 200), 'expected real piano recordings');
   await page.waitForFunction(() => window.probe.piano.heard, undefined, { timeout: 15000 });
   await page.waitForFunction(() => window.probe.piano.tinted, undefined, { timeout: 15000 });
-  await page.evaluate(() => { window.probe.piano.canvas = null; });
   assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
-  console.log('Verified sampled piano, internal spectrum and bud color on', touch ? 'tap' : 'click');
+
+  // Count starts, not requests. A bud can play a chord and reuse cached samples.
+  const starts = await page.evaluate(() => window.probe.piano.starts);
+  await page.mouse.move(target.x + 0.25, target.y);
+  // Let an intentional second strike fall outside hover/click de-duplication.
+  await page.waitForFunction(at => performance.now() - at > 200, await page.evaluate(() => performance.now()));
+  assert.equal(await page.evaluate(() => window.probe.piano.starts), starts, 'moving inside one bud must not replay it');
+  if (touch) await page.touchscreen.tap(target.x, target.y);
+  else {
+    await page.mouse.down();
+    await page.mouse.up();
+  }
+  await page.waitForFunction(n => window.probe.piano.starts > n, starts, { timeout: 15000 });
+  await page.evaluate(() => {
+    window.probe.piano.hold = false;
+    window.probe.piano.canvas = null;
+  });
+  assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
+  console.log('Verified sampled piano, internal spectrum and bud color on hover, then', touch ? 'tap' : 'click');
 }
 
 async function verifyMicrophone(page, canvas, touch) {

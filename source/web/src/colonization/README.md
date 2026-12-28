@@ -38,7 +38,7 @@ and dependency licenses, along with the piano recordings.
 | --- | --- | --- |
 | Orbit | Drag with a mouse or finger, then release to coast | Hold an arrow to accelerate, release to slow down |
 | Pause or resume | Hold a drag to suspend automatic motion | Space |
-| Play a bud | Click or tap it | |
+| Play a bud | Move the mouse over it, click or tap | |
 | Replay from the roots | Double-click the background | R |
 | Toggle ambient sound input | Tap the footer logo | M |
 
@@ -67,10 +67,16 @@ without microphone input.
 
 ### Play a bud
 
-Press a visible tip and release without dragging. The [renderer](render.js)
-tests the projected silhouettes of the moving tips. The nearest visible
-surface wins when buds overlap. Dragging past the tap tolerance cancels
-the strike. Double-clicking a bud plays it twice.
+Move the mouse into a visible tip to play it. Moving within that tip or
+holding the mouse still as the camera rotates produces no extra strikes.
+Leave and re-enter to play it again. The [renderer](render.js) tests the
+projected silhouettes of the moving tips. The nearest visible surface
+wins when buds overlap.
+
+Click or tap to play a tip directly. A click within 120 ms of entering
+the same tip counts as one strike. Dragging past the tap tolerance
+cancels the click. If the browser blocks hover audio, click once to
+enable sound. Earlier movements never queue up for playback.
 
 The [piano](piano.js) reads the source prime $p$ from each target that
 voted for the terminal step. Its [key](../chamber/voices.js) is

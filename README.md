@@ -21,7 +21,9 @@ with accumulated collision weight. A bud's volume is proportional to
 the weight of the targets that drove its final step. The display converts
 the additive RGB mixture to greyscale at rest.
 
-**Click or tap a bud to play the upright piano.** Each source prime
+**Move the mouse across the buds to play the upright piano.** Each
+bud sounds once as you enter it. You can also click or tap a bud.
+If the browser blocks sound, click once to enable it. Each source prime
 $p$ sounds MIDI key $21+(p\bmod 88)$. A bud with several distinct
 keys plays them together, weighted by collisions. Its color comes
 from the underlying collision counts and fades as the notes end.

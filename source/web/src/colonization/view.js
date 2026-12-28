@@ -70,7 +70,7 @@ export function presentColony(host, state, { stylesheet, field = treeField, ...s
       signal,
       setup(canvas, invalidate) {
         canvas.tabIndex = 0;
-        canvas.setAttribute('aria-description', 'Click or tap a bud to play its primes on the piano. Drag or hold arrow keys to orbit. Press M or tap the logo to toggle the microphone. Space pauses and stops sound. Double-click the background or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'Move the mouse over buds, click or tap to play the piano. Click once if audio needs activation. Drag or hold arrow keys to orbit. Press M or tap the logo to toggle the microphone. Space pauses and stops sound. Double-click the background or press R to replay growth.');
         const mic = microphone(canvas, signal);
         const piano = budPiano(canvas.ownerDocument, signal, invalidate);
         const renderer = createRenderer(canvas, trace);
@@ -78,7 +78,7 @@ export function presentColony(host, state, { stylesheet, field = treeField, ...s
         const advance = orbit(canvas, signal, invalidate, trace.duration, {
           releaseTime: time => flow.releaseTime(visibleAt(trace, time)),
           pick: renderer.pick,
-          onPlay: node => piano.play(node, trace.votes[node]),
+          onPlay: (node, hover) => piano.play(node, trace.votes[node], hover),
           onPause(paused) { mic.onPause(paused); piano.stop(); },
         });
         const anchors = input.circular && circleAnchors(trace.roots);

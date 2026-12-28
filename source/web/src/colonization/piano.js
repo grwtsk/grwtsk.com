@@ -21,7 +21,7 @@ export function budVoices(votes) {
 function samples(context, signal, doc) {
   const data = doc.getElementById('piano-samples');
   const embedded = data && JSON.parse(data.textContent);
-  const cache = new Map();
+  const cache = new Map(), loading = new Map();
   async function decode(root) {
     const bytes = embedded
       ? Uint8Array.from(atob(embedded[root]), c => c.charCodeAt(0)).buffer
@@ -31,18 +31,25 @@ function samples(context, signal, doc) {
     if (buffer.numberOfChannels === 2 && Math.abs(buffer.duration - 12) < 0.1) return buffer;
   }
   return root => {
-    if (!cache.has(root)) {
-      const pending = decode(root).catch(() => undefined);
-      cache.set(root, pending);
-      pending.then(buffer => { if (!buffer) cache.delete(root); });
+    if (cache.has(root)) {
+      const buffer = cache.get(root);
+      cache.delete(root);
+      cache.set(root, buffer);
+      return buffer;
     }
-    const sample = cache.get(root);
-    // Reuse the most recent stereo recordings without permanently
-    // retaining the entire decoded instrument on mobile devices.
-    cache.delete(root);
-    cache.set(root, sample);
-    if (cache.size > 12) cache.delete(cache.keys().next().value);
-    return sample;
+    // A sweep can cross more roots than the decoded cache holds.
+    // Share in-flight downloads until they finish, even during a sweep.
+    if (!loading.has(root)) {
+      const pending = decode(root).catch(() => undefined).then(buffer => {
+        loading.delete(root);
+        if (!buffer || signal.aborted) return;
+        cache.set(root, buffer);
+        if (cache.size > 12) cache.delete(cache.keys().next().value);
+        return buffer;
+      });
+      loading.set(root, pending);
+    }
+    return loading.get(root);
   };
 }
 
@@ -104,19 +111,51 @@ export function budPiano(doc, signal, invalidate) {
     invalidate();
   }
 
-  async function play(node, votes) {
+  // A browser can defer resume() until a trusted gesture. Discard the
+  // blocked entry before that gesture so it can never sound on unlock.
+  function unlock() {
+    if (!session?.pendingHover) return;
+    session.pendingHover = undefined;
+    session.context.resume().catch(() => {});
+  }
+  doc.addEventListener('pointerdown', unlock, { signal, capture: true });
+  doc.addEventListener('keydown', unlock, { signal, capture: true });
+
+  async function play(node, votes, hover = false) {
     if (signal.aborted || doc.hidden) return;
     const notes = strikes({ voices: budVoices(votes) }, 4);
     if (!notes.length) return;
     const chord = { node, end: Infinity, playing: 0 };
     try {
-      // Create and resume synchronously within the pointer gesture.
       const player = session ??= open();
       const { context, output, load } = player;
+      const now = performance.now();
+      if (!hover) {
+        player.pendingHover = undefined;
+        const entry = player.lastHover;
+        player.lastHover = undefined;
+        // Landing and clicking in one motion should be a single strike.
+        if (entry?.node === node && chords.has(entry) && now - entry.at < 120) return;
+      } else if (context.state !== 'running') {
+        if (player.pendingHover) return;
+        const wake = player.pendingHover = context.resume();
+        try {
+          await wake;
+          if (session !== player || player.pendingHover !== wake ||
+              context.state !== 'running' || performance.now() - now > 150) return;
+        } finally {
+          if (player.pendingHover === wake) player.pendingHover = undefined;
+        }
+      }
+      if (hover) {
+        chord.at = now;
+        player.lastHover = chord;
+      }
       chords.add(chord);
       active.set(node, 1);
       invalidate();
-      const [, buffers] = await Promise.all([context.resume(), Promise.all(notes.map(n => load(n.root)))]);
+      const ready = hover ? undefined : context.resume();
+      const [, buffers] = await Promise.all([ready, Promise.all(notes.map(n => load(n.root)))]);
       if (session !== player) return;
       player.read ??= spectrumReader(context, player.analyser);
       const when = context.currentTime + 0.01;

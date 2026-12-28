@@ -41,7 +41,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Optional projection](primitive.test.mjs) | Check full-rank contributions, overlapping windows, threshold crossings and incomplete replies. |
 | [Trace](trace.test.mjs) and [convolution](convolution.test.mjs) | Compare spectral bands and folded contributions with direct calculations. |
 | [Piano](piano.test.mjs) and [meter](meter.test.mjs) | Check sample selection, playback offsets, expression, gain and silence using source fixtures. |
-| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, tap and drag separation, visibility, chord color, sample reuse, acoustic forcing, simultaneous microphone input and cleanup. |
+| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, hover entry and re-entry, audio activation, tap and drag separation, visibility, chord color, sample reuse, acoustic forcing, simultaneous microphone input and cleanup. |
 | [Geometry](geometry.test.mjs) and [helix](polar.test.mjs) | Check projection, camera continuity, marker positions and resize behavior independently of the homepage. |
 | [Frame pipeline](frame-pipeline.test.mjs) | Check lookahead, cache bounds, out-of-order replies and worker fallback. |
 | [Live predictor](live-predictor.test.mjs) | Predict from 2 through 1,000 before independent verification and replay selected windows from packed bytes |
@@ -87,8 +87,9 @@ Chromium exercises two builds through the same HTTP server.
   a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
   motion samples. Desktop,
   portrait and landscape views must show the drawing without overlays.
-  A real tap or click must trigger stereo piano playback, a measurable
-  internal spectrum and a colored bud. A drag must stay silent.
+  Moving the mouse onto a bud must trigger stereo piano playback, a
+  measurable internal spectrum and a colored bud. Moving within the bud
+  must stay quiet until a new click or tap. A drag must stay silent.
   A synthetic stream exercises microphone opt-in, simultaneous detection
   of four frequencies and shutdown through the logo, M key, pause and replacement.
   Replacement must cancel pending frames and return observer

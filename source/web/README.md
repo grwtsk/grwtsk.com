@@ -18,8 +18,9 @@ inertia to viscous drag sets the duration of a coast. The background matches the
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
-all interaction. Click or tap a bud to hear its source primes on the
-sampled upright piano. The selected bud shows its collision color
+all interaction. Move the mouse over a bud, click it or tap it to hear
+its source primes on the sampled upright piano. Some browsers need
+one click to enable audio. The selected bud shows its collision color
 while the notes sound. The piano spectrum drives the model directly.
 Press M or tap the logo to toggle local microphone
 analysis while the drawing runs. Every positive frequency in the
@@ -237,7 +238,8 @@ does not display or request this report.
    enables same-origin microphone access. No capture should start on load.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
-   embedded. Play a bud and check that its color appears and the
+   embedded. Sweep across buds, then click or tap one. Check that each
+   bud plays once on entry, its color appears and the
    needed recordings load from `/piano/`. Loading and dragging should
    leave the piano silent. There should be no analytics, spectrum,
    worker, WebAssembly or monitor requests.
