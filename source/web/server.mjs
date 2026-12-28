@@ -95,9 +95,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       .sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)))
       .map(key => process.env[key]).join('');
   }
-  const model = openCollective(path, {
-    studies: bundle('COLONY_STUDIES_'), corrections: bundle('COLONY_CORRECTION_'),
-  });
+  const corrections = bundle('COLONY_CORRECTION_');
+  let model;
+  try {
+    model = openCollective(path, { studies: bundle('COLONY_STUDIES_'), corrections });
+  } catch (error) {
+    // An optional correction may fail validation or roll back. Retain
+    // the existing data without replaying either version on fallback.
+    if (!corrections) throw error;
+    console.error('Study correction deferred', error instanceof RangeError ? error.message : 'storage failure');
+    model = openCollective(path);
+  }
   if (model.corrected.length) console.log('Collective study timing corrected', model.corrected);
   if (model.imported.length) console.log('Collective study transitions committed', model.imported);
   const server = createStaticServer(undefined, undefined, model.exchange);

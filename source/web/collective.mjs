@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { decodeStudies, learnStudy } from './studies.mjs';
+import { decodeStudies, learnStudy, matchCorrections } from './studies.mjs';
 import { treeField } from './src/colonization/field.js';
 import { growthTrace } from './src/colonization/trace.js';
 import { diameter, memoryGraph, primeShares, survival, unforced } from './src/colonization/memory.js';
@@ -63,14 +63,8 @@ function advance(state, now, motion, unit) {
 export function openCollective(filename, { trace = productionTrace(), now = Date.now, studies, corrections } = {}) {
   const original = studies ? decodeStudies(studies) : [];
   const legacy = new Map(original.filter(s => s.legacy).map(s => [s.id, s]));
-  const batch = corrections ? decodeStudies(corrections) : original.filter(s => !s.legacy);
-  if (corrections) {
-    // An upgrade is a one-to-one replacement of the owner's original
-    // batch. Never silently append an unrelated file or a second copy.
-    if (legacy.size !== batch.length || new Set(batch.map(s => s.legacyId)).size !== batch.length ||
-        !batch.every(s => legacy.get(s.legacyId)?.transitions === s.transitions))
-      throw new RangeError('Mismatched collective study correction');
-  }
+  const batch = corrections ? matchCorrections(original, decodeStudies(corrections))
+    : original.filter(s => !s.legacy);
   const { rows, unit, chord, tempoDiameter } = instrument(trace);
   const db = new DatabaseSync(filename);
   db.exec(`

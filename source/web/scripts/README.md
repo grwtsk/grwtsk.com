@@ -37,15 +37,17 @@ Version 1 retained mean intervals. It cannot recover the timing distribution.
 Keep the original private `COLONY_STUDIES_*` bundle and run the current
 preparation script on the same input files. Supply that version 2 result
 as `COLONY_CORRECTION_0`, `COLONY_CORRECTION_1` and so on. Both bundles
-must match by the original study digests and transition counts. Before
-an on-disk upgrade, the server snapshots the committed database beside
-the original as `memory.sqlite.before-timing-<timestamp>.sqlite` and
+must match on transition counts, every key and every weight and interval
+within the original rounding precision. The installed bundle supplies
+the actual receipt digests. Before an on-disk upgrade, the server snapshots
+the committed database beside the original as `memory.sqlite.before-timing-<timestamp>.sqlite` and
 checks its integrity. Keep that private backup outside the public tree.
 
 The server checks the receipts and finds the original drag and travel
 coordinates from unchanged rows. Every affected row must be at or beyond
-that exposure. The server removes the decayed version 1 contribution and adds the version 2 contribution at the same age, in
-one SQLite transaction. Conflicting evidence rolls back the batch.
+that exposure. The server removes the decayed version 1 contribution and
+adds the version 2 contribution at the same age in one SQLite transaction. Conflicting evidence rolls back the batch.
+A deferred correction leaves the previous model serving requests.
 With no prior receipt, only version 2 is learned. With a matching
 version 2 receipt, neither contribution is renewed. Check the counts
 in the startup log. To retire the migration settings, remove both sets

@@ -246,3 +246,17 @@ test('legacy correction rolls back on missing exposure evidence or an unrelated 
   assert.equal(db.prepare('SELECT count(*) AS n FROM studies').get().n, 1);
   assert.equal(db.prepare('SELECT count(*) AS n FROM study_corrections').get().n, 0);
 });
+
+test('a rounding tie uses the installed receipt and checks every timing value', t => {
+  const filename = legacyDatabase(t);
+  const tied = summarize([0, 1.000001, 1.250001, 17.250001, 18.250002].map(seconds => onset(seconds, 23)));
+  const alternative = { ...tied, legacyId: '0'.repeat(64) };
+  const options = { trace, now: () => 1000, studies: v1 };
+  const wrong = summarize([0, 1.5, 2, 17, 18.25].map(seconds => onset(seconds, 23)));
+  assert.throws(() => openCollective(filename, { ...options,
+    corrections: encodeStudies([{ ...wrong, legacyId: exact.legacyId }]) }), /intervals/);
+  const model = openCollective(filename, { ...options, corrections: encodeStudies([alternative]) });
+  t.after(model.close);
+  assert.deepEqual(model.corrected, [4]);
+  assert.deepEqual(model.imported, []);
+});

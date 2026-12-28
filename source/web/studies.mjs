@@ -50,6 +50,62 @@ export function decodeStudies(encoded) {
   });
 }
 
+// Different encoders can round a half-microsecond tie in either
+// direction. Verify all v1 statistics against the full-precision bins.
+// Only the installed v1 digest may identify the receipt to subtract.
+function legacySummary(entries) {
+  const summary = [];
+  let row;
+  for (const [p, r, q, mass, gap, prior] of entries) {
+    if (!row || row[0] !== p || row[1] !== r || row[2] !== q) {
+      row = [p, r, q, 0, 0, 0];
+      summary.push(row);
+    }
+    row[3] += mass;
+    row[4] += mass * gap;
+    row[5] += mass * prior;
+  }
+  return summary;
+}
+
+export function matchCorrections(original, replacements) {
+  const available = new Set(original);
+  function reject(reason) {
+    throw new RangeError('Mismatched collective study correction: ' + reason);
+  }
+  if (original.length !== replacements.length || original.some(s => !s.legacy) ||
+      replacements.some(s => s.legacy)) reject('bundle versions or counts');
+  return replacements.map(study => {
+    const summary = legacySummary(study.entries);
+    let issue = 'transition count';
+    const matches = [...available].filter(old => {
+      if (old.transitions !== study.transitions) return false;
+      issue = 'key count ' + old.entries.length + ' vs ' + summary.length;
+      if (old.entries.length !== summary.length) return false;
+      let keys = 0, weights = 0, intervals = 0, maxGapError = 0;
+      for (let i = 0; i < summary.length; i++) {
+        const [p, r, q, mass, time, prior] = summary[i];
+        const [a, b, c, w, g, h] = old.entries[i];
+        if (p !== a || r !== b || q !== c) keys++;
+        // Nine significant digits, half a unit at the last place.
+        const tolerance = 0.5 * 10 ** (Math.floor(Math.log10(mass)) - 8);
+        if (Math.abs(w - mass) > tolerance + 1e-12 * mass) weights++;
+        const error = Math.max(Math.abs(g - Math.max(1e-6, time / mass)),
+          r < 0 ? 0 : Math.abs(h - Math.max(1e-6, prior / mass)));
+        if (error > 0.50001e-6) intervals++;
+        maxGapError = Math.max(maxGapError, error);
+      }
+      issue = keys + ' keys, ' + weights + ' weights, ' + intervals +
+        ' intervals, maximum gap error ' + maxGapError + 's';
+      return !keys && !weights && !intervals;
+    });
+    if (matches.length !== 1) reject(matches.length ? 'ambiguous study' : issue);
+    const [match] = matches;
+    available.delete(match);
+    return { ...study, legacyId: match.id };
+  });
+}
+
 // Invert the instrument's actual pitch map. Split ties equally between
 // nearest sounding keys, then split each key by prime collision volume.
 export function keyShares(rows) {
