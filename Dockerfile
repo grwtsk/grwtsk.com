@@ -26,6 +26,8 @@ COPY --from=vite /app/source/web/dist ./dist
 COPY --from=vite /app/source/web/node_modules ./node_modules
 COPY --from=vite /app/source/web/.generated/colony.json ./.generated/colony.json
 COPY source/web/src/colonization ./src/colonization
+COPY source/web/src/chamber/voices.js ./src/chamber/
+COPY source/web/studies.mjs ./
 COPY source/web/src/k-theory ./src/k-theory
 COPY source/web/src/domain/spectral-prefix.js ./src/domain/
 COPY source/web/package.json source/web/server.mjs source/web/collective.mjs source/web/memory-http.mjs source/web/daily-traffic.mjs source/web/traffic-snapshot.json ./

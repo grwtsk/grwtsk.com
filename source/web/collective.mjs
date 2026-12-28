@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
+import { decodeStudies, learnStudy } from './studies.mjs';
 import { treeField } from './src/colonization/field.js';
 import { growthTrace } from './src/colonization/trace.js';
 import { diameter, memoryGraph, primeShares, survival, unforced } from './src/colonization/memory.js';
@@ -59,7 +60,8 @@ function advance(state, now, motion, unit) {
 // r=0 is the unconditional edge. Other r are preceding primes. The
 // all-zero row is the global tempo. Each row carries its own exposure
 // coordinates, so a query touches only the relevant prime rows.
-export function openCollective(filename, { trace = productionTrace(), now = Date.now } = {}) {
+export function openCollective(filename, { trace = productionTrace(), now = Date.now, studies } = {}) {
+  const batch = studies ? decodeStudies(studies) : [];
   const { rows, unit, chord, tempoDiameter } = instrument(trace);
   const db = new DatabaseSync(filename);
   db.exec(`
@@ -75,6 +77,7 @@ export function openCollective(filename, { trace = productionTrace(), now = Date
       PRIMARY KEY (p,r,q)
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS studies (id TEXT PRIMARY KEY, transitions INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS expiry ON receipts(expires);
   `);
   db.prepare('INSERT OR IGNORE INTO clock VALUES(1,?,?,0,0,0,?)').run(unit, now(), referenceTime);
@@ -89,6 +92,42 @@ export function openCollective(filename, { trace = productionTrace(), now = Date
   const get = db.prepare('SELECT * FROM stats WHERE p=? AND r=? AND q=?');
   const select = db.prepare('SELECT * FROM stats WHERE p=? AND r=?');
   const put = db.prepare('INSERT OR REPLACE INTO stats VALUES(?,?,?,?,?,?,?)');
+
+  function accumulator({ drag, path }) {
+    return (p, r, q, d, mass, moment) => {
+      if (!mass) return;
+      const old = get.get(p, r, q);
+      if (old) {
+        const f = survival(drag - old.drag, path - old.path, d);
+        mass += old.mass * f;
+        moment += old.moment * f;
+      }
+      put.run(p, r, q, mass, moment, drag, path);
+    };
+  }
+
+  // The receipts and all additions commit together. Restarting the service
+  // must never renew a study's decaying influence or replay visitor data.
+  const imported = [];
+  if (batch.length) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const acceptStudy = db.prepare('INSERT OR IGNORE INTO studies VALUES(?,?)');
+      const fresh = batch.filter(s => acceptStudy.run(s.id, s.transitions).changes);
+      if (fresh.length) {
+        const state = advance(clock.get(), now(), undefined, unit);
+        const add = accumulator(state);
+        for (const study of fresh) learnStudy(study.entries, rows, tempoDiameter, add);
+        move.run(state.savedAt, state.drag, state.path, state.slip, state.release);
+        imported.push(...fresh.map(s => s.transitions));
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      db.close();
+      throw error;
+    }
+  }
 
   function exchange(data) {
     fields(data, ['note', 'before', 'train', 'motion']);
@@ -130,18 +169,8 @@ export function openCollective(filename, { trace = productionTrace(), now = Date
       function factor(stat, d) {
         return survival(drag - stat.drag, path - stat.path, d);
       }
-      function add(p, r, q, d, weight) {
-        if (!weight) return;
-        const old = get.get(p, r, q);
-        let mass = weight, moment = weight * train.gap;
-        if (old) {
-          const f = factor(old, d);
-          mass += old.mass * f;
-          moment += old.moment * f;
-        }
-        put.run(p, r, q, mass, moment, drag, path);
-      }
       if (train && fresh) {
+        const add = accumulator(state);
         const prior = [];
         if (previous) for (const [r, w] of previous) {
           const d = Math.cbrt(rows.get(r).volume);
@@ -152,10 +181,10 @@ export function openCollective(filename, { trace = productionTrace(), now = Date
           const d = diameter(rows.get(p), q);
           const mass = a * b * survival(train.gap / referenceTime, train.path, d);
           total += mass;
-          add(p, 0, q, d, mass);
-          for (const [r, c] of prior) add(p, r, q, d, mass * c);
+          add(p, 0, q, d, mass, mass * train.gap);
+          for (const [r, c] of prior) add(p, r, q, d, mass * c, mass * c * train.gap);
         }
-        add(0, 0, 0, tempoDiameter, total);
+        add(0, 0, 0, tempoDiameter, total, total * train.gap);
       }
 
       const edges = [];
@@ -188,5 +217,5 @@ export function openCollective(filename, { trace = productionTrace(), now = Date
       throw error;
     }
   }
-  return { exchange, close: () => db.close() };
+  return { exchange, imported, close: () => db.close() };
 }

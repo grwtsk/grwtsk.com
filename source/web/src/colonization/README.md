@@ -247,6 +247,30 @@ local history and missed offline contributions stay on the device. Clearing
 site data resets this fallback. If browser storage is unavailable the open
 page can still play and contribute.
 
+### Learning from MIDI
+
+The [offline reader](../../scripts/README.md#import-a-study) groups
+simultaneous attacks into a single chord. Each attack receives its
+fraction of the chord's total velocity. Successive chords contribute
+one vote split over directed key pairs by the product of their fractions.
+When a preceding chord exists, its key fractions also weight a separate
+contextual vote. Each file contributes its own unordered totals and
+weighted mean gaps for those pairs and triples. The playback limits
+apply only when scheduling a prediction.
+
+The [importer](../../studies.mjs) maps each key to the closest sounding
+key in the current prime graph. Equidistant keys split the vote evenly.
+Primes on the same key share it in proportion to their collision volumes.
+For each link the importer evaluates viscous survival at the mean gap
+with zero external travel. It applies the same rule to the previous
+gap for context. The unconditional pairs also train the global tempo.
+
+The server merges all contributions at one physical time. It commits
+a digest of each study and its transition count in the same transaction.
+Restarts skip a matching digest, even after the weights have decayed.
+Visitor and study contributions share the subsequent motion and rest
+equations. The database retains no MIDI file or ordered performance.
+
 ### Between visits
 
 When nobody is driving the shared model, the server applies the following

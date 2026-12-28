@@ -81,7 +81,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
   const path = memoryPath();
   const { openCollective } = await import('./collective.mjs');
-  const model = openCollective(path);
+  // Hosting providers limit individual values. Concatenate the numbered
+  // parts of one private bundle before validating or opening the database.
+  const studies = Object.keys(process.env).filter(k => /^COLONY_STUDIES_\d+$/.test(k))
+    .sort((a, b) => Number(a.slice(a.lastIndexOf('_') + 1)) - Number(b.slice(b.lastIndexOf('_') + 1)))
+    .map(key => process.env[key]).join('');
+  const model = openCollective(path, { studies });
+  if (model.imported.length) console.log('Collective study transitions committed', model.imported);
   const server = createStaticServer(undefined, undefined, model.exchange);
   server.on('close', model.close);
   server.requestTimeout = 15000;

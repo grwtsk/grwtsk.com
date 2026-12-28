@@ -8,9 +8,28 @@
 | [mcp.mjs](mcp.mjs) | Provide headless state inspection, MIDI export and the isolated [local monitor](../monitor/README.md). |
 | [generate-clock.mjs](generate-clock.mjs) | Regenerate the optional instrument's block timing from the offline reference. |
 | [prepare-piano.py](prepare-piano.py) | Prepare the upright piano samples for the drawing and optional helix. |
+| [prepare-studies.mjs](prepare-studies.mjs) and [MIDI reader](midi.mjs) | Convert private metrical MIDI files to aggregate training data for the collective predictor. |
 | [verify-spectrum.py](verify-spectrum.py) | Independently check the numerical fixtures and aperture decisions. |
 | [verify-day.py](verify-day.py) | Check overlap and replay for the [optional piano and helix](../src/chamber/README.md). |
 | [install-traffic-publisher.sh](install-traffic-publisher.sh) and [publish-traffic.mjs](publish-traffic.mjs) | Install and operate the independent [daily report](../README.md#daily-traffic). |
+
+## Import a study
+
+From `source/web`, run `node scripts/prepare-studies.mjs /private/input/*.mid`
+with stdout redirected to a private file outside the checkout. Counts go to
+stderr. The reader accepts format 0 or 1 with ticks per quarter note. It
+merges tempo changes across tracks and skips percussion, releases and
+zero-velocity attacks. Each file starts a new phrase.
+
+Pass the resulting base64 text in private environment variables
+`COLONY_STUDIES_0`, `COLONY_STUDIES_1` and so on, splitting the text at
+the host's size limit. Supply all parts together. The server concatenates
+them in numeric order at startup. Use the persistent database to retain
+the result. Check the server log for committed transition counts before
+clearing the variables. Reusing a previously imported study has no effect
+on that database. No public upload route or client build step is involved.
+See [collective memory](../src/colonization/README.md#collective-memory)
+for the pitch projection and decay rules.
 
 ## Generation
 
