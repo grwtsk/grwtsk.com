@@ -21,7 +21,21 @@ const zeroCount = 501;
 // Test waits use the original frame scheduler and never enter the pending set.
 function observePage({ force2D, zeroCount }) {
   // Listen to the actual sampler before enabling the synthetic microphone.
-  const piano = { notes: [], contexts: new Set(), heard: false, tinted: false };
+  const piano = { notes: [], contexts: new Set(), voices: 0, heard: false, tinted: false };
+  // Follow the actual sample -> gain -> spatializer path. Keep the
+  // browser's live AudioParams so the test can read them after a draw.
+  const edges = new WeakMap(), panners = [], outputs = new Set();
+  const connect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (to, ...args) {
+    const result = connect.call(this, to, ...args);
+    edges.set(this, to);
+    if (to instanceof PannerNode || to === this.context.destination) outputs.add(this.context);
+    return result;
+  };
+  piano.spatial = () => panners.map(p => p instanceof PannerNode && p.panningModel === 'HRTF' && {
+    id: panners.indexOf(p), xyz: [p.positionX.value, p.positionY.value, p.positionZ.value],
+  });
+  piano.isolated = () => [...outputs].every(context => piano.contexts.has(context));
   // Recover the played key from the actual recording and its detuning.
   const roots = new WeakMap();
   const bytes = Response.prototype.arrayBuffer;
@@ -43,7 +57,10 @@ function observePage({ force2D, zeroCount }) {
     piano.contexts.add(this.context);
     if (this.buffer?.numberOfChannels === 2 && Math.abs(this.buffer.duration - 12) < 0.1) {
       const midi = roots.get(this.buffer) + 12 * Math.log2(this.playbackRate.value);
+      panners.push(edges.get(edges.get(this)));
       piano.notes.push({ when: args[0], midi });
+      piano.voices++;
+      this.addEventListener('ended', () => piano.voices--, { once: true });
     }
     return result;
   };
@@ -166,6 +183,13 @@ function observePage({ force2D, zeroCount }) {
       ctx.readPixels(x, canvas.height - y - height, width, height, ctx.RGBA, ctx.UNSIGNED_BYTE, data);
       return data;
     }
+    function hasColor(rgba) {
+      for (let i = 0; i < rgba.length; i += 4) {
+        const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+        if (Math.max(r, g, b) - Math.min(r, g, b) > 2) return true;
+      }
+      return false;
+    }
     if (!piano.target) {
       const { width, height } = canvas;
       const rgba = pixels(0, 0, width, height);
@@ -181,14 +205,11 @@ function observePage({ force2D, zeroCount }) {
       }
     } else if (!piano.tinted) {
       const { x, y } = piano.target;
-      const rgba = pixels(x - 24, y - 24, 48, 48);
-      for (let i = 0; i < rgba.length; i += 4) {
-        const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
-        if (Math.max(r, g, b) - Math.min(r, g, b) > 2) {
-          piano.tinted = true;
-          break;
-        }
-      }
+      piano.tinted = hasColor(pixels(x - 24, y - 24, 48, 48));
+    } else if (piano.hold && !piano.voices && !piano.preview && piano.notes.length) {
+      // The audio clock has finished the manual chord. The frozen frame
+      // clock holds the first prediction before its note is due.
+      if (hasColor(pixels(0, 0, canvas.width, canvas.height))) piano.preview = piano.notes.length;
     }
   }
 
@@ -398,8 +419,9 @@ async function verifyPiano(page, canvas, touch, recordings) {
   // Count starts, not requests. A bud can play a chord and reuse cached samples.
   const hovered = await starts();
   await page.mouse.move(target.x + 0.25, target.y);
-  // Let an intentional second strike fall outside hover/click de-duplication.
-  await page.waitForFunction(at => performance.now() - at > 200, await page.evaluate(() => performance.now()));
+  await page.waitForFunction(() => window.probe.piano.preview, undefined, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => window.probe.piano.preview), hovered,
+    'a predicted bud must be lit after the manual chord ends and before the first reply starts');
   assert.equal(await starts(), hovered, 'moving inside one bud must not replay it');
   if (touch) await page.touchscreen.tap(target.x, target.y);
   else {
@@ -423,6 +445,15 @@ async function verifyPiano(page, canvas, touch, recordings) {
   for (const { midi } of [a, b])
     assert.ok(keys.has(Math.round(midi)) && Math.abs(midi - Math.round(midi)) < 1e-4,
       'expected a prime piano key, received ' + midi);
+  const spatial = await page.evaluate(async () => {
+    await window.probe.frames(2);
+    return window.probe.piano.spatial();
+  });
+  const attacks = spatial.slice(manual - 1, manual + 2);
+  assert.ok(attacks.every(p => p && p.xyz.every(Number.isFinite) && Math.hypot(...p.xyz) > 0),
+    'manual and predicted samples must pass through positioned HRTF panners');
+  assert.equal(new Set(attacks.map(p => p.id)).size, 3, 'each attack needs an independent spatial position');
+  assert.ok(new Set(attacks.map(p => p.xyz.join(','))).size > 1, 'bud positions must vary');
   assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
 
   const stopped = async () => {
@@ -456,7 +487,7 @@ async function verifyPiano(page, canvas, touch, recordings) {
   await page.waitForFunction(at => performance.now() - at > 2000, await page.evaluate(() => performance.now()));
   assert.equal(await starts(), hidden, 'returning to a page must not restart predictions');
   console.log('Verified sampled piano, internal spectrum and bud color on hover, then', touch ? 'tap' : 'click',
-    'and two predicted piano replies, pause and visibility cleanup');
+    'and a visible forecast before playback, two predicted piano replies, pause and visibility cleanup');
 }
 
 async function verifyMicrophone(page, canvas, touch) {
@@ -469,6 +500,7 @@ async function verifyMicrophone(page, canvas, touch) {
   await active();
   await page.waitForFunction(() => window.probe.mic.detected, undefined, { timeout: 15000 });
   assert.deepEqual(await states(), ['live']);
+  assert.ok(await page.evaluate(() => window.probe.piano.isolated()), 'microphone must never reach panners or speakers');
   assert.equal(await page.evaluate(() => window.probe.mic.constraints.video), false);
   if (touch) await logo.tap();
   else await logo.click();

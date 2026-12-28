@@ -73,8 +73,8 @@ export function presentColony(host, state, { stylesheet, field = treeField, ...s
         canvas.tabIndex = 0;
         canvas.setAttribute('aria-description', 'Hover, click or tap a bud to play and start piano replies. Click once if audio needs activation. Drag or hold arrow keys to orbit. Press M or tap the logo to toggle the microphone. Space pauses and stops sound. Double-click the background or press R to replay growth.');
         const mic = microphone(canvas, signal);
-        const predictor = primePredictor(trace);
         let flow = rotationFlow(trace), reduced = false, paused = false;
+        const predictor = primePredictor(trace, () => flow);
         const piano = budPiano(canvas.ownerDocument, signal, invalidate, {
           onInput(node, now) {
             if (!paused) predictor.observe(node, now);
@@ -105,11 +105,13 @@ export function presentColony(host, state, { stylesheet, field = treeField, ...s
             const spectrum = ambient && internal ? [ambient, internal] : ambient || internal;
             const settling = !paused && !reduced &&
               flow.advance(frame.delta, angularVelocity, cut, spectrum, predictor.pressure);
-            renderer.draw(frame, camera, cut, scale, flow, piano.active);
-            if (predictor.running) {
-              const next = predictor.advance(now, renderer.visible(), flow.activity);
+            function predict(visible) {
+              const next = predictor.advance(now, visible, flow.activity);
               if (next && piano.answer(next)) predictor.reply(now);
+              return next;
             }
+            renderer.draw(frame, camera, cut, scale, flow, piano.active, predictor.running ? predict : undefined);
+            piano.spatialize(camera, renderer.position);
             return moving || settling || !!internal || predictor.running;
           },
           dispose: renderer.dispose,

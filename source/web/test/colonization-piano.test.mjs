@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PerspectiveCamera } from 'three';
 import { hertz } from '../src/chamber/voices.js';
-import { orbit } from '../src/colonization/camera.js';
+import { frameCamera, orbit } from '../src/colonization/camera.js';
 import { budPiano, budVoices } from '../src/colonization/piano.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { spectrumResponse } from '../src/colonization/resonance.js';
@@ -100,7 +101,11 @@ function instrument(t, inline = false, blocked, events) {
     defaultView: new EventTarget(),
     getElementById: () => inline ? { textContent: '{"33":"AQI=","25":"AQI="}' } : null,
   });
-  const param = () => ({ setValueAtTime() {}, linearRampToValueAtTime() {} });
+  const param = () => ({
+    setValueAtTime(value) { this.value = value; },
+    setTargetAtTime(value, now, smoothing) { this.value = value; this.smoothing = smoothing; },
+    linearRampToValueAtTime() {},
+  });
   const node = () => ({ connect(to) { this.to = to; }, disconnect() { this.to = null; } });
   class Context {
     currentTime = 0;
@@ -126,6 +131,7 @@ function instrument(t, inline = false, blocked, events) {
       return { numberOfChannels: 2, duration: 12 };
     }
     createGain() { return { ...node(), gain: param() }; }
+    createPanner() { return { ...node(), positionX: param(), positionY: param(), positionZ: param() }; }
     createBufferSource() {
       const source = { ...node(), playbackRate: param(),
         start(time, offset) { this.time = time; this.offset = offset; },
@@ -182,6 +188,46 @@ test('only accepted gestures train memory, and predictions play a single colored
   assert.equal(piano.active.size, 0);
   assert.equal(ctx.state, 'closed');
   assert.equal(piano.answer({ ...next, due: true }), false);
+});
+
+test('each attack follows its own moving 3D point through orbit with a single spatializer per chord', async t => {
+  const { contexts, piano } = instrument(t, false, undefined, { onInput: () => true });
+  const camera = new PerspectiveCamera();
+  let x = -0.2;
+  const read = (i, out) => out.set(i === 1 ? x : 0.2, 0.1, 0.1);
+  const spatialize = yaw => {
+    frameCamera(camera, 800, 600, yaw, 0);
+    piano.spatialize(camera, read);
+  };
+  spatialize(0);
+  await piano.play(1, votes);
+  const [ctx] = contexts;
+  const first = ctx.sources[0].to.to;
+  assert.equal(first, ctx.sources[1].to.to);
+  assert.equal(first.to, ctx.master);
+  assert.equal(first.panningModel, 'HRTF');
+  assert.ok(first.positionX.value < 0 && first.positionY.value > 0 && first.positionZ.value < 0);
+  const next = { label: 13, node: 3, interval: 1, due: true };
+  piano.answer(next);
+  await Promise.resolve();
+  assert.ok(piano.answer(next));
+  const other = ctx.sources.at(-1).to.to;
+  assert.notEqual(other, first);
+  assert.ok(other.positionX.value > 0);
+  const initial = first.positionX.value;
+  x *= 2;
+  spatialize(0);
+  near(first.positionX.value, initial * 2);
+  assert.ok(first.positionX.smoothing > 0);
+  spatialize(Math.PI);
+  assert.ok(first.positionX.value > 0 && other.positionX.value < 0);
+  assert.ok(first.positionZ.value < -1);
+  ctx.sources[0].onended();
+  assert.equal(first.to, ctx.master);
+  ctx.sources[1].onended();
+  assert.equal(first.to, null);
+  piano.stop();
+  assert.equal(other.to, null);
 });
 
 test('a superseded forecast finishing its download cannot sound or relight the bud', async t => {

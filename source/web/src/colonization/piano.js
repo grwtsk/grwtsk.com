@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { recording, strikes } from '../chamber/piano.js';
 import { primePitch, voices } from '../chamber/voices.js';
 import { spectrumReader } from './ambient.js';
@@ -75,11 +76,39 @@ function startNote(context, output, note, buffer, when, ended) {
 
 export function budPiano(doc, signal, invalidate, { onInput, onStop } = {}) {
   const active = new Map(), chords = new Set();
-  let session;
+  const point = new Vector3();
+  let session, listener, locate;
+
+  // The listener faces down camera -Z. Fit the visible frustum to
+  // the sound stage, preserving depth even for a bud moving offscreen.
+  function position(chord, context, initial) {
+    const panner = chord.panner;
+    if (!panner || !locate(chord.node, point)) return;
+    point.applyMatrix4(listener.matrixWorldInverse).divideScalar(listener.position.length());
+    const projection = listener.projectionMatrix.elements;
+    point.x *= projection[0];
+    point.y *= projection[5];
+    const now = context.currentTime;
+    function move(param, value) {
+      if (initial) param.setValueAtTime(value, now);
+      else param.setTargetAtTime(value, now, 128 / context.sampleRate);
+    }
+    move(panner.positionX, point.x);
+    move(panner.positionY, point.y);
+    move(panner.positionZ, point.z);
+  }
+
+  function spatialize(camera, readPosition) {
+    listener = camera;
+    locate = readPosition;
+    for (const chord of chords) position(chord, session.context, false);
+  }
+
   function stop() {
     onStop?.();
     if (!session) return;
     session.requests.abort();
+    for (const chord of chords) chord.panner?.disconnect();
     session.context.close().catch(() => {});
     session = undefined;
     chords.clear();
@@ -104,6 +133,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop } = {}) {
 
   function finish(chord) {
     if (!chords.delete(chord)) return;
+    chord.panner?.disconnect();
     if (![...chords].some(other => other.node === chord.node)) active.delete(chord.node);
     if (!chords.size) {
       session.read = undefined;
@@ -115,11 +145,18 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop } = {}) {
   function sound(player, chord, notes, buffers) {
     const { context, output } = player;
     player.read ??= spectrumReader(context, player.analyser);
+    if (listener && context.createPanner) {
+      const panner = chord.panner = context.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      position(chord, context, true);
+      panner.connect(output);
+    }
     const when = context.currentTime + 0.01;
     chord.end = when;
     for (const [i, note] of notes.entries()) {
       if (!buffers[i]) continue;
-      startNote(context, output, note, buffers[i], when, () => {
+      startNote(context, chord.panner ?? output, note, buffers[i], when, () => {
         if (!--chord.playing) finish(chord);
       });
       chord.playing++;
@@ -230,5 +267,5 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop } = {}) {
     }
     if (playing && !reduced) return session.read();
   }
-  return { play, answer, sample, stop, active };
+  return { play, answer, spatialize, sample, stop, active };
 }

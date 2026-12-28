@@ -110,26 +110,63 @@ they produce the same piano key. The underlying collision graph gives
 the first estimate. Normalize each source prime's outgoing target weights
 and mix those rows in proportion to the current gesture.
 
-Only the player's gestures teach the model. Retain the last 64 completed
-transitions, including the preceding gesture and elapsed seconds. A gap
-over eight seconds starts a new phrase. Limit learned intervals to
-0.25–4 seconds. The first interval replaces the initial one-second
-estimate. Each subsequent interval contributes 35% to the updated tempo.
+### Retention from collisions and drag
 
-For two distributions, measure overlap by the sum of their common
-mass, $O(x,y)=\sum_p\min(x_p,y_p)$. For a stored transition from
-$a$ to $b$ with preceding gesture $c$, age $k$ in transitions and
-duration $t$, add the following evidence for prime $q$ given current
-gesture $x$ and preceding gesture $y$.
+Only your gestures train the model. A sparse table retains the weight
+and weighted duration of each directed prime transition. Another table
+records the same two quantities by preceding prime, so the model can
+distinguish two different continuations of a motif. Repeating a pattern
+updates those sums. The number of distinct prime relationships determines
+the space needed. There is no queue of past gestures or fixed expiry age.
+
+Let $C_p$ be the total number of collisions at prime $p$, $W_{pq}$ the
+shared collision count on its link to $q$, $\bar W_p$ the mean outgoing
+link weight and $\bar W$ the mean over the whole graph. The model assigns
+a relative diameter to each memory using
 
 $$
-w_q=2^{-k/16}O(x,a)\bigl(1+3O(y,c)\bigr)b_q.
+d_{pq}^3=\frac{C_p}{\bar W}\frac{W_{pq}}{\bar W_p}.
 $$
 
-A missing predecessor has zero overlap. Combine this evidence with
-the collision estimate to get mass $M_q$. The interval $T_q$ is the
-weighted mean of the matching durations and the current tempo, using
-the collision estimate as the tempo's weight.
+A repeated prime or a pair without a recorded link uses the source
+volume $C_p/\bar W$ alone. These diameters describe a memory model.
+The displayed geometry continues to use the terminal growth votes.
+
+The [fluid solver](flow.js) measures slip speed $U$ as the root mean
+square of the velocity difference between each bud and the fluid at
+its location. Each coupling substep contributes in proportion to its
+duration and the bud's viscous drag. The sample excludes the added
+pressure terms. For reference diameter $D_0$, mass $m_0$ and unit-size
+drag $\gamma_0=3\pi\nu D_0$, the retained fraction over elapsed time is
+
+$$
+F_d(t_0,t_1)=\exp\left[-\int_{t_0}^{t_1}
+\left(\frac{\gamma_0}{m_0 d^2}+\frac{U(t)}{D_0 d}\right)dt\right].
+$$
+
+The first rate follows from the bud's Stokes relaxation time. The second
+uses the time for relative motion to travel one effective diameter.
+Stronger links retain more weight. Higher viscosity or greater slip
+accelerates loss. The model integrates both rates on the presentation
+clock even when no new gesture arrives. It evaluates dormant entries
+from their last exposure when the corresponding prime is queried again.
+
+For two successive gestures $a,b$ separated by $g$ seconds, add
+$a_p b_q F_{d_{pq}}$ to the transition weight and $g$ times that amount
+to its duration sum. The factor covers the gap between gestures. For
+context, multiply those contributions by the surviving share of the
+preceding prime. Subsequent decay acts equally on both sums. At query
+time the current and preceding distributions select the matching
+transition and context totals.
+
+The tempo uses the aggregate mean collision volume and a one-second
+initial beat of unit weight. The collision graph contributes one unit
+of prior evidence at that tempo. For each candidate prime $q$, let
+$M_q$ be its combined weight and $T_q$ its weighted mean interval.
+The piano limits the interval to 0.25–4 seconds before motion modulation.
+The stored durations keep their original measurements.
+
+### Motion and timing
 
 The [predictor](predictor.js) rescans the projected buds after each
 physics step. For a bud with displacement $r$, velocity $v$ and
@@ -141,9 +178,10 @@ A=\frac{D}{D+0.08/3.5}.
 $$
 
 The reference displacement $0.08/3.5$ comes from the linear tether
-under unit pressure. On each new gesture or reply multiply recent
-prime mass $R$ by 0.75 and add the new distribution. For each prime
-of share $s_q$ on a visible bud, score the pair by
+under unit pressure. Each gesture or reply contributes its distribution
+to recent prime mass $R$. This mass fades by the same retention law at
+each prime's source volume. For each prime of share $s_q$ on a visible
+bud, score the pair by
 
 $$
 M_q(1+A)\sqrt{s_q}/(1+R_q).
@@ -156,7 +194,13 @@ $m_0d^2\sin^2(\pi u)$ along the selected bud's terminal tangent
 and returns the opposite impulse to the fluid. The resulting activity
 can change the winner or the rate on the next frame.
 
-At phase one the piano plays the winning prime alone and colors its bud.
+The predicted bud lights up before the piano attack. It starts halfway
+between grey and its collision color and reaches full color at phase one.
+It stays visible where buds overlap. Changing the forecast immediately
+moves the preview. A sounding bud keeps its own color until its fade ends.
+Reduced motion holds the preview at half color.
+
+At phase one the piano plays the winning prime alone.
 The sampler prepares the expected recording in advance and checks the
 winner again before playback. A slow frame can trigger only one reply.
 If decoding runs late the note waits for its sample. A missing recording
@@ -168,6 +212,22 @@ Space, replay and hiding the page stop the sequence. Play another bud
 while running to restart. Reduced motion keeps the geometry still and
 uses the learned timing without fluid modulation. All memory stays in
 this mount and disappears when the presentation is replaced or reloaded.
+
+### Spatial piano
+
+Each chord and each predicted note has its own Web Audio panner using
+a head-related transfer function (HRTF). The renderer supplies the
+displaced three-dimensional tip, including partial growth and positions
+outside the viewport. Transform the tip into camera coordinates, scale
+the horizontal and vertical coordinates by the corresponding perspective
+projection coefficients and divide all three by the camera's distance
+from the origin. The frame edges correspond to 45 degrees on each axis.
+Depth remains continuous through an orbit. Each position update smooths
+over one 128-sample audio quantum.
+
+Both renderers share this path. The compressor and spectrum analyser
+receive the spatial mix, so the model responds to the sound reaching
+the listener. Microphone audio remains on a separate analysis path.
 
 ## From zero ordinates to roots and prime targets
 

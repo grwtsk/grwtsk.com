@@ -86,6 +86,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   const pressure = [0, 0, 0];
   const tip = new Float64Array(6), handles = new Float64Array(6);
   let version = 0, solved = 0, moving = false, partial, resonance;
+  let dissipated = 0, dragTime = 0;
 
   // Convert kinetic and linearized spring energy into a displacement
   // amplitude. The inverse squared frequency is m/K = d times the
@@ -162,9 +163,15 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       const j = 3 * buds[b], d = diameter[b];
       const mass = referenceMass * d ** 3;
       exchange.gather(b, u);
+      const x = u[0], y = u[1], z = u[2];
       if (sounding) resonance.excite(b, h, u);
       if (b === target) for (let k = 0; k < 3; k++) u[k] += pressure[k];
       if (integrate(offsets, velocity, j, u, d, mass / drag[b], h, viscosity)) moving = true;
+      // Measure slip against the sampled fluid, before the pressure
+      // terms. Weight by actual drag and time, including every substep.
+      dissipated += h * drag[b] * ((x - velocity[j]) ** 2 +
+        (y - velocity[j + 1]) ** 2 + (z - velocity[j + 2]) ** 2);
+      dragTime += h * drag[b];
       // Pressure and drag act equally and oppositely on the fluid.
       // The elastic force belongs to the branch.
       for (let k = 0; k < 3; k++) impulse[k] = h * drag[b] * (u[k] - velocity[j + k]);
@@ -177,6 +184,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   function advance(dt, angularVelocity, cut, spectrum, forecast) {
     if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid rotation step');
+    dissipated = dragTime = 0;
     if (!dt) return false;
     const steps = Math.ceil(dt / fluid.maxStep), h = dt / steps;
     let changed = false, count, sounding = false, target = -1;
@@ -215,7 +223,8 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   }
 
   return {
-    advance, activity, pin, releaseTime: rotationalDecay(trace, signals, viscosity),
+    advance, activity, pin, viscosity, releaseTime: rotationalDecay(trace, signals, viscosity),
+    get slip() { return dragTime ? Math.sqrt(dissipated / dragTime) : 0; },
     get version() { return version; },
     get offsets() {
       if (solved !== version) {

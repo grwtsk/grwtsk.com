@@ -24,8 +24,10 @@ one click to enable audio. The selected bud shows its collision color
 while the notes sound. The piano spectrum drives the model directly.
 Your first gesture on a bud starts a [sequence of piano replies](src/colonization/README.md#predict-the-next-prime).
 Play another bud to redirect the sequence. Press Space to stop it.
-The model remembers up to 64 transitions in the current view.
-Replacing the view discards the entire history.
+The next bud lights up before its note sounds. Both your chords and
+the replies follow the moving buds in [spatial audio](src/colonization/README.md#spatial-piano).
+Collision weights and the fluid determine [memory retention](src/colonization/README.md#retention-from-collisions-and-drag).
+Replacing the view discards the learned patterns.
 
 Press M or tap the logo to toggle local microphone
 analysis while the drawing runs. Every positive frequency in the

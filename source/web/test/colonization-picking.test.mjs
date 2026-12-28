@@ -32,8 +32,8 @@ function fixture(trace = tree()) {
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
   camera.position.z = 2;
   camera.updateMatrixWorld();
-  const draw = (t = 2, flow, active) =>
-    renderer.draw(frame, camera, visibleAt(trace, t), 236, flow, active);
+  const draw = (t = 2, flow, active, predict) =>
+    renderer.draw(frame, camera, visibleAt(trace, t), 236, flow, active, predict);
   return { renderer, draw, frame, dots, camera };
 }
 
@@ -100,7 +100,7 @@ test('the WebGL picker uses the last rendered camera and CSS scale across orbit 
   drawing.dispose();
 });
 
-test('only sounding buds reveal their collision hue, also on paused frames and theme changes', () => {
+test('sounding buds reveal their collision hue, also on paused frames and theme changes', () => {
   const trace = tree(), drawing = drawingGeometry(trace);
   const { renderer, draw, dots, frame } = fixture(trace);
   const levels = new Map(), cut = visibleAt(trace, trace.duration);
@@ -109,7 +109,8 @@ test('only sounding buds reveal their collision hue, also on paused frames and t
     draw(2, undefined, levels);
     drawing.update(cut, frame.dark, undefined, levels);
     const rgb = Array.from({ length: colors.count }, (_, i) => new Color().fromBufferAttribute(colors, i));
-    assert.deepEqual(dots.map(d => d.color), rgb.slice(1).map(c => c.getStyle()));
+    // Match by position since illuminated tips paint above resting ones.
+    assert.deepEqual(dots.toSorted((a, b) => a.x - b.x).map(d => d.color), rgb.slice(1).map(c => c.getStyle()));
     return rgb;
   }
   for (const dark of [false, true]) {
@@ -133,4 +134,70 @@ test('only sounding buds reveal their collision hue, also on paused frames and t
   }
   renderer.dispose();
   drawing.dispose();
+});
+
+test('the current prediction lights immediately, builds to the played color and clears on retarget or stop', () => {
+  const { renderer, draw, dots, frame } = fixture();
+  const levels = new Map();
+  const paint = next => {
+    draw(2, undefined, levels, next && (visible => {
+      assert.deepEqual(visible.map(d => d.node), [2, 3]);
+      return next;
+    }));
+    return dots.toSorted((a, b) => a.x - b.x).map(d => new Color(d.color));
+  };
+  for (const dark of [false, true]) {
+    frame.dark = dark;
+    frame.reduced = false;
+    const rest = paint();
+    const initial = paint({ node: 2, phase: 0 });
+    const mid = paint({ node: 2, phase: 0.5 });
+    const onset = paint({ node: 2, phase: 1 });
+    const saturation = ([c]) => c.r - c.b;
+    assert.ok(saturation(initial) > 0 && saturation(initial) < saturation(mid));
+    assert.ok(saturation(mid) < saturation(onset));
+    assert.deepEqual(mid[1], rest[1]);
+    assert.equal(levels.size, 0);
+    levels.set(2, 1);
+    assert.deepEqual(paint({ node: 2, phase: 0.2 }), onset);
+    assert.deepEqual(paint(), onset);
+    levels.clear();
+    const [old, current] = paint({ node: 3, phase: 0.1 });
+    assert.deepEqual(old, rest[0]);
+    assert.ok(current.b > current.r);
+    frame.reduced = true;
+    assert.deepEqual(paint({ node: 2, phase: 0.9 }), initial);
+    assert.deepEqual(paint(), rest);
+  }
+  renderer.dispose();
+});
+
+test('a forecast behind another tip is visible and playable at the original radius', () => {
+  const { renderer, draw, dots } = fixture(tree([[0, 0, 0.5], [0, 0, 0]]));
+  draw(2, undefined, new Map([[2, 1]]), () => ({ node: 3, phase: 0.4 }));
+  assert.deepEqual(dots.map(d => d.radius), [3, 1.5]);
+  assert.equal(renderer.pick(100, 100), 3);
+  assert.equal(renderer.pick(102, 100), 2);
+  draw();
+  assert.equal(renderer.pick(100, 100), 2);
+  renderer.dispose();
+});
+
+test('audio positions follow partial, displaced and offscreen terminal buds in world coordinates', () => {
+  const { renderer, draw } = fixture(tree([[-0.5, 0, 0], [2, 0, 0.5]]));
+  const out = new Vector3();
+  assert.equal(renderer.position(2, out), undefined);
+  draw(1.5);
+  assert.equal(renderer.position(0, out), undefined);
+  assert.equal(renderer.position(1, out), undefined);
+  assert.equal(renderer.position(2, out), out);
+  assert.deepEqual(out.toArray(), [-0.25, 0, 0]);
+  const flow = { version: 1, offsets: new Float64Array(12) };
+  flow.offsets[10] = 0.25;
+  draw(2, flow);
+  assert.deepEqual(renderer.visible().map(d => d.node), [2]);
+  assert.deepEqual(renderer.position(3, out).toArray(), [2, 0.25, 0.5]);
+  draw(1, flow);
+  assert.equal(renderer.position(3, out), undefined);
+  renderer.dispose();
 });

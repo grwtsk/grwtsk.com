@@ -3,7 +3,8 @@
 export const referenceViscosity = 0.035;
 export const referenceTime = 0.08;
 export const referenceRate = 3.5;
-export const dragCoefficient = viscosity => 3 * Math.PI * viscosity * 0.025;
+export const referenceDiameter = 0.025;
+export const dragCoefficient = viscosity => 3 * Math.PI * viscosity * referenceDiameter;
 export const referenceMass = referenceTime * dragCoefficient(referenceViscosity);
 
 // Reduce the rigid rotation of the undeformed tree to a scalar time
