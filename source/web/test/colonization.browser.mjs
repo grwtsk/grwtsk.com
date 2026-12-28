@@ -224,7 +224,7 @@ function observePage({ force2D, zeroCount }) {
       pending.delete(id);
       // Freeze the scene for hit testing while the audio clock keeps running.
       if (piano.hold) piano.time ??= time;
-      callback(piano.hold ? piano.time : time);
+      callback(window.probe.motionTime ?? (piano.hold ? piano.time : time));
       if (piano.canvas) inspectBud(piano.canvas);
     });
     pending.add(id);
@@ -769,15 +769,30 @@ async function verifyPresentation(browser, force2D) {
   const canvas = page.locator('spec-z-app canvas');
   const context = await canvas.evaluate(el => window.probe.context(el));
   assert.equal(context, force2D ? '2d' : 'webgl2');
+  // Compare the same 100 ms of physical motion on both renderers.
+  // Compositing and decoding screenshots can cost several extra frames
+  // on a software GPU. Do not count that time as motion of the tree.
+  await page.evaluate(async () => {
+    window.probe.motionTime = performance.now();
+    await window.probe.frames(2);
+  });
   await capture(page, false, true);
   for (let i = 0; i < 2; i++) {
-    await page.evaluate(() => window.probe.frames(6));
+    await page.evaluate(async () => {
+      const probe = window.probe;
+      await probe.frames(1); // The first frame after resume has zero delta.
+      for (let step = 0; step < 6; step++) {
+        probe.motionTime += 1000 / 60;
+        await probe.frames(1);
+      }
+    });
     const { changed, center, drift } = await capture(page, false, true);
     console.log(context, { changed, center, drift });
     assert.ok(changed > 16, 'branches must move');
     assert.ok(drift !== null && drift < 0.25, 'the projected branches must stay locally continuous');
     await verifyCanvasOnly(page);
   }
+  await page.evaluate(() => { delete window.probe.motionTime; });
   if (!force2D) await verifyTouchCoast(page, canvas);
   await verifyPiano(page, canvas, !force2D, recordings);
   await verifyMicrophone(page, canvas, !force2D);
