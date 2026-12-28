@@ -49,7 +49,10 @@ export function collisionTargets(primes, support) {
         shared / (mass + partnerMass - shared),
         color[2] / mass - other[2] / partnerMass,
       ];
-      points.push({ label, partner, position, weight: shared, color });
+      // Exactly one of two zeros colliding at the source also chose its
+      // partner. The two sides are disjoint, so each pair is counted once.
+      const splitPairs = common * (m - common);
+      points.push({ label, partner, position, weight: shared, color, splitPairs });
     }
     if (start === points.length)
       points.push({ label, partner: null, position: [0, 0, 0], weight: mass, color });

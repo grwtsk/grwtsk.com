@@ -1,5 +1,5 @@
-// One anonymous exchange per onset. Positive notes name a bud in the
-// common trace, negative notes query a predicted prime. The server gets
+// One anonymous exchange per onset. Positive notes are bud primes.
+// Negative notes query a predicted source prime. The server gets
 // neither the local fallback model nor a persistent visitor identifier.
 export function collectivePlayer(win, medium) {
   let latest, shared, last, player, prior;

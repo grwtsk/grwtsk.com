@@ -25,7 +25,7 @@ export function primePredictor(trace, medium = () => undefined, store, collectiv
     memory ??= store?.open() ?? primeMemory(trace.targets, trace.weightUnit);
     const before = memory.observe(chord, now, medium());
     begin(chord, before, now);
-    collective?.request(memory, node, now);
+    collective?.request(memory, trace.buds?.get(node)?.prime ?? node, now);
     if (before) store?.checkpoint(memory);
   }
 

@@ -1,6 +1,7 @@
 import { canvasStage } from '../components/canvas-stage.js';
 import { treeField } from './field.js';
 import { growthTrace, visibleAt } from './trace.js';
+import { budIdentities } from './bud-primes.js';
 import { circleAnchors } from './circle.js';
 import { rotationFlow } from './flow.js';
 import { ambientInput } from './ambient.js';
@@ -68,6 +69,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
   host.present(signal => {
     const input = field(state, settings);
     const trace = growthTrace(input);
+    if (field === treeField && state.ordinates) trace.buds = budIdentities(trace);
     return canvasStage({
       label: 'Space colonization in three dimensions',
       signal,

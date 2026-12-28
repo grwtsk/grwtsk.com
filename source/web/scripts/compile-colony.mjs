@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { selectBank } from '../src/colonization/bank.js';
+import { certifyBuds } from '../src/colonization/bud-certificate.js';
 import { projectBank } from '../src/colonization/compile.js';
 import { projectPiano } from '../src/colonization/zero-piano.js';
 
@@ -16,6 +17,10 @@ const chunks = Array.from({ length: 6 }, (_, i) => {
 });
 const bank = selectBank(chunks);
 const state = projectBank(bank);
+const certificate = certifyBuds(bank, state);
+writeFileSync(join(output, 'bud-primes.json'), JSON.stringify(certificate));
+console.log('Certified', certificate.budCount, 'bud primes. Minimum separation',
+  certificate.minSeparation, 'and maximum advance', certificate.maxAdvance);
 const piano = Buffer.from(projectPiano(bank)).toString('base64');
 writeFileSync(join(output, 'zero-piano.js'), `export default '${piano}';\n`);
 writeFileSync(join(output, 'colony.json'), JSON.stringify(state));

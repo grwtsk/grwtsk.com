@@ -59,8 +59,9 @@ The Node server and Vite use the same routes. The [arithmetic model](src/k-theor
 tests unsigned 32-bit labels exactly. Larger labels through 2,048 bits
 use the asynchronous Node probable-prime test with 64 checks to bound
 work on public requests. The current drawing contains 168 primes through
-1,000. Buds carrying the selected source prime gain contrast in both
-renderers. Points outside the drawing keep their own metadata and show
+1,000 and 2,134 [individual bud primes](src/colonization/README.md#prime-identity-of-a-bud).
+A source prime emphasizes all tips that sound it. A bud prime emphasizes
+its single tip in both renderers. Other points keep their own metadata and show
 the unchanged drawing. No page visit triggers a note or training event.
 
 ## First-time setup
@@ -166,7 +167,7 @@ for local inspection of the Vite build. Use the Node server in production.
 | Command (from repository root) | Result |
 | --- | --- |
 | npm --prefix source/web ci | Install exactly the npm lockfile dependencies |
-| npm --prefix source/web run generate | Build the native tools, homepage shell, colony.json, zero-piano.js and affine.wasm |
+| npm --prefix source/web run generate | Build the native tools, homepage shell, colony.json, bud-primes.json, zero-piano.js and affine.wasm |
 | npm --prefix source/web run dev | Generate and start local Vite |
 | npm --prefix source/web test | Build, run native tests for both Rust crates and run Node tests including optional instrument and HTTP checks |
 | npm --prefix source/web run build | Build the public drawing in `dist/` and the separate local monitor |
@@ -195,7 +196,9 @@ the live deployment separately.
 
 The [Dockerfile](../../Dockerfile) generates the shell with `--homepage`.
 The [colony compiler](scripts/compile-colony.mjs) writes
-`.generated/colony.json` and `zero-piano.js` from the same selections.
+`.generated/colony.json`, `zero-piano.js` and `bud-primes.json` from the same selections.
+The [bud index](https://grwtsk.com/bud-primes.json) is a separate static
+asset. Ordinary visits derive the addresses locally without fetching it.
 Vite bundles the growth and piano tables with the active view.
 The runtime serves the public distribution, the shared predictor and
 the independent traffic snapshot. Only `dist/` is served as static

@@ -244,7 +244,7 @@ replies request the next projection and report motion without adding
 training samples. A stop ends the phrase. Two players can influence
 the same prime without creating an interval between their gestures.
 
-The [client](collective.js) sends bud numbers or a predicted prime,
+The [client](collective.js) sends [bud primes](#prime-identity-of-a-bud) or a predicted source prime,
 measured gaps and integrated relative travel, slip speed and rotational
 release time to `POST /api/memory`. Each contribution has a new random
 receipt for duplicate detection. No account, persistent device identifier,
@@ -536,6 +536,104 @@ For a voter at distance $d>0.075$, a step on its own ray reduces the
 distance to $d-0.05$. The endpoint must still be unoccupied. The same eligibility
 and capture tests apply to the new node. No extra roots, target positions
 or random directions enter the calculation.
+
+## Prime identity of a bud
+
+The [public index](https://grwtsk.com/bud-primes.json) records the address,
+count, birth generation, counts on successive edges and terminal source
+primes of every mature bud. A source such as [887](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/887/)
+can sound at several tips. A bud address such as
+[722311427](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/722311427/)
+selects just one. Opening either page is silent.
+
+### Count the pairs that separate
+
+Use the five selections per stored ordinate [defined above](#from-zero-ordinates-to-roots-and-prime-targets).
+For a directed vote $p \to q$, let $m_p=|S_p|$ and
+$n_{pq}=|S_p\cap S_q|$. The existing attraction weight
+$\binom{n_{pq}}2$ counts pairs that selected both primes together. Summing
+that weight over paths gives only 2,108 different totals for 2,134 buds.
+
+Instead consider two zeros that collide at $p$. How many such pairs
+separate at $q$? One member must lie in $S_p\cap S_q$ and the other in
+$S_p\setminus S_q$. These sets are disjoint, so the number of unordered
+pairs is exactly
+
+$$
+D(p\to q)=n_{pq}(m_p-n_{pq}).
+$$
+
+For each accepted edge $e$, use its recorded voters $V_e$. For a bud $b$,
+let $P_b$ be its unique path from its root. Define
+
+$$
+H(b)=\sum_{e\in P_b}\sum_{t\in V_e} D(t),\qquad
+I(b)=\min\{r\in\mathbb P:r>H(b)\}.
+$$
+
+A repeat vote on a later edge is another collision event in the history.
+A shared ancestor contributes to every descendant's own path. For example,
+one bud grows directly from its root with the sole vote $887\to491$.
+Of the 175,463 zeros selecting 887, exactly 4,218 selected 491 too.
+The count is $4218(175463-4218)=722311410$. Its first larger prime is
+722311427.
+
+This address rule is a choice of encoding. Once chosen, the calculation
+is local to the path. A bijection of node names preserving parents and
+votes maps each path to the corresponding path. A permutation of voters
+preserves every integer sum. Renaming the source primes consistently
+preserves the intersection sizes. Hence all three operations preserve
+the address. Even unrelated buds can be removed without changing it.
+No step uses a bud's rank, birth number, position or pitch.
+
+### Proof of injectivity for the six-million-ordinate drawing
+
+The [build verifier](bud-certificate.js) recounts the selected rows in a
+separate square table. It checks every directed vote's contribution by
+subtracting the two cases where both zeros agree at $q$ from the number
+of pairs at $p$. It follows parents independently from each leaf, sums
+the edge counts with integer arithmetic and checks the browser's result.
+For every candidate from $H(b)+1$ through $I(b)$, trial division by all
+primes through its square root verifies the first prime. The verifier
+compares all 2,275,911 unordered pairs of mature buds.
+
+| Quantity | Verified result |
+| --- | ---: |
+| Terminal paths | 2,134 |
+| Smallest absolute difference between distinct paths' counts | 62,190 |
+| Largest difference between a prime and its count | 190 |
+| Smallest prime | 722,311,427 |
+| Largest prime | 4,385,161,446,433 |
+
+For any two different buds, name the one with smaller count $b$ and the
+other $c$. The positive minimum guarantees this is possible. Then
+
+$$
+I(b)\le H(b)+190 < H(b)+62190\le H(c)<I(c).
+$$
+
+Thus the prime intervals are disjoint and the map is one-to-one. This
+finite proof applies to this bank and growth trace. The implementation
+rejects a repeated prime and the build rejects loss of separation.
+The [tests](../../test/colonization-bud-primes.test.mjs) reverse the root
+and target inputs before growth and separately renumber the completed
+forest, reverse every vote list and remove the prime labels.
+
+The [browser](bud-primes.js) uses the first twelve prime bases with
+exact BigInt modular arithmetic inside the safe integer range
+([Sorenson and Webster, Theorem 1.1](https://arxiv.org/abs/1509.00864)).
+The independent trial division above suffices for the finite proof.
+The 168 original source primes still determine the sounds and learned
+transitions. The larger primes encode these histories. The frequency
+selector does not search for the larger primes or certify the stored
+ordinates as isolated zeta zeros.
+
+Rebuild the index and replay the tests from `source/web` after setup.
+
+```sh
+node scripts/compile-colony.mjs
+node --test test/colonization-bud-primes.test.mjs
+```
 
 ## Read a bud and trace its color
 

@@ -29,6 +29,11 @@ function specPages(directory) {
   };
   return {
     name: 'spec-pages',
+    // Available for inspection without loading the index on a normal visit.
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'bud-primes.json',
+        source: readFileSync(join(root, 'bud-primes.json')) });
+    },
     configureServer(server) {
       server.middlewares.use(middleware(() =>
         server.transformIndexHtml('/index.html', readFileSync(join(root, 'index.html'), 'utf8'))));

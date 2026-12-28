@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { decodeStudies, learnStudy, matchCorrections, recoverLegacy } from './studies.mjs';
 import { treeField } from './src/colonization/field.js';
 import { growthTrace } from './src/colonization/trace.js';
+import { budIdentities } from './src/colonization/bud-primes.js';
 import { diameter, memoryGraph, primeShares, survival, unforced } from './src/colonization/memory.js';
 import { referenceDiameter, referenceTime, referenceViscosity } from './src/colonization/dynamics.js';
 
@@ -22,7 +23,9 @@ function interval(seconds, path) {
 
 function productionTrace() {
   const data = JSON.parse(readFileSync(new URL('./.generated/colony.json', import.meta.url), 'utf8'));
-  return growthTrace(treeField(data));
+  const trace = growthTrace(treeField(data));
+  trace.buds = budIdentities(trace);
+  return trace;
 }
 
 // Derive every chord and link on the server. Clients can name a terminal
@@ -32,7 +35,15 @@ function instrument(trace) {
   const parents = new Set(trace.nodes.map(n => n.parent));
   const chords = new Map();
   for (let i = trace.roots; i < trace.nodes.length; i++) {
-    if (!parents.has(i)) chords.set(i, primeShares(trace.votes[i]));
+    if (parents.has(i)) continue;
+    const shares = primeShares(trace.votes[i]);
+    // Keep requests from already open pages valid across a deployment.
+    chords.set(i, shares);
+    if (trace.buds) {
+      const { prime } = trace.buds.get(i);
+      if (prime < trace.nodes.length || chords.has(prime)) throw new RangeError('Ambiguous bud address');
+      chords.set(prime, shares);
+    }
   }
   function chord(note) {
     if (chords.has(note)) return chords.get(note);

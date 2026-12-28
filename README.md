@@ -8,8 +8,11 @@ into a presentation.
 [Spec Z: the prime spectrum of the ring of integers](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/)
 is the permanent destination of [the homepage](https://grwtsk.com/).
 Each prime has its own address. For example, [the point (23)](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
-emphasizes the buds that sound 23. Opening a point is silent and leaves
-the shared memory unchanged.
+emphasizes the buds that sound 23. Each of the 2,134 terminal buds also
+has its own [prime derived from its collision history](source/web/src/colonization/README.md#prime-identity-of-a-bud).
+For example, [722311427](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/722311427/)
+selects a single tip. The [index](https://grwtsk.com/bud-primes.json)
+lists all addresses. Opening a point is silent and leaves shared memory unchanged.
 
 The homepage projects this state into a [three-dimensional wire drawing](source/web/src/colonization/README.md).
 Each of the six million stored zeta-zero ordinates selects five of the

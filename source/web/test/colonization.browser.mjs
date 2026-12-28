@@ -7,6 +7,7 @@ import { createStaticServer } from '../server.mjs';
 import { openCollective } from '../collective.mjs';
 import { treeField } from '../src/colonization/field.js';
 import { growthTrace } from '../src/colonization/trace.js';
+import { budIdentities } from '../src/colonization/bud-primes.js';
 import { pianoRows } from '../src/colonization/zero-piano.js';
 import packed from '../.generated/zero-piano.js';
 
@@ -17,6 +18,8 @@ const output = resolve(process.env.LAYOUT_ARTIFACT_DIR ?? '.layout-check');
 mkdirSync(output, { recursive: true });
 const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
 const trace = growthTrace(treeField(state));
+trace.buds = budIdentities(trace);
+const nodeForPrime = new Map(Array.from(trace.buds, ([node, { prime }]) => [prime, node]));
 const spectrum = pianoRows(state.primes, packed);
 const collective = openCollective(':memory:', { trace });
 const server = createStaticServer(fileURLToPath(new URL('../dist/', import.meta.url)),
@@ -423,7 +426,8 @@ async function verifyCollective(browser, note) {
 // The memory request identifies the actual bud or winning prime. Check
 // the signal at each key against its share of that attack's zero spectrum.
 function verifyZeroNote(parts, spatial, note) {
-  const votes = note > 0 ? trace.votes[note] : [{ label: -note, weight: 1 }];
+  if (note > 0) assert.ok(nodeForPrime.has(note), 'expected a unique bud prime on manual attack');
+  const votes = note > 0 ? trace.votes[nodeForPrime.get(note)] : [{ label: -note, weight: 1 }];
   const total = votes.reduce((sum, vote) => sum + vote.weight, 0);
   const level = note > 0 ? 0.8 : 0.48;
   const keys = new Set(), gains = new Set();

@@ -169,10 +169,11 @@ export function drawingGeometry(trace, focusPrime) {
     return lo;
   }
 
-  // Match the sounding source, never a partner or another prime on its key.
+  // A bud prime selects one tip. A source prime selects its whole support.
   // Only the resting grey changes. Hit testing and playback use the same buds.
   const focused = focusPrime && indices.map(i =>
-    i >= trace.roots && trace.votes[i].some(vote => vote.label === focusPrime));
+    i >= trace.roots && (trace.buds?.get(i)?.prime === focusPrime ||
+      trace.votes[i].some(vote => vote.label === focusPrime)));
   let dark, last, mapped, playing = false;
   const color = new Color(), strike = new Color();
   const levels = new Float64Array(indices.length);

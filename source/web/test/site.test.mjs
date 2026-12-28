@@ -315,7 +315,12 @@ test('production serves only the homepage and its assets', async t => {
   assert.equal(sheets.length, 2);
   const piano = ['piano/LICENSE.txt', ...roots.map(key => 'piano/' + key + '.mp3')];
   assert.deepEqual(files.filter(file => !/^(?:index\.html|assets(?:\/[\w-]+\.(?:css|js|webp))?)$/.test(file)).sort(),
-    ['piano', ...piano].sort());
+    ['bud-primes.json', 'piano', ...piano].sort());
+  const catalog = await fetch(origin + '/bud-primes.json');
+  assert.equal(catalog.status, 200);
+  assert.match(catalog.headers.get('content-type'), /^application\/json/);
+  assert.deepEqual(Buffer.from(await catalog.arrayBuffer()),
+    readFileSync(new URL('../.generated/bud-primes.json', import.meta.url)));
   for (const file of piano) {
     const sample = await fetch(new URL(file, origin));
     assert.equal(sample.status, 200);
@@ -387,7 +392,7 @@ test('Spec Z and closed points have direct, canonical, query-independent pages',
   }
   const index = readFileSync(join(dist, 'index.html'), 'utf8');
   const { src } = checkHomepage(parse(index));
-  for (const prime of [undefined, '2', '23', '997', '1009', '4294967291', '18446744073709551557']) {
+  for (const prime of [undefined, '2', '23', '997', '1009', '722311427', '4385161446433', '4294967291', '18446744073709551557']) {
     const url = root + (prime ? prime + '/' : '');
     const response = await fetch(url, { redirect: 'error' });
     assert.equal(response.status, 200);
