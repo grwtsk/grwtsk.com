@@ -260,3 +260,19 @@ test('a rounding tie uses the installed receipt and checks every timing value', 
   assert.deepEqual(model.corrected, [4]);
   assert.deepEqual(model.imported, []);
 });
+
+test('a cleared legacy bundle is recoverable only with matching digests and a stored receipt', t => {
+  const filename = legacyDatabase(t);
+  const options = { trace, now: () => 2000, corrections: upgrade.corrections };
+  assert.throws(() => openCollective(':memory:', options), /Missing version 1 receipt/);
+  assert.throws(() => openCollective(filename, { ...options,
+    corrections: encodeStudies([{ ...exact, legacyId: '0'.repeat(64) }]) }), /bundle required/);
+  const model = openCollective(filename, options);
+  assert.deepEqual(model.corrected, [4]);
+  assert.deepEqual(model.imported, []);
+  model.close();
+  const restarted = openCollective(filename, options);
+  t.after(restarted.close);
+  assert.deepEqual(restarted.corrected, []);
+  assert.deepEqual(restarted.imported, []);
+});

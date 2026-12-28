@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { decodeStudies, learnStudy, matchCorrections } from './studies.mjs';
+import { decodeStudies, learnStudy, matchCorrections, recoverLegacy } from './studies.mjs';
 import { treeField } from './src/colonization/field.js';
 import { growthTrace } from './src/colonization/trace.js';
 import { diameter, memoryGraph, primeShares, survival, unforced } from './src/colonization/memory.js';
@@ -61,10 +61,10 @@ function advance(state, now, motion, unit) {
 // all-zero row is the global tempo. Each row carries its own exposure
 // coordinates, so a query touches only the relevant prime rows.
 export function openCollective(filename, { trace = productionTrace(), now = Date.now, studies, corrections } = {}) {
-  const original = studies ? decodeStudies(studies) : [];
+  const replacements = corrections ? decodeStudies(corrections) : [];
+  const original = studies ? decodeStudies(studies) : replacements.map(recoverLegacy);
   const legacy = new Map(original.filter(s => s.legacy).map(s => [s.id, s]));
-  const batch = corrections ? matchCorrections(original, decodeStudies(corrections))
-    : original.filter(s => !s.legacy);
+  const batch = corrections ? matchCorrections(original, replacements) : original.filter(s => !s.legacy);
   const { rows, unit, chord, tempoDiameter } = instrument(trace);
   const db = new DatabaseSync(filename);
   db.exec(`
@@ -195,6 +195,8 @@ export function openCollective(filename, { trace = productionTrace(), now = Date
           replace.run(study.legacyId, study.id);
           replaceStudy(legacy.get(study.legacyId), study);
           corrected.push(study.transitions);
+        } else if (corrections) {
+          throw new RangeError('Missing version 1 receipt. Correction cannot add a new study.');
         } else fresh.push(study);
       }
       if (fresh.length) {

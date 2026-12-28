@@ -68,13 +68,28 @@ function legacySummary(entries) {
   return summary;
 }
 
+// Operators can clear v1 from the environment after a successful import.
+// Recover its rounded rows only if they reproduce the original digest.
+// The database must independently confirm the same receipt before use.
+export function recoverLegacy(study) {
+  const mean = (time, mass) => Math.max(1, Math.round(1e6 * time / mass)) / 1e6;
+  const entries = legacySummary(study.entries).map(([p, r, q, w, t, u]) =>
+    [p, r, q, Number(w.toPrecision(9)), mean(t, w), r < 0 ? 0 : mean(u, w)]);
+  const id = createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+  if (id !== study.legacyId) throw new RangeError('Original version 1 study bundle required');
+  return { legacy: true, id, transitions: study.transitions, entries };
+}
+
 export function matchCorrections(original, replacements) {
   const available = new Set(original);
   function reject(reason) {
     throw new RangeError('Mismatched collective study correction: ' + reason);
   }
   if (original.length !== replacements.length || original.some(s => !s.legacy) ||
-      replacements.some(s => s.legacy)) reject('bundle versions or counts');
+      replacements.some(s => s.legacy)) {
+    const count = items => items.filter(s => s.legacy).length + ' legacy of ' + items.length;
+    reject('original ' + count(original) + ', correction ' + count(replacements));
+  }
   return replacements.map(study => {
     const summary = legacySummary(study.entries);
     let issue = 'transition count';
