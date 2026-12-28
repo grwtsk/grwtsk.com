@@ -392,7 +392,7 @@ test('Spec Z and closed points have direct, canonical, query-independent pages',
   }
   const index = readFileSync(join(dist, 'index.html'), 'utf8');
   const { src } = checkHomepage(parse(index));
-  for (const prime of [undefined, '2', '23', '997', '1009', '348666869', '595642947307', '722311427', '4385161446433', '4294967291', '18446744073709551557']) {
+  for (const prime of [undefined, '2', '23', '997', '1009', '412893727', '375306677731', '348666869', '595642947307', '722311427', '4385161446433', '4294967291', '18446744073709551557']) {
     const url = root + (prime ? prime + '/' : '');
     const response = await fetch(url, { redirect: 'error' });
     assert.equal(response.status, 200);

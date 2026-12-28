@@ -4,7 +4,7 @@ import { bankCollisions, collisionColors } from '../src/colonization/collisions.
 import { countLinks } from '../src/colonization/space.js';
 
 function check(width, rows) {
-  const picks = Uint8Array.from(rows.flat()), before = picks.slice();
+  const picks = Uint32Array.from(rows.flat()), before = picks.slice();
   const offsets = new Uint32Array(rows.length + 1);
   rows.forEach((row, i) => { offsets[i + 1] = offsets[i] + row.length; });
   const result = bankCollisions(width, picks, offsets);
@@ -41,6 +41,24 @@ test('many identical wide rows contribute their full pair multiplicity', () => {
   const { colors, support } = bankCollisions(8, picks, offsets);
   assert.deepEqual(colors, Array(8).fill([0, 0, n * (n - 1) / 2]));
   assert.ok(support.every(count => count === n));
+});
+
+test('high columns survive sorting, repeated rows and overlapping quadruples', () => {
+  // 256 and 0 would alias in byte storage. C(730,4) exceeds a 32-bit rank.
+  for (const width of [257, 730]) {
+    const h = width - 1;
+    const rows = Array.from({ length: 80 }, (_, i) => [h, h - 1, 0, i + 1, h - 2, h - 3]);
+    rows.push(rows[0].toReversed(), [h], [0, h], [h, 0, 1]);
+    check(width, rows);
+  }
+});
+
+test('large banks reuse counts across columns above the byte range', () => {
+  const n = 100_000, row = [256, 255, 0, 1];
+  const picks = Uint16Array.from({ length: row.length * n }, (_, i) => row[i % row.length]);
+  const { colors, support } = bankCollisions(257, picks, row.length);
+  for (const p of row) assert.deepEqual(colors[p], [0, 0, n * (n - 1) / 2]);
+  assert.equal(support.filter(Boolean).length, 6);
 });
 
 test('variable rows must delimit complete, nonempty sets of valid columns', () => {

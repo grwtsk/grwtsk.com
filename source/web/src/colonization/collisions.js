@@ -1,4 +1,4 @@
-import { countLinks, pairsOf } from './space.js';
+import { pairsOf } from './space.js';
 
 // Fix one scale for the presentation, using every prime with collisions.
 // An empty or constant channel needs no stretch.
@@ -61,22 +61,21 @@ export function bankColors(width, picks, offsets) {
 }
 
 export function bankCollisions(width, picks, layout) {
+  if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(pairsOf(width)) ||
+      picks.length > 0xffff_ffff)
+    throw new RangeError('Invalid collision dimensions');
   const offsets = boundaries(width, picks, layout);
-  if (width > 168) {
-    function* rows() {
-      for (let i = 1; i < offsets.length; i++) yield picks.subarray(offsets[i - 1], offsets[i]);
-    }
-    return { colors: collisionColors(width, rows()), support: countLinks(width, rows()) };
-  }
-
-  const choose = [null, Uint32Array.from({ length: width + 1 }, (_, i) => i)];
-  for (let k = 2; k <= 4; k++)
-    choose[k] = choose[k - 1].map((v, n) => v * (n - k + 1) / k);
-  const [, , two, three, four] = choose;
+  const two = Float64Array.from({ length: width + 1 }, (_, n) => pairsOf(n));
+  const three = two.map((v, n) => v * (n - 2) / 3);
+  if (!Number.isSafeInteger(three[width])) throw new RangeError('Inexact triple index');
   const singles = new Uint32Array(width), pairs = new Uint32Array(two[width]);
-  const triples = new Uint32Array(three[width]);
+  // Index only observed triples when the dense table would be larger
+  // than the entire selection stream. Both paths use the same subset rank.
+  const triples = three[width] <= picks.length ? new Uint32Array(three[width]) : null;
+  const sparse = triples ? null : new Map();
   const m2 = new Float64Array(width), m3 = new Float64Array(width);
-  const sorted = new Uint8Array(picks.length), large = new Uint32Array(offsets.length - 1);
+  const Columns = width <= 256 ? Uint8Array : width <= 65536 ? Uint16Array : Uint32Array;
+  const sorted = new Columns(picks.length), large = new Uint32Array(offsets.length - 1);
   let size = 0;
   for (let r = 0; r + 1 < offsets.length; r++) {
     const start = offsets[r], end = offsets[r + 1];
@@ -97,7 +96,9 @@ export function bankCollisions(width, picks, layout) {
         const b = sorted[j], ab = a + two[b], n2 = pairs[ab]++;
         m2[a] += n2; m2[b] += n2;
         for (let k = j + 1; k < end; k++) {
-          const c = sorted[k], n3 = triples[ab + three[c]]++;
+          const c = sorted[k], abc = ab + three[c];
+          const n3 = triples ? triples[abc]++ : (sparse.get(abc) ?? 0);
+          if (sparse) sparse.set(abc, n3 + 1);
           m3[a] += n3; m3[b] += n3; m3[c] += n3;
         }
       }
@@ -108,7 +109,10 @@ export function bankCollisions(width, picks, layout) {
   // A pair with t common primes contributes t-1 to m2 and C(t-1,2)
   // to m3 at each shared prime. For t >= 4 reduce these to 2 and 1,
   // the same contributions as a triple. The raw support stays exact.
-  if (size > 1) correctOverlaps(sorted, offsets, large.subarray(0, size), choose, m2, m3);
+  if (m2.some(n => !Number.isSafeInteger(n)) || m3.some(n => !Number.isSafeInteger(n)) ||
+      singles.some(n => !Number.isSafeInteger(pairsOf(n))))
+    throw new RangeError('Inexact collision count');
+  if (size > 1) correctOverlaps(sorted, offsets, large.subarray(0, size), two, three, m2, m3);
   const colors = Array.from(singles, (n, p) => {
     const blue = m3[p], green = m2[p] - 2 * blue;
     return [n ? pairsOf(n) - green - blue : 0, green, blue];
@@ -116,9 +120,9 @@ export function bankCollisions(width, picks, layout) {
   return { colors, support: pairs };
 }
 
-function correctOverlaps(data, ends, ids, [, , two, three, four], m2, m3) {
-  const common = new Uint8Array(m2.length);
-  function correct(i, j, mass, key = -1) {
+function correctOverlaps(data, ends, ids, two, three, m2, m3) {
+  const common = new data.constructor(m2.length);
+  function correct(i, j, mass, ab = -1, cd = -1) {
     let a = ends[i], b = ends[j], t = 0;
     while (a < ends[i + 1] && b < ends[j + 1]) {
       if (data[a] < data[b]) a++;
@@ -128,8 +132,8 @@ function correctOverlaps(data, ends, ids, [, , two, three, four], m2, m3) {
         b++;
         // Only the first four members of this intersection own the pair.
         // The choice of owner has no effect on which members get counted.
-        if (t === 4 && key >= 0 &&
-            common[0] + two[common[1]] + three[common[2]] + four[common[3]] !== key) return;
+        if (t === 4 && ab >= 0 &&
+            (common[0] + two[common[1]] !== ab || common[2] + two[common[3]] !== cd)) return;
       }
     }
     if (t < 4) return;
@@ -161,43 +165,62 @@ function correctOverlaps(data, ends, ids, [, , two, three, four], m2, m3) {
     if (end - i > 1) correct(r, r, pairsOf(end - i));
     ids[unique] = r;
     counts[unique++] = end - i;
-    entries += four[ends[r + 1] - ends[r]];
+    const length = ends[r + 1] - ends[r];
+    entries += three[length] * (length - 3) / 4;
     i = end;
   }
-  // Small dense inputs can be cheaper to compare directly.
-  if (entries >= pairsOf(unique)) {
+  // Dense inputs can be cheaper to compare directly. Use the same
+  // exact comparison if an index would exceed the numeric representation.
+  const slots = two[m2.length];
+  if (entries >= pairsOf(unique) || !Number.isSafeInteger(slots * unique)) {
     for (let i = 0; i < unique; i++) for (let j = 0; j < i; j++)
       correct(ids[i], ids[j], counts[i] * counts[j]);
     return;
   }
 
-  // Encode (quadruple, row) exactly, then compare only rows sharing a
-  // quadruple. No subset of order five or above needs its own table.
-  if (!Number.isSafeInteger(four[m2.length] * unique))
-    throw new RangeError('Inexact quadruple index');
-  const postings = new Float64Array(entries);
+  // For a < b < c < d, bucket by (c,d) and encode just ((a,b),row).
+  // This avoids forming a fourth-order rank times the row count. A
+  // third element at offset k has C(k,2) possible preceding pairs.
+  const cursor = new Float64Array(slots);
+  for (let r = 0; r < unique; r++) {
+    const start = ends[ids[r]], end = ends[ids[r] + 1];
+    for (let k = start + 2; k < end - 1; k++)
+      for (let l = k + 1; l < end; l++)
+        cursor[data[k] + two[data[l]]] += two[k - start];
+  }
   let at = 0;
+  for (let cd = 0; cd < slots; cd++) {
+    const length = cursor[cd];
+    cursor[cd] = at;
+    at += length;
+  }
+  const postings = new Float64Array(entries);
   for (let r = 0; r < unique; r++) {
     const end = ends[ids[r] + 1];
     for (let i = ends[ids[r]]; i < end - 3; i++)
-      for (let j = i + 1; j < end - 2; j++)
-        for (let k = j + 1; k < end - 1; k++) {
-          const abc = data[i] + two[data[j]] + three[data[k]];
-          for (let l = k + 1; l < end; l++) postings[at++] = (abc + four[data[l]]) * unique + r;
-        }
-  }
-  postings.sort();
-  for (let start = 0; start < entries;) {
-    const key = Math.floor(postings[start] / unique), base = key * unique;
-    let end = start + 1;
-    while (end < entries && postings[end] < base + unique) {
-      const i = postings[end] - base;
-      for (let k = start; k < end; k++) {
-        const j = postings[k] - base;
-        correct(ids[i], ids[j], counts[i] * counts[j], key);
+      for (let j = i + 1; j < end - 2; j++) {
+        const code = (data[i] + two[data[j]]) * unique + r;
+        for (let k = j + 1; k < end - 1; k++)
+          for (let l = k + 1; l < end; l++)
+            postings[cursor[data[k] + two[data[l]]]++] = code;
       }
-      end++;
+  }
+  let start = 0;
+  for (let cd = 0; cd < slots; cd++) {
+    const limit = cursor[cd];
+    if (limit - start > 1) postings.subarray(start, limit).sort();
+    while (start < limit) {
+      const ab = Math.floor(postings[start] / unique), base = ab * unique;
+      let end = start + 1;
+      while (end < limit && postings[end] < base + unique) {
+        const i = postings[end] - base;
+        for (let k = start; k < end; k++) {
+          const j = postings[k] - base;
+          correct(ids[i], ids[j], counts[i] * counts[j], ab, cd);
+        }
+        end++;
+      }
+      start = end;
     }
-    start = end;
   }
 }

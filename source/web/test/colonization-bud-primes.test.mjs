@@ -15,14 +15,14 @@ const trace = spatialTrace(growthTrace(treeField(state)));
 test('every terminal history has a separate certified successor interval', () => {
   const { ordinates, buds, budCount, minSeparation, maxAdvance } = read('bud-primes.json');
   assert.equal(ordinates, 6_000_000);
-  assert.equal(budCount, 1210);
+  assert.equal(budCount, 1188);
   assert.equal(buds.length, budCount);
-  assert.equal(minSeparation, 107795);
-  assert.equal(maxAdvance, 131);
+  assert.equal(minSeparation, 4886);
+  assert.equal(maxAdvance, 141);
   const expected = new Map(buds.map(b => [b.prime, b]));
   assert.equal(expected.size, budCount);
   assert.equal(trace.buds.size, budCount);
-  const weights = new Set();
+  const weights = new Set(), splitCounts = new Set();
   for (const [node, { count, prime }] of trace.buds) {
     const entry = expected.get(prime);
     assert.ok(expected.delete(prime));
@@ -42,15 +42,18 @@ test('every terminal history has a separate certified successor interval', () =>
     }
     assert.equal(entry.rootScore, state.groups[i][0]);
     weights.add(sum);
+    splitCounts.add(count);
     assert.deepEqual(entry.steps, steps.reverse());
     assert.equal(steps.reduce((a, b) => a + b, 0), count);
   }
   assert.equal(expected.size, 0);
-  assert.equal(weights.size, budCount);
-  const first = buds.find(b => b.prime === 348666869);
-  assert.equal(first.count, 348666868);
-  assert.deepEqual(first.sources, [937]);
-  assert.equal(buds.find(b => b.prime === 595642947307).count, 595642947301);
+  // Undirected attraction totals repeat. Directed split histories still separate every tip.
+  assert.equal(weights.size, 1185);
+  assert.equal(splitCounts.size, budCount);
+  const first = buds.find(b => b.prime === 412893727);
+  assert.equal(first.count, 412893684);
+  assert.deepEqual(first.sources, [397]);
+  assert.equal(buds.find(b => b.prime === 375306677731).count, 375306677723);
 });
 
 test('arbitrary node renumbering, reversing voters and removing labels preserve each address', () => {
@@ -96,7 +99,7 @@ test('a shared successor is rejected even for unequal histories', () => {
 });
 
 test('a large prime emphasizes exactly its own tip and retrieves its original source shares', t => {
-  const prime = 595642947307;
+  const prime = 375306677731;
   const selected = [...trace.buds].find(([, b]) => b.prime === prime)[0];
   const plain = drawingGeometry(trace), focused = drawingGeometry(trace, prime);
   t.after(plain.dispose);

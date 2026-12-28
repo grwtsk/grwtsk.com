@@ -27,13 +27,18 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(state.ordinates, 6_000_000);
   assert.ok(!('count' in state));
   const catalog = JSON.parse(readFileSync(new URL('../.generated/bud-primes.json', import.meta.url)));
-  assert.equal(state.incidences, 17_997_753);
+  assert.equal(state.incidences, 18_000_945);
   assert.equal(catalog.selection.incidences, state.incidences);
   assert.equal(catalog.selection.oneSided, 0);
-  assert.equal(catalog.selection.refined, 68);
+  assert.equal(catalog.selection.refined, 54);
   assert.equal(state.first, 14.134725570678711);
   assert.equal(state.last, 3112287.1270923615);
-  const primes = [...primesThrough(1000)];
+  const lastTerm = Math.floor(Math.sqrt(state.last / (2 * Math.PI)));
+  assert.equal(lastTerm, 703);
+  assert.deepEqual(state.range, { rule: 'riemann-siegel-main-sum', height: state.last,
+    lastTerm, lastPrime: 701 });
+  assert.deepEqual(catalog.range, state.range);
+  const primes = [...primesThrough(lastTerm)];
   assert.deepEqual(state.primes.map(([p]) => p), primes);
   let total = 0, pairs = 0;
   for (const [, count, color] of state.primes) {
@@ -45,7 +50,8 @@ test('the compact projection covers every ordinate and every selected prime reac
     pairs += count * (count - 1) / 2;
   }
   assert.equal(total, state.incidences);
-  assert.equal(pairs, 964_261_168_502);
+  assert.equal(pairs, 1_286_123_165_017);
+  assert.equal(catalog.collisions, pairs);
   assert.equal(new Set(state.primes.map(row => row[2].join(','))).size, primes.length);
 
   // Independently tally all six million heights, without reusing the
@@ -83,7 +89,7 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(ticks / 524288, state.last);
   const bytes = Buffer.from(packed, 'base64');
   assert.deepEqual(histogram.slice(0, histogram.findLastIndex(Boolean) + 1), catalog.selection.histogram);
-  assert.equal(histogram[31], 1);
+  assert.equal(histogram[25], 1);
   assert.deepEqual([...sizes], state.primes.map(row => row[1]));
   assert.equal(bytes.length, 4 * power.length);
   for (const [i, total] of power.entries()) assert.equal(bytes.readFloatLE(i * 4), Math.fround(total));
@@ -98,9 +104,9 @@ test('the compact projection covers every ordinate and every selected prime reac
   const field = treeField(state);
   assert.equal(field.circular, true);
   const { groups } = field;
-  assert.equal(groups.length, 346);
-  assert.deepEqual(groups[0], [1534, 185]);
-  assert.deepEqual(groups.at(-1), [1940, 1941]);
+  assert.equal(groups.length, 478);
+  assert.deepEqual(groups[0], [2793, 354]);
+  assert.deepEqual(groups.at(-1), [3397, 3398]);
   assert.equal(groups.reduce((sum, [, n]) => sum + n, 0), state.ordinates);
   assert.ok(groups.every(([score], i) => !i || groups[i - 1][0] < score));
   assert.equal(field.roots.length, groups.length);
@@ -117,14 +123,14 @@ test('the compact projection covers every ordinate and every selected prime reac
     gaps.push(Math.atan2(y * nextX - x * nextY, x * nextX + y * nextY));
   }
   assert.ok(Math.min(...gaps) < 0 && Math.max(...gaps) > 0);
-  assert.equal(Buffer.from(state.incidence, 'base64').length, groups.length * primes.length / 8);
+  assert.equal(Buffer.from(state.incidence, 'base64').length, Math.ceil(groups.length * primes.length / 8));
   const permitted = new Map(primes.map(p => [p, field.rootLabels.flatMap((labels, i) =>
     labels.includes(p) ? [i] : [])]));
   for (const indices of permitted.values()) assert.ok(indices.length > 0 && indices.length < groups.length);
   assert.equal(field.ordinates, state.ordinates);
   assert.equal(field.collisions, pairs);
   const channels = [0, 1, 2].map(c => state.primes.reduce((sum, row) => sum + row[2][c], 0));
-  assert.deepEqual(channels, [924298336143, 38919691982, 1043140377]);
+  assert.deepEqual(channels, [1215500993477, 68185064522, 2437107018]);
   for (const dark of [false, true]) {
     const display = state.primes.map(([, , rgb]) =>
       displayColor({ rgb }, dark, undefined, field.colorRange).getHex());
@@ -154,12 +160,12 @@ test('the compact projection covers every ordinate and every selected prime reac
   const trace = growthTrace(field);
   assert.equal(trace.reason, 'exhausted');
   assert.equal(trace.remaining, 0);
-  assert.equal(trace.targets.length, 28_056);
+  assert.equal(trace.targets.length, 15_750);
   const growingRoots = new Set(trace.nodes.map(n => n.parent).filter(i => i >= 0 && i < trace.roots));
-  assert.equal(growingRoots.size, 341);
-  assert.equal(trace.iteration, 19);
-  assert.equal(trace.nodes.length, 8052);
-  assert.equal(trace.limbs.length, 7706);
+  assert.equal(growingRoots.size, 457);
+  assert.equal(trace.iteration, 22);
+  assert.equal(trace.nodes.length, 8908);
+  assert.equal(trace.limbs.length, 8430);
   assert.ok(trace.iteration <= field.maxSteps && trace.nodes.length <= field.maxNodes);
 
   // The control hull proves the entire continuous curve stays in the ball.

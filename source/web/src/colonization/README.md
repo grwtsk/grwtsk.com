@@ -7,7 +7,7 @@ collisions determine the directions of growth and how strongly each
 target attracts a branch. The [collision Laplacian](#spatial-distribution-from-the-collision-laplacian)
 then maps each terminal history into three dimensions.
 
-Sharing pairs of primes groups the zeros into 346 roots. Their
+Sharing pairs of primes groups the zeros into 478 roots. Their
 [angles](#angular-distribution-of-the-roots) come from the collision graph. The circle's plane
 faces the camera through the volume's center, with playable buds on
 both sides. The disk encloses 61.8% of the canvas area. The circle
@@ -102,7 +102,7 @@ $$
 For each prime, add $1/(1/4+\gamma^2)$ at the assigned key. This
 weight lets lower zeros remain audible among the more numerous high
 zeros. Normalize the 88 sums to unit total for each prime. Mix these
-rows using the bud's vote shares. The six million zeros produce 168
+rows using the bud's vote shares. The six million zeros produce 126
 different spectra, each covering the whole keyboard.
 
 The [sampler](../chamber/piano.js) tunes one recorded component per
@@ -266,14 +266,15 @@ The latest answer replaces the local estimate for that onset, preventing
 double counting. Camera position, bud activity and recent notes remain
 local, so two players can hear different results from the same memory.
 
-The [local store](storage.js) keeps its own totals in `colonization.memory.v2`
+The [local store](storage.js) keeps its own totals in `colonization.memory.v3`
 for immediate response, network failures and the portable file. Previous
 local history and missed offline contributions stay on the device. Clearing
 site data resets this fallback. If browser storage is unavailable the open
 page can still play and contribute. On the first gesture the local model
-can reuse the prior bank's materialized source moments in `colonization.memory.v1`.
-It applies the new decay law from their saved time and keeps the previous
-key intact. The [server migration](../../README.md#collective-storage)
+can reuse materialized moments for active primes and contexts from
+`colonization.memory.v2`, falling back to v1 if the v2 key is absent.
+It applies the new decay law from the saved time and keeps earlier keys
+intact. The [server migration](../../README.md#collective-storage)
 can apply the old law through the transition using the previous graph.
 The server accepts the new bud primes for attacks. Prior node slots
 could refer to other notes and are rejected.
@@ -363,9 +364,40 @@ the listener. Microphone audio remains on a separate analysis path.
    positive unsigned 24-bit differences in little-endian order, each in
    units of $2^{-19}$. The [bank notes](../chamber/README.md#numerical-score)
    describe the source table and the numerically reconstructed ordinates.
-2. For each stored height the [selector](bank.js) evaluates all 168
-   primes through 1,000 using the rule below. This finite domain is an
-   input to the model. The number of selected primes is an output.
+2. Use the largest decoded height to find the shared set of prime
+   candidates. The [selector](bank.js) then applies the phase rule at
+   every stored height against this set.
+
+### The prime range
+
+In the [Riemann–Siegel formula, DLMF 25.10.3](https://dlmf.nist.gov/25.10#E3)
+the main sum at height $t$ runs over $1\le n\le m(t)$, with
+$m(t)=\lfloor\sqrt{t/(2\pi)}\rfloor$. We use the smallest common set
+of prime factors that generates all such integer indices across the bank.
+For $T=\max_i\gamma_i$ this is
+
+$$
+\bigcup_i \{p\text{ prime}: p\le m(\gamma_i)\}
+=\{p\text{ prime}:2\pi p^2\le T\}.
+$$
+
+Indeed the index sets are nested. Every prime factor of any term index
+lies in this set, and each prime in it occurs as its own index at $T$.
+This gives the prime logarithms needed to express each $\log n$ by
+addition. We use this union for the entire bank so that even the lowest
+zeros take part in the same comparison. The choice of main-sum support
+defines the model. It gives no upper bound on the primes about which a
+finite set of zeros can carry information. The remainder of the formula
+does not enter this choice.
+
+The positive packed differences give $T\approx3112287.1270923615$ at the last
+row. The [integer bounds](phase-bounds.js) certify
+$2\pi\,703^2\le T<2\pi\,704^2$ using the exact tick count and an enclosure
+of $\pi$. This yields **126 primes through 701**. The build accepts
+neither a supplied endpoint nor a selection size. The public index
+records the range rule, height, last term, largest prime and collision total. The
+[tests](../../test/colonization-bank.test.mjs) cross term boundaries one
+tick at a time and check a higher synthetic endpoint through prime 1,621.
 
 ### The phase rule
 
@@ -401,20 +433,20 @@ two arctangent series. Each series uses 64 terms with an allowance of
 one unit per truncated term and one for the tail. The double-precision
 scan sends any uncertain phase side, wrap or boundary comparison to
 integer interval arithmetic. Its arithmetic guard never enlarges the arc.
-An unresolved membership stops the build. This bank required 68 refined
+An unresolved membership stops the build. This bank required 54 refined
 rows. The [full-bank test](../../test/colonization-build.test.mjs)
 also reconstructs the phases in radians and checks every multiplicity
-and all 14,784 packed piano energies.
+and all 11,088 packed piano energies.
 
-The first two stored ordinates select $\{107,631,977,983\}$ and
-$\{103,617\}$. The widest row, at $\gamma=2477834.4806137085$,
-selects 31 primes. The [public index](https://grwtsk.com/bud-primes.json)
+The first two stored ordinates select $\{107,167,401,631\}$ and
+$\{103,617\}$. The widest row, at $\gamma=1999850.391817093$,
+selects 25 primes. The [public index](https://grwtsk.com/bud-primes.json)
 reports the full histogram indexed by cardinality. There are
-**17,997,753 incidences** across six million rows. For prime $p$ the set
+**18,000,945 incidences** across six million rows. For prime $p$ the set
 of its rows is $S_p$, and $m_p=|S_p|$ is the coefficient of
 $[\mathbb F_p]$ in the total K₀ class. The number of unordered pairs of
 distinct zeros selecting $p$ is $M_p=\binom{m_p}{2}$. Summing over the
-168 primes gives **964,261,168,502 collisions**. A pair counts once at
+126 primes gives **1,286,123,165,017 collisions**. A pair counts once at
 each prime it shares.
 
 ## How shared selections determine RGB
@@ -426,9 +458,9 @@ $p\in I_{ij}$, add one to exactly one category of that prime.
 
 | Count | What the pair shared | Count across all primes |
 | --- | --- | ---: |
-| $R_p$ | Only $p$ | 924,298,336,143 |
-| $G_p$ | $p$ and exactly one other prime | 38,919,691,982 |
-| $B_p$ | $p$ and at least two other primes | 1,043,140,377 |
+| $R_p$ | Only $p$ | 1,215,500,993,477 |
+| $G_p$ | $p$ and exactly one other prime | 68,185,064,522 |
+| $B_p$ | $p$ and at least two other primes | 2,437,107,018 |
 
 Writing $[A]$ for 1 when $A$ holds and 0 otherwise gives
 
@@ -457,7 +489,7 @@ four-element subsets and process a row pair at its first shared quadruple.
 That storage convention counts a pair once regardless of the number of
 shared quadruples. The correction uses its entire intersection. Direct
 comparison is also available for small dense fixtures. No intersection
-order is truncated. In the current bank one pair shares 13 primes.
+order is truncated. In the current bank one pair shares 10 primes.
 
 ## How collisions affect growth
 
@@ -471,7 +503,7 @@ $$
 
 Whenever $W_{pq}>0$, [collisionTargets](space.js) creates both $p\to q$ and
 $q\to p$ with weight $W_{pq}$. The six-million-row bank produces
-**14,028 unordered prime pairs and 28,056 directed targets**.
+**7,875 unordered prime pairs and 15,750 directed targets**.
 A target $p\to q$ carries the label and collision counts of $p$. The partner
 $q$ affects the target's weight and position.
 
@@ -515,8 +547,8 @@ when several pairs attain the maximum. Different pairs with the same
 maximum give the same group. Permuting the rows, reordering the
 selections or renaming the primes preserves group membership.
 
-There are 346 different scores from 1,534 to 1,940. Group sizes range
-from 181 to 47,769. Increasing score order is used for storage only.
+There are 478 different scores from 2,793 to 3,397. Group sizes range
+from 331 to 37,671. Increasing score order is used for storage only.
 
 ### Angular distribution of the roots
 
@@ -535,8 +567,8 @@ when groups have identical sets of supported primes. Simultaneously
 renaming the vertices permutes the summands. Reordering the groups
 moves each computed vector with its group. Neither operation changes
 an angle. A zero or ambiguous direction stops the build. The observed
-adjacent gaps around the circle range from about $1.46\times10^{-6}$
-to $0.1414$ radians. No minimum screen spacing is imposed.
+adjacent gaps around the circle range from about $7.62\times10^{-5}$
+to $0.0741$ radians. No minimum screen spacing is imposed.
 
 For canvas dimensions $W,H$ the screen position is
 
@@ -552,13 +584,13 @@ axis. The [joint solver](curves.js) enforces those positions without
 recomputing the growth trace or changing the zoom.
 
 The [compiler](compile.js) stores each score, group size and unit direction, plus
-one bit per group and prime. The full support table takes 7,266 bytes.
+one bit per group and prime. The full support table takes 7,529 bytes.
 A bit is set if any member selected the prime. The [field](field.js)
 allows a target $p\to q$ to vote for or be captured by a root or its
 descendants only when that root supports $p$. In the full bank every
 prime occurs in some groups and is absent from others. Global
 multiplicities, RGB counts and pair counts retain every row's
-contribution. The 14,028 pair counts use a common minimum and nine bits
+contribution. The 7,875 pair counts use a common minimum and ten bits
 per excess.
 
 The influence radius is 2, the solver step is 0.05 and the capture
@@ -587,9 +619,9 @@ or random directions enter the calculation.
 
 The [public index](https://grwtsk.com/bud-primes.json) records the address,
 count, birth generation, counts on successive edges, terminal source
-primes and rest position of every mature bud. A source such as [937](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/937/)
+primes and rest position of every mature bud. A source such as [397](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/397/)
 can sound at several tips. A bud address such as
-[348666869](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/348666869/)
+[412893727](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/412893727/)
 selects just one. Opening either page is silent.
 
 ### Count the pairs that separate
@@ -619,15 +651,17 @@ $$
 
 A repeat vote on a later edge is another collision event in the history.
 A shared ancestor contributes to every descendant's own path. For example,
-the bud at group score 1,596 with a single growth step has two votes,
-$937\to181$ and $937\to173$. Of the 105,147 zeros selecting 937,
-1,691 also select 181 and 1,679 also select 173. Its count is
+the bud at group score 3,066 has a single growth step with the vote
+$397\to631$. Of the 141,444 zeros selecting 397, exactly 2,982 also
+select 631. Its count is
 
 $$
-1691(105147-1691)+1679(105147-1679)=348666868.
+2982(141444-2982)=412893684.
 $$
 
-Its first larger prime is 348666869.
+Its first larger prime is 412893727. Undirected attraction totals give
+only 1,185 distinct values on this drawing. The directed counts separate
+all 1,188 histories.
 
 This address rule is a choice of encoding. Once chosen, the calculation
 is local to the path. A bijection of node names preserving parents and
@@ -646,21 +680,21 @@ of pairs at $p$. It follows parents independently from each leaf, sums
 the edge counts with integer arithmetic and checks the browser's result.
 For every candidate from $H(b)+1$ through $I(b)$, trial division by all
 primes through its square root verifies the first prime. The verifier
-compares all 731,445 unordered pairs of mature buds.
+compares all 705,078 unordered pairs of mature buds.
 
 | Quantity | Verified result |
 | --- | ---: |
-| Terminal paths | 1,210 |
-| Smallest absolute difference between distinct paths' counts | 107,795 |
-| Largest difference between a prime and its count | 131 |
-| Smallest prime | 348,666,869 |
-| Largest prime | 595,642,947,307 |
+| Terminal paths | 1,188 |
+| Smallest absolute difference between distinct paths' counts | 4,886 |
+| Largest difference between a prime and its count | 141 |
+| Smallest prime | 412,893,727 |
+| Largest prime | 375,306,677,731 |
 
 For any two different buds, name the one with smaller count $b$ and the
 other $c$. The positive minimum guarantees this is possible. Then
 
 $$
-I(b)\le H(b)+131 < H(b)+107795\le H(c)<I(c).
+I(b)\le H(b)+141 < H(b)+4886\le H(c)<I(c).
 $$
 
 Thus the prime intervals are disjoint and the map is one-to-one. This
@@ -674,7 +708,7 @@ The [browser](bud-primes.js) uses the first twelve prime bases with
 exact BigInt modular arithmetic inside the safe integer range
 ([Sorenson and Webster, Theorem 1.1](https://arxiv.org/abs/1509.00864)).
 The independent trial division above suffices for the finite proof.
-The 168 original source primes still determine the sounds and learned
+The 126 source primes still determine the sounds and learned
 transitions. The larger primes encode these histories. The frequency
 selector does not search for the larger primes or certify the stored
 ordinates as isolated zeta zeros.
@@ -697,7 +731,7 @@ embedded tree. The addresses above depend only on the recorded histories.
 
 ### Three axes
 
-Use the 168 source primes as vertices. For each of the 14,028 unordered
+Use the 126 source primes as vertices. For each of the 7,875 unordered
 pairs set $W_{pq}=W_{qp}=\binom{n_{pq}}2$, with zero diagonal. The two
 directed targets supply one entry each. Write $d_p=\sum_q W_{pq}$,
 $D_W=\operatorname{diag}(d)$ and form the symmetric normalized Laplacian
@@ -715,10 +749,10 @@ summation order for this graph.
 
 | Mode | Eigenvalue | Oriented cubic moment |
 | --- | ---: | ---: |
-| First | 0.998744133212 | 0.009525165 |
-| Second | 0.999028963932 | 0.004607538 |
-| Third | 0.999201474204 | 0.003665395 |
-| Next, used to check separation | 0.999536395711 | |
+| First | 1.002074874914 | 0.003306088 |
+| Second | 1.002195082111 | 0.003475780 |
+| Third | 1.002355688393 | 0.013263695 |
+| Next, used to check separation | 1.002474168095 | |
 
 For a vertex permutation $P$, the new matrix is $PLP^T$. Each selected
 eigenvalue is simple, so its new unit vector is $\pm Pu_k$. The cubic
@@ -755,8 +789,8 @@ unchanged. This choice of normalized modes, path means and radial scale
 defines one intrinsic embedding. Other graph embeddings are possible.
 The radial map preserves direction and has strictly increasing radius
 for $r>0$. The build compares every pair of positions and checks that
-all 1,210 remain distinct after Float32 rounding. The closest pair is
-about 0.00613055 model units apart. All eight octants are occupied.
+all 1,188 remain distinct after Float32 rounding. The closest pair is
+about 0.00866911 model units apart. All eight octants are occupied.
 Perspective can still superimpose distinct positions on the screen.
 
 At fixed circle roots and tips, minimize the sum of squared chord lengths
@@ -781,8 +815,8 @@ $$
 (a-1)^2d_i d_j\le (SW_{ij})^2\le(a+1)^2d_i d_j.
 $$
 
-The diagonal is exact. Thus $\lVert B/S-L\rVert_2\le 168/S$ by the
-Frobenius bound. For each of the 168 proposed modes the check verifies
+The diagonal is exact. Thus $\lVert B/S-L\rVert_2\le 126/S$ by the
+Frobenius bound. For each of the 126 proposed modes the check verifies
 
 $$
 S-18000<\lVert X\rVert_2<S+18000,\qquad
@@ -793,26 +827,26 @@ For $x=X/\lVert X\rVert_2$ this gives
 $\lVert (L-(m/S)I)x\rVert_2<2\times10^{-14}$. Expand $x$ in an orthonormal
 eigenbasis. Some eigenvalue must lie within $2\times10^{-14}$ of $m/S$, since
 otherwise the squared residual would be at least $4\times10^{-28}$. The checked
-centers increase by more than $4\times10^{-6}$ apiece. These 168 disjoint
+centers increase by more than $4\times10^{-6}$ apiece. These 126 disjoint
 intervals exhaust the dimension, so every eigenvalue is simple. The
 graph is connected and the normalized Laplacian is positive semidefinite,
 so the first interval contains zero.
 
-The first four adjacent center gaps exceed $1/6000$. For a selected
+The first four adjacent center gaps exceed $1/10000$. For a selected
 mode the perpendicular component of $x$ relative to the true eigenline
-is at most $\epsilon/(1/6000-\epsilon)$ for $\epsilon=2\times10^{-14}$.
+is at most $\epsilon/(1/10000-\epsilon)$ for $\epsilon=2\times10^{-14}$.
 The nearer unit eigenvector is within $\sqrt2$ times that distance.
 Including normalization error $18000/S$, each oriented witness is within
-$\delta=2\times10^{-10}$ of the corresponding unit mode. The integer
+$\delta=3\times10^{-10}$ of the corresponding unit mode. The integer
 witness has cubic moment above $1/2000$ after scaling. The moment
 gradient has norm below 4 on this segment, so its sign is certified.
 
 For the root angles clear the incidence denominators with
 $C_{gp}=Mn_{gp}-N_gm_p$. Form $Z_g=(C_g\cdot X_1,C_g\cdot X_2)$.
-The integer checks give $S^2\lVert C_g\rVert^2<600^2\lVert Z_g\rVert^2$.
-Thus the relative error of the projection is below $600\sqrt2\,\delta$.
+The integer checks give $S^2\lVert C_g\rVert^2<200^2\lVert Z_g\rVert^2$.
+Thus the relative error of the projection is below $200\sqrt2\,\delta$.
 Normalizing at most doubles this, giving a direction error below
-$3.4\times10^{-7}$. Of the 59,685 root pairs, those with nonpositive
+$1.7\times10^{-7}$. Of the 114,003 root pairs, those with nonpositive
 dot product are already separated by at least a right angle. For every
 other pair the check verifies
 
@@ -822,12 +856,12 @@ $$
 
 The chord between unit directions is at least the absolute sine, so
 the separation exceeds $10^{-6}$ before accounting for two errors of
-at most $3.4\times10^{-7}$. Thus all exact root directions are distinct.
+at most $1.7\times10^{-7}$. Thus all exact root directions are distinct.
 
 A directed difference incurs at most twice the vector error per axis.
 Positive weighted means and path means preserve that bound. Truncating
 the two averages adds less than $2/S$ per axis. Each unscaled point
-therefore differs from its integer witness by less than $10^{-9}$
+therefore differs from its integer witness by less than $1.1\times10^{-9}$
 in Euclidean norm. The integer check compares every pair of witnesses
 and finds distances greater than $10^{-4}$. Thus all exact points are
 distinct before centering, and the common translation and injective
@@ -968,16 +1002,16 @@ target's capture generation. Uncaptured targets retain an infinite capture
 time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
-The 346 roots capture 306 targets before any growth. Of those roots,
-341 produce a branch. At generation 16, 32 targets remain. The next
-three generations leave 8, then 4, then zero.
+The 478 roots capture 140 targets before any growth. Of those roots,
+457 produce a branch. At generation 19, eight targets remain. The next
+three generations leave seven, then six, then zero.
 
-The complete trace contains 7,706 curves, 839 forks including branching
-roots, and 1,210 buds. All 168 source primes reach terminal buds and
-424 buds combine multiple primes. The run ends with `exhausted` at
-generation 19 with 8,052 nodes. These counts follow from the data.
-The earlier fixed-width bank had 2,134 buds. All current bud addresses
-are new. The old primes still have ordinary Spec Z pages.
+The complete trace contains 8,430 curves, 710 forks including branching
+roots, and 1,188 buds. All 126 source primes reach terminal buds and
+375 buds combine multiple primes. The run ends with `exhausted` at
+generation 22 with 8,908 nodes. The previous 1,210 buds used a fixed
+prime range. None of those addresses recur in this trace. The old
+primes still have ordinary Spec Z pages.
 
 After running `npm --prefix source/web run generate` at the repository
 root, reproduce the counts from `source/web/`.

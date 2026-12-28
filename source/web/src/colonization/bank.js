@@ -1,4 +1,4 @@
-import { phaseRate, resolveArc } from './phase-bounds.js';
+import { phaseRate, resolveArc, riemannSiegelLimit } from './phase-bounds.js';
 import { primesThrough } from '../k-theory/k0.js';
 
 // A difference can straddle two chunks, and the prefix sum never restarts.
@@ -50,17 +50,31 @@ export function arcRadius(r, guard = 0) {
   return radius;
 }
 
-export function selectBank(chunks, { limit = 1000, count } = {}) {
-  if (count !== undefined) throw new RangeError('The phase arc has no selection count');
-  if (!Number.isInteger(limit) || limit < 2 || limit > 1000)
-    throw new RangeError('Expected a prime limit from 2 to 1000');
-  const primes = [...primesThrough(limit)], heights = decodeBank(chunks);
+export function selectBank(chunks, { limit, count } = {}) {
+  if (limit !== undefined || count !== undefined)
+    throw new RangeError('The packed bank determines the prime range and selection sizes');
+  const heights = decodeBank(chunks);
+  // Positive differences make the final decoded height the maximum.
+  // Every row uses the union of prime supports of the main sums.
+  const height = heights.at(-1);
+  const lastTerm = riemannSiegelLimit(height);
+  const primes = [...primesThrough(lastTerm)];
+  if (!primes.length) throw new RangeError('No prime in the Riemann–Siegel main sum');
+  return { ...selectPhases(heights, primes),
+    range: { rule: 'riemann-siegel-main-sum', height, lastTerm, lastPrime: primes.at(-1) } };
+}
+
+// The same phase calculation can be checked on synthetic point sets.
+export function selectPhases(heights, primes) {
+  if (!primes.length || primes.some((p, i) => i && p <= primes[i - 1]))
+    throw new RangeError('Expected increasing source primes');
+  const Index = primes.length <= 256 ? Uint8Array : primes.length <= 65536 ? Uint16Array : Uint32Array;
   const offsets = new Uint32Array(heights.length + 1);
   const counts = new Uint32Array(primes.length), histogram = new Uint32Array(primes.length + 1);
   const sums = new Float64Array(primes.length), correction = new Float64Array(primes.length);
   const bounds = primes.map(phaseRate), rates = Float64Array.from(bounds, b => b.rate);
   const logs = Float64Array.from(primes, Math.log), r = new Float64Array(primes.length);
-  let data = new Uint8Array(heights.length), size = 0, refined = 0, oneSided = 0;
+  let data = new Index(heights.length), size = 0, refined = 0, oneSided = 0;
   for (let row = 0; row < heights.length; row++) {
     const h = heights[row];
     // Dyadic heights are exact. The bounds are narrower than 2^-140.
@@ -79,7 +93,7 @@ export function selectBank(chunks, { limit = 1000, count } = {}) {
     for (let i = 0; i < r.length; i++) {
       if (resolved ? !resolved.mask[i] : Math.abs(r[i]) > radius) continue;
       if (size === data.length) {
-        const next = new Uint8Array(2 * size);
+        const next = new Index(2 * size);
         next.set(data);
         data = next;
       }
@@ -90,6 +104,7 @@ export function selectBank(chunks, { limit = 1000, count } = {}) {
       correction[i] = (next - sums[i]) - value;
       sums[i] = next;
     }
+    if (size > 0xffff_ffff) throw new RangeError('Selection offsets exceed 32 bits');
     offsets[row + 1] = size;
     histogram[size - offsets[row]]++;
   }

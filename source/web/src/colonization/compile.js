@@ -6,7 +6,7 @@ import { encodeRootAxes } from './root-angles.js';
 import { pairsOf, pairSlot } from './space.js';
 
 // Store the upper triangle losslessly. All entries share the same offset
-// and bit width. In the production bank this costs 9 bits per pair.
+// and bit width, computed from the observed range of pair counts.
 function encodeSupport(support) {
   let base = support[0] ?? 0, max = base;
   for (const n of support) {
@@ -65,6 +65,6 @@ export function projectBank(bank, { spectralRoots = true } = {}) {
     }
     return [score, size];
   });
-  return { ordinates: heights.length, first, last, incidences: picks.length, axes, primes,
+  return { ordinates: heights.length, first, last, range: bank.range, incidences: picks.length, axes, primes,
     support: encodeSupport(links), groups, incidence: bits.toString('base64') };
 }

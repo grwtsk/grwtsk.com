@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { selectBank } from '../src/colonization/bank.js';
+import { prefixPhases } from './colonization-prefix-fixture.mjs';
 import { projectBank as project } from '../src/colonization/compile.js';
 import { treeField } from '../src/colonization/field.js';
 import { growthTrace } from '../src/colonization/trace.js';
@@ -10,7 +10,7 @@ import { add, pointClass } from '../src/k-theory/k0.js';
 // Compare the reference solver in its regular-polygon fixture, independently of the spectral layout.
 const projectBank = bank => project(bank, { spectralRoots: false });
 const prefix = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url)).subarray(0, 3 * 512);
-const bank = selectBank([prefix], { limit: 97 });
+const bank = prefixPhases(prefix);
 const pairs = n => n * (n - 1) / 2;
 const ascending = (a, b) => a - b;
 

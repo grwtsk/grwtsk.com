@@ -25,16 +25,27 @@ function verify(ok) {
   if (!ok) throw new Error('Incompatible collective snapshot');
 }
 
-// Reconstruct just the decay parameters of release ac0a878. The archive
-// contains only public spectrum counts, with primes in the insertion order
+const original = {
+  url: new URL('./prior-graph.json', import.meta.url),
+  hash: '187d873876505d6aeccd4a60edacf207610ac104b9599e59753121c437695fef',
+  unit: 9151048.199885942,
+};
+const phase = {
+  url: new URL('./graph-ce6df39.json', import.meta.url),
+  hash: '438a8a4199df22723b4662dbfb5a671ef4852824073d2db221aeac45a1da3218',
+  unit: 1462764.0271599658,
+};
+
+// Reconstruct the decay parameters and file identity of a previous graph.
+// The archives contain public spectrum counts, with primes in insertion order
 // of memoryGraph.rows and n_pq as a strict lower triangle of 16-bit LE words.
 // This preserves the original floating-point reduction of the tempo volume.
-export function priorGraph() {
-  const bytes = readFileSync(new URL('./prior-graph.json', import.meta.url));
-  verify(digest(bytes) === '187d873876505d6aeccd4a60edacf207610ac104b9599e59753121c437695fef');
+function priorGraph(archive) {
+  const bytes = readFileSync(archive.url);
+  verify(digest(bytes) === archive.hash);
   const { counts, support } = JSON.parse(bytes);
   const common = Buffer.from(support, 'base64'), targets = [];
-  verify(counts.length === 168 && common.length === pairsOf(counts.length) * 2);
+  verify(common.length === pairsOf(counts.length) * 2);
   for (const [i, [label, n]] of counts.entries()) {
     for (const [j, [partner]] of counts.entries()) {
       if (i === j) continue;
@@ -44,8 +55,8 @@ export function priorGraph() {
     }
   }
   const graph = memoryGraph(targets);
-  verify(graph.unit === 9151048.199885942);
-  return graph;
+  verify(graph.unit === archive.unit);
+  return { ...graph, targets, weightUnit: graph.unit };
 }
 
 const nonnegative = x => Number.isFinite(x) && x >= 0;
@@ -53,13 +64,18 @@ const nonnegative = x => Number.isFinite(x) && x >= 0;
 // The caller holds the destination write transaction, including its
 // empty-clock check. Read a single consistent source snapshot including
 // committed WAL entries. A failed copy never marks the sibling initialized.
-export function seedCollective(previous, db, rows, unit, advance) {
-  const found = lstatSync(previous, { throwIfNoEntry: false });
+export function seedCollective(previous, destination, db, rows, unit, advance) {
+  // ce6df39 used a graph-addressed sibling. Prefer that snapshot and
+  // never merge it with its older ancestor, even if both files exist.
+  let prior = priorGraph(phase);
+  const sibling = graphDatabase(previous, prior);
+  const latest = sibling !== destination && lstatSync(sibling, { throwIfNoEntry: false });
+  const found = latest || lstatSync(previous, { throwIfNoEntry: false });
   if (!found) return false;
   verify(found.isFile());
-  const prior = priorGraph();
-  verify([...prior.rows.keys()].every(p => rows.has(p)));
-  const source = new DatabaseSync(previous, { readOnly: true });
+  if (!latest) prior = priorGraph(original);
+  verify([...prior.rows.keys()].some(p => rows.has(p)));
+  const source = new DatabaseSync(latest ? sibling : previous, { readOnly: true });
   try {
     source.exec('BEGIN');
     verify(source.prepare('PRAGMA quick_check').get().quick_check === 'ok');
@@ -73,6 +89,9 @@ export function seedCollective(previous, db, rows, unit, advance) {
       const tempo = p === 0 && r === 0 && q === 0;
       verify(tempo || (prior.rows.has(p) && prior.rows.has(q) && (r === 0 || prior.rows.has(r))));
       verify([mass, moment, drag, path].every(nonnegative) && drag <= clock.drag && path <= clock.path);
+      // Restriction preserves the unconditional edge separately from any
+      // lost contexts. Inactive labels remain in the previous database.
+      if (!tempo && (!rows.has(p) || !rows.has(q) || (r && !rows.has(r)))) continue;
       const d = tempo ? prior.tempoDiameter : diameter(prior.rows.get(p), q);
       const decay = survival(at.drag - drag, at.path - path, d);
       put.run(p, r, q, mass * decay, moment * decay);

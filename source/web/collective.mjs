@@ -106,7 +106,7 @@ export function openCollective(filename, {
   try {
     if (!clock.get()) {
       const stamp = now();
-      const copied = hosted && seedCollective(previous, db, rows, unit,
+      const copied = hosted && seedCollective(previous, filename, db, rows, unit,
         old => advance(old, stamp, undefined, old.unit));
       if (!copied)
         db.prepare('INSERT INTO clock VALUES(1,?,?,0,0,0,?)').run(unit, stamp, referenceTime);

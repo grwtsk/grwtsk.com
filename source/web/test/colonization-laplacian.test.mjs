@@ -29,9 +29,9 @@ test('the three lowest positive modes satisfy the normalized collision equations
     for (let k = 0; k < 3; k++)
       product.get(p)[k] -= weight * coordinates.get(q)[k] / Math.sqrt(d.get(p)) / Math.sqrt(d.get(q));
   }
-  assert.equal(coordinates.size, 168);
+  assert.equal(coordinates.size, 126);
   // Independently reproduced with a dense symmetric eigensolve.
-  [0, 0.998744133212068, 0.99902896393184, 0.99920147420443, 0.99953639571058]
+  [0, 1.002074874913818, 1.00219508211061, 1.002355688392803, 1.002474168094702]
     .forEach((value, i) => near(value, values[i]));
   const total = [...d.values()].reduce((a, b) => a + b);
   for (let k = 0; k < 3; k++) {
@@ -61,15 +61,15 @@ test('renaming primes and reversing nodes, contacts and voters leaves the same p
   const votes = history.votes.toReversed().map(row => row.toReversed().map(rename));
   const tips = new Set([...trace.buds.keys()].toReversed().map(reverse));
   const points = budPositions({ nodes, votes }, tips, coordinates);
-  assert.equal(points.size, 1210);
+  assert.equal(points.size, 1188);
   for (const [i, point] of points) point.forEach((x, k) => near(x, trace.nodes[reverse(i)].position[k]));
 });
 
 test('the published rest positions are distinct and every internal joint is harmonic', () => {
   const { roots, nodes, limbs, buds, positions } = trace;
   assert.equal(positions.size, catalog.buds.length);
-  assert.ok(catalog.laplacian.minDistance > 0.006);
-  assert.equal(catalog.laplacian.octants.reduce((a, b) => a + b), 1210);
+  assert.ok(catalog.laplacian.minDistance > 0.0086);
+  assert.equal(catalog.laplacian.octants.reduce((a, b) => a + b), 1188);
   assert.ok(catalog.laplacian.octants.every(n => n > 0));
   const packed = new Set();
   for (const { prime, position } of catalog.buds) {
@@ -96,8 +96,8 @@ test('the published rest positions are distinct and every internal joint is harm
 });
 
 test('an individual address opens with its mature tip in the center', () => {
-  // The middle example otherwise sits behind a second projected bud.
-  for (const prime of [348666869, 82457195497, 595642947307]) {
+  // Check both ends of the address range and an interior tip.
+  for (const prime of [412893727, 86162438339, 375306677731]) {
     const life = new AbortController(), focus = trace.positions.get(prime);
     const tick = orbit(new EventTarget(), life.signal, () => {}, trace.duration, { focus });
     const { camera, time, angularVelocity, scale } = tick({ width: 390, height: 740, delta: 0, reduced: false });

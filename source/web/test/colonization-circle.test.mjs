@@ -99,7 +99,7 @@ test('the production circle stays at the origin’s depth with playable primes o
     for (let i = trace.roots; i < trace.nodes.length; i++) {
       if (drawing.position(i, point)) for (const { label } of trace.votes[i]) primes.add(label);
     }
-    assert.deepEqual(primes, new Set(primesThrough(1000)));
+    assert.deepEqual(primes, new Set(primesThrough(state.range.lastTerm)));
     const center = new Vector3().project(camera).z;
     for (const side of [-1, 1]) {
       // Witness a playable bud at least halfway into each half of the unit ball.

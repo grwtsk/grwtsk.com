@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { selectBank } from '../src/colonization/bank.js';
+import { prefixPhases } from './colonization-prefix-fixture.mjs';
 import { bankColors, collisionColors } from '../src/colonization/collisions.js';
 import { projectBank as project } from '../src/colonization/compile.js';
 import { treeField } from '../src/colonization/field.js';
@@ -67,7 +67,7 @@ test('column, row and within-row permutations preserve all collision colors', ()
 
 test('the compiled palette follows incidence through relabeling and projection', () => {
   const data = readFileSync(new URL('../public/spectrum/freq-00.bin', import.meta.url));
-  const bank = selectBank([data.subarray(0, 512 * 3)], { limit: 97 });
+  const bank = prefixPhases(data.subarray(0, 512 * 3));
   const { primes, counts, sums, picks } = bank;
   const colors = state => new Map(treeField(state).attractors.map(t => [t.label, t.color]));
   const original = projectBank(bank);

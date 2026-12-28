@@ -5,6 +5,8 @@ import { bankField } from './field.js';
 import { referenceRadius } from './circle.js';
 import { growthTrace } from './trace.js';
 import { spatialTrace } from './spatial.js';
+import { primesThrough } from '../k-theory/k0.js';
+import { riemannSiegelLimit } from './phase-bounds.js';
 
 function recount({ primes, offsets, picks }, roots) {
   const width = primes.length;
@@ -68,6 +70,12 @@ function trialDivision(maximum) {
 }
 
 export function certifyBuds(bank, state) {
+  assert.equal(state.last, bank.heights.at(-1));
+  const lastTerm = riemannSiegelLimit(state.last);
+  assert.deepEqual(bank.primes, [...primesThrough(lastTerm)]);
+  assert.deepEqual(state.range, { rule: 'riemann-siegel-main-sum', height: state.last,
+    lastTerm, lastPrime: bank.primes.at(-1) });
+  assert.deepEqual(state.primes.map(([p]) => p), bank.primes);
   const field = bankField(state);
   const trace = spatialTrace(growthTrace(field));
   assert.equal(trace.reason, 'exhausted');
@@ -120,7 +128,8 @@ export function certifyBuds(bank, state) {
   assert.ok(minSeparation > maxAdvance, 'Successor intervals must be disjoint');
   assert.equal(packed.size, buds.size, 'Two buds coincide at rendering precision');
   assert.ok(octants.every(n => n > 0));
-  return { ordinates: state.ordinates, budCount: buds.size, minSeparation, maxAdvance,
+  return { ordinates: state.ordinates, range: state.range, collisions: field.collisions,
+    budCount: buds.size, minSeparation, maxAdvance,
     selection: { rule: 'minimal-balanced-phase-arc', incidences: state.incidences,
       histogram: bank.histogram.slice(0, bank.histogram.findLastIndex(n => n > 0) + 1),
       oneSided: bank.oneSided, refined: bank.refined },

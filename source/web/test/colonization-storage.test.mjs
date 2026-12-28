@@ -170,10 +170,10 @@ test('bad snapshots cannot inject a partial pattern or block later learning', ()
   }
 });
 
-test('the new bank carries source moments forward once and leaves the previous snapshot intact', () => {
+test('a v1-only browser carries source moments forward once and leaves the previous snapshot intact', () => {
   const old = { ...learn(), unit: 9151048.199885942 };
   const raw = JSON.stringify(old), db = new Map([[key, raw]]);
-  const next = 'colonization.memory.v2';
+  const next = 'colonization.memory.v3';
   const { win } = visit(db, start + 1000);
   const store = memoryStore(win, { ...trace, buds: new Map() }, () => ({}));
   store.close(store.open());
@@ -184,4 +184,25 @@ test('the new bank carries source moments forward once and leaves the previous s
   assert.equal(db.get(key), raw);
   store.close(store.open());
   assert.deepEqual(JSON.parse(db.get(next)), migrated);
+});
+
+test('v2 takes priority over v1 and removed primes leave no phantom edges or contexts', () => {
+  const prev = 'colonization.memory.v2', next = 'colonization.memory.v3';
+  const saved = { ...learn(), unit: 1462764.0271599658 };
+  const old = JSON.stringify({ ...saved, unit: 9151048.199885942 });
+  for (const supported of [true, false]) {
+    saved.edges = [[2, 997, 2, 1, []], [997, 3, 2, 1, []]];
+    if (supported) saved.edges.push([2, 3, 2, 1, [[5, 1, 0.5], [997, 1, 0.5]]]);
+    const raw = JSON.stringify(saved);
+    const db = new Map([[key, old], [prev, raw]]);
+    const { win } = visit(db);
+    const store = memoryStore(win, { ...trace, buds: new Map() }, () => ({}));
+    store.close(store.open());
+    const data = JSON.parse(db.get(next));
+    assert.deepEqual(data.edges, supported ? [[2, 3, 2, 1, [[5, 1, 0.5]]]] : []);
+    assert.deepEqual(data.tempo, saved.tempo);
+    assert.equal(data.unit, unit);
+    assert.equal(db.get(prev), raw);
+    assert.equal(db.get(key), old);
+  }
 });

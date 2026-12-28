@@ -15,6 +15,23 @@ function series(a, b, alternating) {
 
 const pi = 16n * series(1n, 5n, true) - 4n * series(1n, 239n, true);
 const piError = 20n * 65n;
+
+// DLMF 25.10.3. The main sums are nested in height. Certify the
+// largest n with 2π n² <= T directly against the exact packed height.
+export function riemannSiegelLimit(height) {
+  const h = height * Number(ticks);
+  if (!Number.isSafeInteger(h) || h <= 0) throw new RangeError('Expected a positive packed height');
+  const numerator = BigInt(h) * scale;
+  const below = 2n * (pi - piError) * ticks;
+  const above = 2n * (pi + piError) * ticks;
+  let n = BigInt(Math.floor(Math.sqrt(height / (2 * Math.PI))));
+  while (n * n * below > numerator) n--;
+  while ((n + 1n) ** 2n * above <= numerator) n++;
+  if (n * n * above > numerator || (n + 1n) ** 2n * below <= numerator)
+    throw new RangeError('Unresolved Riemann–Siegel boundary');
+  return Number(n);
+}
+
 const log2 = 2n * series(1n, 3n, false);
 export function phaseRate(p) {
   const k = BigInt(31 - Math.clz32(p)), m = 1n << k;
