@@ -4,16 +4,17 @@ The homepage mounts the [space colonization wire drawing](src/colonization/READM
 The build uses all six million zero ordinates in the frequency bank.
 The [prime range](src/colonization/README.md#the-prime-range) comes from the maximum packed height.
 Each height selects the primes in its [balanced phase arc](src/colonization/README.md#the-phase-rule).
-Shared prime pairs group the zeros into 478 roots. The first two
-nonconstant collision modes place them at unequal angles around the circle. Reordering the zeros leaves
-the groups and the growth trace unchanged.
+The [all-prime circulation](src/colonization/README.md#angular-distribution-of-the-roots)
+determines the starting ray, unequal root angles and default helical flow.
+The zero bank selects the displayed prime channels and provides the
+directed contacts and sound. Reordering the zeros preserves the growth trace.
 The full circle encloses 61.8% of the canvas area, even when some of
 the transparent roots fall outside the viewport.
 Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
 Each fork sums its children's raw RGB counts before conversion to grey.
 Collision weights set bud volume and line opacity. Every branch is
-one CSS pixel wide. Rotation drives a [viscous flow](src/colonization/README.md#rotation-and-viscosity)
+one CSS pixel wide. Manual orbit perturbs the [viscous flow](src/colonization/README.md#rotation-and-viscosity)
 in three dimensions. Each bud's volume sets its inertia. The bud returns
 an equal and opposite drag impulse to the fluid. The ratio of rotational
 inertia to viscous drag sets the duration of a coast. The background matches the logo's
@@ -61,7 +62,7 @@ The Node server and Vite use the same routes. The [arithmetic model](src/k-theor
 tests unsigned 32-bit labels exactly. Larger labels through 2,048 bits
 use the asynchronous Node probable-prime test with 64 checks to bound
 work on public requests. The current drawing contains 126 source primes through
-701 and 1,188 [individual bud primes](src/colonization/README.md#prime-identity-of-a-bud).
+701 and 7,321 [individual bud primes](src/colonization/README.md#prime-identity-of-a-bud).
 A source prime emphasizes all tips that sound it. A bud prime opens the mature
 tree facing its tip in both renderers. The [collision Laplacian](src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 determines the rest positions from the recorded histories. Other points keep their own metadata and show

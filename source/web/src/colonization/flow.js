@@ -37,8 +37,8 @@ function integrate(offsets, velocity, j, u, d, tau, dt, viscosity) {
   return moving;
 }
 
-export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity,
-  fluid = createFluid({ cells, viscosity }) } = {}) {
+export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity, spin,
+  fluid = createFluid({ cells, viscosity, spin }) } = {}) {
   // An injected grid owns its viscosity, including for the bud reactions.
   viscosity = fluid.viscosity ?? viscosity;
   const { nodes, roots, weightUnit } = trace;
@@ -152,7 +152,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     return h;
   }
 
-  function advance(dt, angularVelocity, cut, spectrum, forecast) {
+  function advance(dt, angularVelocity, cut, spectrum, forecast, running = true) {
     if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid rotation step');
     dissipated = dragTime = 0;
@@ -179,7 +179,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       }
     }
     for (let sub = 0; sub < steps; sub++) {
-      const driven = fluid.step(h, angularVelocity);
+      const driven = fluid.step(h, angularVelocity, running);
       if (!driven && !moving && !sounding && target < 0) break;
       count ??= reveal(cut);
       if (!count) moving = false;

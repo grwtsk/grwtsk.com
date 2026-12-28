@@ -24,11 +24,13 @@ export function circleAnchors(roots) {
     });
   const count = axes.length;
   const out = new Float64Array(3 * count);
-  return ({ width, height }, camera, scale) => {
+  return ({ width, height }, camera, scale, phase = 0) => {
     const m = camera.matrixWorld.elements;
+    const cos = Math.cos(phase), sin = Math.sin(phase);
     const radius = referenceRadius * Math.sqrt(width * height) / scale;
     for (let i = 0; i < count; i++) {
-      const [x, y] = axes[i];
+      const [u, v] = axes[i];
+      const x = u * cos - v * sin, y = u * sin + v * cos;
       for (let k = 0; k < 3; k++)
         out[3 * i + k] = radius * (x * m[k] + y * m[4 + k]);
     }

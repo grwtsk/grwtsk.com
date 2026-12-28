@@ -145,6 +145,21 @@ test('changing incidence alone redirects branches at fixed weights and multiplic
   assert.ok(crossed[0].position[1] < 0 && crossed[1].position[1] > 0);
 });
 
+test('disjoint vortex lineages can reach the same point without blocking one another', () => {
+  const field = {
+    roots: [[-1, 0, 0], [1, 0, 0]],
+    attractors: [0, 1].map(i => ({ ...site(0), eligible: [i] })),
+    influence: 2, step: 1, kill: 0, independentRoots: true,
+  };
+  const trace = growthTrace(field);
+  assert.equal(trace.reason, 'exhausted');
+  assert.deepEqual(trace.nodes.slice(2).map(n => n.parent), [0, 1]);
+  assert.ok(trace.targets.every(t => t.death === 1));
+  assert.equal(growthTrace({ ...field, independentRoots: false }).reason, 'stalled');
+  assert.throws(() => createColony({ ...field, roots: [field.roots[0], field.roots[0]] }),
+    /Coincident roots/);
+});
+
 test('an ineligible lineage cannot capture coincident targets at any depth', () => {
   const roots = [[0, 0, 0], [8, 0, 0]];
   const first = [0], second = [1];

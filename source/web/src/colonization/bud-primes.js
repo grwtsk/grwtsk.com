@@ -33,8 +33,9 @@ function successor(count) {
 }
 
 // The only inputs to an identity are the parent relation and the multiset
-// of split-pair counts on each traversed edge. A target voting again on a
-// later edge contributes again. Node indices are local lookup keys only.
+// of split-pair counts at both ends of each traversed contact.
+// Single-source trees can have identical source counts but distinct partner counts.
+// A repeated vote on a later edge contributes again. Node indices are local keys.
 export function budIdentities({ nodes, votes }) {
   const parents = new Set(nodes.map(n => n.parent));
   const totals = new Map();
@@ -44,10 +45,11 @@ export function budIdentities({ nodes, votes }) {
     if (parent < 0) return 0;
     if (!votes[i]?.length) throw new RangeError('Missing collision votes');
     let count = history(parent);
-    for (const { splitPairs } of votes[i]) {
-      if (!Number.isSafeInteger(splitPairs) || splitPairs < 0)
+    for (const { splitPairs, reverseSplitPairs } of votes[i]) {
+      if (!Number.isSafeInteger(splitPairs) || splitPairs < 0 ||
+          !Number.isSafeInteger(reverseSplitPairs) || reverseSplitPairs < 0)
         throw new RangeError('Invalid split-pair count');
-      count += splitPairs;
+      count += splitPairs + reverseSplitPairs;
     }
     if (!Number.isSafeInteger(count)) throw new RangeError('Inexact bud history');
     totals.set(i, count);

@@ -8,9 +8,9 @@ into a presentation.
 [Spec Z: the prime spectrum of the ring of integers](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/)
 is the permanent destination of [the homepage](https://grwtsk.com/).
 Each prime has its own address. For example, [the point (23)](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
-emphasizes the buds that sound 23. Each of the 1,188 terminal buds also
+emphasizes the buds that sound 23. Each of the 7,321 terminal buds also
 has its own [prime derived from its collision history](source/web/src/colonization/README.md#prime-identity-of-a-bud).
-For example, [412893727](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/412893727/)
+For example, [1676791343](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/1676791343/)
 opens facing a single tip. The [index](https://grwtsk.com/bud-primes.json)
 lists all addresses and rest positions. Opening a point is silent and leaves shared memory unchanged.
 
@@ -23,14 +23,12 @@ arc participate. The observed sizes range from 2 to 25. Two distinct
 zeros selecting the same prime collide there. When the same pair of
 zeros shares two primes, it links those primes.
 
-Each zero belongs to the [group](source/web/src/colonization/README.md#collision-groups-and-eligibility)
-given by its most frequently shared pair. There are 478 groups.
-The first two nonconstant Laplacian modes give each group a
-[direction on the circle](source/web/src/colonization/README.md#angular-distribution-of-the-roots)
-from its prime frequencies relative to the whole bank. The circle
-encloses 61.8% of the canvas and passes through the center of the
-volume. The growth trace resolves all 15,750 directed targets in 22
-generations. Twenty-one roots receive no outgoing branch.
+The [all-prime vortex](source/web/src/colonization/README.md#angular-distribution-of-the-roots)
+sets the angular velocity and marks one root per source prime.
+Its oriented triangle sum uses primes beyond the displayed range.
+The circular shadow encloses 61.8% of the canvas and passes through
+the center of the volume. Each directed target grows from its own
+source prime's mark. All 15,750 targets resolve in 46 generations.
 
 The three lowest positive modes of the [collision graph Laplacian](source/web/src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 give the axes. Each bud takes its position from the directed votes along
@@ -64,7 +62,8 @@ Each player's own sequence contributes prime transitions and timing.
 When everyone leaves, the fluid settles and the patterns fade.
 The piano stays silent until you play a bud.
 
-Rotation drives a three-dimensional incompressible Navier–Stokes solver.
+The vortex supplies the helical background flow. Manual orbit and
+bud reactions perturb it through an incompressible Navier–Stokes solver.
 A bud's collision-weighted volume determines its mass. The fluid and
 each bud exchange equal and opposite drag impulses. The branches flex
 between the moving buds and the roots on the circle.

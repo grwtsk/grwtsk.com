@@ -61,15 +61,15 @@ test('renaming primes and reversing nodes, contacts and voters leaves the same p
   const votes = history.votes.toReversed().map(row => row.toReversed().map(rename));
   const tips = new Set([...trace.buds.keys()].toReversed().map(reverse));
   const points = budPositions({ nodes, votes }, tips, coordinates);
-  assert.equal(points.size, 1188);
+  assert.equal(points.size, catalog.budCount);
   for (const [i, point] of points) point.forEach((x, k) => near(x, trace.nodes[reverse(i)].position[k]));
 });
 
 test('the published rest positions are distinct and every internal joint is harmonic', () => {
   const { roots, nodes, limbs, buds, positions } = trace;
   assert.equal(positions.size, catalog.buds.length);
-  assert.ok(catalog.laplacian.minDistance > 0.0086);
-  assert.equal(catalog.laplacian.octants.reduce((a, b) => a + b), 1188);
+  assert.ok(catalog.laplacian.minDistance > 0.00135);
+  assert.equal(catalog.laplacian.octants.reduce((a, b) => a + b), catalog.budCount);
   assert.ok(catalog.laplacian.octants.every(n => n > 0));
   const packed = new Set();
   for (const { prime, position } of catalog.buds) {
@@ -97,7 +97,8 @@ test('the published rest positions are distinct and every internal joint is harm
 
 test('an individual address opens with its mature tip in the center', () => {
   // Check both ends of the address range and an interior tip.
-  for (const prime of [412893727, 86162438339, 375306677731]) {
+  const addresses = [...trace.positions.keys()].sort((a, b) => a - b);
+  for (const prime of [addresses[0], addresses[Math.floor(addresses.length / 2)], addresses.at(-1)]) {
     const life = new AbortController(), focus = trace.positions.get(prime);
     const tick = orbit(new EventTarget(), life.signal, () => {}, trace.duration, { focus });
     const { camera, time, angularVelocity, scale } = tick({ width: 390, height: 740, delta: 0, reduced: false });

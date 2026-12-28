@@ -82,15 +82,11 @@ test('each directed target counts exactly the zero pairs sharing both labels', (
   }
 });
 
-test('the strongest pair overlap partitions the short prefix on the same circle', () => {
+test('each selected prime has its own mark on the same circle', () => {
   assert.equal(field.ordinates, rows.length);
   assert.equal(field.circular, true);
-  assert.equal(field.roots.length, 2);
-  assert.deepEqual(field.groups, [[1, 8], [2, 6]]);
-  const labels = [
-    [2, 3, 5, 7, 11, 13, 17, 19, 23, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 83, 89],
-    [2, 3, 5, 7, 11, 13, 17, 23, 29, 37, 43, 47, 53, 59, 67, 73, 79, 83, 97],
-  ];
+  assert.equal(field.roots.length, masses.size);
+  const labels = Array.from(masses.keys(), p => [p]);
   assert.deepEqual(field.rootLabels, labels);
   for (const [x, y, z] of field.roots) {
     near(Math.PI * (x * x + y * y), 0.618);
@@ -100,12 +96,11 @@ test('the strongest pair overlap partitions the short prefix on the same circle'
     assert.deepEqual(eligible, labels.flatMap((group, i) => group.includes(label) ? [i] : []));
 });
 
-test('tied strongest pairs and duplicate rows contribute only once per zero', () => {
+test('ties and duplicate rows leave one mark per prime', () => {
   // Both (2, 3) and (3, 5) appear three times. Two rows contain both pairs.
   const inputs = [[2, 3, 5], [2, 3, 7], [3, 5, 7], [5, 3, 2], [11, 13, 17]];
   const field = treeField(selection(inputs));
-  assert.deepEqual(field.groups, [[0, 1], [2, 4]]);
-  assert.deepEqual(field.rootLabels, [[11, 13, 17], [2, 3, 5, 7]]);
+  assert.deepEqual(field.rootLabels.flat(), [2, 3, 5, 7, 11, 13, 17]);
   assert.deepEqual(treeField(selection(inputs.toReversed().map(row => row.toReversed()))), field);
 });
 
@@ -113,9 +108,8 @@ test('circular roots preserve repeated selections, singleton labels and isolated
   const inputs = [[2, 3], [2, 3], [2, 5], [2, 5], [2, 7], [3, 11], [3, 13], [11, 13]];
   const field = treeField(selection(inputs));
   assert.equal(field.ordinates, 8);
-  assert.equal(field.roots.length, 2);
-  assert.deepEqual(field.groups, [[0, 4], [1, 4]]);
-  const labels = [[2, 3, 7, 11, 13], [2, 3, 5]];
+  assert.equal(field.roots.length, 6);
+  const labels = [[2], [3], [5], [7], [11], [13]];
   assert.deepEqual(field.rootLabels, labels);
   // Five rows select 2, four select 3 and two each select 5, 11 and 13.
   assert.equal(field.collisions, pairs(5) + pairs(4) + 3 * pairs(2));
@@ -182,7 +176,8 @@ test('fixed selections ignore heights, spectral scores and numerical prime order
     const target = renamed.attractors.find(t => t.label === rename.get(label) && t.partner === rename.get(partner));
     assert.equal(target.weight, weight);
     assert.deepEqual(target.color, color);
-    assert.deepEqual(target.eligible, eligible);
+    assert.deepEqual(target.eligible.map(i => renamed.rootLabels[i][0]),
+      eligible.map(i => rename.get(field.rootLabels[i][0])));
     for (let c = 0; c < 3; c++) near(target.position[c], position[c]);
   }
 });
@@ -192,12 +187,9 @@ test('rewiring the same class changes its geometry and constant axes stay finite
   const crossed = selection([[2, 3], [2, 5], [3, 7], [5, 7], [11, 13], [11, 13]]);
   assert.deepEqual(crossed.total, paired.total);
   const uniform = treeField(paired), split = treeField(crossed);
-  assert.deepEqual(uniform.groups, [[1, 6]]);
-  assert.deepEqual(uniform.rootLabels, [[2, 3, 5, 7, 11, 13]]);
-  assert.deepEqual(split.groups, [[0, 4], [1, 2]]);
-  assert.deepEqual(split.rootLabels, [[2, 3, 5, 7], [11, 13]]);
-  assert.equal(uniform.roots.length, 1);
-  assert.equal(split.roots.length, 2);
+  assert.deepEqual(uniform.rootLabels.flat(), [2, 3, 5, 7, 11, 13]);
+  assert.deepEqual(split.roots, uniform.roots);
+  assert.equal(split.spin, uniform.spin);
   assert.equal(uniform.attractors.length, 6);
   assert.equal(split.attractors.length, 6);
   for (const t of uniform.attractors) assert.equal(Math.hypot(...t.position), 0);

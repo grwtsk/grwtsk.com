@@ -23,7 +23,7 @@ function checkProjection(config) {
 test('the compact projection covers every ordinate and every selected prime reaches a bud', () => {
   const text = readFileSync(projection, 'utf8');
   const state = JSON.parse(text);
-  assert.ok(Buffer.byteLength(text) < 64 * 1024, 'the collision groups need no per-ordinate position table');
+  assert.ok(Buffer.byteLength(text) < 80 * 1024, 'only the visible prime prefix needs projected roots');
   assert.equal(state.ordinates, 6_000_000);
   assert.ok(!('count' in state));
   const catalog = JSON.parse(readFileSync(new URL('../.generated/bud-primes.json', import.meta.url)));
@@ -103,30 +103,40 @@ test('the compact projection covers every ordinate and every selected prime reac
   const mass = new Map(state.primes.map(([p, m]) => [p, m * (m - 1) / 2]));
   const field = treeField(state);
   assert.equal(field.circular, true);
-  const { groups } = field;
-  assert.equal(groups.length, 478);
-  assert.deepEqual(groups[0], [2793, 354]);
-  assert.deepEqual(groups.at(-1), [3397, 3398]);
-  assert.equal(groups.reduce((sum, [, n]) => sum + n, 0), state.ordinates);
-  assert.ok(groups.every(([score], i) => !i || groups[i - 1][0] < score));
-  assert.equal(field.roots.length, groups.length);
-  assert.equal(new Set(field.roots.map(p => p.join())).size, groups.length);
+  for (const key of ['groups', 'axes', 'incidence']) assert.ok(!(key in state));
+  const { roots: marks, ...vortex } = state.vortex;
+  assert.deepEqual(catalog.vortex, vortex);
+  assert.deepEqual(catalog.roots, marks);
   assert.deepEqual(catalog.primes, primes);
-  assert.deepEqual(catalog.roots.map(r => [r.score, r.size]), groups);
-  const gaps = [];
+  assert.deepEqual(marks.map(r => r.prime), primes);
+  assert.ok(vortex.primeCount >= primes.length + 2, 'every displayed prime leads a triangle');
+  assert.ok(vortex.lastPrime > primes.at(-1));
+  assert.ok(vortex.real > 0 && vortex.imaginary > 0);
+  assert.equal(vortex.spin, vortex.imaginary / vortex.real);
+  assert.equal(field.spin, vortex.spin);
+  assert.equal(field.roots.length, primes.length);
+  assert.equal(new Set(field.roots.map(p => p.join())).size, primes.length);
+  assert.deepEqual(field.rootLabels, primes.map(p => [p]));
+  // Check the counterclockwise phase using the unspent arc. The marks
+  // near the end of the display are too close to subtract from 2π reliably.
+  const ray = Math.atan2(vortex.imaginary, vortex.real);
+  const turn = 2 * Math.PI;
+  assert.ok(Math.abs(marks[0].remaining - turn) < 1e-12);
   for (const [i, [x, y, z]] of field.roots.entries()) {
-    const [nextX, nextY] = field.roots[(i + 1) % groups.length];
-    const [u, v] = catalog.roots[i].axis;
+    const { x: u, y: v, mass, arc, remaining } = marks[i];
+    assert.ok(mass > 0 && arc > 0 && remaining > arc);
+    assert.ok(Math.abs(arc * vortex.imaginary / (turn * mass) - 1) < 1e-12);
+    if (i + 1 < marks.length) {
+      const next = marks[i + 1].remaining;
+      assert.ok(next < remaining);
+      assert.ok(Math.abs((arc + next) / remaining - 1) < 1e-12);
+    }
+    assert.ok(Math.hypot(u - Math.cos(ray - remaining), v - Math.sin(ray - remaining)) < 1e-12);
     assert.equal(z, 0);
     assert.ok(Math.abs(Math.PI * (x * x + y * y) - 0.618) < 1e-12);
     assert.ok(Math.abs(x * v - y * u) < 1e-12 && x * u + y * v > 0);
-    gaps.push(Math.atan2(y * nextX - x * nextY, x * nextX + y * nextY));
   }
-  assert.ok(Math.min(...gaps) < 0 && Math.max(...gaps) > 0);
-  assert.equal(Buffer.from(state.incidence, 'base64').length, Math.ceil(groups.length * primes.length / 8));
-  const permitted = new Map(primes.map(p => [p, field.rootLabels.flatMap((labels, i) =>
-    labels.includes(p) ? [i] : [])]));
-  for (const indices of permitted.values()) assert.ok(indices.length > 0 && indices.length < groups.length);
+  const permitted = new Map(primes.map((p, i) => [p, [i]]));
   assert.equal(field.ordinates, state.ordinates);
   assert.equal(field.collisions, pairs);
   const channels = [0, 1, 2].map(c => state.primes.reduce((sum, row) => sum + row[2][c], 0));
@@ -140,7 +150,6 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(field.attractors.length, primes.length * (primes.length - 1));
   const contacts = new Set();
   const octants = new Set();
-  const scores = new Set();
   let shared = 0;
   for (const { label, partner, position, weight, eligible } of field.attractors) {
     assert.ok(mass.has(label) && mass.has(partner) && label !== partner);
@@ -150,22 +159,19 @@ test('the compact projection covers every ordinate and every selected prime reac
     octants.add(position.map(x => x > 0).join());
     const common = (1 + Math.sqrt(1 + 8 * weight)) / 2;
     assert.ok(Number.isSafeInteger(common) && common >= 2);
-    scores.add(common - 1);
     shared += common;
   }
-  assert.ok(groups.every(([score]) => scores.has(score)));
   assert.equal(shared, directed);
   assert.equal(contacts.size, field.attractors.length);
   assert.equal(octants.size, 8);
   const trace = growthTrace(field);
   assert.equal(trace.reason, 'exhausted');
   assert.equal(trace.remaining, 0);
-  assert.equal(trace.targets.length, 15_750);
+  assert.equal(trace.targets.length, contacts.size);
   const growingRoots = new Set(trace.nodes.map(n => n.parent).filter(i => i >= 0 && i < trace.roots));
-  assert.equal(growingRoots.size, 457);
-  assert.equal(trace.iteration, 22);
-  assert.equal(trace.nodes.length, 8908);
-  assert.equal(trace.limbs.length, 8430);
+  assert.equal(growingRoots.size, primes.length);
+  assert.equal(trace.iteration, trace.duration);
+  assert.equal(trace.limbs.length, trace.nodes.length - trace.roots);
   assert.ok(trace.iteration <= field.maxSteps && trace.nodes.length <= field.maxNodes);
 
   // The control hull proves the entire continuous curve stays in the ball.
@@ -199,6 +205,10 @@ test('the compact projection covers every ordinate and every selected prime reac
     const root = parent < 0 ? i : lineage[parent];
     lineage.push(root);
     (byRoot[root][birth] ??= []).push(position);
+    if (parent >= 0) {
+      assert.ok(trace.votes[i].length > 0);
+      for (const vote of trace.votes[i]) assert.equal(vote.label, primes[root]);
+    }
   }
   for (const { death, eligible, position: [x, y, z], label, partner } of trace.targets) {
     assert.ok(Number.isInteger(death) && death >= 0 && death <= trace.duration);

@@ -367,7 +367,29 @@ test('a dense cluster shortens the exchange step and still advances the full int
   for (let i = 2; i <= count; i++) assert.deepEqual(flow.offsets.slice(3 * i, 3 * i + 3), first);
 });
 
-test('real orbit velocity includes automatic motion, drag, elevation and coast', () => {
+test('the vortex drives both buds at their own coordinates before any manual orbit', () => {
+  const spin = 0.37;
+  const flow = rotationFlow(pair(), { cells: 8, spin });
+  assert.equal(flow.advance(dt, still, undefined, undefined, undefined, false), false);
+  assert.ok(flow.offsets.every(x => x === 0));
+  assert.ok(flow.advance(dt, still));
+  for (const [j, y] of [[6, 0.1], [9, -0.1]]) {
+    const axial = flow.offsets[j + 2];
+    assert.ok(axial > 0);
+    near(flow.offsets[j] / axial, -spin * y);
+    near(flow.offsets[j + 1] / axial, spin * 0.2);
+  }
+  assert.deepEqual([...flow.offsets.slice(0, 3)], still);
+  assert.ok(flow.slip > 0);
+  const run = hz => {
+    const flow = rotationFlow(pair(), { cells: 8, spin });
+    for (let i = 0; i < hz; i++) flow.advance(1 / hz, [0.6, -0.2, 0.7], undefined, sound);
+    return flow.offsets;
+  };
+  assert.deepEqual(run(30), run(60));
+});
+
+test('real orbit velocity includes only manual drag, elevation and coast', () => {
   const canvas = Object.assign(new EventTarget(), {
     clientWidth: 800, clientHeight: 600, setPointerCapture() {},
   });
@@ -381,20 +403,18 @@ test('real orbit velocity includes automatic motion, drag, elevation and coast',
     canvas.dispatchEvent(e);
   };
   tick(0);
-  near(tick(0.1).angularVelocity[1], 0.045);
+  near(Math.hypot(...tick(0.1).angularVelocity), 0);
   event('pointerdown', { isPrimary: true, button: 0, pointerId: 1, clientX: 400, clientY: 300 }, 100);
   event('pointermove', { pointerId: 1, clientX: 325, clientY: 380 }, 200);
   const [x, y, z] = tick(0.1).angularVelocity;
-  assert.ok(x < 0 && y > 0.045 && z > 0);
-  // The fluid receives the mean angular speed actually traced by the
-  // camera, including idle motion as the pointer coasts.
+  assert.ok(x < 0 && y > 0 && z > 0);
+  // The fluid receives the mean angular speed actually traced by the camera.
   const target = 75 * Math.PI / 600 / 0.1;
   const speed = target * (1 - Math.exp(-0.1 / 0.32));
   near(y, target - speed * 0.32 / 0.1);
   event('pointerup', { pointerId: 1, clientX: 325, clientY: 380 }, 200);
-  const idle = 0.045 * (0.05 - 0.6 * (1 - Math.exp(-0.05 / 0.6)));
   const tau = releaseTime();
-  near(tick(0.05).angularVelocity[1], (idle + tau * speed * (1 - Math.exp(-0.05 / tau))) / 0.05);
+  near(tick(0.05).angularVelocity[1], tau * speed * (1 - Math.exp(-0.05 / tau)) / 0.05);
   event('keydown', { key: ' ' });
   const still = tick(0.05);
   assert.ok(still.paused);

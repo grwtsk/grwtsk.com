@@ -11,7 +11,7 @@ import { spatialTrace } from '../src/colonization/spatial.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { primesThrough } from '../src/k-theory/k0.js';
 
-test('the rotations close after one turn for any number of collision groups', () => {
+test('regular polygon fixtures close after one turn at every order', () => {
   for (const order of [1, 2, 14, 193, 294, 501]) {
     for (let i = 0; i < order; i++) {
       const point = circlePoint(i, order, 1);
@@ -71,29 +71,39 @@ test('transparent branch starts enclose 61.8% of the canvas through orbit and re
   }
 });
 
-test('the production circle stays at the origin’s depth with playable primes on both sides', t => {
+test('the prime roots turn at the vortex rate about the origin with playable buds on both sides', t => {
   const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
-  const trace = spatialTrace(growthTrace(treeField(state)));
-  const anchors = circleAnchors(trace.nodes.slice(0, trace.roots).map(n => n.position)), flow = rotationFlow(trace), drawing = drawingGeometry(trace);
+  const field = treeField(state);
+  const trace = spatialTrace(growthTrace(field));
+  const anchors = circleAnchors(field.roots);
+  const flow = rotationFlow(trace, { spin: field.spin }), drawing = drawingGeometry(trace);
+  const { real, imaginary, roots } = state.vortex;
+  assert.equal(roots.length, trace.roots);
   t.after(drawing.dispose);
   const camera = new PerspectiveCamera(24, 1, 0.1, 16), point = new Vector3();
   const cut = visibleAt(trace, trace.duration);
   const { position } = drawing.points.attributes;
   const { frame, visible, pick } = drawing.projection;
-  for (const [width, height, yaw, tilt] of [
-    [900, 900, 0, 0], [1280, 720, 0.22, 0.075], [390, 780, Math.PI / 2, 0],
-    [900, 900, Math.PI, 0], [1200, 800, 1.3, -1.43],
+  for (const [width, height, yaw, tilt, seconds] of [
+    [900, 900, 0, 0, 0], [1280, 720, 0.22, 0.075, 1], [390, 780, Math.PI / 2, 0, 10],
+    [900, 900, Math.PI, 0, 30], [1200, 800, 1.3, -1.43, 160],
   ]) {
     const scale = frameCamera(camera, width, height, yaw, tilt);
-    flow.pin(anchors({ width, height }, camera, scale));
+    flow.pin(anchors({ width, height }, camera, scale, field.spin * seconds));
     if (tilt < 0) flow.advance(1 / 60, [0.2, 1.1, -0.2], cut);
     frame(width, height, camera, scale);
     drawing.update(cut, false, flow);
     // Compare rendered world coordinates to the camera axis. A circle
     // painted at the right screen radius could still sit at the wrong depth.
     const normal = camera.position.clone().normalize();
-    for (let i = 0; i < trace.roots; i++)
+    const radius = referenceRadius * Math.sqrt(width * height);
+    for (let i = 0; i < trace.roots; i++) {
       assert.ok(Math.abs(point.fromBufferAttribute(position, i).dot(normal)) < 1e-7);
+      const theta = Math.atan2(imaginary, real) - roots[i].remaining + seconds * imaginary / real;
+      point.project(camera);
+      assert.ok(Math.hypot(point.x * width / 2 - radius * Math.cos(theta),
+        point.y * height / 2 - radius * Math.sin(theta)) < 0.0001);
+    }
 
     const primes = new Set();
     for (let i = trace.roots; i < trace.nodes.length; i++) {

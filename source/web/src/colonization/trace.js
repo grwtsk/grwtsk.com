@@ -63,8 +63,8 @@ export function growthTrace(field) {
     if (!eligibility.has(indices)) eligibility.set(indices, Object.freeze(indices.slice()));
     return eligibility.get(indices);
   }
-  const targets = field.attractors.map(({ position, label, eligible, weight = 1, color, partner, splitPairs }) => ({
-    ...(splitPairs === undefined ? {} : { splitPairs }),
+  const targets = field.attractors.map(({ position, label, eligible, weight = 1, color, partner, splitPairs, reverseSplitPairs }) => ({
+    ...(splitPairs === undefined ? {} : { splitPairs, reverseSplitPairs }),
     ...(partner === undefined ? {} : { partner }),
     position: [...position], label, eligible: snapshot(eligible), weight,
     color: color?.slice(), death: Infinity,

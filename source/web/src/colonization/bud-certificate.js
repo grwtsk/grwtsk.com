@@ -8,7 +8,7 @@ import { spatialTrace } from './spatial.js';
 import { primesThrough } from '../k-theory/k0.js';
 import { riemannSiegelLimit } from './phase-bounds.js';
 
-function recount({ primes, offsets, picks }, roots) {
+function recount({ primes, offsets, picks }) {
   const width = primes.length;
   const index = new Map(primes.map((p, i) => [p, i]));
   const sizes = new Uint32Array(width);
@@ -25,18 +25,7 @@ function recount({ primes, offsets, picks }, roots) {
       }
     }
   }
-  // Independently recover all group profiles used to position the roots.
-  const groups = new Map(roots.map(root => [root.score, root]));
-  for (let r = 0; r + 1 < offsets.length; r++) {
-    let score = 0;
-    for (let i = offsets[r]; i < offsets[r + 1]; i++)
-      for (let j = offsets[r]; j < i; j++)
-        score = Math.max(score, common[picks[i] * width + picks[j]] - 1);
-    const root = groups.get(score);
-    root.size++;
-    for (let i = offsets[r]; i < offsets[r + 1]; i++) root.counts[picks[i]]++;
-  }
-  return ({ label, partner, weight, splitPairs }) => {
+  return ({ label, partner, weight, splitPairs, reverseSplitPairs }) => {
     const i = index.get(label), j = index.get(partner);
     const both = common[i * width + j];
     assert.ok(both >= 2 && both <= sizes[i]);
@@ -45,7 +34,10 @@ function recount({ primes, offsets, picks }, roots) {
     const neither = sizes[i] - both;
     const split = sizes[i] * (sizes[i] - 1) / 2 - weight - neither * (neither - 1) / 2;
     assert.equal(splitPairs, split);
-    return split;
+    const other = sizes[j] - both;
+    const reverse = sizes[j] * (sizes[j] - 1) / 2 - weight - other * (other - 1) / 2;
+    assert.equal(reverseSplitPairs, reverse);
+    return split + reverse;
   };
 }
 
@@ -81,26 +73,32 @@ export function certifyBuds(bank, state) {
   assert.equal(trace.reason, 'exhausted');
   const { buds, laplacian } = trace;
   assert.ok(buds.size > 0);
-  const roots = field.groups.map(([score], i) => ({
-    score, size: 0, counts: bank.primes.map(() => 0),
-    axis: field.roots[i].slice(0, 2).map(x => x / referenceRadius),
-  }));
-  const check = recount(bank, roots);
-  assert.deepEqual(roots.map(g => [g.score, g.size]), field.groups);
-  for (const [i, g] of roots.entries())
-    assert.deepEqual(bank.primes.filter((_, k) => g.counts[k]), field.rootLabels[i]);
+  const { roots, ...vortex } = state.vortex;
+  assert.deepEqual(roots.map(r => r.prime), bank.primes);
+  assert.equal(new Set(field.roots.map(p => p.join())).size, roots.length);
+  assert.ok(vortex.lastPrime > bank.primes.at(-1) && vortex.bounds.angle <= 1e-4);
+  let theta = Math.atan2(vortex.imaginary, vortex.real);
+  for (const [i, { prime, mass, arc }] of roots.entries()) {
+    assert.deepEqual(field.rootLabels[i], [prime]);
+    const [x, y] = field.roots[i];
+    assert.ok(Math.hypot(x / referenceRadius - Math.cos(theta),
+      y / referenceRadius - Math.sin(theta)) < 1e-12);
+    assert.ok(Math.abs(arc - 2 * Math.PI * mass / vortex.imaginary) < 1e-14);
+    theta += arc;
+  }
+  const check = recount(bank);
   const splits = new Map(trace.targets.map(t => [t, check(t)]));
   const steps = trace.votes.map(row => row.reduce((sum, vote) => sum + splits.get(vote), 0));
   const children = new Set(trace.nodes.map(n => n.parent));
   const isPrime = trialDivision(Math.max(...Array.from(buds.values(), b => b.prime)));
-  const sources = new Set(bank.primes);
+  const sourcePrimes = new Set(bank.primes);
   const records = [];
   let minSeparation = Infinity, maxAdvance = 0, minDistance2 = Infinity;
   const octants = new Array(8).fill(0), packed = new Set();
   for (const [i, { birth, parent }] of trace.nodes.entries()) {
     if (parent < 0 || children.has(i)) continue;
     const { prime, count } = buds.get(i);
-    assert.ok(prime >= trace.nodes.length && !sources.has(prime));
+    assert.ok(prime >= trace.nodes.length && !sourcePrimes.has(prime));
     const path = [];
     let root = i;
     while (trace.nodes[root].parent >= 0) {
@@ -121,8 +119,10 @@ export function certifyBuds(bank, state) {
         (x - position[0]) ** 2 + (y - position[1]) ** 2 + (z - position[2]) ** 2);
     }
     maxAdvance = Math.max(maxAdvance, prime - count);
-    records.push({ prime, count, birth, rootScore: roots[root].score, steps: path.reverse(),
-      sources: [...new Set(trace.votes[i].map(t => t.label))], position });
+    const sources = [...new Set(trace.votes[i].map(t => t.label))];
+    const rootPrime = roots[root].prime;
+    assert.deepEqual(sources, [rootPrime]);
+    records.push({ prime, count, birth, rootPrime, steps: path.reverse(), sources, position });
   }
   assert.equal(records.length, buds.size);
   assert.ok(minSeparation > maxAdvance, 'Successor intervals must be disjoint');
@@ -133,7 +133,7 @@ export function certifyBuds(bank, state) {
     selection: { rule: 'minimal-balanced-phase-arc', incidences: state.incidences,
       histogram: bank.histogram.slice(0, bank.histogram.findLastIndex(n => n > 0) + 1),
       oneSided: bank.oneSided, refined: bank.refined },
-    primes: bank.primes, roots,
+    primes: bank.primes, vortex, roots,
     laplacian: { ...laplacian, vertices: bank.primes.length, edges: trace.targets.length / 2,
       minDistance: Math.sqrt(minDistance2), octants }, buds: records };
 }

@@ -77,7 +77,8 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         canvas.tabIndex = 0;
         canvas.setAttribute('aria-description', 'Hover, click or tap a bud to play and start piano replies. Click once if audio needs activation. Drag or hold arrow keys to orbit. Press M or tap the logo to toggle the microphone. Space pauses and stops sound. Double-click the background or press R to replay growth.');
         const mic = microphone(canvas, signal);
-        let flow = rotationFlow(trace), cut, reduced = false, paused = false;
+        const { spin } = input;
+        let phase = 0, flow = rotationFlow(trace, { spin }), cut, reduced = false, paused = false;
         const win = canvas.ownerDocument.defaultView;
         const medium = () => ({
           viscosity: flow.viscosity, slip: flow.slip, releaseTime: () => flow.releaseTime(cut),
@@ -105,19 +106,21 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         const anchors = input.circular && circleAnchors(input.roots);
         return {
           draw(frame, now) {
-            const { camera, time, moving, scale, angularVelocity } = advance(frame);
+            const { camera, time, moving, scale, angularVelocity, running } = advance(frame);
             if (frame.reduced && !reduced) {
               piano.stop();
-              flow = rotationFlow(trace);
+              flow = rotationFlow(trace, { spin });
             }
             reduced = frame.reduced;
-            if (anchors) flow.pin(anchors(frame, camera, scale));
+            // Follow the axial cross-section at one log-height per active second.
+            if (running && spin) phase = (phase + spin * frame.delta) % (2 * Math.PI);
+            if (anchors) flow.pin(anchors(frame, camera, scale, phase));
             cut = visibleAt(trace, time);
             const internal = piano.sample(reduced);
             const ambient = !paused && !reduced && mic.sample();
             const spectrum = ambient && internal ? [ambient, internal] : ambient || internal;
             const settling = !paused && !reduced &&
-              flow.advance(frame.delta, angularVelocity, cut, spectrum, predictor.pressure);
+              flow.advance(frame.delta, angularVelocity, cut, spectrum, predictor.pressure, running);
             function predict(visible) {
               const next = predictor.advance(now, visible, flow.activity);
               if (next && piano.answer(next)) predictor.reply(now);

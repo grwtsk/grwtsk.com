@@ -26,13 +26,13 @@ const server = createStaticServer(fileURLToPath(new URL('../dist/', import.meta.
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
-const zeroCount = trace.roots;
-const unitRoots = trace.nodes.slice(0, zeroCount).map(({ position: [x, y] }) =>
-  [x / Math.hypot(x, y), y / Math.hypot(x, y)]);
+const unitRoots = state.vortex.roots.map(({ x, y }) => [x, y]);
+const rootCount = unitRoots.length;
+assert.equal(rootCount, trace.roots);
 
 // Record browser resources without coupling the test to the renderer or model.
 // Test waits use the original frame scheduler and never enter the pending set.
-function observePage({ force2D, zeroCount, unitRoots }) {
+function observePage({ force2D, rootCount, unitRoots }) {
   // Listen to the actual sampler before enabling the synthetic microphone.
   const piano = { notes: [], contexts: new Set(), voices: 0, heard: false, tinted: false };
   // Follow each recording through its level, shared envelope and
@@ -138,11 +138,11 @@ function observePage({ force2D, zeroCount, unitRoots }) {
     return Math.hypot(dx - radius * unitRoots[i][0], dy + radius * unitRoots[i][1]);
   }
   const radius = (w, h) => Math.sqrt(0.618 * w * h / Math.PI);
-  function projectZeros(gl) {
+  function projectRoots(gl) {
     const program = gl.getParameter(gl.CURRENT_PROGRAM);
     const position = gl.getAttribLocation(program, 'position');
     const previous = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
-    const xyz = new Float32Array(3 * zeroCount);
+    const xyz = new Float32Array(3 * rootCount);
     try {
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.getVertexAttrib(position, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING));
       gl.getBufferSubData(gl.ARRAY_BUFFER, 0, xyz);
@@ -155,19 +155,22 @@ function observePage({ force2D, zeroCount, unitRoots }) {
       vector.reduce((sum, value, col) => sum + matrix[4 * col + row] * value, 0));
     const { clientWidth: width, clientHeight: height } = gl.canvas;
     const r = radius(width, height);
-    let error = 0;
-    for (let i = 0; i < zeroCount; i++) {
+    let error = 0, angle;
+    for (let i = 0; i < rootCount; i++) {
       const point = [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2], 1];
       const [x, y, , w] = transform(projection, transform(modelView, point));
+      if (!i) angle = Math.atan2(y * height, x * width);
       error = Math.max(error, ringError(i, x * width / (2 * w), -y * height / (2 * w), r));
     }
-    return { width, height, error };
+    return { width, height, angle, error, view: [...modelView] };
   }
   const drawArrays = WebGL2RenderingContext.prototype.drawArrays;
   WebGL2RenderingContext.prototype.drawArrays = function (mode, first, count) {
-    // Avoid GPU readback during the animation continuity test.
-    if (mode === this.POINTS && reduced.matches)
-      draws.set(this.canvas, { first, count, ...projectZeros(this) });
+    // Read one frame at each stationary sample of the test clock.
+    if (mode === this.POINTS && (reduced.matches || window.probe.measureRoot)) {
+      window.probe.measureRoot = false;
+      draws.set(this.canvas, { first, count, ...projectRoots(this) });
+    }
     return drawArrays.apply(this, arguments);
   };
   const arc = CanvasRenderingContext2D.prototype.arc;
@@ -176,7 +179,7 @@ function observePage({ force2D, zeroCount, unitRoots }) {
     if (draw && reduced.matches) {
       const dx = x - draw.width / 2, dy = y - draw.height / 2;
       if (Math.abs(Math.hypot(dx, dy) - draw.radius) < 0.001 &&
-          unitRoots.some((_, i) => ringError(i, dx, dy, draw.radius) < 0.001)) draw.zeros++;
+          unitRoots.some((_, i) => ringError(i, dx, dy, draw.radius) < 0.001)) draw.roots++;
       draw.dots++;
     }
     return arc.apply(this, arguments);
@@ -187,7 +190,7 @@ function observePage({ force2D, zeroCount, unitRoots }) {
   CanvasRenderingContext2D.prototype.fillRect = function (x, y, w, h) {
     if (x === 0 && y === 0 && w === this.canvas.clientWidth && h === this.canvas.clientHeight) {
       fills.set(this.canvas, this.fillStyle);
-      draws.set(this.canvas, { width: w, height: h, radius: radius(w, h), zeros: 0, dots: 0 });
+      draws.set(this.canvas, { width: w, height: h, radius: radius(w, h), roots: 0, dots: 0 });
     }
     return fill.apply(this, arguments);
   };
@@ -808,7 +811,7 @@ async function verifyPresentation(browser, force2D) {
   });
   // Measure browser automation on the same document with no application
   // script. Playwright may install its own observer on the document.
-  await page.addInitScript(observePage, { force2D, zeroCount, unitRoots });
+  await page.addInitScript(observePage, { force2D, rootCount, unitRoots });
   assert.equal((await page.goto(origin)).status(), 200);
   assert.equal(page.url(), origin + '/spec-z-the-prime-spectrum-of-the-ring-of-integers/');
   await page.screenshot();
@@ -832,6 +835,13 @@ async function verifyPresentation(browser, force2D) {
     window.probe.motionTime = performance.now();
     await window.probe.frames(2);
   });
+  const sample = () => canvas.evaluate(async el => {
+    const probe = window.probe;
+    probe.measureRoot = true;
+    await probe.frames(2);
+    return probe.points(el);
+  });
+  let prior = force2D ? undefined : await sample();
   await capture(page, false, true);
   for (let i = 0; i < 2; i++) {
     await page.evaluate(async () => {
@@ -842,6 +852,14 @@ async function verifyPresentation(browser, force2D) {
         await probe.frames(1);
       }
     });
+    if (!force2D) {
+      const current = await sample();
+      assert.deepEqual(current.view, prior.view, 'the idle camera stays fixed');
+      const delta = current.angle - prior.angle;
+      const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
+      assert.ok(Math.abs(turn - state.vortex.spin / 10) < 1e-6, 'root phase follows the vortex clock');
+      prior = current;
+    }
     const { changed, center, drift } = await capture(page, false, true);
     console.log(context, { changed, center, drift });
     assert.ok(changed > 16, 'branches must move');
@@ -872,11 +890,11 @@ async function verifyPresentation(browser, force2D) {
       assert.deepEqual([draw.width, draw.height], [clip.width, clip.height], 'expected a draw after resizing');
       if (force2D) {
         assert.ok(draw.dots > 0, 'expected visible terminal buds');
-        assert.equal(draw.zeros, 0, 'Canvas must omit all zero dots');
+        assert.equal(draw.roots, 0, 'Canvas must omit all root dots');
       } else {
-        assert.equal(draw.first, zeroCount, 'WebGL must skip every zero in the point pass');
+        assert.equal(draw.first, rootCount, 'WebGL must skip every root in the point pass');
         assert.equal(draw.count, trace.buds.size, 'WebGL must draw all mature terminal buds');
-        assert.ok(draw.error < 0.001, name + ' maximum zero projection error in CSS pixels: ' + draw.error);
+        assert.ok(draw.error < 0.001, name + ' maximum root projection error in CSS pixels: ' + draw.error);
       }
       await canvas.evaluate(el => {
         el.dispatchEvent(new WheelEvent('wheel', { deltaY: 900 }));
@@ -904,7 +922,7 @@ try {
   });
   await verifyPresentation(browser, false);
   await verifyPresentation(browser, true);
-  console.log('Verified WebGL2 and Canvas2D rendering, transparent zero ring, greyscale, canvas-only layout, motion and clean replacement.');
+  console.log('Verified WebGL2 and Canvas2D rendering, transparent vortex roots, greyscale, canvas-only layout, motion and clean replacement.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

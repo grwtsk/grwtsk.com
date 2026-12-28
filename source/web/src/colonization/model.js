@@ -102,6 +102,8 @@ function eligibleRoots(indices, count) {
  * along the individual voter directions. Each vote belongs to one ray.
  * With splitRootByLabel, the first step from a shared origin is voted
  * separately for each source label. All later nodes pool their votes.
+ * With independentRoots, a nearby branch of a disjoint lineage cannot
+ * block an otherwise valid step. Roots themselves must remain distinct.
  * Treat nodes and active as read-only views.
  * advance() returns the number of new nodes, including the final generation.
  */
@@ -109,6 +111,7 @@ export function createColony({
   attractors, roots = [[0, 0, 0]], influence = 1, kill = 0.04 * influence,
   step = 0.03 * influence, maxNodes = 16_384, maxSteps = 512,
   inertia = 0, bias = [0, 0, 0], onGrowth, splitOnStall = false, splitRootByLabel = false,
+  independentRoots = false,
 }) {
   if (!Array.isArray(attractors) || !Array.isArray(roots) || !roots.length)
     throw new TypeError('Expected attractors and at least one root');
@@ -212,8 +215,9 @@ export function createColony({
     }
   }
 
-  function overlaps([x, y, z], tolerance = step * 1e-7) {
+  function overlaps([x, y, z], tolerance, lineage) {
     return occupied.visit([x, y, z], i => {
+      if (independentRoots && lineage !== undefined && ancestry[i] !== lineage) return;
       const p = nodes[i].position;
       const dx = x - p[0];
       if (Math.abs(dx) > tolerance) return false;
@@ -239,7 +243,8 @@ export function createColony({
   function accept(parent, child, voters) {
     const origin = nodes[parent].position;
     const length = Math.hypot(...child.map((x, j) => x - origin[j]));
-    if (!Number.isFinite(length) || Math.abs(length - step) > step * 1e-7 || overlaps(child)) return;
+    if (!Number.isFinite(length) || Math.abs(length - step) > step * 1e-7 ||
+        overlaps(child, step * 1e-7, ancestry[parent])) return;
     insert(Object.freeze(child), parent);
     onGrowth?.(nodes.length - 1, voters);
   }

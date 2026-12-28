@@ -6,6 +6,49 @@ const dt = 1 / 60;
 const omega = [0.5, 1.1, -0.6], point = [0.55, 0.32, 0.12], still = [0, 0, 0];
 const distance = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
 
+test('the unperturbed helix is exact throughout the unit ball at any grid resolution', () => {
+  for (const cells of [4, 9, 16]) for (const spin of [0, 0.37, -0.37]) {
+    const fluid = createFluid({ cells, spin });
+    const batch = fluid.exchange(1);
+    assert.equal(fluid.step(2, still), true);
+    for (const p of [still, point, [1, 0, 0], [0, -1, 0], [-0.6, 0.8, 0]]) {
+      const expected = [-spin * p[1], spin * p[0], 1];
+      assert.equal(distance(fluid.sample(p, []), expected), 0);
+      batch.place(0, p, 0);
+      assert.equal(distance(batch.gather(0, []), expected), 0);
+    }
+    assert.equal(fluid.diagnostics().after, 0);
+    assert.ok(fluid.diagnostics().energy >= 0.5);
+  }
+  assert.throws(() => createFluid({ spin: NaN }), RangeError);
+});
+
+test('a hold suspends both vortex components while manual stirring and projection remain active', () => {
+  const spin = 0.37;
+  const fluid = createFluid({ cells: 8, spin });
+  const manual = createFluid({ cells: 8 });
+  assert.equal(fluid.step(dt, still, false), false);
+  assert.deepEqual(fluid.sample(point, []), still);
+  assert.ok(fluid.step(dt, omega, false));
+  manual.step(dt, omega);
+  assert.deepEqual(fluid.sample(point, []), manual.sample(point, []));
+  fluid.step(0.25, still);
+  manual.step(0.25, still);
+  assert.ok(fluid.sample(point, [])[2] > 0.9);
+  assert.ok(fluid.diagnostics().after < 1e-12);
+  // The vortex must advect the perturbation as well as move the buds.
+  const base = [-spin * point[1], spin * point[0], 1];
+  const disturbance = fluid.sample(point, []).map((v, k) => v - base[k]);
+  assert.ok(distance(disturbance, manual.sample(point, [])) > 1e-4);
+  for (const p of [point, [-1.25, 1.23, -1.22], [1.24, -1.25, 1]]) {
+    const u = fluid.sample(p, []);
+    assert.ok(distance(u, fluid.sample(p.map(x => x + 2.5), [])) < 1e-12);
+    const batch = fluid.exchange(1);
+    batch.place(0, p, 1);
+    assert.ok(distance(u, batch.gather(0, [])) < 1e-14);
+  }
+});
+
 test('the first impulse converges to the local angular drive as the grid is refined', () => {
   // At rest only f = 8χ(r)(Ω × x) contributes. The continuum divergence
   // of this tangential force vanishes because the cutoff is radial.

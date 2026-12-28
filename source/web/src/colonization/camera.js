@@ -101,8 +101,7 @@ export function orbit(canvas, signal, invalidate, duration, {
   canvas.ownerDocument?.addEventListener('visibilitychange', () => {
     if (canvas.ownerDocument.hidden) stopInput();
   }, options);
-  const spin = 0.045;
-  let angle = 0, speed = spin, paused = false;
+  let paused = false;
 
   // Use the last displayed frame only when the mouse actually moves.
   // Camera rotation under a resting pointer must never play a note.
@@ -135,7 +134,6 @@ export function orbit(canvas, signal, invalidate, duration, {
       drag.bud = pick(e.clientX - bounds.left, e.clientY - bounds.top, touch ? 10 : 3);
       drag.slop = touch ? 8 : 4;
     }
-    speed = 0;
     invalidate();
   }, options);
 
@@ -221,10 +219,7 @@ export function orbit(canvas, signal, invalidate, duration, {
         if (event.repeat) return event.preventDefault();
         paused = !paused;
         onPause(paused);
-        if (paused) {
-          stopInput();
-          speed = 0;
-        }
+        if (paused) stopInput();
         break;
       case 'r': case 'R':
         event.preventDefault();
@@ -265,17 +260,11 @@ export function orbit(canvas, signal, invalidate, duration, {
     if (reduced) {
       elapsed = growthSeconds;
       time = duration;
-      speed = 0;
     } else if (running) {
       // Carry fractional time across the rewind boundary without looping.
       elapsed = Math.min(growthSeconds, elapsed + delta);
       time = elapsed < 0 ? rewindFrom * ease(-elapsed / rewindSeconds)
         : start + (duration - start) * ease(elapsed / growthSeconds);
-
-      // Integrate the gradual return of the idle spin after interaction.
-      const change = (spin - speed) * -Math.expm1(-delta / 0.6);
-      angle += spin * delta - 0.6 * change;
-      speed += change;
     }
     // All four input axes see the same revealed bud volumes, including
     // while manual orbit is active with the simulation paused.
@@ -284,7 +273,7 @@ export function orbit(canvas, signal, invalidate, duration, {
     // keyboard orbit and coast. Tilt rotates about the camera's right axis.
     const horizontal = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'));
     const vertical = Number(held.has('ArrowUp')) - Number(held.has('ArrowDown'));
-    const azimuth = angle + yaw.advance(delta, horizontal * 1.8 * delta, reduced)
+    const azimuth = yaw.advance(delta, horizontal * 1.8 * delta, reduced)
       + (drag ? pan.coasting(drag.quiet) : pan.advance(coast, 0, reduced));
     const altitude = elevation.advance(delta, vertical * 1.8 * delta, reduced)
       + (drag ? tilt.coasting(drag.quiet) : tilt.advance(coast, 0, reduced));
@@ -297,6 +286,6 @@ export function orbit(canvas, signal, invalidate, duration, {
     previousElevation = altitude;
     const moving = running || held.size > 0 || yaw.moving() || elevation.moving()
       || pan.moving(drag?.quiet) || tilt.moving(drag?.quiet);
-    return { camera, scale, time, moving, angularVelocity, paused };
+    return { camera, scale, time, moving, angularVelocity, paused, running };
   };
 }

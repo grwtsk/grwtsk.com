@@ -21,12 +21,33 @@ function controls(pointerType = 'mouse', releaseTime) {
     canvas.dispatchEvent(sample);
   }
   function tick(delta, reduced = false) {
-    const { camera, scale, time, moving, angularVelocity } = advance({ width: 800, height: 600, delta, reduced });
+    const { camera, scale, time, moving, angularVelocity, running } = advance({ width: 800, height: 600, delta, reduced });
     const position = camera.position.clone();
-    return { position, yaw: Math.atan2(position.x, position.z), scale, time, moving, angularVelocity };
+    return { position, yaw: Math.atan2(position.x, position.z), scale, time, moving, angularVelocity, running };
   }
   return { event, tick, pointer, press: key => event('keydown', { key }), release: key => event('keyup', { key }) };
 }
+
+test('growth advances without an idle orbit and holds the vortex during drag, pause and reduced motion', () => {
+  const { tick, press, pointer } = controls();
+  const start = tick(0);
+  const mature = tick(60);
+  assert.ok(mature.running && mature.time > start.time);
+  assert.deepEqual(mature.position, start.position);
+  near(Math.hypot(...mature.angularVelocity), 0);
+  pointer('pointerdown', 60, 360);
+  assert.equal(tick(0.1).running, false);
+  pointer('pointerup', 60.1, 360);
+  assert.ok(tick(0.1).running);
+  press(' ');
+  assert.equal(tick(1).running, false);
+  press(' ');
+  assert.equal(tick(1, true).running, false);
+  const resumed = tick(60);
+  assert.ok(resumed.running);
+  assert.deepEqual(resumed.position, start.position);
+  near(Math.hypot(...resumed.angularVelocity), 0);
+});
 
 test('the camera holds the maximum 3.6× magnification in landscape and portrait', () => {
   const camera = new PerspectiveCamera();

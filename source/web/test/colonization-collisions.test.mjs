@@ -3,10 +3,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { prefixPhases } from './colonization-prefix-fixture.mjs';
 import { bankColors, collisionColors } from '../src/colonization/collisions.js';
-import { projectBank as project } from '../src/colonization/compile.js';
+import { projectBank } from '../src/colonization/compile.js';
 import { treeField } from '../src/colonization/field.js';
 
-const projectBank = bank => project(bank, { spectralRoots: false });
 
 function packed(width, rows) {
   return bankColors(width, Uint8Array.from(rows.flat()), rows[0].length);
@@ -74,7 +73,7 @@ test('the compiled palette follows incidence through relabeling and projection',
   const expected = colors(original);
   assert.equal(expected.size, primes.length);
   assert.equal(original.ordinates, bank.heights.length);
-  assert.equal(treeField(original).roots.length, original.groups.length);
+  assert.equal(treeField(original).roots.length, original.primes.length);
   const rows = Array.from(bank.heights, (_, i) =>
     picks.subarray(bank.offsets[i], bank.offsets[i + 1]));
   const direct = collisionColors(primes.length, rows);
@@ -85,10 +84,9 @@ test('the compiled palette follows incidence through relabeling and projection',
     picks: picks.map(i => primes.length - 1 - i),
   });
   assert.deepEqual(colors(reversed), expected);
-  assert.deepEqual(reversed.groups, original.groups);
+  assert.deepEqual(reversed.vortex, original.vortex);
   const renamed = projectBank({ ...bank, primes: primes.toReversed() });
-  assert.deepEqual(renamed.groups, original.groups);
-  assert.equal(renamed.incidence, original.incidence);
+  assert.deepEqual(renamed.vortex, original.vortex);
   const palette = colors(renamed);
   assert.deepEqual(primes.toReversed().map(p => palette.get(p)), primes.map(p => expected.get(p)));
 });

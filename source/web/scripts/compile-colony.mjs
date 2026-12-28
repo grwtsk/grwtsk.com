@@ -29,4 +29,5 @@ const piano = Buffer.from(projectPiano(bank)).toString('base64');
 writeFileSync(join(output, 'zero-piano.js'), `export default '${piano}';\n`);
 writeFileSync(join(output, 'colony.json'), JSON.stringify(state));
 console.log('Projected', state.ordinates, 'ordinates onto', state.primes.length, 'primes across',
-  state.groups.length, 'collision groups.');
+  state.vortex.roots.length, 'vortex marks. Spin', state.vortex.spin,
+  'with series tail bounds', state.vortex.bounds);

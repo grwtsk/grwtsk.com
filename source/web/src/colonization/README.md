@@ -7,8 +7,9 @@ collisions determine the directions of growth and how strongly each
 target attracts a branch. The [collision Laplacian](#spatial-distribution-from-the-collision-laplacian)
 then maps each terminal history into three dimensions.
 
-Sharing pairs of primes groups the zeros into 478 roots. Their
-[angles](#angular-distribution-of-the-roots) come from the collision graph. The circle's plane
+The [all-prime circulation](#angular-distribution-of-the-roots) gives
+the angular speed and one root for each prime. The drawing shows the
+126 roots with active source channels. The circle's plane
 faces the camera through the volume's center, with playable buds on
 both sides. The disk encloses 61.8% of the canvas area. The circle
 and its roots are invisible. The branches begin on its circumference.
@@ -19,8 +20,8 @@ the prime targets that drove each final step. Each fork adds the raw
 RGB counts of its children. The display uses the luminance of the
 mixture to draw the tree in greyscale. A played bud shows its color.
 
-Each target votes for the nearest branch or root whose group contains
-a zero that selected its source prime. The targets themselves remain
+Each target votes for the nearest node descended from its source
+prime, including that prime's root. The targets themselves remain
 invisible. The buds exchange momentum with a rotating fluid as the
 branches flex.
 
@@ -40,7 +41,7 @@ and dependency licenses, along with the piano recordings.
 | Action | Pointer | Keyboard with the drawing focused |
 | --- | --- | --- |
 | Orbit | Drag with a mouse or finger, then release to coast | Hold an arrow to accelerate, release to slow down |
-| Pause or resume | Hold a drag to suspend automatic motion | Space |
+| Hold growth and the vortex | Hold a drag, then release to resume | Space pauses or resumes the whole simulation |
 | Play a bud | Move the mouse over it, click or tap | |
 | Replay from the roots | Double-click the background | R |
 | Toggle ambient sound input | Tap the footer logo | M |
@@ -49,18 +50,20 @@ The [camera](camera.js) holds a centered 3.6× close-up, including
 during orbit, resize and replay. The edges of the tree extend beyond
 the frame. The main view opens 74% of the way through the recorded
 generations. The remaining growth takes 12 seconds of animation time.
-Rotation continues after growth ends. Replay rewinds for 1.5 seconds,
-then shows the whole trace over 12 seconds. A link to an individual
-bud opens the mature tree facing that tip. Its silhouette stays pickable
-through overlaps without moving the tip or changing the zoom.
+The vortex keeps turning the roots and driving the fluid after growth
+ends. Replay rewinds the growth for 1.5 seconds, then shows the whole
+trace over 12 seconds. The vortex continues forward through the rewind.
+A link to an individual bud opens the mature tree facing that tip.
+Its silhouette stays pickable through overlaps.
 
-Both axes rotate continuously. The camera rotates its screen basis
-with its position so the view stays upright relative to the orbit
-even as it passes through a pole. A faster drag builds more momentum
-and carries the view farther on release. Holding the pointer still
-lets the motion settle. Growth and the slow automatic turn can stay
-paused while you orbit manually. With reduced motion enabled the
-drawing opens fully grown and manual movement stops on release.
+The camera stays still until you orbit. Both axes allow full turns,
+and the screen basis follows the camera through either pole. A faster
+drag carries the view farther on release. While you drag, the vortex
+and growth clocks hold, but the motion of your hand still stirs the
+fluid. Arrow keys and coasting allow the vortex to keep turning.
+Space freezes growth, vortex phase and fluid motion while leaving
+manual orbit available. With reduced motion enabled the drawing opens
+fully grown, the fluid stays at rest and manual movement stops on release.
 
 Microphone access starts off. Toggle it while the drawing runs and
 grant browser permission to use ambient sound. The browser analyzes
@@ -73,7 +76,7 @@ without microphone input.
 ### Play a bud
 
 Move the mouse into a visible tip to play it. Moving within that tip or
-holding the mouse still as the camera rotates produces no extra strikes.
+holding the mouse still as the drawing moves produces no extra strikes.
 Leave and re-enter to play it again. The [renderer](render.js) tests the
 projected silhouettes of the moving tips. The nearest visible surface
 wins when buds overlap.
@@ -451,8 +454,7 @@ each prime it shares.
 
 ## How shared selections determine RGB
 
-The [collision counts](collisions.js) use all six million rows before
-the compiler groups the roots. For each pair of distinct zeros
+The [collision counts](collisions.js) use all six million rows. For each pair of distinct zeros
 $i<j$, form their common selection $I_{ij}=P_i\cap P_j$. For every
 $p\in I_{ij}$, add one to exactly one category of that prime.
 
@@ -529,76 +531,89 @@ resulting vector $v$, the target position is $v/\sqrt{1+\lVert v\rVert^2}$
 inside the unit ball. Reversing a pair mirrors the $x$ and $z$ coordinates
 and preserves $y$. The construction uses no ordering of the prime labels.
 
-### Collision groups and eligibility
-
-For each unordered pair in $P_i$, count the **other**
-zeros that selected both primes. The [grouping rule](groups.js) uses
-the largest of those counts.
-
-$$
-n_{pq}=|S_p\cap S_q|,\qquad
-g(i)=\max_{\{p,q\}\subseteq P_i}(n_{pq}-1).
-$$
-
-The subtraction removes zero $i$ itself. Use zero for a selection with
-fewer than two primes. The same $n_{pq}$ sets the target weight
-$W_{pq}=\binom{n_{pq}}{2}$. A zero belongs to exactly one group, even
-when several pairs attain the maximum. Different pairs with the same
-maximum give the same group. Permuting the rows, reordering the
-selections or renaming the primes preserves group membership.
-
-There are 478 different scores from 2,793 to 3,397. Group sizes range
-from 331 to 37,671. Increasing score order is used for storage only.
-
 ### Angular distribution of the roots
 
-Use the first two oriented [Laplacian modes](#three-axes) on the prime
-graph. Let $n_{gp}$ count the zeros in group $g$ selecting $p$ and
-$N_g=\sum_p n_{gp}$. Let $M=\sum_p m_p$. Project each group's difference
-from the bank's overall incidence distribution into that plane.
+The [build evaluator](vortex.js) follows the [Hermitian collision flow](https://github.com/grwtsk/math/tree/3fb7f04781603da59ea19cda4ad59ec6bf0c7401/GRWTSK/NumberTheory/ZetaAndLFunctionsAnalyticTheory/PrimeCollisionFlow)
+and [vortex roots](https://github.com/grwtsk/math/tree/3fb7f04781603da59ea19cda4ad59ec6bf0c7401/GRWTSK/NumberTheory/ZetaAndLFunctionsAnalyticTheory/VortexRoots).
+The vortex axis represents the generic point $(0)$ of Spec ℤ. Each
+marked orbit represents a closed point $(p)$. An angular mark is the intersection of such a trajectory with the
+height-zero plane. The construction makes no identification with the zeros of ζ.
 
 $$
-z_g=\sum_p\left(\frac{n_{gp}}{N_g}-\frac{m_p}{M}\right)(u_1(p),u_2(p)),
-\qquad (x_g,y_g)=z_g/\lVert z_g\rVert.
+H_{pq}=\frac1{pq(\log(pq)+i(\log p-\log q))},\qquad
+W_{pqr}=H_{pq}H_{qr}H_{rp}.
 $$
 
-The [angular calculation](root-angles.js) uses multiplicities, including
-when groups have identical sets of supported primes. Simultaneously
-renaming the vertices permutes the summands. Reordering the groups
-moves each computed vector with its group. Neither operation changes
-an angle. A zero or ambiguous direction stops the build. The observed
-adjacent gaps around the circle range from about $7.62\times10^{-5}$
-to $0.0741$ radians. No minimum screen spacing is imposed.
-
-For canvas dimensions $W,H$ the screen position is
+Traverse each triangle in decreasing order of the diagonal entries,
+equivalently $p<q<r$. With $p$ fixed as leader, write $A_p$ for its
+circulation mass to distinguish it from the selection multiplicity $m_p$.
 
 $$
-r=\sqrt{0.618\,WH/\pi},\qquad P_g=(W/2+r x_g,\ H/2-r y_g).
+Z=\sum_{p<q<r} W_{pqr},\qquad
+A_p=\sum_{p<q<r}\operatorname{Im}W_{pqr},\qquad
+\omega=\operatorname{Im}Z/\operatorname{Re}Z.
 $$
 
-The area refers to the whole disk. Parts of the circumference can lie
-outside the viewport. Growth uses a unit-area reference canvas. During
-orbit and resize the [view](view.js) maps the screen positions back
-onto the plane through the model origin perpendicular to the camera
-axis. The [joint solver](curves.js) enforces those positions without
-recomputing the growth trace or changing the zoom.
+Start at the direction of $Z$. Each leader receives a positive arc
+proportional to $A_p$. Mark the beginning of that arc.
 
-The [compiler](compile.js) stores each score, group size and unit direction, plus
-one bit per group and prime. The full support table takes 7,529 bytes.
-A bit is set if any member selected the prime. The [field](field.js)
-allows a target $p\to q$ to vote for or be captured by a root or its
-descendants only when that root supports $p$. In the full bank every
-prime occurs in some groups and is absent from others. Global
-multiplicities, RGB counts and pair counts retain every row's
-contribution. The 7,875 pair counts use a common minimum and ten bits
-per excess.
+$$
+w_p=\frac{Z}{|Z|}\exp\left(2\pi i\frac{\sum_{s<p}A_s}{\operatorname{Im}Z}\right).
+$$
 
-The influence radius is 2, the solver step is 0.05 and the capture
-radius is 0.075. The solver groups dense contacts into boxes. Each
-distinct list of eligible roots has a mask for checking descendants.
-Each generation sets a box's bound to the largest squared nearest
-distance of its active targets, with a rounding allowance. A node
-farther from the box cannot improve any of those distances.
+All sums include prime labels outside the display. Neither zero heights
+nor a statistical ensemble enter these equations. The [compiler](compile.js)
+requests the marks of the active channels and stores the circulation,
+tail estimates and angles in the projection. The [public index](https://grwtsk.com/bud-primes.json)
+exposes this metadata and the unrounded double-precision marks.
+The first two arcs are about 6.14272 and 0.13627 radians. Many later
+directions share a screen pixel. We sum the remaining arc backwards
+to preserve the small gaps and keep their lineages separate.
+
+#### Evaluating the infinite sums
+
+Partial fractions in $\log r$ reduce each pair's contribution to two
+suffix sums. For a section through $L$, every omitted triple has $r>L$.
+Put $B=\sum_{p<q}(pq)^{-2}$ and $T=\sum_{r>L}(r\log r)^{-2}$ over primes.
+Bound the missing single-prime square-reciprocal sum in $B$ by $1/L$.
+For $T$, sieve through $32L$ and bound the rest by
+$1/(32L\log^2(32L))$. With $a,b,c$ the increasing logarithms, use
+$|H_{pq}|=1/(pq\sqrt{2(a^2+b^2)})$ and
+$(b-a)/(a^2+b^2)\le(\sqrt2-1)/(2a)$. The latter bounds the positive
+imaginary numerator after using $(c-a)(c-b)\le c^2$.
+For computed parts $R,I$ the resulting truncation bounds are
+
+$$
+\delta_R=BT/(4\log 2),\quad
+\delta_I=(\sqrt2-1)\delta_R/2,\quad
+\delta_\omega=\max(\delta_I,(I/R)\delta_R)/R.
+$$
+
+The phase of $Z$ changes by at most $\delta_\omega$. The normalized
+mass preceding any mark changes by at most $\delta_I/I$ by positivity.
+Double the section until $\delta_\omega+2\pi\delta_I/I\le10^{-4}$
+radians and every requested leader has two successors. The current
+section includes 3,512 primes through 32,749. It yields
+$\omega\approx0.04602861$ with a truncation bound below $7.19\times10^{-7}$.
+These estimates concern the omitted series. Floating-point roundoff and
+relative accuracy of individual microscopic gaps are separate questions.
+[Tests](../../test/colonization-vortex.test.mjs) compare direct complex
+products, independent finite sections and a longer sum.
+
+#### From the shadow to the tree
+
+At active time $t$, project $e^{i\omega t}w_p=x+iy$ to
+$(W/2+rx,H/2-ry)$ with $r=\sqrt{0.618\,WH/\pi}$. The area refers to
+the entire disk, including portions outside the viewport. Growth uses
+a unit-area reference canvas. The [view](view.js) pins the roots on
+the camera-facing plane through the origin during orbit and resize.
+
+The [field](field.js) assigns a directed target $p\to q$ exclusively
+to the tree rooted at $p$. Each tree checks occupancy among its own
+descendants so two nearly coincident marks cannot block one another.
+All contact multiplicities, RGB counts and pair weights still use the
+full zero bank. The influence radius is 2, step length 0.05 and capture
+radius 0.075.
 
 ### When the mean step is blocked
 
@@ -611,7 +626,7 @@ votes together. A voter can contribute to only one such branch in that
 generation. Once growth resumes, the usual weighted means apply again.
 
 For a voter at distance $d>0.075$, a step on its own ray reduces the
-distance to $d-0.05$. The endpoint must still be unoccupied. The same eligibility
+distance to $d-0.05$. The endpoint must be unoccupied in that tree. The same eligibility
 and capture tests apply to the new node. No extra roots, target positions
 or random directions enter the calculation.
 
@@ -619,9 +634,9 @@ or random directions enter the calculation.
 
 The [public index](https://grwtsk.com/bud-primes.json) records the address,
 count, birth generation, counts on successive edges, terminal source
-primes and rest position of every mature bud. A source such as [397](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/397/)
+primes and rest position of every mature bud. A source such as [233](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/233/)
 can sound at several tips. A bud address such as
-[412893727](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/412893727/)
+[1676791343](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/1676791343/)
 selects just one. Opening either page is silent.
 
 ### Count the pairs that separate
@@ -630,9 +645,9 @@ Use the phase selections per stored ordinate [defined above](#from-zero-ordinate
 For a directed vote $p \to q$, let $m_p=|S_p|$ and
 $n_{pq}=|S_p\cap S_q|$. The existing attraction weight
 $\binom{n_{pq}}2$ counts pairs that selected both primes together. This is
-the undirected weight. We retain the direction in the identity.
+the undirected weight.
 
-Instead consider two zeros that collide at $p$. How many such pairs
+Consider two zeros that collide at $p$. How many such pairs
 separate at $q$? One member must lie in $S_p\cap S_q$ and the other in
 $S_p\setminus S_q$. These sets are disjoint, so the number of unordered
 pairs is exactly
@@ -641,27 +656,23 @@ $$
 D(p\to q)=n_{pq}(m_p-n_{pq}).
 $$
 
-For each accepted edge $e$, use its recorded voters $V_e$. For a bud $b$,
-let $P_b$ be its unique path from its root. Define
+A single source can have different partners with the same intersection
+size. Counting only its forward splits produces nine repeated totals.
+Count both disjoint cases by adding $D(q\to p)$ on every vote. The
+directed spatial gradient still uses $D(p\to q)$ alone.
+
+For each accepted edge $e$, take its recorded voters $V_e$ and let
+$P_b$ be the path from the root to bud $b$. Define
 
 $$
-H(b)=\sum_{e\in P_b}\sum_{t\in V_e} D(t),\qquad
+H(b)=\sum_{e\in P_b}\sum_{(p,q)\in V_e}
+[D(p\to q)+D(q\to p)],\qquad
 I(b)=\min\{r\in\mathbb P:r>H(b)\}.
 $$
 
-A repeat vote on a later edge is another collision event in the history.
-A shared ancestor contributes to every descendant's own path. For example,
-the bud at group score 3,066 has a single growth step with the vote
-$397\to631$. Of the 141,444 zeros selecting 397, exactly 2,982 also
-select 631. Its count is
-
-$$
-2982(141444-2982)=412893684.
-$$
-
-Its first larger prime is 412893727. Undirected attraction totals give
-only 1,185 distinct values on this drawing. The directed counts separate
-all 1,188 histories.
+Each repeated vote counts on every step where it occurs. For example,
+one path from 233 contributes 838,395,664 twice. Its count is
+1,676,791,328 and the first larger prime is 1,676,791,343.
 
 This address rule is a choice of encoding. Once chosen, the calculation
 is local to the path. A bijection of node names preserving parents and
@@ -676,25 +687,25 @@ No step uses a bud's rank, birth number, position or pitch.
 The [build verifier](bud-certificate.js) recounts the selected rows in a
 separate square table. It checks every directed vote's contribution by
 subtracting the two cases where both zeros agree at $q$ from the number
-of pairs at $p$. It follows parents independently from each leaf, sums
+of pairs at $p$, then exchanging the two endpoints. It follows parents independently from each leaf, sums
 the edge counts with integer arithmetic and checks the browser's result.
 For every candidate from $H(b)+1$ through $I(b)$, trial division by all
 primes through its square root verifies the first prime. The verifier
-compares all 705,078 unordered pairs of mature buds.
+compares all 26,794,860 unordered pairs of mature buds.
 
 | Quantity | Verified result |
 | --- | ---: |
-| Terminal paths | 1,188 |
-| Smallest absolute difference between distinct paths' counts | 4,886 |
-| Largest difference between a prime and its count | 141 |
-| Smallest prime | 412,893,727 |
-| Largest prime | 375,306,677,731 |
+| Terminal paths | 7,321 |
+| Smallest absolute difference between distinct paths' counts | 11,175 |
+| Largest difference between a prime and its count | 263 |
+| Smallest prime | 1,676,791,343 |
+| Largest prime | 2,418,334,083,133 |
 
 For any two different buds, name the one with smaller count $b$ and the
 other $c$. The positive minimum guarantees this is possible. Then
 
 $$
-I(b)\le H(b)+141 < H(b)+4886\le H(c)<I(c).
+I(b)\le H(b)+263 < H(b)+11175\le H(c)<I(c).
 $$
 
 Thus the prime intervals are disjoint and the map is one-to-one. This
@@ -789,8 +800,8 @@ unchanged. This choice of normalized modes, path means and radial scale
 defines one intrinsic embedding. Other graph embeddings are possible.
 The radial map preserves direction and has strictly increasing radius
 for $r>0$. The build compares every pair of positions and checks that
-all 1,188 remain distinct after Float32 rounding. The closest pair is
-about 0.00866911 model units apart. All eight octants are occupied.
+all 7,321 remain distinct after Float32 rounding. The closest pair is
+about 0.00135868 model units apart. All eight octants are occupied.
 Perspective can still superimpose distinct positions on the screen.
 
 At fixed circle roots and tips, minimize the sum of squared chord lengths
@@ -840,23 +851,6 @@ Including normalization error $18000/S$, each oriented witness is within
 $\delta=3\times10^{-10}$ of the corresponding unit mode. The integer
 witness has cubic moment above $1/2000$ after scaling. The moment
 gradient has norm below 4 on this segment, so its sign is certified.
-
-For the root angles clear the incidence denominators with
-$C_{gp}=Mn_{gp}-N_gm_p$. Form $Z_g=(C_g\cdot X_1,C_g\cdot X_2)$.
-The integer checks give $S^2\lVert C_g\rVert^2<200^2\lVert Z_g\rVert^2$.
-Thus the relative error of the projection is below $200\sqrt2\,\delta$.
-Normalizing at most doubles this, giving a direction error below
-$1.7\times10^{-7}$. Of the 114,003 root pairs, those with nonpositive
-dot product are already separated by at least a right angle. For every
-other pair the check verifies
-
-$$
-10^{12}\det(Z_g,Z_h)^2>\lVert Z_g\rVert^2\lVert Z_h\rVert^2.
-$$
-
-The chord between unit directions is at least the absolute sine, so
-the separation exceeds $10^{-6}$ before accounting for two errors of
-at most $1.7\times10^{-7}$. Thus all exact root directions are distinct.
 
 A directed difference incurs at most twice the vector error per axis.
 Positive weighted means and path means preserve that bound. Truncating
@@ -1002,16 +996,12 @@ target's capture generation. Uncaptured targets retain an infinite capture
 time. The last birth sets the end of the animation, even if the solver
 takes another iteration to detect a stall.
 
-The 478 roots capture 140 targets before any growth. Of those roots,
-457 produce a branch. At generation 19, eight targets remain. The next
-three generations leave seven, then six, then zero.
-
-The complete trace contains 8,430 curves, 710 forks including branching
-roots, and 1,188 buds. All 126 source primes reach terminal buds and
-375 buds combine multiple primes. The run ends with `exhausted` at
-generation 22 with 8,908 nodes. The previous 1,210 buds used a fixed
-prime range. None of those addresses recur in this trace. The old
-primes still have ordinary Spec Z pages.
+All 126 roots grow. Five targets are captured at generation zero.
+The run consumes all 15,750 targets by generation 46, with 39,849 nodes,
+39,723 curves and 7,321 buds. Each bud has one source prime, which can
+contribute many piano keys. The previous drawing's 1,188 addresses
+remain ordinary Spec Z pages. None coincide with a new bud address.
+The shared memory graph still has the same 126 sources and weights.
 
 After running `npm --prefix source/web run generate` at the repository
 root, reproduce the counts from `source/web/`.
@@ -1079,6 +1069,36 @@ Replay restores the previous partial curves before evaluating a new cut.
 
 ### Rotation and viscosity
 
+#### Vortex time and the circular shadow
+
+The [prime loop sum](vortex.js) $Z$ gives the spin
+$\omega=\operatorname{Im}Z/\operatorname{Re}Z$. The [view](view.js)
+chooses one unit of axial log-distance per active animation second.
+Writing $w=x+iy$ and $s$ for that accumulated distance, a free
+trajectory and its velocity in model coordinates are
+
+$$
+\Phi_s(w,z)=(e^{i\omega s}w,z+s),\qquad
+\mathbf U(x,y,z)=(-\omega y,\omega x,1).
+$$
+
+The [stage](../components/canvas-stage.js) caps each animation step
+at 0.1 seconds and discards time spent in a hidden tab. The view
+accumulates $\omega\,\Delta s$ modulo $2\pi$ while running. Pausing,
+holding a drag or enabling reduced motion holds the phase. The growth
+cut has its own clock, so rewinding or completing the trace does not
+reset the phase.
+
+For a unit root direction $w_p$, the [circular shadow](circle.js)
+uses $e^{i\omega s}w_p$ in the camera's right and up basis. A positive
+spin carries right toward up. Projection drops the axial displacement
+and keeps the circle in the plane through the origin. The renderer
+pins the branch starts there on every frame. The fluid uses the full
+velocity in the model's fixed coordinates, including its axial component.
+Tethered buds respond to that velocity and can deviate from free helices.
+
+#### Manual orbit
+
 The mouse, touch and arrow controls share the same response on each
 axis. The angular speed $v$ follows $\dot v=(u-v)/\tau$, with a time
 constant of 0.32 seconds under input.
@@ -1118,33 +1138,57 @@ the mean bud's relaxation time $0.08(0.035/\nu)$ seconds. For a fixed
 tree the remaining turn is $\tau v_0$ radians at release speed $v_0$.
 Doubling the viscosity halves this distance.
 
-The [camera](camera.js) reports actual angular displacement per second
-during idle rotation, drag, keyboard orbit and coast. This signed vector
-$\boldsymbol\Omega$ drives a unit-density [incompressible fluid](fluid.js).
+#### Flow around the prescribed vortex
+
+The [camera](camera.js) reports the signed angular velocity
+$\boldsymbol\Omega$ from dragging, the keyboard and coasting. It is
+zero at rest. The [fluid](fluid.js) has unit density and normalized
+kinematic viscosity $\nu=0.035$. It stores a perturbation $\mathbf a$
+to the prescribed background, giving total velocity
+$\mathbf u=\mathbf U+\mathbf a$. The perturbation starts at zero.
+Holding a drag sets $\mathbf U=0$ temporarily while the solver keeps
+responding to the camera and the buds. Space suspends the solver.
+
+The free helix solves the steady equations in the unit ball with
+pressure $\omega^2(x^2+y^2)/2$. To fit a periodic cube of side 2.5,
+the solver extends the background outside the ball. In each transverse
+coordinate separately it wraps $r$ into $[-1.25,1.25)$ and replaces it by
 
 $$
-\partial_t\mathbf u+(\mathbf u\cdot\nabla)\mathbf u
-=-\nabla p + \nu\Delta\mathbf u
-+8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf u)
+r(1-3t^2+2t^3),\qquad t=\max(0,(|r|-1)/0.25).
+$$
+
+Each transverse component still depends only on the other coordinate.
+This gives a continuously differentiable, divergence-free periodic
+background. The axial component remains constant. The solver maintains
+this extension as a prescribed flow. It evolves the perturbation and
+its pressure $p$ according to
+
+$$
+\partial_t\mathbf a+(\mathbf u\cdot\nabla)\mathbf a
++(\mathbf a\cdot\nabla)\mathbf U
+=-\nabla p + \nu\Delta\mathbf a
++8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf a)
 +\mathbf f_{\rm buds},
-\qquad \nabla\cdot\mathbf u=0.
+\qquad \nabla\cdot\mathbf a=0.
 $$
 
-The unit ball lies inside a periodic cube of side 2.5. The rotation
-acts as a body force. Its radial weight $\chi$ is one through radius
-0.9, decreases by cubic smoothstep to zero at 1.2 and stays zero
-near the periodic seams. The fluid starts at rest with normalized
-kinematic viscosity $\nu=0.035$.
+The radial weight $\chi$ of the manual drive is one through radius 0.9,
+decreases by cubic smoothstep to zero at 1.2 and stays zero near the
+periodic seams. At rest this term damps disturbances while leaving the
+background intact.
 
 On a staggered $16^3$ grid, pressure lives at cell centers and the three
-velocity components on their corresponding faces. At each face,
-backtrace with all three components of velocity and interpolate the
-transported component trilinearly. Apply six-neighbor diffusion and
-the body force to obtain $\mathbf u^*$. For grid spacing $h$ the time
+perturbation components on their corresponding faces. At each face,
+backtrace using the total velocity and interpolate the transported
+perturbation trilinearly. Include the background gradient term, then
+apply six-neighbor diffusion and the manual drive to obtain
+$\mathbf a^*$. For grid spacing $h$ the time
 step is at most $\min(1/60,h^2/(6\nu))$ seconds.
 
 First project the fluid without the bud reactions. After the buds
-exchange momentum with the fluid, project again. Each projection solves $\Delta_h q=\nabla_h\cdot\mathbf u^*$ for
+exchange momentum with the fluid, project again. Each projection solves
+$\Delta_h q=\nabla_h\cdot\mathbf a^*$ for
 $q=\Delta t\,p$ using separable discrete Hartley transforms with zero
 mean pressure. Subtract $\nabla_h q$ at the faces. The matched
 divergence and gradient make the projected flux balance hold to
@@ -1180,9 +1224,9 @@ $$
 
 A 64-fold increase in volume lowers the frequency one octave. The
 model slows audio frequencies by a fixed ten octaves to resolve
-the oscillation on the fluid clock. This choice maps the mature buds'
-peaks to 713–1,106 Hz in the input spectrum. Frequencies outside
-that interval still contribute.
+the oscillation on the fluid clock. Each bud's peak in the input
+spectrum is at $1024\,\omega_b/(2\pi)$ Hz. Frequencies away from the
+peak still contribute.
 
 For $w_j=2\pi jS/(1024N)$ and $\tau_b=m_b/\gamma_b$, the squared
 velocity response of a damped spring, normalized to one at the peak,
@@ -1201,14 +1245,14 @@ undeformed terminal tangent $\hat{\mathbf t}_b$. With unit reference
 acceleration in model units, the force is
 
 $$
-\mathbf F_b=m_0d^2 A_b\cos(\phi_b)\hat{\mathbf t}_b,
+\mathbf F_{b,\rm sound}=m_0d^2 A_b\cos(\phi_b)\hat{\mathbf t}_b,
 \qquad \dot\phi_b=\omega_b.
 $$
 
 Integrate the cosine over each coupling substep. The phase stays
 continuous as the branch grows. The fluid receives the opposite impulse
-at the moving tip. When both sources fall silent, existing fluid motion
-decays under viscosity.
+at the moving tip. When both sources fall silent, viscosity damps
+acoustic disturbances and the vortex continues driving the buds.
 
 ### Inertia of each prime bud
 
@@ -1220,7 +1264,8 @@ scales with $d^2$. At equal local velocity a bud with eight times
 the volume has four times the relaxation time.
 
 For displacement $\mathbf s$ from terminal position $\mathbf X$ and
-bud velocity $\mathbf v$, the normalized attachment model is
+bud velocity $\mathbf v$, let $\mathbf F_b$ include acoustic pressure
+and any pressure from the predictor. The normalized attachment model is
 
 $$
 \dot{\mathbf s}=\mathbf v,\qquad
@@ -1250,15 +1295,17 @@ and makes mass proportional to the collision-weighted volume already
 revealed. These are normalized model parameters. A hidden bud has no
 mass or drag contribution.
 
-For a time increment $\delta t$, sample the projected velocity at the
-current bud position. A partially grown bud uses the moving Bézier tip.
-Freeze these positions for the batch. Let $I_b$ be trilinear interpolation
-from the eight neighboring faces of each staggered velocity component.
+For a time increment $\delta t$, freeze the current bud positions
+$\mathbf x_b$ for the batch. A partially grown bud uses the moving
+Bézier tip. Sample the background analytically there and use trilinear
+interpolation $I_b$ from the eight neighboring faces of each projected
+perturbation component. The bud sees
+$\mathbf u_b=\mathbf U(\mathbf x_b)+I_b\mathbf a$.
 The combined drag and pressure impulse on the bud and its reaction
 on the grid are
 
 $$
-\mathbf J_b=\delta t\,\gamma_b (I_b\mathbf u-\mathbf v_b^{+})
+\mathbf J_b=\delta t\,\gamma_b (\mathbf u_b-\mathbf v_b^{+})
 +\int_t^{t+\delta t}\mathbf F_b(s)\,ds,\qquad
 \delta t\,\mathbf f_{\rm buds}=-\frac{1}{h^3}\sum_b I_b^\top\mathbf J_b .
 $$
@@ -1274,8 +1321,9 @@ for the consistency condition on these weights.
 For each component, the weights sum to one. Multiplying by the unit-density
 face mass $h^3$ and summing therefore returns $-\sum_b\mathbf J_b$.
 Reprojection preserves this sum because the periodic pressure gradient
-telescopes. The momentum balance applies to the exchange itself. Rotation
-and the fixed support can supply external momentum.
+telescopes. The momentum balance applies to the exchange itself. The
+prescribed vortex, manual drive and root constraints can supply
+external momentum.
 
 When the summed drag assigned to a face exceeds its mass divided by the
 time step, subdivide the exchange. Recompute the stencils and the bound
