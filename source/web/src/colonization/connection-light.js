@@ -41,9 +41,11 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
     sources++;
     return { radius, density, phase };
   });
+  let restingVolume = 0;
   for (const emitter of emitters) {
     if (!emitter) continue;
     emitter.steady = emitter.power = totalDensity ? emitter.density * sources / totalDensity : 0;
+    restingVolume += emitter.steady * (2 * emitter.radius) ** 3;
   }
 
   function add(index, light, distance, level) {
@@ -134,5 +136,5 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
     if (changed || (reproject && lit.size)) paint();
     return { changed, animating };
   }
-  return { lights, rest, lit, fields, emitters, update };
+  return { lights, rest, lit, fields, emitters, restingVolume, update };
 }

@@ -465,7 +465,11 @@ test('all spectral buds cast light before contact, without triggering fronts or 
     return lamps.group.children.filter(o => o.isPointLight && o.visible && o.userData.slot >= 0);
   };
   assert.equal(draw(1).length, 0);
+  const initial = drawing.contrast;
+  assert.ok(initial > 0 && initial < 1);
   const [red, blue] = draw(2);
+  const rest = drawing.contrast;
+  assert.ok(rest > initial && rest < 1);
   assert.equal(light.lights.size, 0);
   assert.equal(links.emission[0], undefined);
   assert.equal(drawing.casts.size, 2);
@@ -478,12 +482,15 @@ test('all spectral buds cast light before contact, without triggering fronts or 
   const ink = edges.attributes.color.array.slice();
   draw(2, new Map([[4, 1]]));
   assert.ok(red.intensity > steady);
+  assert.ok(drawing.contrast > rest && drawing.contrast < 1);
   assert.ok(links.emission[0].length > 0);
   draw(2);
+  assert.equal(drawing.contrast, rest);
   assert.equal(red.intensity, steady);
   assert.deepEqual(edges.attributes.color.array, ink, 'repainting does not accumulate radiance');
   assert.deepEqual(points.attributes.diameter.array, size);
   assert.equal(draw(0).length, 0);
+  assert.equal(drawing.contrast, initial, 'rewind restores the same light as before the first bud');
   assert.equal(drawing.casts.size, 0);
 });
 

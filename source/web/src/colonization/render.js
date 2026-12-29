@@ -1,7 +1,7 @@
 import {
   BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferGeometry,
   InstancedInterleavedBuffer, InterleavedBufferAttribute,
-  Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
+  LinearSRGBColorSpace, Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
 import { bridgeCurves } from './bridge-geometry.js';
 import { connectionLight } from './connection-light.js';
@@ -299,7 +299,13 @@ export function drawingGeometry(trace, focusPrime) {
   // the signed interference along any limb carrying a traveling wave.
   const casts = new Set();
   edges.setAttribute('radiance', new BufferAttribute(new Float32Array(6 * trace.limbs.length), 3));
-  function illuminate(receive) {
+  // Use the same bounded contrast for the entire drawing. The material
+  // starts at middle grey and reflects the ambient energy towards white.
+  // Work in display contrast on both paper themes, retaining clear gaps.
+  const ambientContrast = energy => light.restingVolume ? Math.sqrt((0.18 + energy) / (1 + energy)) : 1;
+  let contrast = ambientContrast(0);
+  function illuminate(receive, ambient) {
+    contrast = ambientContrast(ambient?.intensity ?? 0);
     const { contacts } = projection;
     const budLight = points.attributes.radiance.array;
     const { start, count } = points.drawRange;
@@ -440,6 +446,7 @@ export function drawingGeometry(trace, focusPrime) {
   }
   return { edges, quads, links, points, light, update, illuminate, casts, projection, position: budPosition,
     get contacts() { return projection.contacts; },
+    get contrast() { return contrast; },
     dispose() { edges.dispose(); quads.dispose(); links?.dispose(); points.dispose(); } };
 }
 
@@ -449,7 +456,7 @@ export function drawingGeometry(trace, focusPrime) {
 function branchMaterial() {
   return new ShaderMaterial({
     vertexColors: true, transparent: true, depthWrite: false,
-    uniforms: { viewportCss: { value: new Vector2() } },
+    uniforms: { viewportCss: { value: new Vector2() }, contrast: { value: 1 } },
     vertexShader: `
       uniform vec2 viewportCss;
       attribute vec3 branchStart, control1, control2, branchEnd;
@@ -474,8 +481,9 @@ function branchMaterial() {
       }`,
     fragmentShader: `
       varying vec4 ink;
+      uniform float contrast;
       void main() {
-        gl_FragColor = ink;
+        gl_FragColor = vec4(ink.rgb, ink.a * contrast);
         #include <colorspace_fragment>
       }`,
   });
@@ -485,7 +493,7 @@ function branchMaterial() {
 function budMaterial() {
   return new ShaderMaterial({
     vertexColors: true,
-    uniforms: { unit: { value: 1 } },
+    uniforms: { unit: { value: 1 }, contrast: { value: 1 }, paper: { value: 0 } },
     vertexShader: [
       'uniform float unit;',
       'attribute float diameter;',
@@ -506,11 +514,13 @@ function budMaterial() {
     ].join('\n'),
     fragmentShader: [
       'varying vec3 rgb;',
+      'uniform float contrast, paper;',
       'void main() {',
       '  vec2 p = gl_PointCoord - 0.5;',
       '  if (dot(p, p) > 0.25) discard;',
       '  gl_FragColor = vec4(rgb, 1.0);',
       '  #include <colorspace_fragment>',
+      '  gl_FragColor.rgb = mix(vec3(paper), gl_FragColor.rgb, contrast);',
       '}',
     ].join('\n'),
   });
@@ -636,6 +646,8 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
       if (spans) spans.visible = spans.geometry.instanceCount > 0;
       emitters.update(drawing, frame.dark, width, height, camera);
+      edges.material.uniforms.contrast.value = buds.material.uniforms.contrast.value = drawing.contrast;
+      buds.material.uniforms.paper.value = frame.dark ? (charcoal & 255) / 255 : 1;
       renderer.render(scene, camera);
       return animating;
     },
@@ -688,6 +700,8 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       drawing.projection.frame(width, height, camera, scale);
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       emitters.update(drawing, dark, width, height, camera);
+      const { contrast } = drawing;
+      const paper = dark ? (charcoal & 255) / 255 : 1;
       if (theme !== dark) {
         theme = dark;
         paint = paintGroups(drawing);
@@ -714,7 +728,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
           Math.round(255 * rgba[j + 3]).toString(16).padStart(2, '0');
       }
       function paintLight(i, rgba) {
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = contrast;
         if (a.x === d.x && a.y === d.y) ctx.strokeStyle = ink(rgba, i * 8);
         else {
           const ramp = ctx.createLinearGradient(a.x, a.y, d.x, d.y);
@@ -730,7 +744,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
           ctx.beginPath();
           if (!curve(links.positions, links.handles, i * 6)) continue;
           ctx.strokeStyle = dark ? '#fff' : '#1e1e1e';
-          ctx.globalAlpha = links.rgba[8 * i + 3];
+          ctx.globalAlpha = contrast * links.rgba[8 * i + 3];
           ctx.stroke();
         }
         const { branchStart, control1, color } = links.spans.attributes;
@@ -743,7 +757,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       for (const { ink, alpha, indices } of paint.values()) {
         if (indices[0] >= edges.drawRange.count) break;
         ctx.strokeStyle = ink;
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = contrast * alpha;
         ctx.beginPath();
         // The cubic stays inside its control hull. Preserve the original
         // paint batches and allow for stroke width and antialiasing.
@@ -769,12 +783,12 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         color.fromBufferAttribute(points.attributes.color, i);
         const r = radiance[3 * i], g = radiance[3 * i + 1], b = radiance[3 * i + 2];
         color.setRGB((color.r + r) / (1 + r), (color.g + g) / (1 + g), (color.b + b) / (1 + b));
-        ctx.fillStyle = color.getStyle();
+        color.convertLinearToSRGB().multiplyScalar(contrast).addScalar(paper * (1 - contrast));
+        ctx.fillStyle = '#' + color.getHexString(LinearSRGBColorSpace);
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, 2 * Math.PI);
         ctx.fill();
       }
-      emitters.paint(ctx, project, width, height, dark);
       return animating;
     },
     dispose() { emitters.dispose(); drawing.dispose(); },

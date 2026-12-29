@@ -1133,8 +1133,8 @@ All buds illuminate the scene, including silent ones. The [renderer](render.js)
 uses the [invisible square](square.js) to select color on every frame.
 A bud uses its projected disc, exactly as for audio. A connection peak
 uses its projected half-power radius. Other sources retain their linear
-luminance as grey. A contacting light can diffuse across the edge.
-The glow itself never triggers a note. When a bud leaves, its light loses
+luminance as grey. The ambient light stays neutral and never
+triggers a note. When a bud leaves, its light loses
 color immediately even if the wave is still fading along a connection.
 The camera can change the selection during silent or paused frames.
 
@@ -1204,7 +1204,7 @@ channel intensity.
 #### Point light radii
 
 Every bud has its own Three.js [point light](point-lights.js).
-The source field sets its steady glow. Each connection has a bandwidth
+The source field sets its steady emission. Each connection has a bandwidth
 $B_{pq}$ computed over all positive gaps, or zero if there are none.
 
 $$
@@ -1214,12 +1214,11 @@ $$
 
 The [bud's light radius](connection-light.js) is the length of its resting
 path to the root divided by the vote-weighted root mean square of its
-connections' bandwidths. A zero bandwidth mixture emits no halo.
+connections' bandwidths. A zero bandwidth mixture has no spatial emission.
 The steady density is the source power divided by the squared radius,
-relative to the mean density across the tree. This keeps light output
-proportional to source power when the glow spreads over a larger area.
-The field calculation uses linear power. The camera compresses the
-square root of integrated radiance for display to retain faint sources.
+relative to the mean density across the tree. The field calculation uses
+linear power. The radius describes the region in which two waves can
+interfere. It has no visible outline.
 
 On a connection, a light appears when a color front reaches an interior
 maximum with $Q_{pq}>0$ and the combined waves give nonzero intensity.
@@ -1257,19 +1256,33 @@ in normalized units. The zero ordinates do not specify optical wavelengths.
 The [superposition law](https://phys.libretexts.org/Courses/University_of_Massachusetts_Dartmouth/Intro_to_Optics_and_Photonics/02%3A_Module_2_-_Wave_Optics/2.05%3A_Summary)
 allows cancellation as well as reinforcement.
 
-The indirect glow uses an optically thin medium with unit scattering
-coefficient in scene units, [isotropic scattering](https://www.pbr-book.org/4ed/Volume_Scattering/Phase_Functions)
-and no multiple scattering. The [volume pass](light-volume.js) integrates
-$L_c=\int I_c(\mathbf x(s))\,ds/(4\pi)$ between the camera's clipping
-planes. It expands the square into individual powers and pair terms
-$2\operatorname{Re}(E_{ic}\overline{E_{jc}})$. A table supplies the
-full radial chord integral for individual powers. A sweep finds overlapping
-spheres. Gauss–Legendre quadrature integrates each pair only through
-the shared part of each ray, splitting at closest approach to either center.
-Two lights separated in depth contribute independently even when their
-centers line up on screen. The camera filters the resulting power with a
-tent footprint and uses a common exposure for all channels. Both WebGL
-and Canvas display this same image.
+#### Ambient illumination from the scene
+
+One Three.js ambient light represents the fully mixed illumination.
+The [volume integral](light-volume.js) uses the entire 3D field, including
+offscreen emitters and overlaps between sources that reach neither center.
+It computes $H_c=\int I_c(\mathbf x)\,d^3\mathbf x$ before projection.
+Expanding the squared magnitude gives individual powers and one term
+$2\operatorname{Re}(E_{ic}\overline{E_{jc}})$ per overlapping pair.
+Disjoint spheres have no cross term, even when they line up on screen.
+
+For a pair with supports $a\le b$ and center separation $d>0$, integrate
+in shells of radius $r$ around the smaller source. The distance $s$
+to the other center runs from $|r-d|$ to $\min(b,r+d)$ wherever that
+interval is nonempty. The volume element is $2\pi rs\,dr\,ds/d$.
+An interpolated radial primitive supplies the inner integral and
+Gauss–Legendre quadrature supplies the outer integral. Concentric sources
+use $4\pi r^2\,dr$ directly.
+
+The ambient intensity $A$ is the luminance of $H$ divided by the sum of
+the mature buds' individual energies at steady power with unit white
+color. This fixed reference lets growth, interference and contact change
+the illumination without camera-dependent exposure adjustments.
+For display, the [renderer](render.js) maps $A$ to a shared contrast
+$\sqrt{(0.18+A)/(1+A)}$. The middle-grey floor keeps early growth visible.
+This contrast scales wire opacity and the difference between each
+bud's color and the paper. Both renderers shade only the geometry.
+Empty space keeps its original background color.
 
 At buds and short branch endpoints, unit-albedo
 [Lambertian reflection](https://www.pbr-book.org/4ed/Reflection_Models/Diffuse_Reflection)

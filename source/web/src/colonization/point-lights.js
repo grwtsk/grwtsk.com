@@ -1,8 +1,6 @@
-import {
-  DataTexture, Group, LinearFilter, Mesh, PlaneGeometry, PointLight, ShaderMaterial, Vector3,
-} from 'three';
+import { AmbientLight, Group, PointLight, Vector3 } from 'three';
 import { receivers } from './light-field.js';
-import { lightVolume, volumePitch } from './light-volume.js';
+import { lightVolume, unitEnergy } from './light-volume.js';
 import { squareSide, touches } from './square.js';
 
 // Keep phase separate from intensity. A bud has a single signed phase.
@@ -40,33 +38,12 @@ function setWave(lamp, power, colored, phase, offset = 0) {
   }
 }
 
-// Use the same already tone-mapped sRGB field on both renderers. The
-// texture has its first row at the top, as in Canvas ImageData.
-function glowMaterial() {
-  return new ShaderMaterial({
-    transparent: true, depthWrite: false, depthTest: false, toneMapped: false,
-    uniforms: { volume: { value: null } },
-    vertexShader: `varying vec2 sampleUV;
-      void main() {
-        sampleUV = vec2(uv.x, 1.0 - uv.y);
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }`,
-    fragmentShader: `uniform sampler2D volume;
-      varying vec2 sampleUV;
-      void main() { gl_FragColor = texture2D(volume, sampleUV); }`,
-  });
-}
-
 export function pointLights() {
   const group = new Group(), lamps = [], illuminate = receivers();
   const integrate = lightVolume(), projected = new Vector3();
-  const glow = new Mesh(new PlaneGeometry(2, 2), glowMaterial());
-  const volume = glow.material.uniforms.volume;
-  glow.frustumCulled = false;
-  glow.renderOrder = 1;
-  glow.visible = false;
-  group.add(glow);
-  let field, scratch, surface, image, count = 0;
+  const ambient = new AmbientLight(0xffffff, 0);
+  group.add(ambient);
+  let count = 0;
   // Wire positions have a separate index space and can receive light
   // even where they coincide with a bud.
   const receive = points => illuminate(points, lamps, count, false);
@@ -86,7 +63,7 @@ export function pointLights() {
     return lamp;
   }
 
-  function update(drawing, dark, width, height, camera) {
+  function update(drawing, _dark, width, height, camera) {
     const { light, points, links, contacts } = drawing;
     const previous = count;
     count = 0;
@@ -134,53 +111,25 @@ export function pointLights() {
       lamps[i].visible = false;
       lamps[i].intensity = 0;
     }
+    // One neutral diffuse environment from the complete 3D field.
+    // The resting tree supplies a fixed exposure, even during growth.
+    // Color remains local to the sources crossing the contact square.
+    const energy = integrate(lamps, count);
+    const white = light.restingVolume ? unitEnergy * light.restingVolume : 1;
+    ambient.intensity = (0.2126 * energy[0] + 0.7152 * energy[1] + 0.0722 * energy[2]) / white;
+    ambient.visible = ambient.intensity > 0;
     if (count || previous) {
       illuminate(points, lamps, count, true);
-      drawing.illuminate?.(receive);
+      drawing.illuminate?.(receive, ambient);
     }
-    glow.visible = count > 0;
-    if (!count) return;
-    const pitch = volumePitch(light.emitters, height, camera);
-    field = integrate(lamps, count, camera, Math.ceil(width / pitch), Math.ceil(height / pitch), dark);
-    if (volume.value?.image.data.buffer !== field.data.buffer) {
-      volume.value?.dispose();
-      volume.value = new DataTexture(new Uint8Array(field.data.buffer), field.width, field.height);
-      volume.value.minFilter = volume.value.magFilter = LinearFilter;
-    }
-    volume.value.needsUpdate = true;
-  }
-
-  function paint(ctx, _project, width, height) {
-    if (!count || !ctx.drawImage) return;
-    if (!scratch) {
-      scratch = (ctx.canvas.ownerDocument ?? document).createElement('canvas');
-      surface = scratch.getContext('2d');
-    }
-    if (image?.width !== field.width || image.height !== field.height) {
-      scratch.width = field.width;
-      scratch.height = field.height;
-      image = surface.createImageData(field.width, field.height);
-    }
-    image.data.set(field.data);
-    surface.putImageData(image, 0, 0);
-    ctx.save();
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(scratch, 0, 0, width, height);
-    ctx.restore();
   }
 
   function dispose() {
     for (const lamp of lamps) lamp.dispose();
-    volume.value?.dispose();
-    volume.value = null;
-    glow.geometry.dispose();
-    glow.material.dispose();
+    ambient.dispose();
     group.clear();
     group.removeFromParent();
     lamps.length = count = 0;
-    scratch = surface = image = undefined;
   }
-  return { group, update, paint, dispose };
+  return { group, ambient, update, dispose };
 }

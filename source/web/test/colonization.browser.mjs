@@ -178,76 +178,31 @@ function observePage({ force2D, rootCount, unitRoots }) {
     }
     return { width, height, angle, error, view: [...modelView] };
   }
-  // Read the light layer before blending. The texture can be downsampled
-  // and WebGL can flip it vertically, so measure the square in CSS units
-  // around the center. Leave space for light to spread past a contact.
-  const images = new WeakMap();
-  function recordVolume(draw, { width, height, data }) {
-    draw.passes++;
-    const half = 0.065 * Math.min(draw.width, draw.height);
-    const dx = draw.width / width, dy = draw.height / height;
-    const levels = new Set();
-    let clear = 0, diffuse = 0, inside = 0, neutral = 0, distantColor = 0;
-    for (let y = 0; y < height; y++) {
-      const v = Math.abs((y + 0.5) * dy - draw.height / 2);
-      for (let x = 0; x < width; x++) {
-        const i = 4 * (y * width + x), alpha = data[i + 3];
-        if (!alpha) { clear++; continue; }
-        if (alpha < 255) {
-          levels.add(alpha);
-          diffuse++;
-        }
-        const distance = Math.max(v, Math.abs((x + 0.5) * dx - draw.width / 2));
-        const colored = data[i] !== data[i + 1] || data[i + 1] !== data[i + 2];
-        if (distance <= half && colored) inside++;
-        if (distance > 2 * half) {
-          if (colored) distantColor++;
-          else neutral++;
-        }
-      }
-    }
-    draw.volume = { clear, inside, neutral, distantColor, levels: levels.size, area: diffuse * dx * dy };
+  // The scene needs only point silhouettes and instanced wire strips.
+  // Track any extra pass over the lifetime of the canvas, including one
+  // drawn before the points or while the camera is moving.
+  const overlays = new WeakSet();
+  function checkTriangles(gl, mode) {
+    if (mode === gl.TRIANGLES || mode === gl.TRIANGLE_STRIP || mode === gl.TRIANGLE_FAN)
+      overlays.add(gl.canvas);
   }
-  // Check the image actually bound to the blended draw. A texture upload
-  // by itself is insufficient, and a stationary frame can reuse its texture.
-  const upload = WebGL2RenderingContext.prototype.texSubImage2D;
-  WebGL2RenderingContext.prototype.texSubImage2D = function (target, level, x, y, width, height, format, type, data) {
-    if (target === this.TEXTURE_2D && level === 0 && format === this.RGBA && type === this.UNSIGNED_BYTE &&
-        ArrayBuffer.isView(data) && data.length === 4 * width * height) {
-      const texture = this.getParameter(this.TEXTURE_BINDING_2D);
-      if (texture) images.set(texture, { width, height, data });
-    }
-    return upload.apply(this, arguments);
-  };
-  function inspectVolume(gl) {
-    const draw = draws.get(gl.canvas);
-    if (!draw || !reduced.matches || !gl.isEnabled(gl.BLEND)) return;
-    const program = gl.getParameter(gl.CURRENT_PROGRAM);
-    const uniforms = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
-    for (let i = 0; i < uniforms; i++) {
-      const { name, type } = gl.getActiveUniform(program, i);
-      if (type !== gl.SAMPLER_2D) continue;
-      const unit = gl.getUniform(program, gl.getUniformLocation(program, name));
-      const previous = gl.getParameter(gl.ACTIVE_TEXTURE);
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      const image = images.get(gl.getParameter(gl.TEXTURE_BINDING_2D));
-      gl.activeTexture(previous);
-      if (image) recordVolume(draw, image);
-    }
+  for (const name of ['drawElements', 'drawArraysInstanced']) {
+    const draw = WebGL2RenderingContext.prototype[name];
+    WebGL2RenderingContext.prototype[name] = function (mode) {
+      checkTriangles(this, mode);
+      return draw.apply(this, arguments);
+    };
   }
-  const drawElements = WebGL2RenderingContext.prototype.drawElements;
-  WebGL2RenderingContext.prototype.drawElements = function () {
-    inspectVolume(this);
-    return drawElements.apply(this, arguments);
-  };
   const drawArrays = WebGL2RenderingContext.prototype.drawArrays;
   WebGL2RenderingContext.prototype.drawArrays = function (mode, first, count) {
     // Read one frame at each stationary sample of the test clock.
     if (mode === this.POINTS && (reduced.matches || window.probe.measureRoot)) {
       window.probe.measureRoot = false;
       const xyz = floats(this, 'position', 3 * rootCount);
-      const draw = { first, count, ...sphereRoots(this, xyz), passes: 0, tintedWires: false };
+      const draw = { first, count, ...sphereRoots(this, xyz), tintedWires: false };
       if (reduced.matches) {
+        const program = this.getParameter(this.CURRENT_PROGRAM);
+        draw.contrast = this.getUniform(program, this.getUniformLocation(program, 'contrast'));
         const received = floats(this, 'radiance', 3 * (first + count));
         draw.illuminated = received.subarray(3 * first).some(v => v > 0);
         const colors = floats(this, 'color', received.length);
@@ -256,14 +211,15 @@ function observePage({ force2D, rootCount, unitRoots }) {
           if (colors[i] !== colors[i + 1] || colors[i + 1] !== colors[i + 2]) draw.coloredSlots.push(i / 3);
       }
       draws.set(this.canvas, draw);
-    } else if (mode === this.TRIANGLES) inspectVolume(this);
+    } else checkTriangles(this, mode);
     return drawArrays.apply(this, arguments);
   };
   const instanced = WebGL2RenderingContext.prototype.drawElementsInstanced;
   WebGL2RenderingContext.prototype.drawElementsInstanced = function (mode, count, type, offset, instances) {
     const draw = draws.get(this.canvas);
-    if (draw && reduced.matches && instances && !draw.tintedWires &&
-        this.getAttribLocation(this.getParameter(this.CURRENT_PROGRAM), 'endColor') >= 0) {
+    const wire = this.getAttribLocation(this.getParameter(this.CURRENT_PROGRAM), 'branchStart') >= 0;
+    if (!wire && instances) checkTriangles(this, mode);
+    if (wire && draw && reduced.matches && instances && !draw.tintedWires) {
       const colors = floats(this, 'color', 8 * instances);
       if (colors) for (let i = 0; i < colors.length; i += 4) {
         if (colors[i + 3] > 0 && (colors[i] !== colors[i + 1] || colors[i + 1] !== colors[i + 2])) {
@@ -304,23 +260,18 @@ function observePage({ force2D, rootCount, unitRoots }) {
       draw.tintedWires = true;
     return stop.apply(this, arguments);
   };
-  const put = CanvasRenderingContext2D.prototype.putImageData;
-  CanvasRenderingContext2D.prototype.putImageData = function (image) {
-    images.set(this.canvas, image);
-    return put.apply(this, arguments);
-  };
-  const blit = CanvasRenderingContext2D.prototype.drawImage;
-  CanvasRenderingContext2D.prototype.drawImage = function (source) {
-    const draw = draws.get(this.canvas), image = images.get(source);
-    if (draw && reduced.matches && image && this.globalAlpha > 0 && this.globalCompositeOperation === 'source-over')
-      recordVolume(draw, image);
-    return blit.apply(this, arguments);
-  };
+  for (const name of ['drawImage', 'putImageData']) {
+    const blit = CanvasRenderingContext2D.prototype[name];
+    CanvasRenderingContext2D.prototype[name] = function () {
+      overlays.add(this.canvas);
+      return blit.apply(this, arguments);
+    };
+  }
   // Clearing the transparent surface begins a new projected frame.
   const clear = CanvasRenderingContext2D.prototype.clearRect;
   CanvasRenderingContext2D.prototype.clearRect = function (x, y, w, h) {
     if (x === 0 && y === 0 && w === this.canvas.clientWidth && h === this.canvas.clientHeight)
-      draws.set(this.canvas, { width: w, height: h, dots: 0, passes: 0, cores: [], wrongCores: 0, tintedWires: false });
+      draws.set(this.canvas, { width: w, height: h, dots: 0, cores: [], wrongCores: 0, tintedWires: false });
     return clear.apply(this, arguments);
   };
 
@@ -386,7 +337,7 @@ function observePage({ force2D, rootCount, unitRoots }) {
 
   window.probe = {
     tones, captureRequests: () => captureRequests,
-    points: canvas => draws.get(canvas),
+    points: canvas => ({ ...draws.get(canvas), overlaid: overlays.has(canvas) }),
     context(canvas) {
       const ctx = contexts.get(canvas);
       if (ctx instanceof CanvasRenderingContext2D) return '2d';
@@ -426,6 +377,8 @@ async function capture(page, dark, moving = false) {
     assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
   }
   const clip = await canvas.boundingBox();
+  assert.equal(await canvas.evaluate(el => window.probe.points(el).overlaid), false,
+    'ambient light must illuminate the geometry without a full-screen pass');
   assert.equal(await canvas.evaluate(el => getComputedStyle(el.getRootNode().host).backgroundColor),
     dark ? 'rgb(30, 30, 30)' : 'rgb(255, 255, 255)');
   // A software WebGL driver may still have queued frames after pause.
@@ -447,13 +400,18 @@ async function capture(page, dark, moving = false) {
     const tiles = new Float64Array(columns * Math.ceil(height / 32));
     const shades = new Set();
     const quadrants = [0, 0, 0, 0];
-    let colored = 0, background = 0, foreground = 0, changed = 0, center = 0;
+    const half = 0.065 * Math.min(width, height);
+    let colored = 0, distantColor = 0, neutral = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = 4 * (y * width + x);
         const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+        const distance = Math.max(Math.abs(x + 0.5 - width / 2), Math.abs(y + 0.5 - height / 2));
         if (r === paper && g === paper && b === paper) background++;
-        if (r !== g || g !== b) colored++;
+        else if (r !== g || g !== b) {
+          if (distance <= half) colored++;
+          if (distance > 2 * half) distantColor++;
+        } else if (distance > 2 * half) neutral++;
         if (Math.abs(r - paper) > 12) shades.add(r);
         if (x < width / 4 || x >= 3 * width / 4 || y < height / 6 || y >= 5 * height / 6) continue;
         center++;
@@ -472,12 +430,13 @@ async function capture(page, dark, moving = false) {
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { colored, shades: shades.size, background, foreground, quadrants, changed, center, drift };
+    return { colored, distantColor, neutral, shades: shades.size, background, foreground, quadrants, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
   assert.ok(stats.colored > 0, 'the square contacts must be visibly colored even when sound is off');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
-  // The wide landscape fixture also exposes bare pixels at the sides.
-  if (clip.width > 2 * clip.height) assert.ok(stats.background > 0, 'expected exposed logo paper');
+  assert.ok(stats.background > 0, 'bare paper must retain its original color');
+  assert.ok(stats.neutral > 0, 'distant geometry must remain visible');
+  assert.equal(stats.distantColor, 0, 'geometry far from the contact square must remain neutral');
   // One-pixel curves cover a smaller fraction on larger displays.
   assert.ok(stats.quadrants.every(n => n > stats.center / 80), 'expected growth in each quadrant');
   return { png, ...stats };
@@ -511,8 +470,7 @@ function projectedBuds(yaw, width = 800, height = 520, dark = false) {
   geometry.projection.frame(width, height, camera, scale);
   geometry.update(visibleAt(trace, trace.duration), dark);
   const dots = geometry.projection.visible();
-  // Core ink before receiving light from other buds. Compare it with the
-  // actual Canvas fills before the light volume is composited on top.
+  // Compare ambient-lit Canvas fills with the same unlit body colors.
   const color = new Color();
   for (const dot of dots)
     dot.uncast = '#' + color.fromBufferAttribute(geometry.points.attributes.color, dot.i).getHexString();
@@ -618,8 +576,7 @@ async function verifyTones(page, canvas, touch) {
     await frames();
     const draw = await canvas.evaluate(el => window.probe.points(el));
     verifyContactColors(draw, dots);
-    assert.equal(draw.passes, 1, 'combine sounding and silent lights in one volume');
-    assert.ok(draw.volume.inside > 0, 'a sounding contact must color the volume');
+    assert.equal(draw.overlaid, false, 'sounding contacts must not add an overlay');
     assert.ok(draw.tintedWires, 'connections must stay illuminated while playing');
     if (draw.view)
       assert.ok(Math.abs(draw.angle) < 1e-6 && draw.error < 1e-6,
@@ -949,8 +906,10 @@ async function verifyPresentation(browser, force2D) {
           const { pixels, width, height, paper } = window.probe.pixels;
           let count = 0;
           for (let y = height / 2 - 52; y < height / 2 + 52; y++)
-            for (let x = width / 2 - 52; x < width / 2 + 52; x++)
-              if (pixels[4 * (y * width + x)] === paper) count++;
+            for (let x = width / 2 - 52; x < width / 2 + 52; x++) {
+              const i = 4 * (y * width + x);
+              if (pixels[i] === paper && pixels[i + 1] === paper && pixels[i + 2] === paper) count++;
+            }
           return count;
         });
         assert.ok(clear > 0, 'expect unshaded paper through the sphere and central contact area');
@@ -962,22 +921,17 @@ async function verifyPresentation(browser, force2D) {
       assert.ok(draw.tintedWires, 'the silent square contacts must cast color on nearby wires');
       const dots = projectedBuds(0.22, clip.width, clip.height, dark);
       verifyContactColors(draw, dots);
-      assert.equal(draw.passes, 1, 'composite the complete light volume once');
-      const { clear, inside, neutral, distantColor, levels, area } = draw.volume;
-      assert.ok(clear > 0 && levels > 1, 'the light layer needs transparency and a range of opacities');
-      assert.ok(area > dots.reduce((sum, d) => sum + Math.PI * d.radius ** 2, 0),
-        'diffuse illumination must extend beyond the bud silhouettes');
-      assert.ok(inside > 0, 'silent square contacts must color the volume');
-      assert.ok(neutral > 0, 'distant lights must remain visible');
-      assert.equal(distantColor, 0, 'light far from the contact region must remain neutral');
       if (force2D) {
         assert.equal(draw.dots, dots.length, 'Canvas draws only the visible terminal buds as dots');
         const uncast = dots.toSorted((a, b) => b.depth - a.depth);
-        assert.ok(draw.cores.some((rgb, i) => rgb !== uncast[i].uncast), 'other buds must illuminate Canvas cores');
+        const affected = draw.cores.filter((rgb, i) => rgb !== uncast[i].uncast);
+        assert.ok(affected.length > dots.length / 2, 'ambient illumination must reach even isolated Canvas buds');
       } else {
         assert.equal(draw.first, rootCount, 'WebGL must skip every root in the point pass');
         assert.equal(draw.count, trace.buds.size, 'WebGL must draw all mature terminal buds');
         assert.ok(draw.illuminated, 'other buds must illuminate WebGL cores');
+        assert.ok(draw.contrast > Math.sqrt(0.18) && draw.contrast < 1,
+          'the mature scene must reflect ambient energy while retaining highlight headroom');
         assert.ok(Math.abs(draw.angle) < 1e-6, 'the stationary sphere retains the original longitudes');
         assert.ok(draw.error < 1e-6, name + ' maximum world-space root error: ' + draw.error);
       }
@@ -1007,7 +961,7 @@ try {
   });
   await verifyPresentation(browser, false);
   await verifyPresentation(browser, true);
-  console.log('Verified WebGL2 and Canvas2D rendering, spherical prime anchors, continuous bud lighting, canvas-only layout, motion and clean replacement.');
+  console.log('Verified WebGL2 and Canvas2D rendering, spherical prime anchors, ambient lighting on geometry, canvas-only layout, motion and clean replacement.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));
