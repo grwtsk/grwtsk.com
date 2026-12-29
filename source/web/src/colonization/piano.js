@@ -2,56 +2,53 @@ import { Vector3 } from 'three';
 import { hertz, primePitch } from '../chamber/voices.js';
 import { spectrumReader } from './resonance.js';
 
-// Sum the zero weights within one bud. The sign of each component
-// relative to other buds is assigned once, when the contact starts.
+// For each key, add the zero phasors before taking a magnitude. Normalize
+// by the original vote mass so destructive interference stays audible as
+// a reduction in level, including within one bud.
 export function budVoices(votes, zeroSpectrum) {
   const keys = new Map();
-  function add(rank, weight) {
-    if (weight > 0 && Number.isFinite(weight))
-      keys.set(rank, (keys.get(rank) ?? 0) + weight);
+  let total = 0;
+  function add(rank, mass, real, imag) {
+    if (!(mass > 0) || !Number.isFinite(mass)) return;
+    let key = keys.get(rank);
+    if (!key) {
+      key = { rank, frequency: hertz(21 + rank), contribution: 0, sine: 0, cosine: 0 };
+      keys.set(rank, key);
+    }
+    key.contribution += mass;
+    key.sine += real;
+    key.cosine += imag;
+    total += mass;
   }
   for (const { label, weight = 1 } of votes) {
     if (!Number.isSafeInteger(label) || label < 2 || !(weight > 0)) continue;
     if (!zeroSpectrum) {
-      add(primePitch(label).rank, weight);
+      add(primePitch(label).rank, weight, weight, 0);
       continue;
     }
     const row = zeroSpectrum.get(label);
     if (!row) continue;
-    for (let rank = 0; rank < row.length; rank++) add(rank, weight * row[rank]);
+    for (let rank = 0; rank < row.mass.length; rank++)
+      add(rank, weight * row.mass[rank], weight * row.real[rank], weight * row.imag[rank]);
   }
-  let total = 0;
-  for (const weight of keys.values()) total += weight;
-  return Array.from(keys, ([rank, contribution]) => ({
-    rank, frequency: hertz(21 + rank), contribution, level: 0.8 * (contribution / total),
-  }));
-}
-
-// Paley's 44 x 44 matrix, doubled to fit the 88 keys. Distinct rows
-// are orthogonal: 44 equal signs and 44 opposite signs in every pair.
-const squares = new Set(Array.from({ length: 21 }, (_, i) => (i + 1) ** 2 % 43));
-function polarity(row, rank) {
-  const i = row >> 1, j = rank >> 1;
-  const base = !i || !j || squares.has((j - i + 43) % 43) ? 1 : -1;
-  // Interleave the two halves. Flip alternate row pairs so even the
-  // first pitch can oppose another bud.
-  return base * ((row & rank & 1) ? -1 : 1) * (i % 2 ? -1 : 1);
-}
-
-// Prefer the bud's own row. Resolve simultaneous collisions without ever
-// changing a sounding bud's phase, even if all 88 rows are already in use.
-function phaseRow(held, preferred) {
-  const users = new Uint32Array(88);
-  for (const chord of held.values()) users[chord.row]++;
-  let best = preferred % users.length;
-  for (let k = 1; users[best] && k < users.length; k++) {
-    const row = (preferred + k) % users.length;
-    if (users[row] < users[best]) best = row;
+  for (const key of keys.values()) {
+    key.sine *= 0.8 / total;
+    key.cosine *= 0.8 / total;
+    key.level = Math.hypot(key.sine, key.cosine);
   }
-  return best;
+  return Array.from(keys.values());
 }
 
-export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectrum, buds } = {}) {
+// sin(ωt + γ) = cos(γ) sin(ωt) + sin(γ) cos(ωt). The two carriers
+// share a clock across buds. A late arrival taps the running pair.
+function* components(notes, keepPair = false) {
+  for (const { rank, frequency, sine, cosine } of notes) {
+    yield { carrier: 2 * rank, frequency, level: sine };
+    if (keepPair || cosine !== 0) yield { carrier: 2 * rank + 1, frequency, level: cosine };
+  }
+}
+
+export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectrum } = {}) {
   const active = new Map(), chords = new Set();
   const point = new Vector3();
   let session, listener, locate;
@@ -145,9 +142,15 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     return chord;
   }
 
-  function oscillator(context, frequency) {
+  function oscillator(player, frequency, carrier) {
+    const { context } = player;
     const source = context.createOscillator();
-    source.type = 'sine';
+    if (carrier % 2) {
+      // One real fundamental with no DC, higher harmonics or rescaling.
+      player.cosine ??= context.createPeriodicWave(
+        new Float32Array([0, 1]), new Float32Array(2), { disableNormalization: true });
+      source.setPeriodicWave(player.cosine);
+    } else source.type = 'sine';
     source.frequency.value = frequency;
     return source;
   }
@@ -160,39 +163,36 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     return mix;
   }
 
-  // A shared clock per pitch keeps opposite polarities exactly aligned
-  // even for staggered contacts. Each bud keeps its own spatial path.
   // The audio clock ends each bud independently, including on a still frame.
   function hold(player, node, notes) {
     const { context, tones } = player;
     const chord = voice(player, node, notes);
-    const identity = buds?.get(node);
-    chord.row = phaseRow(player.held, identity ? Math.floor(identity.prime / 2) : node);
     // Screen distance controls loudness. Keep HRTF direction without
     // applying a second, unrelated falloff from camera depth.
     if (chord.panner) chord.panner.rolloffFactor = 0;
     const gate = chord.gate = context.createConstantSource();
     gate.offset.value = chord.envelope.gain.value = 0;
     gate.connect(chord.envelope.gain);
-    const routes = notes.map(({ rank, frequency, level }) => {
-      let tone = tones.get(rank);
+    // Even when the first bud is purely real, an incoming imaginary
+    // component must join the cosine already aligned with that sine.
+    const routes = Array.from(components(notes, !!zeroSpectrum), ({ carrier, frequency, level }) => {
+      let tone = tones.get(carrier);
       if (!tone) {
-        tone = { source: oscillator(context, frequency), users: 0 };
-        tones.set(rank, tone);
+        tone = { source: oscillator(player, frequency, carrier), users: 0 };
+        tones.set(carrier, tone);
       }
       tone.users++;
-      const signed = polarity(chord.row, rank) * level;
-      return { rank, tone, mix: component(context, tone.source, chord.envelope, signed) };
+      return { carrier, tone, mix: component(context, tone.source, chord.envelope, level) };
     });
     gate.onended = () => {
       if (player !== session) return;
       gate.disconnect();
-      for (const { rank, tone, mix } of routes) {
+      for (const { carrier, tone, mix } of routes) {
         tone.source.disconnect(mix);
         mix.disconnect();
         if (!--tone.users) {
           tone.source.stop();
-          tones.delete(rank);
+          tones.delete(carrier);
         }
       }
       finish(chord);
@@ -237,9 +237,8 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
   function strike(player, node, notes, duration, reply = false) {
     const { context } = player;
     const chord = voice(player, node, notes);
-    let remaining = notes.length;
-    const sources = notes.map(({ frequency, level }) => {
-      const source = oscillator(context, frequency);
+    const sources = Array.from(components(notes), ({ carrier, frequency, level }) => {
+      const source = oscillator(player, frequency, carrier);
       const mix = component(context, source, chord.envelope, level * (reply ? 0.6 : 1));
       source.onended = () => {
         source.disconnect();
@@ -248,6 +247,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
       };
       return source;
     });
+    let remaining = sources.length;
     const when = context.currentTime + 0.01, end = chord.end = when + duration;
     const gain = chord.envelope.gain;
     gain.setValueAtTime(0, when);

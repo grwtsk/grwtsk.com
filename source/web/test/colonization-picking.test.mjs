@@ -24,6 +24,7 @@ function fixture(trace = tree()) {
   const dots = [];
   const ctx = {
     setTransform() {}, clearRect() { dots.length = 0; }, stroke() {}, beginPath() {},
+    createLinearGradient() { return { addColorStop() {} }; },
     moveTo() {}, bezierCurveTo() {}, fill() {},
     arc(x, y, radius) { dots.push({ x, y, radius, color: this.fillStyle }); },
   };
@@ -123,14 +124,22 @@ test('sounding buds reveal their collision hue, also on paused frames and theme 
     assert.deepEqual(quiet, resting[2]);
     assert.ok(strong.r > strong.g && strong.g > strong.b);
     assert.ok(strong.r - strong.b > 0.2, 'a near-neutral mixture remains visible');
+    const lit = drawing.edges.attributes.color.array;
+    assert.notDeepEqual(lit, wires);
+    assert.deepEqual(lit.slice(16), wires.slice(16), 'unrelated limb stays grey');
+    assert.deepEqual(lit.slice(12, 15), Float32Array.from(strong.toArray()));
     levels.set(2, 0.5);
     levels.set(3, 1);
     const [, fading, other] = paint();
     assert.ok(Math.abs(fading.r - (strong.r + resting[1].r) / 2) < 1e-6);
     assert.ok(other.b > other.r);
-    assert.deepEqual(drawing.edges.attributes.color.array, wires);
+    for (let k = 0; k < 3; k++) {
+      const expected = (strong.toArray()[k] * 0.5 + other.toArray()[k]) / 1.5;
+      assert.ok(Math.abs(lit[k] - expected) < 1e-6, 'shared trunk blends both tip colors');
+    }
     levels.clear();
     assert.deepEqual(paint(), resting);
+    assert.deepEqual(drawing.edges.attributes.color.array, wires);
   }
   renderer.dispose();
   drawing.dispose();

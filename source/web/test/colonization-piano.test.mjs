@@ -9,6 +9,7 @@ import { budPiano, budVoices } from '../src/colonization/piano.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} differs from ${b}`);
+const realRow = mass => ({ mass, real: mass, imag: new Float64Array(mass.length) });
 const votes = [{ label: 13, partner: 7, weight: 2 }, { label: 101, weight: 3 },
   { label: 13, weight: 1 }, { label: 179, weight: 2 }];
 
@@ -141,8 +142,15 @@ function instrument(t, events, blocked) {
       this.gates.push(gate);
       return gate;
     }
+    createPeriodicWave(real, imag, options) {
+      assert.deepEqual([...real], [0, 1]);
+      assert.deepEqual([...imag], [0, 0]);
+      assert.equal(options.disableNormalization, true);
+      return { real, imag };
+    }
     createOscillator() {
       const source = { ...node(), frequency: param(),
+        setPeriodicWave(wave) { this.wave = wave; this.type = 'custom'; },
         start(time) { this.time = time; },
         stop(end = this.context.currentTime) { this.end = end; }, context: this };
       this.sources.push(source);
@@ -249,25 +257,26 @@ test('a forecast stays silent until due and uses the current winner', async t =>
 
 test('each contact sustains independently and shares the pitch bank until the last release', async t => {
   const row = new Float64Array(88).fill(1 / 88);
-  const { contexts, piano } = instrument(t, { zeroSpectrum: new Map([[13, row]]) });
+  const { contexts, piano } = instrument(t, { zeroSpectrum: new Map([[13, realRow(row)]]) });
   const change = (entered, exited) => piano.updateContacts({ entered, exited }, { 1: votes, 3: votes, 4: votes });
   await change([1, 3], []);
   const [ctx] = contexts;
   const [a, b] = ctx.gates;
-  assert.equal(ctx.sources.length, 88);
-  assert.deepEqual(ctx.sources.map(s => s.frequency.value), Array.from(row, (_, i) => hertz(21 + i)));
-  assert.ok(ctx.sources.every(s => s.type === 'sine' && s.end === undefined));
+  assert.equal(ctx.sources.length, 176);
+  assert.deepEqual(ctx.sources.map(s => s.frequency.value), Array.from({ length: 176 }, (_, i) => hertz(21 + (i >> 1))));
+  assert.ok(ctx.sources.every((s, i) => s.type === (i % 2 ? 'custom' : 'sine') && s.end === undefined));
   assert.equal(a.time, b.time);
   assert.deepEqual(a.offset.events, [[0, 0], [0.012, 1 / Math.sqrt(2)]]);
   const mixes = ctx.sources.flatMap(s => s.outputs);
-  assert.equal(mixes.length, 176);
+  assert.equal(mixes.length, 352);
   assert.equal(new Set(mixes.map(m => m.to)).size, 2);
-  for (const mix of mixes) near(Math.abs(mix.gain.value), 0.8 / 88);
+  for (const [i, source] of ctx.sources.entries())
+    for (const mix of source.outputs) near(mix.gain.value, i % 2 ? 0 : 0.8 / 88);
   ctx.currentTime = 60;
   piano.sample();
   assert.deepEqual([...piano.active], [[1, 1], [3, 1]]);
   await change([4], []);
-  assert.equal(ctx.sources.length, 88);
+  assert.equal(ctx.sources.length, 176);
   assert.equal(ctx.gates.length, 3);
   for (const gate of ctx.gates) {
     assert.equal(gate.end, undefined);
@@ -324,31 +333,49 @@ test('motion adjusts the same running envelope without retriggering or changing 
   assert.equal(piano.active.size, 0);
 });
 
-test('each pair of distinct phase rows doubles 44 identical tones and nulls 44', async t => {
-  const row = new Float64Array(88).fill(1 / 88);
-  const { contexts, piano } = instrument(t, { zeroSpectrum: new Map([[13, row]]) });
-  // Force the same preferred row for every arrival, including the 89th.
-  const ids = Array.from({ length: 89 }, (_, i) => 88 * (i + 1));
-  const bank = Object.fromEntries(ids.map(id => [id, votes]));
-  await piano.updateContacts({ entered: ids.slice(0, 1), exited: [] }, bank);
+test('actual phase sums can reinforce every key, cancel every key or sit in quadrature', async t => {
+  const mass = new Float64Array(88).fill(1 / 88);
+  const spectrum = new Map([[13, realRow(mass)],
+    [17, { mass, real: mass.map(x => -x), imag: new Float64Array(88) }],
+    [19, { mass, real: new Float64Array(88), imag: mass }]]);
+  const { contexts, piano } = instrument(t, { zeroSpectrum: spectrum });
+  const bank = { 1: [{ label: 13 }], 2: [{ label: 13 }], 3: [{ label: 17 }], 4: [{ label: 19 }] };
+  await piano.updateContacts({ entered: [1], exited: [] }, bank);
   const [ctx] = contexts;
-  ctx.currentTime = 1;
-  await piano.updateContacts({ entered: ids.slice(1), exited: [] }, bank);
-  assert.equal(ctx.sources.length, 88);
-  assert.equal(ctx.gates.length, 89);
-  const signed = ids.map((_, i) => ctx.sources.map(s => s.outputs[i].gain.value));
+  ctx.currentTime = 1.23;
+  await piano.updateContacts({ entered: [2, 3, 4], exited: [] }, bank);
+  assert.equal(ctx.sources.length, 176);
   for (let i = 0; i < 88; i++) {
-    for (let j = 0; j < i; j++) {
-      let cancelled = 0;
-      for (let k = 0; k < 88; k++) {
-        const sum = signed[i][k] + signed[j][k];
-        if (sum === 0) cancelled++;
-        else near(Math.abs(sum), 2 * 0.8 / 88);
-      }
-      assert.equal(cancelled, 44);
-    }
+    const [s, c] = ctx.sources.slice(2 * i, 2 * i + 2);
+    assert.equal(c.time, 0, 'the imaginary component has the same origin even when it enters later');
+    assert.equal(c.frequency.value, s.frequency.value);
+    const [a, b, inverse, quarter] = s.outputs.map(m => m.gain.value);
+    near(a + b, 1.6 / 88);
+    near(a + inverse, 0);
+    near(quarter, 0);
+    near(c.outputs[3].gain.value, a);
+    near(Math.hypot(a + quarter, c.outputs[3].gain.value), a * Math.SQRT2);
   }
-  assert.deepEqual(signed[88], signed[0], 'full bank keeps playing using a least-used row');
+  const nulls = budVoices([...bank[1], ...bank[3]], spectrum);
+  assert.equal(nulls.length, 88);
+  assert.ok(nulls.every(n => n.level === 0 && n.contribution > 0));
+});
+
+test('two zero phases on one key can cancel before votes from another prime arrive', () => {
+  const heights = [1000, 1000 + Math.PI];
+  assert.equal(zeroRank(heights[0]), zeroRank(heights[1]));
+  const data = projectPiano({ heights, offsets: [0, 1, 2], primes: [13], counts: [2], picks: [0, 0] });
+  const rows = pianoRows([[13]], Buffer.from(data).toString('base64'));
+  const [note] = budVoices([{ label: 13 }], rows);
+  const [a, b] = heights.map(h => 1 / (0.25 + h * h));
+  const expected = 0.8 * (a - b) / (a + b);
+  assert.ok(Math.abs(note.sine - expected * Math.cos(1000)) < 1e-9);
+  assert.ok(Math.abs(note.cosine - expected * Math.sin(1000)) < 1e-9);
+  assert.ok(Math.abs(note.level - expected) < 1e-9);
+  assert.ok(note.level < 0.003, 'do not renormalize a near-null');
+  const invalid = Buffer.from(data);
+  invalid.writeFloatLE(NaN, 4);
+  assert.throws(() => pianoRows([[13]], invalid.toString('base64')), RangeError);
 });
 
 test('a pending audio resume uses the latest position and normalizes only held buds', async t => {
@@ -372,7 +399,7 @@ test('a pending audio resume uses the latest position and normalizes only held b
 });
 
 test('every pitch is synthesized from the sum of its source contributions', async t => {
-  const row = n => Float64Array.from({ length: 88 }, (_, i) => (n ? 88 - i : i + 1) / (44 * 89));
+  const row = n => realRow(Float64Array.from({ length: 88 }, (_, i) => (n ? 88 - i : i + 1) / (44 * 89)));
   const spectrum = new Map([[13, row(0)], [101, row(1)], [179, row(1)]]);
   const { contexts, piano } = instrument(t, { zeroSpectrum: spectrum });
   await piano.play(7, votes);
@@ -474,16 +501,21 @@ test('each ordinate sounds on its actual source primes, including across the 88-
   const rows = pianoRows(primes, packed);
   assert.throws(() => pianoRows([[2]], packed), RangeError);
   const power = i => 1 / (0.25 + heights[i] ** 2);
-  assert.ok(Math.abs(rows.get(2)[87] - power(1) / (power(0) + power(1))) < 1e-10);
-  assert.equal(rows.get(5)[0], 1);
-  assert.ok(rows.get(7)[87] > 0 && rows.get(7)[87] < 1);
+  assert.ok(Math.abs(rows.get(2).mass[87] - power(1) / (power(0) + power(1))) < 1e-10);
+  assert.equal(rows.get(5).mass[0], 1);
+  assert.ok(rows.get(7).mass[87] > 0 && rows.get(7).mass[87] < 1);
   const chord = budVoices([{ label: 5, partner: 7, weight: 3 }, { label: 5, weight: 1 }], rows);
   assert.deepEqual(chord.map(v => v.rank), [0]);
-  near(chord[0].level, 0.8);
+  const part = fn => 0.8 * [0, 2, 3].reduce((sum, i) => sum + power(i) * fn(heights[i]), 0) /
+    (power(0) + power(2) + power(3));
+  assert.ok(Math.abs(chord[0].sine - part(Math.cos)) < 1e-7);
+  assert.ok(Math.abs(chord[0].cosine - part(Math.sin)) < 1e-7);
   assert.deepEqual(budVoices([{ label: 3 }], rows), []);
   const mix = budVoices([{ label: 5, weight: 3 }, { label: 2 }], rows);
-  near(mix.find(v => v.rank === 0).level, 0.2 * (3 + rows.get(2)[0]));
-  near(mix.reduce((sum, v) => sum + v.level, 0), 0.8);
+  const first = mix.find(v => v.rank === 0);
+  near(first.sine, 0.2 * (3 * rows.get(5).real[0] + rows.get(2).real[0]));
+  near(first.cosine, 0.2 * (3 * rows.get(5).imag[0] + rows.get(2).imag[0]));
+  near(mix.reduce((sum, v) => sum + v.contribution, 0), 4);
 });
 
 test('an exit during attack releases at the current level and re-entry survives old cleanup', async t => {
@@ -520,7 +552,7 @@ test('a bud leaving before audio resumes is never heard and never cancels a late
 
 test('a prediction uses only the winner’s combined zero note and never teaches itself', async t => {
   const input = [];
-  const zeroSpectrum = new Map([[13, [0.25, 0.75]], [101, [0, 0, 1]]]);
+  const zeroSpectrum = new Map([[13, realRow([0.25, 0.75])], [101, realRow([0, 0, 1])]]);
   const { piano, contexts } = instrument(t, {
     zeroSpectrum, onInput(node) { input.push(node); return true; },
   });

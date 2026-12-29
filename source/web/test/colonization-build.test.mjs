@@ -61,6 +61,7 @@ test('the compact projection covers every ordinate and every selected prime reac
   // Independently tally all six million heights, without reusing the
   // selector. Compute both neighboring phase distances in radians.
   const power = new Float64Array(88 * primes.length);
+  const real = new Float64Array(power.length), imag = new Float64Array(power.length);
   const logs = Float64Array.from(primes, Math.log), phase = new Float64Array(primes.length);
   const histogram = Array(primes.length + 1).fill(0), sizes = new Uint32Array(primes.length);
   const density = new Array(Math.ceil(Math.sqrt(state.ordinates))).fill(0);
@@ -99,7 +100,10 @@ test('the compact projection covers every ordinate and every selected prime reac
       const radius = Math.max(left, right);
       assert.ok(radius < Math.PI / 2);
       for (let j = 0; j < logs.length; j++) if (Math.abs(phase[j]) <= radius) {
-        power[88 * j + (key - 21) % 88] += 1 / (0.25 + height ** 2);
+        const index = 88 * j + (key - 21) % 88, weight = 1 / (0.25 + height ** 2);
+        power[index] += weight;
+        real[index] += u * weight;
+        imag[index] += v * weight;
         sizes[j]++;
         moments[j][0] += u;
         moments[j][1] += v;
@@ -123,14 +127,19 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.equal(positivePairs.length, catalog.crossings.pairs);
   assert.equal(Math.min(...positivePairs), catalog.crossings.minSupport);
   assert.deepEqual([...sizes], state.primes.map(row => row[1]));
-  assert.equal(bytes.length, 4 * power.length);
-  for (const [i, total] of power.entries()) assert.equal(bytes.readFloatLE(i * 4), Math.fround(total));
+  assert.equal(bytes.length, 12 * power.length);
+  for (const [i, total] of power.entries()) {
+    assert.equal(bytes.readFloatLE(i * 12), Math.fround(total));
+    assert.equal(bytes.readFloatLE(i * 12 + 4), Math.fround(real[i]));
+    assert.equal(bytes.readFloatLE(i * 12 + 8), Math.fround(imag[i]));
+  }
   const keyboard = pianoRows(state.primes, packed);
   assert.equal(keyboard.size, primes.length);
-  assert.equal(new Set([...keyboard.values()].map(row => row.join())).size, primes.length);
+  assert.equal(new Set([...keyboard.values()].map(row => row.mass.join())).size, primes.length);
   for (const row of keyboard.values()) {
-    assert.ok(row.every(x => x > 0));
-    assert.ok(Math.abs(row.reduce((sum, x) => sum + x, 0) - 1) < 1e-12);
+    assert.ok(row.mass.every(x => x > 0));
+    assert.ok(Math.abs(row.mass.reduce((sum, x) => sum + x, 0) - 1) < 1e-12);
+    assert.ok(row.mass.every((value, k) => Math.hypot(row.real[k], row.imag[k]) < value));
   }
   const mass = new Map(state.primes.map(([p, m]) => [p, m * (m - 1) / 2]));
   const field = treeField(state);
@@ -280,7 +289,7 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.deepEqual(rootLight, terminal);
 });
 
-test('every playable bud has the full set of calculated sine frequencies and gains', () => {
+test('every playable bud uses the complex sum of the phases on each key', () => {
   const state = JSON.parse(readFileSync(projection, 'utf8'));
   const keyboard = pianoRows(state.primes, packed);
   const trace = growthTrace(treeField(state));
@@ -293,10 +302,13 @@ test('every playable bud has the full set of calculated sine frequencies and gai
     const notes = budVoices(votes, keyboard);
     assert.equal(notes.length, 88);
     for (const [rank, note] of notes.entries()) {
-      const share = votes.reduce((sum, v) => sum + (v.weight / weight) * keyboard.get(v.label)[rank], 0);
+      const gain = part => 0.8 * votes.reduce((sum, v) =>
+        sum + (v.weight / weight) * keyboard.get(v.label)[part][rank], 0);
       assert.equal(note.rank, rank);
       assert.ok(Math.abs(note.frequency / (27.5 * 2 ** (rank / 12)) - 1) < 1e-12);
-      assert.ok(Math.abs(note.level / (0.8 * share) - 1) < 1e-12);
+      assert.ok(Math.abs(note.sine - gain('real')) < 1e-12);
+      assert.ok(Math.abs(note.cosine - gain('imag')) < 1e-12);
+      assert.ok(Math.abs(note.level - Math.hypot(gain('real'), gain('imag'))) < 1e-12);
     }
     count++;
   }

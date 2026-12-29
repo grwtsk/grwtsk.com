@@ -4,6 +4,7 @@ import {
   Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
 import { bridgeCurves } from './bridge-geometry.js';
+import { connectionLight } from './connection-light.js';
 import { mappedCurves, writeCurve } from './curves.js';
 import { branchSignals, charcoal, displayColor, stretchChannels, white } from './signals.js';
 
@@ -92,7 +93,11 @@ function bridgeDrawing(trace, wires, focusPrime) {
   const dynamic = (data, size) => new InstancedInterleavedBuffer(data, size).setUsage(DynamicDrawUsage);
   const endpoints = dynamic(curves.positions, 6), controls = dynamic(curves.handles, 6);
   const colors = dynamic(curves.rgba, 8);
+  const stops = dynamic(curves.stops, 12);
   const quads = branchQuads({ endpoints, controls }, colors, 16);
+  quads.setAttribute('quarter', new InterleavedBufferAttribute(stops, 4, 0));
+  quads.setAttribute('halfway', new InterleavedBufferAttribute(stops, 4, 4));
+  quads.setAttribute('threeQuarters', new InterleavedBufferAttribute(stops, 4, 8));
   const ink = new Color();
   let dirty;
   return {
@@ -103,10 +108,10 @@ function bridgeDrawing(trace, wires, focusPrime) {
       if (dirty || changed) endpoints.needsUpdate = controls.needsUpdate = true;
       quads.instanceCount = count;
     },
-    shade(dark, levels, slots, recolor) {
+    shade(dark, lights, recolor) {
       if (!dirty && !recolor) return;
-      curves.shade(ink.setHex(dark ? white : charcoal).r, levels, slots);
-      colors.needsUpdate = true;
+      curves.shade(ink.setHex(dark ? white : charcoal).r, lights);
+      colors.needsUpdate = stops.needsUpdate = true;
       dirty = false;
     },
   };
@@ -155,7 +160,7 @@ export function drawingGeometry(trace, focusPrime) {
   const position = new BufferAttribute(new Float32Array(3 * indices.length), 3).setUsage(DynamicDrawUsage);
   const diameter = new BufferAttribute(new Float32Array(indices.length), 1).setUsage(DynamicDrawUsage);
   const edgeColors = new BufferAttribute(new Float32Array(8 * trace.limbs.length), 4);
-  const colors = new InstancedInterleavedBuffer(edgeColors.array, 8);
+  const colors = new InstancedInterleavedBuffer(edgeColors.array, 8).setUsage(DynamicDrawUsage);
   const quads = branchQuads(wires, colors);
   for (let i = 0; i < trace.limbs.length; i++) {
     const fraction = maxWeight === minWeight ? 0.5
@@ -208,7 +213,9 @@ export function drawingGeometry(trace, focusPrime) {
   let dark, last, mapped, playing = false;
   const color = new Color(), strike = new Color();
   const levels = new Float64Array(indices.length);
-  function update(cut, isDark, flow, active, onProject, reduced) {
+  const light = connectionLight(trace, indices, edgeColors.array);
+  const hue = i => strikeColor(signals[i], trace.colorRange, dark, new Color());
+  function update(cut, isDark, flow, active, onProject, reduced, delta = Infinity) {
     move(cut, flow);
     // Resolve contacts and any forecast against this frame before painting.
     // Start at half the collision color and arrive at full color on attack.
@@ -216,6 +223,7 @@ export function drawingGeometry(trace, focusPrime) {
     const preview = next && !reduced ? 0.5 + 0.5 * Math.sin(next.phase * Math.PI / 2) ** 2 : 0.5;
     const themeChanged = dark !== isDark;
     if (themeChanged) {
+      if (dark !== undefined) edgeColors.array.set(light.rest);
       dark = isDark;
       for (let i = 0; i < trace.limbs.length; i++) {
         const signal = signals[trace.roots + i];
@@ -223,7 +231,6 @@ export function drawingGeometry(trace, focusPrime) {
         edgeColors.setXYZ(2 * i, color.r, color.g, color.b);
         edgeColors.setXYZ(2 * i + 1, color.r, color.g, color.b);
       }
-      colors.needsUpdate = edgeColors.needsUpdate = true;
     }
     // A note can start or finish without any change in camera or growth.
     const recolor = themeChanged || playing || active?.size || next;
@@ -246,7 +253,11 @@ export function drawingGeometry(trace, focusPrime) {
       }
       if (dirty) pointColors.needsUpdate = priority.needsUpdate = true;
     }
-    links?.shade(dark, levels, slots, recolor);
+    const { changed, animating } = light.update(levels, hue, themeChanged,
+      reduced ? Infinity : delta, last.end);
+    if (changed) colors.needsUpdate = edgeColors.needsUpdate = true;
+    links?.shade(dark, light.lights, changed);
+    return animating;
   }
   function move(cut, flow) {
     const changed = flow !== last?.flow || flow?.version !== last?.version;
@@ -279,21 +290,25 @@ export function drawingGeometry(trace, focusPrime) {
     markChanges(diameter, 1, last, current);
     last = current;
   }
-  return { edges, quads, links, points, update, projection, position: budPosition,
+  return { edges, quads, links, points, light, update, projection, position: budPosition,
     dispose() { edges.dispose(); quads.dispose(); links?.quads.dispose(); points.dispose(); } };
 }
 
 // Extrude half a CSS pixel to either side of the projected centerline.
 // Normalized coordinates span two units across the viewport.
 // Multiplication by clip.w cancels the perspective divide for this offset.
-function branchMaterial() {
+function branchMaterial(bridges = false) {
   return new ShaderMaterial({
+    defines: bridges ? { BRIDGES: 1 } : {},
     vertexColors: true, transparent: true, depthWrite: false,
     uniforms: { viewportCss: { value: new Vector2() } },
     vertexShader: `
       uniform vec2 viewportCss;
       attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
+      #ifdef BRIDGES
+        attribute vec4 quarter, halfway, threeQuarters;
+      #endif
       varying vec4 ink;
       void main() {
         float t = position.x;
@@ -310,7 +325,14 @@ function branchMaterial() {
         vec2 side = vec2(-axis.y, axis.x) / max(length(axis), 1e-7);
         clip.xy += position.y * side * clip.w / viewportCss;
         gl_Position = clip;
-        ink = mix(color, endColor, t);
+        #ifdef BRIDGES
+          if (t < 0.25) ink = mix(color, quarter, 4.0 * t);
+          else if (t < 0.5) ink = mix(quarter, halfway, 4.0 * t - 1.0);
+          else if (t < 0.75) ink = mix(halfway, threeQuarters, 4.0 * t - 2.0);
+          else ink = mix(threeQuarters, endColor, 4.0 * t - 3.0);
+        #else
+          ink = mix(color, endColor, t);
+        #endif
       }`,
     fragmentShader: `
       varying vec4 ink;
@@ -432,8 +454,10 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   const buds = new Points(drawing.points, budMaterial());
   // Partial generations change the bounds of both geometries.
   edges.frustumCulled = buds.frustumCulled = false;
+  const bridgeInk = drawing.links && branchMaterial(true);
   if (drawing.links) {
-    const links = new Mesh(drawing.links.quads, edges.material);
+    bridgeInk.uniforms.viewportCss = edges.material.uniforms.viewportCss;
+    const links = new Mesh(drawing.links.quads, bridgeInk);
     links.frustumCulled = false;
     links.renderOrder = -1;
     scene.add(links);
@@ -444,7 +468,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
     pick: drawing.projection.pick,
     visible: drawing.projection.visible,
     position: drawing.position,
-    draw(frame, camera, cut, scale, flow, active, onProject) {
+    draw(frame, camera, cut, scale, flow, active, onProject, paused) {
       if (width !== frame.width || height !== frame.height || ratio !== frame.ratio) {
         ({ width, height, ratio } = frame);
         renderer.setPixelRatio(ratio);
@@ -453,12 +477,14 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       }
       buds.material.uniforms.unit.value = unitSize(scale) * ratio;
       drawing.projection.frame(width, height, camera, scale);
-      drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced);
+      const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
       renderer.render(scene, camera);
+      return animating;
     },
     dispose() {
       drawing.dispose();
       edges.material.dispose();
+      bridgeInk?.dispose();
       buds.material.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
@@ -467,12 +493,12 @@ function wireRenderer(canvas, context, trace, focusPrime) {
 }
 
 // Batch only edges with identical ink and opacity in Canvas 2D.
-function paintGroups({ edges }) {
+function paintGroups({ light }) {
   const groups = new Map();
   const color = new Color();
-  for (let i = 0; i < edges.attributes.color.count; i += 2) {
-    const ink = color.fromBufferAttribute(edges.attributes.color, i).getStyle();
-    const alpha = edges.attributes.color.getW(i);
+  for (let i = 0; i < light.rest.length / 4; i += 2) {
+    const ink = color.fromArray(light.rest, i * 4).getStyle();
+    const alpha = light.rest[i * 4 + 3];
     const key = ink + '/' + alpha;
     if (!groups.has(key)) groups.set(key, { ink, alpha, indices: [] });
     groups.get(key).indices.push(i);
@@ -493,14 +519,14 @@ export function projectedRenderer(canvas, trace, focusPrime) {
   let theme, paint;
   return {
     pick, visible, position: drawing.position,
-    draw(frame, camera, cut, scale, flow, active, onProject) {
+    draw(frame, camera, cut, scale, flow, active, onProject, paused) {
       const { width, height, ratio, dark, reduced } = frame;
       const w = Math.round(width * ratio), h = Math.round(height * ratio);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
       drawing.projection.frame(width, height, camera, scale);
-      drawing.update(cut, dark, flow, active, onProject, reduced);
+      const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       if (theme !== dark) {
         theme = dark;
         paint = paintGroups(drawing);
@@ -522,11 +548,32 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         ctx.bezierCurveTo(bx, by, cx, cy, d.x, d.y);
         return true;
       }
+      function ink(rgba, j) {
+        return '#' + color.fromArray(rgba, j).getHexString() +
+          Math.round(255 * rgba[j + 3]).toString(16).padStart(2, '0');
+      }
+      function paintLight(i, rgba, stops) {
+        ctx.globalAlpha = 1;
+        if (a.x === d.x && a.y === d.y) ctx.strokeStyle = ink(rgba, i * 8);
+        else {
+          const ramp = ctx.createLinearGradient(a.x, a.y, d.x, d.y);
+          ramp.addColorStop(0, ink(rgba, i * 8));
+          if (stops) for (let k = 0; k < 3; k++)
+            ramp.addColorStop((k + 1) / 4, ink(stops, i * 12 + 4 * k));
+          ramp.addColorStop(1, ink(rgba, i * 8 + 4));
+          ctx.strokeStyle = ramp;
+        }
+        ctx.stroke();
+      }
       if (links) {
-        ctx.strokeStyle = dark ? '#fff' : '#1e1e1e';
         for (let i = 0; i < links.quads.instanceCount; i++) {
           ctx.beginPath();
           if (!curve(links.positions, links.handles, i * 6)) continue;
+          if (links.lit[i]) {
+            paintLight(i, links.rgba, links.stops);
+            continue;
+          }
+          ctx.strokeStyle = dark ? '#fff' : '#1e1e1e';
           ctx.globalAlpha = links.rgba[8 * i + 3];
           ctx.stroke();
         }
@@ -541,6 +588,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         let count = 0, dirty = false;
         for (const i of indices) {
           if (i >= edges.drawRange.count) break;
+          if (drawing.light.lit.has(i / 2)) continue;
           if (count++ % 128 === 0 && dirty) {
             ctx.stroke();
             ctx.beginPath();
@@ -550,6 +598,10 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         }
         if (dirty) ctx.stroke();
       }
+      for (const i of drawing.light.lit) {
+        ctx.beginPath();
+        if (curve(xyz, handles, i * 6)) paintLight(i, edges.attributes.color.array);
+      }
       ctx.globalAlpha = 1;
       for (const { i, x, y, radius } of visible().sort((a, b) => depth(b) - depth(a))) {
         ctx.fillStyle = color.fromBufferAttribute(points.attributes.color, i).getStyle();
@@ -557,6 +609,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         ctx.arc(x, y, radius, 0, 2 * Math.PI);
         ctx.fill();
       }
+      return animating;
     },
     dispose: drawing.dispose,
   };

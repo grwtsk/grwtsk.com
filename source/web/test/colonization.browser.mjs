@@ -64,9 +64,26 @@ function observePage({ force2D, rootCount, unitRoots }) {
     return result;
   };
   tones.isolated = () => [...outputs].every(context => tones.contexts.has(context));
+  // A custom oscillator must be a pure unit cosine. Inspect the waveform
+  // supplied to the browser rather than inferring its phase from its type.
+  const cosines = new WeakSet(), custom = new WeakMap(), onset = new WeakMap();
+  const wave = BaseAudioContext.prototype.createPeriodicWave;
+  BaseAudioContext.prototype.createPeriodicWave = function (real, imag, options) {
+    const result = wave.call(this, real, imag, options);
+    if (options?.disableNormalization && real.length === 2 && real[0] === 0 && real[1] === 1 &&
+        imag.length === 2 && imag[0] === 0 && imag[1] === 0) cosines.add(result);
+    return result;
+  };
+  const assign = OscillatorNode.prototype.setPeriodicWave;
+  OscillatorNode.prototype.setPeriodicWave = function (wave) {
+    const result = assign.call(this, wave);
+    custom.set(this, wave);
+    return result;
+  };
   const start = OscillatorNode.prototype.start;
   OscillatorNode.prototype.start = function (...args) {
     const result = start.apply(this, args);
+    onset.set(this, args[0] ?? 0);
     tones.contexts.add(this.context);
     tones.starts++;
     return result;
@@ -83,6 +100,7 @@ function observePage({ force2D, rootCount, unitRoots }) {
     const control = controls.get(envelope.gain);
     return {
       source: id(source), type: source.type, hz: source.frequency.value,
+      started: onset.get(source), cosine: cosines.has(custom.get(source)),
       detune: source.detune.value, level: gain.gain.value, component: id(gain),
       envelope: id(envelope), when: control.when, ended: control.ended, share: control.node.offset.value,
       spatial: p instanceof PannerNode && p.panningModel === 'HRTF' &&
@@ -366,35 +384,38 @@ function projectedBuds(yaw, width = 800, height = 520) {
   return dots;
 }
 
-function verifyZeroNote(parts, node) {
+const routesPerBud = 2 * 88;
+
+function verifyZeroNote(parts, node, carriers) {
   const votes = trace.votes[node];
   const total = votes.reduce((sum, vote) => sum + vote.weight, 0);
-  const level = 0.8;
-  const keys = new Set(), gains = new Set();
-  let sum = 0;
-  assert.equal(parts.length, 88);
+  const routes = new Set(), gains = new Set();
+  assert.equal(parts.length, routesPerBud);
   assert.ok(Number.isFinite(parts[0].when) && Number.isInteger(parts[0].envelope));
   for (const part of parts) {
-    assert.equal(part.type, 'sine');
+    assert.equal(part.type, part.cosine ? 'custom' : 'sine');
     assert.equal(part.detune, 0);
     const key = Math.round(69 + 12 * Math.log2(part.hz / 440));
     assert.ok(key >= 21 && key <= 108, 'expected a frequency from A0 through C8');
     assert.equal(part.hz, Math.fround(440 * 2 ** ((key - 69) / 12)), 'pure tone in Hz');
-    keys.add(key);
+    const channel = part.cosine ? 'imag' : 'real';
+    const route = key + '/' + channel;
+    routes.add(route);
+    if (!carriers.has(route)) carriers.set(route, part.source);
+    assert.equal(part.source, carriers.get(route), 'staggered buds must share each phase reference');
     assert.ok(Number.isInteger(part.component) && part.component !== part.envelope);
     gains.add(part.component);
     assert.equal(part.when, parts[0].when, 'all components must start together');
     assert.equal(part.envelope, parts[0].envelope, 'all components must share one envelope');
-    const expected = level * votes.reduce((v, { label, weight }) =>
-      v + weight * spectrum.get(label)[key - 21], 0) / total;
-    const magnitude = Math.abs(part.level);
-    assert.ok(magnitude > 0 && Math.abs(magnitude - expected) <= 1e-6 * expected,
-      'wrong zero contribution for MIDI key ' + key + ' on bud ' + node);
-    sum += magnitude;
+    // sin(t + γ) = cos(γ) sin(t) + sin(γ) cos(t). Check the signed
+    // coefficients separately so a reflection or phase reset cannot pass.
+    const expected = 0.8 * votes.reduce((v, { label, weight }) =>
+      v + weight * spectrum.get(label)[channel][key - 21], 0) / total;
+    assert.ok(Math.abs(part.level - expected) <= 1e-6 * Math.abs(expected),
+      'wrong signed zero contribution for ' + route + ' on bud ' + node);
   }
-  assert.equal(keys.size, 88, 'one component per key');
-  assert.equal(gains.size, 88, 'one independent level per component');
-  assert.ok(Math.abs(sum - level) < 1e-6, 'wrong total component gain');
+  assert.equal(routes.size, routesPerBud, 'one sine and one cosine per key');
+  assert.equal(gains.size, routesPerBud, 'one independent level per component');
   const spatial = parts.map(p => p.spatial);
   assert.ok(spatial.every(p => p && p.id === spatial[0].id),
     'all components must share one HRTF panner');
@@ -422,7 +443,7 @@ async function verifyTones(page, canvas, touch) {
   else await page.mouse.click(target.x, target.y);
   await frames();
   assert.equal(await starts(), 0);
-  const held = new Map();
+  const held = new Map(), carriers = new Map();
   let count = 0;
   async function turn(step) {
     const occupied = new Set(dots.filter(inside).map(d => d.node));
@@ -441,7 +462,7 @@ async function verifyTones(page, canvas, touch) {
         el.dispatchEvent(new KeyboardEvent(type, { key: 'ArrowRight', cancelable: true }));
     }, contacts[0]);
     await page.waitForFunction(n => window.probe.tones.notes.length >= n,
-      count + contacts.length * 88, { timeout: 30000 });
+      count + contacts.length * routesPerBud, { timeout: 30000 });
     // Hold the first contact beyond the old four-second cutoff. For each
     // later turn, let both the attack and any exiting bud's release finish.
     await page.waitForFunction(seconds => window.probe.tones.age() >= seconds,
@@ -457,35 +478,25 @@ async function verifyTones(page, canvas, touch) {
     });
     assert.ok(audible, 'the held notes must reach the output');
     assert.ok(tinted, 'the entering bud must light up at its projected position');
-    assert.equal(notes.length, count + contacts.length * 88);
+    assert.equal(notes.length, count + contacts.length * routesPerBud);
     const attack = notes.slice(count);
     assert.equal(new Set(attack.map(n => n.when)).size, 1, 'simultaneous contact time');
-    assert.equal(new Set(attack.map(n => n.source)).size, 88, 'simultaneous buds share one oscillator per frequency');
-    assert.equal(sources, 88, 'overlapping entries must reuse the same oscillators');
+    assert.ok(notes.every(n => n.started === notes[0].when), 'the entire bank must share a phase origin');
+    assert.equal(new Set(attack.map(n => n.source)).size, routesPerBud, 'shared oscillator pairs');
+    assert.equal(sources, routesPerBud, 'overlapping entries must reuse the same oscillators');
     for (const { node } of contacts) {
-      verifyZeroNote(notes.slice(count, count + 88), node);
+      verifyZeroNote(notes.slice(count, count + routesPerBud), node, carriers);
       held.set(node, notes[count].envelope);
-      count += 88;
+      count += routesPerBud;
     }
-    assert.equal(new Set(notes.map(n => n.envelope)).size, count / 88);
-    assert.equal(new Set(notes.map(n => n.spatial.id)).size, count / 88);
+    assert.equal(new Set(notes.map(n => n.envelope)).size, count / routesPerBud);
+    assert.equal(new Set(notes.map(n => n.spatial.id)).size, count / routesPerBud);
     const weights = new Map(dots.filter(d => held.has(d.node)).map(d => [held.get(d.node), weight(d)]));
     const scale = Math.max(1, Math.hypot(...weights.values()));
-    const signs = new Map();
-    for (const { envelope, ended, share, source, level } of notes) {
+    for (const { envelope, ended, share } of notes) {
       assert.equal(ended, !weights.has(envelope), 'only the buds that left the square must end');
       if (ended) continue;
       assert.ok(Math.abs(share - weights.get(envelope) / scale) < 1e-6, 'gain must track projected distance');
-      if (!signs.has(envelope)) signs.set(envelope, new Map());
-      signs.get(envelope).set(source, Math.sign(level));
-    }
-    // Compare by oscillator identity, so opposite gains really invert the same wave.
-    for (const [a, first] of signs) for (const [b, second] of signs) {
-      if (a >= b) continue;
-      let agreement = 0;
-      for (const [source, sign] of first) agreement += sign * second.get(source);
-      assert.equal(first.size, 88);
-      assert.equal(agreement, 0, '44 shared pitches reinforce and 44 oppose each other');
     }
     await frames();
     assert.equal(await starts(), count, 'holding a contact must not repeat the attack');
@@ -510,7 +521,7 @@ async function verifyTones(page, canvas, touch) {
   await page.mouse.up();
   await turn(2);
   await turn(3);
-  assert.ok(held.size > 1 && held.size < count / 88, 'exercise overlapping notes and an independent exit');
+  assert.ok(held.size > 1 && held.size < count / routesPerBud, 'exercise overlapping notes and an independent exit');
   assert.ok(await page.evaluate(() => window.probe.tones.isolated()), 'only synthesized tones reach the speakers');
   assert.equal(await page.evaluate(() => window.probe.captureRequests()), 0);
 
@@ -547,7 +558,7 @@ async function verifyTones(page, canvas, touch) {
   await frames();
   page.off('request', track);
   assert.equal(exchanges.length, 0, 'automatic collisions must not train shared memory');
-  console.log('Verified sustained contacts, radial gain, balanced sine phases, independent releases and audio cleanup.');
+  console.log('Verified sustained contacts, radial gain, zero-derived phases, independent releases and audio cleanup.');
 }
 
 async function verifyNoCapture(page, canvas, touch) {

@@ -39,7 +39,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
 | [Camera](colonization-camera.test.mjs) | Check full turns through both poles, mouse and touch momentum, keyboard acceleration, batched samples, cancellation, fixed zoom and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
-| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Check the frequency and gain of every pitch on every bud. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
+| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Reconstruct each key’s weight and complex phase sum from all six million ordinates and check each bud’s frequencies and coefficients. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
 | [Alternate presentation](presentation-build.test.mjs) | Mount a different view in memory and check that the wire renderer, instrument assets and monitor stay out of its bundle. |
 | [Local MIDI](monitor.test.mjs) | Check distinct points on a shared key, timing, note release, stdio inspection and export. |
 | Homepage | The generator emits an empty `<spec-z-app>` and one fixed footer with a static `span.footer-logo`. The production module mounts the drawing inside the host. |
@@ -48,7 +48,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Optional projection](primitive.test.mjs) | Check full-rank contributions, overlapping windows, threshold crossings and incomplete replies. |
 | [Trace](trace.test.mjs) and [convolution](convolution.test.mjs) | Compare spectral bands and folded contributions with direct calculations. |
 | [Piano](piano.test.mjs) and [meter](meter.test.mjs) | Check sample selection, playback offsets, expression, gain and silence using source fixtures. |
-| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, square entry and re-entry, distance-based gain, pitch polarities, sustain, independent releases, simultaneous arrivals, audio activation, visibility, chord color, shared sine oscillators, acoustic forcing and cleanup. |
+| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, square entry and re-entry, distance-based gain, phase interference, sustain, independent releases, simultaneous arrivals, audio activation, visibility, chord color, shared sine and cosine oscillators, acoustic forcing and cleanup. |
 | [Predictions](colonization-predictor.test.mjs) | Check prime identity, retention over 500 intervening gestures, viscosity, measured slip, timing, player overrides, independent mounts and the feedback from forecast pressure to onset. |
 | [Saved memory](colonization-storage.test.mjs) | Check the integrated decay at rest, recall after a day, timing across sessions, clock changes, blocked storage, invalid records and cleanup across tabs. |
 | [Collective model](collective-model.test.mjs) | Check two independent predictors, single-player parity, overlapping exposure, delayed responses, contextual timing, duplicates and SQLite restart. |
@@ -95,15 +95,15 @@ Chromium exercises two builds through the same HTTP server.
   It requires a live WebGL2 context under SwiftShader and repeats with
   WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
   color before compositing, exposed paper in landscape, equal channels
-  in every drawing pixel, spherical root positions, motion and
+  in resting pixels, spherical root positions, motion and
   a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
   motion samples. The sphere, grid and center square must stay invisible
   in both themes. Buds still light up and sound when they enter the
   square, whose side measures 13% of the shorter canvas dimension.
   Hover, click and tap stay silent. At known camera angles the test
-  compares all 88 sine frequencies and gain magnitudes with the entering
-  buds' calculated spectra. Each tested pair must agree in polarity on
-  44 pitches and oppose on 44. The test checks gain changes as held
+  compares the frequencies and signed sine and cosine gains of all 88
+  pitches with the entering buds' calculated spectra. It checks
+  synchronization across overlapping buds, gain changes as held
   buds move, sustain beyond four seconds, independent releases, shared
   oscillators, color, HRTF position, output analysis, pause and visibility
   cleanup. Crossings must leave the shared predictor untouched.

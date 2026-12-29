@@ -1,3 +1,5 @@
+import { front } from './connection-light.js';
+
 // A bridge is a second relation on the growth nodes. It never becomes a
 // parent, a growth vote, a pickable point or a constraint in the tree solve.
 // Read both handles from the very same displaced limbs as the branches.
@@ -6,6 +8,8 @@ export function bridgeCurves(trace, wires, focusPrime) {
   const positions = new Float32Array(6 * bridges.length);
   const handles = new Float32Array(6 * bridges.length);
   const rgba = new Float32Array(8 * bridges.length);
+  const stops = new Float32Array(12 * bridges.length);
+  const lit = new Uint8Array(bridges.length);
   const ends = wires.endpoints.array, controls = wires.controls.array;
   const opacity = new Float32Array(bridges.length);
   let lo = Infinity, hi = 0;
@@ -64,16 +68,26 @@ export function bridgeCurves(trace, wires, focusPrime) {
     }
     return count;
   }
-  function shade(ink, levels, slots) {
+  // Long bridges have three intermediate stops so the color travels from
+  // the struck end before reaching the opposite tip. When both ends light,
+  // interpolate between their colors over the part reached by both fronts.
+  function shade(ink, lights) {
     for (let i = 0; i < count; i++) {
       const { a, b } = bridges[i];
-      const level = Math.max(levels[slots[a]] ?? 0, levels[slots[b]] ?? 0);
-      const alpha = opacity[i] + (0.85 - opacity[i]) * level;
-      for (let j = 8 * i; j < 8 * i + 8; j += 4) {
-        rgba[j] = rgba[j + 1] = rgba[j + 2] = ink;
-        rgba[j + 3] = alpha;
+      const left = lights.get(a), right = lights.get(b);
+      lit[i] = left || right ? 1 : 0;
+      for (let k = 0; k <= 4; k++) {
+        const t = k / 4, x = front(left, t), y = front(right, 1 - t);
+        const u = x * (1 - y * t), v = y * (1 - x * (1 - t));
+        const out = k === 0 || k === 4 ? rgba : stops;
+        const j = out === rgba ? 8 * i + k : 12 * i + (k - 1) * 4;
+        const base = ink * (1 - u - v);
+        out[j] = base + (u && u * left.color.r) + (v && v * right.color.r);
+        out[j + 1] = base + (u && u * left.color.g) + (v && v * right.color.g);
+        out[j + 2] = base + (u && u * left.color.b) + (v && v * right.color.b);
+        out[j + 3] = opacity[i] + (0.85 - opacity[i]) * (u + v);
       }
     }
   }
-  return { positions, handles, rgba, move, shade };
+  return { positions, handles, rgba, stops, lit, move, shade };
 }

@@ -41,8 +41,9 @@ The 58 trees form one visible network. A [shared-zero connection](source/web/src
 joins the two branches that reach the reciprocal targets of a prime pair.
 All 1,653 pairs connect. Stronger collisions draw clearer curves. Open a
 [source prime](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
-to emphasize its 57 connections. Playing a bud highlights any connections
-that meet it.
+to emphasize its 57 connections. When a bud lights up, its color travels
+toward the root and across its connections. Colors blend on shared paths
+and fade back to grey after release.
 
 The three lowest positive modes of the [collision graph Laplacian](source/web/src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 give the axes. Each bud takes its position from the directed votes along
@@ -62,7 +63,8 @@ enables sound for subsequent crossings.
 
 The browser [constructs each note](source/web/src/colonization/README.md#one-note-per-bud)
 from pure sine tones. The zeros associated with each source prime set the
-relative strength of all 88 pitches. Collision weights mix the primes.
+strength and phase of each of the 88 pitches. Collision weights mix the
+primes while preserving cancellation between zeros.
 Each note grows louder toward the center and softer toward the edges.
 Overlapping notes can reinforce or cancel each other at shared pitches.
 The buds keep their own colors and spatial positions. The sound drives the fluid.
@@ -112,7 +114,7 @@ npm --prefix source/web run dev
 
 The server uses one HTML shell for all points. Only `source/web/dist/` is deployed as static
 content. The build computes the spectrum and sends the browser
-compact growth inputs and pitch weights for local synthesis.
+compact growth inputs and complex pitch weights for local synthesis.
 The raw heights, reference bank and optional helix stay outside the public bundle. The
 [local monitor](source/web/monitor/README.md) builds separately.
 A passing build checks the source. Verify the served revision separately.

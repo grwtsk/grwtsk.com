@@ -158,3 +158,100 @@ test('Canvas draws the same complete links without adding any playable points', 
   assert.equal(curves, trace.limbs.length + trace.bridges.length);
   assert.equal(dots, trace.buds.size);
 });
+
+// Two paths with equal-length limbs connected at their tips. A signal
+// starting at node 4 moves backwards along its tree and forwards on the link.
+function linkedPair() {
+  const nodes = [-0.6, 0.6, -0.6, 0.6, -0.6, 0.6].map((x, i) => ({
+    parent: i < 2 ? -1 : i - 2, birth: i >> 1, position: [x, (i >> 1) * 0.5 - 0.5, 0],
+  }));
+  const limbs = nodes.slice(2).map(({ parent, birth, position: end }) =>
+    ({ start: nodes[parent].position, end, birth }));
+  return {
+    nodes, limbs, weightUnit: 1, roots: 2, targets: [], duration: 2,
+    votes: [[], [], [], [], [{ color: [1, 0, 0] }], [{ color: [0, 0, 1] }]],
+    bridges: [{ a: 4, b: 5, birth: 2, weight: 1 }],
+  };
+}
+
+test('a colored front travels from each lit tip over its branch and bridge, blends and fades', t => {
+  const pair = linkedPair(), cut = visibleAt(pair, 2), drawing = drawingGeometry(pair);
+  t.after(drawing.dispose);
+  const { edges, links, points } = drawing;
+  const strokes = edges.attributes.color.array;
+  const active = new Map();
+  const rgb = (array, k = 0) => [...array.slice(k, k + 3)];
+  const tip = i => rgb(points.attributes.color.array, 3 * (i - 2));
+  const bridge = () => [...links.rgba.slice(0, 4), ...links.stops, ...links.rgba.slice(4)];
+  for (const dark of [false, true]) {
+    const step = (delta, reduced) => drawing.update(cut, dark, undefined, active, undefined, reduced, delta);
+    assert.equal(step(0), false);
+    const rest = bridge(), grey = strokes.slice(), quiet = tip(5);
+    active.set(4, 1);
+    assert.equal(step(0.09), true);
+    const red = tip(4);
+    assert.deepEqual(rgb(strokes, 20), red);
+    assert.deepEqual(rgb(strokes, 16), rgb(grey, 16), 'front has not reached parent');
+    assert.deepEqual(rgb(bridge()), red);
+    assert.deepEqual(bridge().slice(8), rest.slice(8));
+    step(0.09);
+    const halfway = bridge();
+    assert.deepEqual(rgb(halfway, 4), red);
+    assert.ok(halfway[11] > rest[11] && halfway[11] < halfway[3]);
+    assert.deepEqual(halfway.slice(12), rest.slice(12));
+    assert.equal(step(0.18), false);
+    assert.deepEqual(rgb(strokes), red);
+    assert.deepEqual(rgb(strokes, 8), rgb(grey, 8));
+    assert.deepEqual(rgb(bridge(), 16), red);
+    assert.deepEqual(tip(5), quiet, 'receiving color never activates a silent tip');
+    active.set(5, 1);
+    assert.equal(step(0.36), false);
+    const blue = tip(5);
+    assert.deepEqual(rgb(bridge()), red);
+    assert.deepEqual(rgb(bridge(), 16), blue);
+    for (let k = 0; k < 3; k++)
+      assert.ok(Math.abs(bridge()[8 + k] - (red[k] + blue[k]) / 2) < 1e-6);
+    active.clear();
+    assert.equal(step(0.1), true);
+    assert.ok(bridge()[3] > rest[3] && bridge()[3] < halfway[3]);
+    assert.equal(step(0.1), false);
+    assert.deepEqual(bridge(), rest);
+    assert.deepEqual(strokes, grey);
+    active.set(5, 1);
+    assert.equal(step(0, true), false);
+    assert.deepEqual(rgb(bridge()), blue, 'reduced motion colors the entire link immediately');
+    active.clear();
+    assert.equal(step(0, true), false);
+    assert.deepEqual(bridge(), rest);
+  }
+});
+
+test('Canvas tints the matching gradient stops and clears every tint on pause', t => {
+  const gradients = [];
+  const ctx = {
+    setTransform() {}, clearRect() { gradients.length = 0; }, stroke() {}, beginPath() {},
+    moveTo() {}, fill() {}, bezierCurveTo() {}, arc() {},
+    createLinearGradient() {
+      const entries = [];
+      gradients.push(entries);
+      return { addColorStop(at, color) { entries.push([at, color]); } };
+    },
+  };
+  const pair = linkedPair(), active = new Map([[4, 1]]);
+  const renderer = projectedRenderer({ getContext: () => ctx }, pair);
+  t.after(renderer.dispose);
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 3;
+  camera.updateMatrixWorld();
+  const draw = paused => renderer.draw({ width: 240, height: 240, dark: false, ratio: 1, delta: 0.09 },
+    camera, visibleAt(pair, 2), 150, undefined, active, undefined, paused);
+  assert.equal(draw(false), true);
+  const [bridge, limb] = gradients;
+  assert.deepEqual(bridge.map(([offset]) => offset), [0, 0.25, 0.5, 0.75, 1]);
+  assert.equal(bridge[0][1], limb[1][1]);
+  assert.notEqual(bridge[0][1], bridge[4][1]);
+  assert.equal(bridge[2][1], bridge[4][1]);
+  active.clear();
+  assert.equal(draw(true), false);
+  assert.deepEqual(gradients, []);
+});

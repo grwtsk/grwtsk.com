@@ -19,12 +19,12 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
       signal,
       setup(canvas, invalidate) {
         canvas.tabIndex = 0;
-        canvas.setAttribute('aria-description', 'Branches start on an invisible sphere. Buds light up and sound while touching the invisible square. Each note grows louder toward the center and softer toward the edges. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'Branches start on an invisible sphere. Buds light up and sound while touching the invisible square. Color travels along each lit bud’s connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edges. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
         const { spin, axialSpeed } = input;
         let phase = 0, flow = rotationFlow(trace, { spin, axialSpeed }), reduced = false;
         const win = canvas.ownerDocument.defaultView;
         const contacts = squareContacts();
-        const piano = budPiano(canvas.ownerDocument, signal, invalidate, { zeroSpectrum, buds: trace.buds });
+        const piano = budPiano(canvas.ownerDocument, signal, invalidate, { zeroSpectrum });
         let paused = false;
         function unlock(event) {
           if (!paused && (event.type !== 'keydown' || event.key.startsWith('Arrow'))) piano.unlock();
@@ -56,12 +56,12 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
             const spectrum = piano.sample(reduced);
             const settling = !paused && !reduced &&
               flow.advance(frame.delta, angularVelocity, cut, spectrum, undefined, running);
-            renderer.draw(frame, camera, cut, scale, flow, piano.active, dots => {
+            const tweening = renderer.draw(frame, camera, cut, scale, flow, piano.active, dots => {
               piano.spatialize(camera, renderer.position);
               const changes = contacts(frame, dots, paused || modeChanged);
               if (changes.levels.size || changes.exited.length) piano.updateContacts(changes, trace.votes);
-            });
-            return moving || settling || !!spectrum;
+            }, paused);
+            return moving || settling || !!spectrum || tweening;
           },
           dispose: renderer.dispose,
         };

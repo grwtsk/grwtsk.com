@@ -26,10 +26,13 @@ white or charcoal according to the system color scheme.
 The original logo stays centered in the fixed footer. The drawing owns
 all interaction. Each bud holds its color and note while its silhouette
 touches the [invisible center square](src/colonization/README.md#play-a-bud).
+Its color travels toward the root and across collision connections,
+blending with other colors where their paths meet.
 Drag or use the arrow keys to guide the buds. Where audio requires
 activation, the first interaction enables
 future crossings. The browser [builds each note](src/colonization/README.md#one-note-per-bud)
-from sine tones weighted by the bud's zero spectrum and collision votes.
+from sine tones. Each zero contributes its vortex phase, and the
+collision votes weight the resulting spectra.
 The note grows louder toward the center and softer as the bud moves
 away. Shared pitches can reinforce or cancel each other.
 Sound follows each colored bud in [three dimensions](src/colonization/README.md#spatial-audio)
@@ -297,7 +300,7 @@ does not display or request this report.
 1. Check the deployment ID, build result and routing against the tested commit.
 2. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Check
    that the drawing fills the space above the fixed footer. In both color
-   schemes, check for greyscale buds and wires without text overlays.
+   schemes, check for greyscale at rest and no text overlays.
    Focus the drawing and press Space to pause. Try the same drag slowly
    and quickly with a mouse and with one finger. The faster flick should
    coast farther. Let the view settle before lifting to check that it
@@ -313,9 +316,11 @@ does not display or request this report.
    through orbit and resize. Drag buds through the center. The invisible
    square spans 13% of the shorter canvas dimension. Move one bud toward
    the center and back. Listen for the note to swell and soften without
-   restarting. Hold it for at least five seconds, bring another in and
-   let the first leave.
-   Only the first bud should return to grey and stop sounding.
+   restarting. Watch the bud's color spread along its connections.
+   With reduced motion, the color should appear immediately. Hold the
+   bud for at least five seconds, bring another in and let the first leave.
+   Only the first bud should return to grey and stop sounding. Its color
+   should fade from the connections while the other bud remains lit.
    Pause with Space. Hovering, clicking or tapping alone should leave
    the instrument silent. There should be no requests for
    audio files, analytics, spectrum data, workers, WebAssembly or the monitor.

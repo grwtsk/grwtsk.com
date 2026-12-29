@@ -20,7 +20,8 @@ they capture the two directions of a shared collision. Grey buds
 mark terminal nodes. Their volumes reflect the weights of
 the prime targets that drove each final step. Each fork adds the raw
 RGB counts of its children. The display uses the luminance of the
-mixture to draw the tree in greyscale. A played bud shows its color.
+mixture to draw the tree in greyscale at rest. When a bud lights up,
+its [color travels along its connections](#read-a-bud-and-trace-its-color).
 
 Each target votes for the nearest node descended from its source
 prime, including that prime's root. The targets themselves remain
@@ -37,7 +38,7 @@ From the repository root, after [setup](../../README.md#first-time-setup),
 run `npm --prefix source/web run dev` and open the address Vite prints.
 For a portable copy, run `npm --prefix source/web run export:colonization`
 and open `source/web/.colonization/Space-Colonization.html` directly in
-a browser. The file embeds the renderer, growth inputs, pitch weights,
+a browser. The file embeds the renderer, growth inputs, complex pitch weights,
 styles, logo and dependency licenses. It synthesizes the sound offline.
 
 | Action | Pointer | Keyboard with the drawing focused |
@@ -103,26 +104,29 @@ k(\gamma) = 21 + \left(\operatorname{round}(12\log_2(17\gamma/27.5))\bmod 88\rig
 \qquad f_k = 440\,2^{(k-69)/12}.
 $$
 
-For prime $p$, let $Z_p$ contain the ordinates that selected it. Give
-each ordinate weight $1/(1/4+\gamma^2)$ so lower zeros remain audible
-among the more numerous high zeros. The build adds these weights by
-key in double precision and stores the sums as 32-bit floats. The
-browser normalizes each row to unit total.
+The [phase rule](#the-phase-rule) uses $\gamma\log p$ to decide which
+primes receive each ordinate. For sound, the ordinate carries the same
+phase $e^{i\gamma}$ as the [vortex](#how-the-zeros-drive-the-vortex).
+Let $S_{p,k}$ contain the ordinates that select prime $p$ and map to key
+$k$. Lower zeros receive more weight so they remain audible among the
+more numerous high zeros.
 
 $$
-E_{p,k}=\sum_{\substack{\gamma\in Z_p \\ k(\gamma)=k}}
-  \frac{1}{1/4+\gamma^2},
+E_{p,k}=\sum_{\gamma\in S_{p,k}}\frac{1}{1/4+\gamma^2},
 \qquad
-R_{p,k}=\frac{E_{p,k}}{\sum_{j=21}^{108} E_{p,j}}.
+Z_{p,k}=\sum_{\gamma\in S_{p,k}}\frac{e^{i\gamma}}{1/4+\gamma^2}.
 $$
+
+The build sums in double precision and stores three 32-bit floats per
+prime and key, $E_{p,k}$, $\Re Z_{p,k}$ and $\Im Z_{p,k}$. The browser
+divides each by the prime's total weight $M_p=\sum_{j=21}^{108}E_{p,j}$.
+This keeps cancellations within a key audible as a drop in amplitude.
 
 Let $w_{b,p}$ be the total vote weight from source $p$ at bud $b$.
-The contribution and unscaled gain of key $k$ at bud $b$ are
+The bud's complex coefficient for key $k$ is
 
 $$
-C_{b,k}=\sum_p w_{b,p} R_{p,k},
-\qquad
-g_{b,k}=0.8\frac{C_{b,k}}{\sum_{j=21}^{108}C_{b,j}}.
+G_{b,k}=0.8\,\frac{\sum_p w_{b,p}\,Z_{p,k}/M_p}{\sum_p w_{b,p}}.
 $$
 
 #### Distance and volume
@@ -146,34 +150,33 @@ target over 12 ms. Moving a held bud never restarts its note.
 
 #### Interference between buds
 
-The shared oscillator for key $k$ starts at $t_k$. Each bud applies a
-fixed sign $s_{b,k}\in\{-1,1\}$ to each pitch for the duration of the
-contact. The signal before [spatialization](#spatial-audio) is
+Each key has a shared pair of sine and cosine oscillators at the same
+frequency. Both start at $t_k$ and stay synchronized as buds enter and
+leave. With $\theta_k=2\pi f_k(t-t_k)$, the signal from bud $b$ before
+[spatialization](#spatial-audio) is
 
 $$
-x_b(t)=a_b(t)\sum_{k=21}^{108}s_{b,k}g_{b,k}\sin(2\pi f_k (t-t_k)).
+x_b(t)=a_b(t)\sum_{k=21}^{108}\left[
+  \Re(G_{b,k})\sin\theta_k + \Im(G_{b,k})\cos\theta_k
+\right].
 $$
 
-Each bud takes a row of an order-88 Hadamard matrix formed by doubling
-the order-44 Paley matrix over the field of 43 elements. A bud with prime
-address $p$ starts its search at row $\lfloor p/2\rfloor\bmod 88$.
-New contacts take an unused row when available and otherwise reuse a
-least-used row. A held bud keeps its row as others enter or leave.
-Distinct rows agree on 44 pitches and have opposite signs on the other
-44. Equal amplitudes therefore double on matching pitches and cancel
-on opposing ones before spatialization. The amount of cancellation at
-each ear depends on the pitch weights, distance and spatial position.
+A zero at height $\gamma$ thus contributes a weighted
+$\sin(\theta_k+\gamma)$. At a shared pitch, equal phases reinforce
+each other. Opposite phases of equal strength cancel. Intermediate
+phase differences give partial interference. Two buds with the same
+source spectrum have the same phases regardless of entry order.
+The sound at each ear also depends on the buds' gains and positions.
 
-The public drawing and standalone file share one Web Audio sine
-oscillator per active pitch across all contacts, even when they start
-at different times. The six million ordinates produce 58 prime spectra
-covering all 88 pitches. Two overlapping buds use 88 oscillators,
-176 independent component gains and two spatial positions.
+The public drawing and standalone file share this synthesis. The six
+million ordinates produce 58 prime spectra covering 88 frequencies.
+A full spectrum uses 176 shared oscillators. Each bud has its own 176
+component gains, volume envelope and spatial position.
 
 Each departing bud fades to zero in 12 ms and releases its connections.
-The last user of a pitch stops its oscillator. A stationary contact has
-no time limit. Each bud shows its collision color while held. Space
-stops playback and freezes the physics. Hiding the page also stops playback.
+The last user of a pitch stops both oscillators. A stationary contact has
+no time limit. Space stops playback and freezes the physics. Hiding the
+page also stops playback.
 
 ### Predict the next prime
 
@@ -544,7 +547,8 @@ integer interval arithmetic. Its arithmetic guard never enlarges the arc.
 An unresolved membership stops the build. This bank required 25 refined
 rows. The [full-bank test](../../test/colonization-build.test.mjs)
 also reconstructs the phases in radians and checks every multiplicity
-and all 5,104 packed pitch energies.
+and all three packed values for each of the 5,104 prime and pitch
+combinations.
 
 The first two generated ordinates select $\{107,167,257\}$ and
 $\{23,103\}$. Two rows select 23 primes, the largest cardinality. The [public index](https://grwtsk.com/bud-primes.json)
@@ -1123,7 +1127,12 @@ the original counts nor the geometry or bud sizes.
 For a played bud, subtract the smallest stretched channel from all three
 and divide by the channel span. Keep luminance at least 0.18 on charcoal
 and at most 0.24 on white. A flat mixture takes the contrasting ink.
-The color change affects only the selected tip.
+The bud lights immediately. The [renderer](render.js) carries its hue
+along the branch toward the root and across its collision connections.
+Colors blend where paths overlap. As a bud leaves the square, its
+contribution fades and paths with no other active buds return to grey.
+Reduced motion applies the color changes immediately. The passing
+color leaves the underlying collision counts and audio triggers intact.
 
 ## Supply a different point cloud
 
