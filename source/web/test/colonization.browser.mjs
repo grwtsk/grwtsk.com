@@ -35,7 +35,6 @@ assert.equal(rootCount, trace.roots);
 // Record browser resources without coupling the test to the renderer or model.
 // Test waits use the original frame scheduler and never enter the pending set.
 function observePage({ force2D, rootCount, unitRoots }) {
-  // Listen to the actual sampler before enabling the synthetic microphone.
   const piano = { notes: [], contexts: new Set(), heard: false, tinted: false };
   // Follow each recording through its level, shared envelope and
   // spatializer. Compare actual node identities across sample starts.
@@ -95,41 +94,16 @@ function observePage({ force2D, rootCount, unitRoots }) {
     }
     return result;
   };
-  // Two peaks inside the former midrange and one beyond each old cutoff.
-  // The stream has no connection to speakers or a physical microphone.
-  const tones = [53, 711, 1093, 10037];
-  const mic = { tracks: [], detected: false };
-  navigator.mediaDevices.getUserMedia = async constraints => {
-    const context = mic.context ??= new AudioContext();
-    const sink = context.createMediaStreamDestination();
-    const mix = context.createGain();
-    mix.gain.value = 1 / tones.length;
-    mix.connect(sink);
-    for (const hz of tones) {
-      const source = context.createOscillator();
-      source.frequency.value = hz;
-      source.connect(mix);
-      source.start();
-    }
-    const [track] = sink.stream.getAudioTracks();
-    track.getSettings = () => ({ echoCancellation: false });
-    mic.tracks.push(track);
-    mic.constraints = constraints;
-    return sink.stream;
+  // Count attempts even when the HTTP policy would block the prompt.
+  let captureRequests = 0;
+  navigator.mediaDevices.getUserMedia = async () => {
+    captureRequests++;
+    throw new Error('Unexpected media capture request');
   };
   const read = AnalyserNode.prototype.getFloatFrequencyData;
   AnalyserNode.prototype.getFloatFrequencyData = function (bins) {
     read.call(this, bins);
-    if (!mic.tracks.length) {
-      if (piano.contexts.has(this.context) && bins.some(db => db > -75)) piano.heard = true;
-      return;
-    }
-    // Require distinct peaks in a single spectrum. Allow energy to spread
-    // into the adjacent bin when a tone falls between FFT centers.
-    mic.detected ||= tones.every(hz => {
-      const at = Math.round(hz * this.fftSize / this.context.sampleRate);
-      return bins[at] > -60 && bins[at] > Math.max(bins[at - 2], bins[at + 2]) + 3;
-    });
+    if (piano.contexts.has(this.context) && bins.some(db => db > -75)) piano.heard = true;
   };
   const contexts = new WeakMap();
   const getContext = HTMLCanvasElement.prototype.getContext;
@@ -265,7 +239,7 @@ function observePage({ force2D, rootCount, unitRoots }) {
   }
 
   window.probe = {
-    mic, piano, radius,
+    piano, radius, captureRequests: () => captureRequests,
     points: canvas => draws.get(canvas),
     context(canvas) {
       const ctx = contexts.get(canvas);
@@ -388,12 +362,13 @@ async function capture(page, dark, moving = false) {
   return { png, ...stats };
 }
 
+const staticLogo = 'footer > span.footer-logo[role=img][aria-label=Logo]:not([tabindex]):not([aria-pressed]):not([aria-disabled])';
+
 async function verifyCanvasOnly(page) {
   assert.equal(await page.locator(
-    '.annotation, svg, label, button, input, select, textarea, a[href], [data-action]',
+    '.annotation, svg, label, button, [role=button], input, select, textarea, a[href], [data-action]',
   ).count(), 0);
-  assert.equal(await page.locator('[role=button]').count(), 1);
-  assert.equal(await page.locator('footer > span.footer-logo[role=button][aria-label="Ambient microphone"][tabindex="0"]').count(), 1);
+  assert.equal(await page.locator(staticLogo).count(), 1);
   const contents = await page.locator('spec-z-app canvas').evaluate(canvas => {
     const root = canvas.getRootNode();
     const elements = [...root.querySelectorAll('*:not(link, style)')];
@@ -512,7 +487,8 @@ async function verifyPiano(page, canvas, touch, recordings) {
   await turn(3);
   assert.equal(recordings.length - before, 23, 'reuse the same 23 recordings across all attacks');
   assert.ok(recordings.every(status => status === 200));
-  assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
+  assert.ok(await page.evaluate(() => window.probe.piano.isolated()), 'only piano output reaches the speakers');
+  assert.equal(await page.evaluate(() => window.probe.captureRequests()), 0);
 
   // Resume the analyser without advancing the motion clock.
   await page.evaluate(() => {
@@ -550,35 +526,16 @@ async function verifyPiano(page, canvas, touch, recordings) {
   console.log('Verified square entries, concurrent spatial piano notes, silent pointer selection and audio cleanup.');
 }
 
-async function verifyMicrophone(page, canvas, touch) {
-  const logo = page.locator('footer > .footer-logo');
-  const states = () => page.evaluate(() => window.probe.mic.tracks.map(track => track.readyState));
-  const active = () => page.locator('footer > .footer-logo[aria-pressed=true]').waitFor({ timeout: 15000 });
-  assert.deepEqual(await states(), [], 'neither loading nor orbiting may request audio');
-  assert.equal(await logo.getAttribute('aria-pressed'), 'false');
+async function verifyNoCapture(page, canvas, touch) {
+  const logo = page.locator(staticLogo);
+  assert.doesNotMatch(await canvas.getAttribute('aria-description'), /microphone|press m\b/i);
   await canvas.press('m');
-  await active();
-  await page.waitForFunction(() => window.probe.mic.detected, undefined, { timeout: 15000 });
-  assert.deepEqual(await states(), ['live']);
-  assert.ok(await page.evaluate(() => window.probe.piano.isolated()), 'microphone must never reach panners or speakers');
-  assert.equal(await page.evaluate(() => window.probe.mic.constraints.video), false);
   if (touch) await logo.tap();
   else await logo.click();
-  assert.deepEqual(await states(), ['ended']);
-  assert.equal(await logo.getAttribute('aria-pressed'), 'false');
-
-  await logo.press('Enter');
-  await active();
-  await canvas.press('Space');
   await page.evaluate(() => window.probe.frames(2));
-  assert.deepEqual(await states(), ['ended', 'ended'], 'pause must release capture');
-  await canvas.press('Space');
-  await page.evaluate(() => window.probe.frames(2));
-  assert.deepEqual(await states(), ['ended', 'ended'], 'resuming must require a new opt-in');
-  await logo.press('Space');
-  await active();
-  assert.deepEqual(await states(), ['ended', 'ended', 'live']);
-  // Leave capture running for the presentation replacement test.
+  assert.equal(await page.evaluate(() => window.probe.captureRequests()), 0,
+    'loading, playing, pressing M and tapping the logo must never request media');
+  assert.equal(await logo.count(), 1);
 }
 
 async function verifyLayout(page, dark) {
@@ -645,14 +602,10 @@ async function verifyReplacement(page, baseline) {
   assert.ok(result.released && result.inert && result.empty, 'only the original footer and logo survive');
   await page.waitForFunction(() => [...window.probe.piano.contexts].every(ctx => ctx.state === 'closed'),
     undefined, { timeout: 15000 });
-  await page.locator('.footer-logo').click();
-  await page.keyboard.press('m');
-  assert.deepEqual(await page.evaluate(() => window.probe.mic.tracks.map(track => track.readyState)),
-    ['ended', 'ended', 'ended'], 'replacement stops capture and removes the controls');
-  await page.evaluate(() => window.probe.mic.context.close());
-  assert.equal(await page.locator('.footer-logo[role=img][aria-label=Logo]:not([tabindex]):not([aria-pressed]):not([aria-disabled])').count(), 1);
+  assert.equal(await page.evaluate(() => window.probe.captureRequests()), 0);
+  assert.equal(await page.locator(staticLogo).count(), 1);
   assert.equal(await page.locator('.drawing, .annotation, canvas, svg, aside').count(), 0);
-  console.log('Verified four simultaneous ambient peaks, opt-in capture, shutdown and logo restoration.');
+  console.log('Verified the static logo and clean replacement without media capture.');
 }
 
 // Hold the vortex and growth still while measuring the manual camera orbit.
@@ -792,15 +745,12 @@ async function verifyPresentation(browser, force2D) {
   await page.evaluate(() => { delete window.probe.motionTime; });
   if (!force2D) await verifyTouchCoast(page, canvas);
   await verifyPiano(page, canvas, !force2D, recordings);
-  await verifyMicrophone(page, canvas, !force2D);
+  await verifyNoCapture(page, canvas, !force2D);
   await verifyReplacement(page, baseline);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();
-  await canvas.press('m');
-  const disabled = page.locator('.footer-logo[aria-disabled=true]');
-  await disabled.click({ force: true });
-  assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0, 'reduced motion needs no audio');
+  await verifyNoCapture(page, canvas, !force2D);
   for (const { name, width, height } of screens) {
     await page.setViewportSize({ width, height });
     for (const colorScheme of ['light', 'dark']) {

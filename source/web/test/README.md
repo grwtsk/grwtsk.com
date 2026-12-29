@@ -34,8 +34,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Connections between trees](colonization-bridges.test.mjs) | Reconstruct both first captures for every prime pair, unpack shared counts and check order independence, ties, replay, flow, highlighting and Canvas output. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and fixed roots. |
-| [Ambient input](colonization-ambient.test.mjs) | Check every positive FFT bin at 44.1 and 96 kHz, envelope timing, local analysis, denial, late permission, interruption and disposal with simulated streams. |
-| [Resonance](colonization-resonance.test.mjs) | Check volume-dependent peaks, frequency resolution, viscosity, phase during growth and the full power sum against an independent calculation. |
+| [Resonance](colonization-resonance.test.mjs) | Check every positive piano FFT bin at 44.1 and 96 kHz, attack and release, volume-dependent peaks, viscosity, phase during growth and the full power sum against an independent calculation. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
 | [Camera](colonization-camera.test.mjs) | Check full turns through both poles, mouse and touch momentum, keyboard acceleration, batched samples, cancellation, fixed zoom and reduced motion. |
@@ -49,7 +48,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Optional projection](primitive.test.mjs) | Check full-rank contributions, overlapping windows, threshold crossings and incomplete replies. |
 | [Trace](trace.test.mjs) and [convolution](convolution.test.mjs) | Compare spectral bands and folded contributions with direct calculations. |
 | [Piano](piano.test.mjs) and [meter](meter.test.mjs) | Check sample selection, playback offsets, expression, gain and silence using source fixtures. |
-| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, square entry and re-entry, swept contacts, simultaneous arrivals, audio activation, visibility, chord color, sample reuse, acoustic forcing, simultaneous microphone input and cleanup. |
+| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, square entry and re-entry, swept contacts, simultaneous arrivals, audio activation, visibility, chord color, sample reuse, acoustic forcing and cleanup. |
 | [Predictions](colonization-predictor.test.mjs) | Check prime identity, retention over 500 intervening gestures, viscosity, measured slip, timing, player overrides, independent mounts and the feedback from forecast pressure to onset. |
 | [Saved memory](colonization-storage.test.mjs) | Check the integrated decay at rest, recall after a day, timing across sessions, clock changes, blocked storage, invalid records and cleanup across tabs. |
 | [Collective model](collective-model.test.mjs) | Check two independent predictors, single-player parity, overlapping exposure, delayed responses, contextual timing, duplicates and SQLite restart. |
@@ -102,11 +101,10 @@ Chromium exercises two builds through the same HTTP server.
   a centered square at 13% opacity. Hover, click and tap stay silent.
   At known camera angles the test checks the entering buds against the
   actual 88 recorded components, their gain, onset, color and HRTF
-  position. It checks the internal spectrum, microphone isolation,
-  sample reuse, pause and visibility cleanup. Crossings must leave
-  the shared predictor untouched.
-  A synthetic stream exercises microphone opt-in, simultaneous detection
-  of four frequencies and shutdown through the logo, M key, pause and replacement.
+  position. It checks the piano spectrum, sample reuse, pause and
+  visibility cleanup. Crossings must leave the shared predictor untouched.
+  Pressing M and tapping or clicking the static logo must never request
+  microphone access, including with reduced motion enabled.
   Replacement must cancel pending frames and return observer
   counts to the scriptless control page's baseline. The original footer
   and logo must survive.

@@ -293,7 +293,7 @@ test('production serves only the homepage and its assets', async t => {
   assert.equal(response.status, 200);
   assert.equal(response.redirected, true);
   assert.equal(response.url, origin + specPath);
-  assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(self), geolocation=()');
+  assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
   assert.match(mark.headers.get('permissions-policy'), /microphone=\(\)/);
   const policy = response.headers.get('content-security-policy');
   assert.match(policy, /default-src 'none'/);
@@ -306,7 +306,6 @@ test('production serves only the homepage and its assets', async t => {
   assert.equal(moduleResponse.status, 200);
   assert.match(moduleResponse.headers.get('content-type'), /(?:text|application)\/javascript/);
   const entryCode = await moduleResponse.text();
-  assert.match(entryCode, /getUserMedia/);
   assert.match(entryCode, /getFloatFrequencyData/);
   assert.match(entryCode, /decodeAudioData/);
   assert.match(entryCode, /createBufferSource/);
@@ -403,7 +402,7 @@ test('Spec Z and closed points have direct, canonical, query-independent pages',
     const html = await response.text();
     if (!prime) assert.equal(html, index);
     assert.equal(checkHomepage(parse(html), prime).src, src);
-    assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(self), geolocation=()');
+    assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
     assert.equal(await (await fetch(url + '?prime=7')).text(), html);
     const head = await fetch(url, { method: 'HEAD' });
     assert.equal(head.status, 200);

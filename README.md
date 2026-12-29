@@ -61,8 +61,8 @@ first interaction enables sound for subsequent crossings.
 Each bud combines the zero frequencies of its source primes into one
 note across the 88 keys. Its collision weights set the mix. Buds that
 arrive together share the available volume and keep their own colors
-and spatial positions. The piano drives the fluid even with the
-microphone off. Only square crossings trigger notes. The drawing
+and spatial positions. The piano drives the fluid. Larger buds resonate
+at lower frequencies. Only square crossings trigger notes. The drawing
 leaves the [predictor](source/web/src/colonization/README.md#predict-the-next-prime)
 and its stored patterns untouched.
 
@@ -77,13 +77,6 @@ to orbit. A faster flick carries the view farther after release. The
 arrow keys use the same acceleration and braking. The visible buds'
 inertia and viscous drag determine how quickly the turn slows. Both axes allow
 full turns. Press Space to pause. Double-click the drawing or press R to replay growth.
-
-Press **M** or tap the footer logo to let ambient sound vibrate the
-fluid. Repeat to switch it off. Microphone use requires permission.
-The browser analyzes the full microphone spectrum locally and sends
-no audio. Each bud responds most strongly at a frequency set by its
-collision-weighted volume. Larger buds resonate lower. Pausing or
-hiding the page stops capture.
 
 Only the original logo and its fixed footer persist across presentations.
 The arithmetic model can also run without a browser.

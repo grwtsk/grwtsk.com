@@ -7,7 +7,6 @@ import { frameCamera } from '../src/colonization/camera.js';
 import { squareContacts, squareSide } from '../src/colonization/square.js';
 import { budPiano, budVoices } from '../src/colonization/piano.js';
 import { rotationFlow } from '../src/colonization/flow.js';
-import { spectrumResponse } from '../src/colonization/resonance.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} differs from ${b}`);
 const votes = [{ label: 13, partner: 7, weight: 2 }, { label: 101, weight: 3 },
@@ -277,7 +276,7 @@ test('blocked contacts never queue sound, download samples or color buds on unlo
   assert.deepEqual([...piano.active.keys()], [3, 4]);
 });
 
-test('sampled chord reaches the output and excites the two-way fluid with no microphone', async t => {
+test('sampled chord reaches the output and excites the two-way fluid', async t => {
   const { contexts, requests, piano, life } = instrument(t);
   assert.equal(contexts.length, 0);
   assert.equal(piano.sample(), undefined);
@@ -330,15 +329,6 @@ test('embedded samples play offline and a hidden view discards delayed loading',
   assert.equal(contexts[1].sources.length, 0);
   assert.equal(contexts[1].state, 'closed');
   assert.equal(piano.active.size, 0);
-});
-
-test('piano and ambient power add before resonance compression, even on different device clocks', () => {
-  const bank = spectrumResponse();
-  const a = { power: [0, 0.2, 0.01], binHz: 80 };
-  for (const b of [{ power: [0, 0.15, 0.1], binHz: 80 }, { power: [0, 0.3, 0.4, 0.1], binHz: 93 }]) {
-    const response = input => { bank.read(input); return bank.response(6.6, 0.08); };
-    near(response([a, b]), response(a) + response(b));
-  }
 });
 
 test('each ordinate sounds on its actual source primes, including across the 88-key seam', () => {

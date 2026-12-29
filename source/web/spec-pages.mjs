@@ -60,7 +60,7 @@ export async function serveSpecPage(req, res, render) {
     res.writeHead(200, {
       'Cache-Control': 'no-store', 'Content-Type': 'text/html; charset=utf-8',
       'Content-Length': Buffer.byteLength(body),
-      'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     });
     res.end(req.method === 'HEAD' ? undefined : body);
   }

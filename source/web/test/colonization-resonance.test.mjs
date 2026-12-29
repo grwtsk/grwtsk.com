@@ -1,11 +1,53 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { angularFrequency, budResonance, spectrumResponse } from '../src/colonization/resonance.js';
+import { angularFrequency, budResonance, spectrumReader, spectrumResponse } from '../src/colonization/resonance.js';
 
 const turn = 2 * Math.PI;
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} differs from ${b}`);
 const hz = d => 1024 * angularFrequency(d) / turn;
 const tone = f => ({ binHz: f, power: [0, 1] });
+
+for (const [rate, fftSize] of [[44100, 4096], [96000, 8192]]) {
+  test(`the piano analyser retains every positive FFT bin at ${rate} Hz`, () => {
+    const context = { currentTime: 0, sampleRate: rate };
+    let levels = new Float32Array(fftSize / 2).fill(-Infinity);
+    const analyser = {
+      get frequencyBinCount() { return this.fftSize / 2; },
+      getFloatFrequencyData(bins) { bins.set(levels); },
+    };
+    const sample = spectrumReader(context, analyser);
+    assert.equal(analyser.fftSize, fftSize);
+    assert.equal(analyser.smoothingTimeConstant, 0);
+    const spectrum = sample(), { binHz, power } = spectrum;
+    assert.equal(binHz, rate / fftSize);
+    assert.deepEqual(power, new Float64Array(fftSize / 2));
+    levels = Float32Array.from(power, (_, i) => -(i % 141));
+    levels[4] = NaN;
+    levels[8] = Infinity;
+    levels[12] = 6;
+    context.currentTime = 0.06;
+    assert.equal(sample(), spectrum);
+    assert.equal(spectrum.power, power);
+    const attack = power.slice();
+    for (let i = 0; i < power.length; i++) {
+      if (i === 0 || i === 4 || i === 8) assert.equal(attack[i], 0);
+      else {
+        const target = i === 12 ? 1 : 10 ** (-(i % 141) / 10);
+        assert.ok(Math.abs(attack[i] / target - (1 - Math.exp(-1))) < 1e-12);
+      }
+    }
+    levels.fill(-Infinity);
+    levels[0] = levels[1] = 0;
+    context.currentTime += 0.24;
+    assert.equal(sample(), spectrum);
+    assert.equal(power[0], 0);
+    assert.ok(Math.abs(power[1] - (1 - (1 - attack[1]) * Math.exp(-4))) < 1e-12);
+    for (let i = 2; i < power.length; i++) {
+      if (!attack[i]) assert.equal(power[i], 0);
+      else assert.ok(Math.abs(power[i] / attack[i] - 1 / Math.E) < 1e-12);
+    }
+  });
+}
 
 test('a 64-fold increase in collision volume halves the resonance frequency', () => {
   const bank = spectrumResponse();

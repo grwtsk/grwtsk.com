@@ -4,64 +4,10 @@ import { growthTrace, visibleAt } from './trace.js';
 import { spatialTrace } from './spatial.js';
 import { circleAnchors } from './circle.js';
 import { rotationFlow } from './flow.js';
-import { ambientInput } from './ambient.js';
 import { budPiano } from './piano.js';
 import { squareContacts, squareSide } from './square.js';
 import { orbit } from './camera.js';
 import { createRenderer } from './render.js';
-
-// The view borrows the existing logo as a touch target. Leave the shell
-// exactly as it was when this presentation is replaced.
-function microphone(canvas, signal) {
-  const doc = canvas.ownerDocument, win = doc.defaultView;
-  const logo = doc.querySelector('footer > .footer-logo');
-  const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
-  const mic = ambientInput(signal, active => logo?.setAttribute('aria-pressed', String(active)));
-  const options = { signal };
-  let paused = false;
-  function availability() {
-    const disabled = paused || reduced.matches || doc.hidden;
-    if (disabled) mic.stop();
-    logo?.setAttribute('aria-disabled', String(disabled));
-    return !disabled;
-  }
-  function toggle() {
-    if (availability()) mic.toggle();
-  }
-  if (logo) {
-    const attributes = ['role', 'aria-label', 'aria-pressed', 'aria-disabled', 'tabindex'];
-    const saved = attributes.map(name => logo.getAttribute(name));
-    signal.addEventListener('abort', () => {
-      attributes.forEach((name, i) => {
-        if (saved[i] === null) logo.removeAttribute(name);
-        else logo.setAttribute(name, saved[i]);
-      });
-    }, { once: true });
-    logo.setAttribute('role', 'button');
-    logo.setAttribute('aria-label', 'Ambient microphone');
-    logo.setAttribute('aria-pressed', 'false');
-    logo.tabIndex = 0;
-    logo.addEventListener('click', () => {
-      toggle();
-      canvas.focus({ preventScroll: true });
-    }, options);
-  }
-  doc.addEventListener('keydown', event => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key.toLowerCase() !== 'm' &&
-        !(event.target === logo && (event.key === 'Enter' || event.key === ' '))) return;
-    event.preventDefault();
-    if (!event.repeat) toggle();
-  }, options);
-  doc.addEventListener('visibilitychange', availability, options);
-  reduced.addEventListener('change', availability, options);
-  win.addEventListener('pagehide', mic.stop, options);
-  availability();
-  return {
-    sample: mic.sample,
-    onPause(value) { paused = value; availability(); },
-  };
-}
 
 export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectrum, field = bankField, ...settings } = {}) {
   host.present(signal => {
@@ -73,8 +19,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
       signal,
       setup(canvas, invalidate) {
         canvas.tabIndex = 0;
-        canvas.setAttribute('aria-description', 'Buds play as they touch the center square. Drag or hold arrow keys to orbit. Press M or tap the logo to toggle the microphone. Space pauses and stops sound. Double-click or press R to replay growth.');
-        const mic = microphone(canvas, signal);
+        canvas.setAttribute('aria-description', 'Buds play as they touch the center square. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
         const { spin, axialSpeed } = input;
         let phase = 0, flow = rotationFlow(trace, { spin, axialSpeed }), reduced = false, side;
         const win = canvas.ownerDocument.defaultView;
@@ -90,7 +35,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         const advance = orbit(canvas, signal, invalidate, trace.duration, {
           focus: trace.positions?.get(focusPrime),
           releaseTime: time => flow.releaseTime(visibleAt(trace, time)),
-          onPause(value) { paused = value; mic.onPause(value); piano.stop(); },
+          onPause(value) { paused = value; piano.stop(); },
         });
         const anchors = input.circular && circleAnchors(input.roots);
         return {
@@ -112,16 +57,14 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
               width: win.innerWidth || frame.width, height: win.innerHeight || frame.height,
             }, camera, scale, phase));
             const cut = visibleAt(trace, time);
-            const internal = piano.sample(reduced);
-            const ambient = !paused && !reduced && mic.sample();
-            const spectrum = ambient && internal ? [ambient, internal] : ambient || internal;
+            const spectrum = piano.sample(reduced);
             const settling = !paused && !reduced &&
               flow.advance(frame.delta, angularVelocity, cut, spectrum, undefined, running);
             renderer.draw(frame, camera, cut, scale, flow, piano.active);
             piano.spatialize(camera, renderer.position);
             const entered = contacts(frame, renderer.visible(), paused || modeChanged);
             if (entered.length) piano.playTogether(entered, trace.votes);
-            return moving || settling || !!internal;
+            return moving || settling || !!spectrum;
           },
           dispose: renderer.dispose,
         };

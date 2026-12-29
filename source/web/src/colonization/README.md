@@ -46,7 +46,6 @@ and dependency licenses, along with the piano recordings.
 | Hold growth and the vortex | Hold a drag, then release to resume | Space pauses or resumes the whole simulation |
 | Play a bud | Drag the bud into the center square | Orbit into the square with the arrows |
 | Replay from the roots | Double-click the drawing | R |
-| Toggle ambient sound input | Tap the footer logo | M |
 
 The [camera](camera.js) holds a centered 3.6× close-up, including
 during orbit, resize and replay. The edges of the tree extend beyond
@@ -66,14 +65,6 @@ fluid. Arrow keys and coasting allow the vortex to keep turning.
 Space freezes growth, vortex phase and fluid motion while leaving
 manual orbit available. With reduced motion enabled the drawing opens
 fully grown, the fluid stays at rest and manual movement stops on release.
-
-Microphone access starts off. Toggle it while the drawing runs and
-grant browser permission to use ambient sound. The browser analyzes
-the sound locally without recording, playing or transmitting it.
-Pausing, hiding the tab, enabling reduced motion or replacing the view
-closes the stream. Resuming requires a fresh toggle. If the device
-cannot confirm that echo cancellation is off, the drawing continues
-without microphone input.
 
 ### Play a bud
 
@@ -204,7 +195,7 @@ The stored durations keep their original measurements.
 
 The [predictor](predictor.js) rescans the projected buds after each
 physics step. For a bud with displacement $r$, velocity $v$ and
-[resonance](#ambient-vibrations) $\omega$, measure its activity as
+[resonance](#piano-driven-vibrations) $\omega$, measure its activity as
 
 $$
 D=\sqrt{\|r\|^2+\|v\|^2/\omega^2},\qquad
@@ -364,7 +355,7 @@ over one 128-sample audio quantum.
 
 Both renderers share this path. The compressor and spectrum analyser
 receive the spatial mix, so the model responds to the sound reaching
-the listener. Microphone audio remains on a separate analysis path.
+the listener.
 
 ## From zero ordinates to roots and prime targets
 
@@ -1322,21 +1313,16 @@ for advection and pressure projection. The solver retains nonlinear
 transport and pressure coupling across all three dimensions. The
 coarse grid and first-order time integration limit the scales it resolves.
 
-### Ambient vibrations
+### Piano-driven vibrations
 
-The [spectrum reader](ambient.js) measures the piano output after its
-gain envelopes and compressor. Playing the piano needs no microphone
-permission. An independent analyser measures ambient sound when enabled.
-The microphone has no connection to the speakers.
+The [spectrum reader](resonance.js) measures the piano output after its
+gain envelopes and compressor.
 
 For a sample rate $S$, the FFT length $N$ is 4,096 up
 to 48 kHz and 8,192 above it. Each positive bin $j=1,\ldots,N/2-1$
 has frequency $jS/N$. The constant component cannot vibrate a bud.
 Convert each measured level from decibels to linear power $P_j$ and
 smooth it independently with a 60 ms attack and a 240 ms release.
-Sum piano and ambient power at matching frequencies. For unequal
-frequency grids, evaluate the response on both grids and add their
-powers before compression.
 
 The [resonance model](resonance.js) uses the revealed volume
 $V=fW_v/\bar w$ and relative diameter $d=V^{1/3}$. The linearized
@@ -1474,7 +1460,7 @@ default target in [Vite](../../vite.config.mjs). The `shell` mode builds
 a bare host in `.shell/` for verification.
 
 `host.clear()` releases the scene, GPU resources, observers, scheduled
-frames, microphone tracks, audio context, input handlers and shadow stylesheet. The
+frames, audio context, input handlers and shadow stylesheet. The
 [canvas lifetime](../components/canvas-stage.js) also handles resize
 and cleanup for the optional helix. The logo and footer live outside
 every view.

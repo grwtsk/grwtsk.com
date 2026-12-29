@@ -33,9 +33,8 @@ Sound follows each colored bud in [three dimensions](src/colonization/README.md#
 and drives the fluid. Space pauses the drawing and stops sound.
 The drawing makes no requests to the [shared predictor](src/colonization/README.md#collective-memory).
 
-Press M or tap the logo to toggle local microphone
-analysis while the drawing runs. Every positive frequency in the
-microphone spectrum contributes to [each bud's response](src/colonization/README.md#ambient-vibrations).
+Every positive frequency in the piano output contributes to
+[each bud's response](src/colonization/README.md#piano-driven-vibrations).
 The bud's volume sets its resonance, and the fluid receives the
 opposite impulse. Use the [host contract](src/README.md) to replace or
 clear it. The bare host builds separately for verification. A portable
@@ -303,8 +302,8 @@ does not display or request this report.
    poles, then release. Check that the camera speeds up, turns without
    flipping and slows to rest. Repeat with Right. Enable reduced motion
    and check that the mature model holds still. The original logo should
-   stay centered and static throughout. Check that only the drawing pages
-   enable same-origin microphone access. No capture should start on load.
+   stay centered and static throughout. Check that the Spec Z page and
+   individual prime pages send `microphone=()` in `Permissions-Policy`.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Check that the square stays centered as you resize the

@@ -11,38 +11,52 @@ export function angularFrequency(d) {
   return Math.sqrt(referenceRate / (referenceTime * d));
 }
 
+// Measure the piano bus after the compressor.
+export function spectrumReader(context, analyser) {
+  analyser.fftSize = context.sampleRate > 48000 ? 8192 : 4096;
+  analyser.smoothingTimeConstant = 0;
+  const bins = new Float32Array(analyser.frequencyBinCount);
+  const power = new Float64Array(bins.length);
+  const spectrum = { binHz: context.sampleRate / analyser.fftSize, power };
+  let last = context.currentTime;
+  return () => {
+    analyser.getFloatFrequencyData(bins);
+    const now = context.currentTime, dt = now - last;
+    last = now;
+    const attack = -Math.expm1(-dt / 0.06), release = -Math.expm1(-dt / 0.24);
+    // DC cannot excite vibration. Keep every positive frequency supplied
+    // by the analyser, smoothing the linear power in each bin independently.
+    for (let i = 1; i < bins.length; i++) {
+      const db = bins[i];
+      const target = Number.isFinite(db) ? 10 ** (Math.min(0, db) / 10) : 0;
+      power[i] += (target - power[i]) * (target > power[i] ? attack : release);
+    }
+    return spectrum;
+  };
+}
+
 // For each measured angular frequency w, the normalized velocity power
 // gain is w² / (w² + tau² (w² - omega²)²). Keep each positive bin separate.
 export function spectrumResponse() {
   let squared = new Float64Array(0), weighted = squared, size = 0;
 
-  function append({ binHz, power }, other) {
+  function read({ binHz, power }) {
     if (!(binHz > 0 && Number.isFinite(binHz)) || !power?.length)
       throw new RangeError('Expected a power spectrum and positive bin spacing');
+    if (squared.length < power.length) {
+      squared = new Float64Array(power.length);
+      weighted = new Float64Array(power.length);
+    }
+    size = 0;
     const step = turn * binHz / timeScale;
     for (let j = 1; j < power.length; j++) {
-      const level = other ? power[j] + other[j] : power[j];
+      const level = power[j];
       if (!Number.isFinite(level) || level < 0) throw new RangeError('Invalid bin power');
       if (!level) continue;
       const w2 = (j * step) ** 2;
       squared[size] = w2;
       weighted[size++] = level * w2;
     }
-  }
-
-  // The microphone never enters the playback graph. Add powers here.
-  // Different device clocks may require two independent frequency grids.
-  function read(input) {
-    const [a, b] = Array.isArray(input) ? input : [input];
-    const shared = b && a.binHz === b.binHz && a.power.length === b.power.length;
-    const length = (a.power?.length ?? 0) + (b && !shared ? b.power.length : 0);
-    if (squared.length < length) {
-      squared = new Float64Array(length);
-      weighted = new Float64Array(length);
-    }
-    size = 0;
-    append(a, shared ? b.power : null);
-    if (b && !shared) append(b);
     return size > 0;
   }
 

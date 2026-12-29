@@ -348,6 +348,7 @@ async function checkView(mode, directory, base) {
   assert.ok(!modules.some(id => id.endsWith('/src/colonization/annotations.js')));
   for (const chunk of chunks) {
     assert.doesNotMatch(chunk.code, /__COLONY__/);
+    assert.doesNotMatch(chunk.code, /getUserMedia|createMediaStreamSource|Ambient microphone/i);
     for (const id of [...chunk.imports, ...chunk.dynamicImports]) assert.ok(files.has(id), id);
   }
   const entry = chunks.find(chunk => chunk.isEntry);

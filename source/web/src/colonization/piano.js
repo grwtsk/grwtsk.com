@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { recording, strikes } from '../chamber/piano.js';
 import { hertz, primePitch, voices } from '../chamber/voices.js';
-import { spectrumReader } from './ambient.js';
+import { spectrumReader } from './resonance.js';
 
 // Sum each source prime's zero spectrum in proportion to its votes.
 // Combine unisons before selecting a layer. Only standalone fields
@@ -165,7 +165,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
   }
 
   // Unlocking can leave a silent context. Connect the piano bus only when
-  // an actual note is ready, independently of the microphone's analyser.
+  // an actual note is ready.
   function connect(player) {
     const { context } = player;
     const output = player.output = context.createDynamicsCompressor();
