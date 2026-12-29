@@ -3,7 +3,7 @@ import { channelRanges, collisionColors } from './collisions.js';
 import { referenceRadius } from './circle.js';
 import { zeroVortex } from './zero-vortex.js';
 import { vortexRoots } from './vortex.js';
-import { collisionTargets, countLinks, pairsOf, influence } from './space.js';
+import { collisionTargets, countLinks, pairsOf, pairSlot, influence } from './space.js';
 
 function decodeSupport({ base, bits, data }, width) {
   const bytes = atob(data);
@@ -27,7 +27,7 @@ function decodeSupport({ base, bits, data }, width) {
 
 // Every directed contact p → q belongs to the orbit marked by p. Keep
 // separate lineages even when two directions project to the same pixel.
-function fromContacts({ primes, ordinates, vortex }, support) {
+function fromContacts({ primes, ordinates, vortex, light }, support) {
   const zeros = vortex?.zeros;
   const primeSpin = zeros ? vortex.primeSpin : vortex?.spin;
   if (zeros && (zeros.count !== ordinates || !Array.isArray(zeros.density) ||
@@ -69,7 +69,11 @@ function fromContacts({ primes, ordinates, vortex }, support) {
     collisions += mass;
   }
   const attractors = collisionTargets(primes, support);
-  for (const point of attractors) point.eligible = eligible.get(point.label);
+  for (const point of attractors) {
+    point.eligible = eligible.get(point.label);
+    if (light && point.partner !== null)
+      point.field = light[pairSlot(point.eligible[0], eligible.get(point.partner)[0])];
+  }
   const weightUnit = attractors.length
     ? attractors.reduce((sum, point) => sum + point.weight, 0) / attractors.length : 1;
   return {

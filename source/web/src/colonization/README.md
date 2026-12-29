@@ -38,8 +38,8 @@ From the repository root, after [setup](../../README.md#first-time-setup),
 run `npm --prefix source/web run dev` and open the address Vite prints.
 For a portable copy, run `npm --prefix source/web run export:colonization`
 and open `source/web/.colonization/Space-Colonization.html` directly in
-a browser. The file embeds the renderer, growth inputs, complex pitch weights,
-styles, logo and dependency licenses. It synthesizes the sound offline.
+a browser. The file embeds the renderer, growth inputs, pitch and light
+tables, styles, logo and dependency licenses. It synthesizes the sound offline.
 
 | Action | Pointer | Keyboard with the drawing focused |
 | --- | --- | --- |
@@ -548,7 +548,8 @@ An unresolved membership stops the build. This bank required 25 refined
 rows. The [full-bank test](../../test/colonization-build.test.mjs)
 also reconstructs the phases in radians and checks every multiplicity
 and all three packed values for each of the 5,104 prime and pitch
-combinations.
+combinations. It independently checks the 8,265 complex [light samples](#light-from-shared-zeros)
+across the 1,653 connections.
 
 The first two generated ordinates select $\{107,167,257\}$ and
 $\{23,103\}$. Two rows select 23 primes, the largest cardinality. The [public index](https://grwtsk.com/bud-primes.json)
@@ -1099,8 +1100,8 @@ u=\frac{W-W_{\min}}{W_{\max}-W_{\min}},\qquad
 $$
 
 If all weights coincide, use $u=0.5$. Every curve has width one CSS
-pixel. Opacity stays fixed along each branch during growth, replay,
-orbit and theme changes. Only the buds draw opaque dots.
+pixel. This resting opacity stays fixed during growth, replay,
+orbit and theme changes. Active connections carry extra light.
 Overlapping lines can appear denser as they blend.
 
 ### Make small differences visible
@@ -1129,10 +1130,48 @@ and divide by the channel span. Keep luminance at least 0.18 on charcoal
 and at most 0.24 on white. A flat mixture takes the contrasting ink.
 The bud lights immediately. The [renderer](render.js) carries its hue
 along the branch toward the root and across its collision connections.
-Colors blend where paths overlap. As a bud leaves the square, its
-contribution fades and paths with no other active buds return to grey.
-Reduced motion applies the color changes immediately. The passing
-color leaves the underlying collision counts and audio triggers intact.
+As a bud leaves the square, its contribution fades. Reduced motion
+applies the color changes immediately.
+
+### Light from shared zeros
+
+For a connection between primes $p$ and $q$, the [build](zero-light.js)
+uses only the zeros that selected both primes. Let $S_{pq}=S_p\cap S_q$
+and $N=|S_{pq}|$. At each quarter of the curve, including both ends,
+the complex field is
+
+$$
+F_{pq}(d)=\frac{1}{\sqrt N}\sum_{\gamma\in S_{pq}}e^{i\gamma(1+d)},
+\qquad d\in\{0,\tfrac{1}{4},\tfrac{1}{2},\tfrac{3}{4},1\}.
+$$
+
+The starting phase is the vortex phase $e^{i\gamma}$. The model assigns
+one unit of travel to the full curve. Light arriving from the other end
+uses $F_{pq}(1-d)$. Each shared zero has equal amplitude, giving a
+reference intensity of one for independent uniform phases.
+
+For each source $j$, divide its linear RGB values by its strongest
+channel. Let $C_j$ be one of those channel values, $a_j$ the arriving
+light's envelope and $F_j$ its field at the sample. The [intensity](interference.js)
+in that channel is
+
+$$
+I=\left|\sum_j \sqrt{a_j C_j}\, F_j\right|^2.
+$$
+
+In-phase waves brighten that channel. Equal opposing waves cancel it.
+At a complete null the resting wire remains visible. The brightness
+scale is $2P/(1+P)$, where $P$ is the strongest channel intensity.
+For a branch, each tip supplies the vote-weighted mean of its fields.
+The renderer interpolates their real and imaginary parts along the
+path to the root before adding the contributions on shared spans.
+
+Three.js [point lights](point-lights.js) sit at active buds and the
+three interior samples of lit connections. Both renderers evaluate
+their light at nearby buds using 3D distance. Intensity falls with
+inverse distance squared outside the core and tapers to zero at the
+edge of the light's range. WebGL and Canvas 2D project a soft halo
+without changing the bud's playable silhouette or triggering a note.
 
 ## Supply a different point cloud
 

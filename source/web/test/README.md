@@ -39,7 +39,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
 | [Camera](colonization-camera.test.mjs) | Check full turns through both poles, mouse and touch momentum, keyboard acceleration, batched samples, cancellation, fixed zoom and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
-| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Reconstruct each key’s weight and complex phase sum from all six million ordinates and check each bud’s frequencies and coefficients. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
+| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Reconstruct the pitch coefficients and five complex light samples per connection from all six million ordinates. Check each bud’s frequencies and coefficients. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
 | [Alternate presentation](presentation-build.test.mjs) | Mount a different view in memory and check that the wire renderer, instrument assets and monitor stay out of its bundle. |
 | [Local MIDI](monitor.test.mjs) | Check distinct points on a shared key, timing, note release, stdio inspection and export. |
 | Homepage | The generator emits an empty `<spec-z-app>` and one fixed footer with a static `span.footer-logo`. The production module mounts the drawing inside the host. |

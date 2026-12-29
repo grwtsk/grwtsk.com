@@ -4,7 +4,7 @@
 | --- | --- |
 | [generate.mjs](generate.mjs) | Compile the native tools and Wasm. Stage a fresh public document. |
 | [prime-ordinates.cpp](prime-ordinates.cpp) | Generate the positive ordinates numerically from multiplicative prime terms. Emit packed differences to standard output. |
-| [compile-colony.mjs](compile-colony.mjs) | Read `prime-ordinates.bin` and write the current, phase distribution, rotated marks, loop bounds and contact data to `colony.json`, the total weight and complex phase sum for each of 88 keys per prime to `zero-piano.js` and the bud index to `bud-primes.json`. |
+| [compile-colony.mjs](compile-colony.mjs) | Read `prime-ordinates.bin` and write the current, phase distribution, rotated marks, loop bounds and contact data to `colony.json`, the weights and complex sums for 88 pitches per prime and five complex light samples per prime pair to `zero-piano.js` and the bud index to `bud-primes.json`. |
 | [export-colonization.mjs](export-colonization.mjs) | Inline the portable build, logo, styles and licenses into `.colonization/Space-Colonization.html`. |
 | [mcp.mjs](mcp.mjs) | Provide headless state inspection, MIDI export and the isolated [local monitor](../monitor/README.md). |
 | [generate-clock.mjs](generate-clock.mjs) | Regenerate the optional instrument's block timing from the offline reference. |
@@ -76,7 +76,7 @@ files outside both paths.
 
 The [public build](../vite.config.mjs) writes the active
 [wire drawing](../src/colonization/README.md) to `dist/`. It includes the
-renderer, shell and view styles, logo and compact growth and pitch tables
+renderer, shell and view styles, logo and compact growth, pitch and light tables
 from all six million ordinates. Web Audio generates each sine tone at
 playback. The piano recordings, raw heights, reference bank, WebAssembly
 kernel and instrument workers stay outside the public output.
@@ -84,7 +84,7 @@ kernel and instrument workers stay outside the public output.
 Use `npm --prefix source/web run build:shell` to build the bare host in
 `.shell/` for verification. The `export:colonization` command builds the
 same drawing with relative asset paths and embeds the renderer, styles,
-logo and pitch tables in a standalone HTML file in `.colonization/`.
+logo, pitch and light tables in a standalone HTML file in `.colonization/`.
 The [monitor build](../monitor/vite.config.mjs) has its
 own HTML entry and writes `.monitor/`.
 

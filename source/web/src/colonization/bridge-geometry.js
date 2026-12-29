@@ -1,4 +1,5 @@
 import { front } from './connection-light.js';
+import { addWave, illuminate } from './interference.js';
 
 // A bridge is a second relation on the growth nodes. It never becomes a
 // parent, a growth vote, a pickable point or a constraint in the tree solve.
@@ -10,6 +11,8 @@ export function bridgeCurves(trace, wires, focusPrime) {
   const rgba = new Float32Array(8 * bridges.length);
   const stops = new Float32Array(12 * bridges.length);
   const lit = new Uint8Array(bridges.length);
+  const emission = new Float32Array(stops.length);
+  const wave = new Float64Array(6);
   const ends = wires.endpoints.array, controls = wires.controls.array;
   const opacity = new Float32Array(bridges.length);
   let lo = Infinity, hi = 0;
@@ -72,8 +75,9 @@ export function bridgeCurves(trace, wires, focusPrime) {
   // the struck end before reaching the opposite tip. When both ends light,
   // interpolate between their colors over the part reached by both fronts.
   function shade(ink, lights) {
+    emission.fill(0);
     for (let i = 0; i < count; i++) {
-      const { a, b } = bridges[i];
+      const { a, b, field } = bridges[i];
       const left = lights.get(a), right = lights.get(b);
       lit[i] = left || right ? 1 : 0;
       for (let k = 0; k <= 4; k++) {
@@ -81,6 +85,13 @@ export function bridgeCurves(trace, wires, focusPrime) {
         const u = x * (1 - y * t), v = y * (1 - x * (1 - t));
         const out = k === 0 || k === 4 ? rgba : stops;
         const j = out === rgba ? 8 * i + k : 12 * i + (k - 1) * 4;
+        if (field && (x || y)) {
+          wave.fill(0);
+          if (x) addWave(wave, 0, field, t, left.color, x);
+          if (y) addWave(wave, 0, field, 1 - t, right.color, y);
+          illuminate(wave, 0, out, j, ink, opacity[i], out === stops ? emission : undefined, j);
+          continue;
+        }
         const base = ink * (1 - u - v);
         out[j] = base + (u && u * left.color.r) + (v && v * right.color.r);
         out[j + 1] = base + (u && u * left.color.g) + (v && v * right.color.g);
@@ -89,5 +100,5 @@ export function bridgeCurves(trace, wires, focusPrime) {
       }
     }
   }
-  return { positions, handles, rgba, stops, lit, move, shade };
+  return { positions, handles, rgba, stops, emission, lit, move, shade };
 }

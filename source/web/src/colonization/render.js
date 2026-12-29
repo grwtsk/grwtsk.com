@@ -5,6 +5,8 @@ import {
 } from 'three';
 import { bridgeCurves } from './bridge-geometry.js';
 import { connectionLight } from './connection-light.js';
+import { pointLights } from './point-lights.js';
+import { exposure } from './interference.js';
 import { mappedCurves, writeCurve } from './curves.js';
 import { branchSignals, charcoal, displayColor, stretchChannels, white } from './signals.js';
 
@@ -175,6 +177,7 @@ export function drawingGeometry(trace, focusPrime) {
   points.setAttribute('position', position);
   points.setAttribute('diameter', diameter);
   points.setAttribute('color', pointColors);
+  points.setAttribute('radiance', new BufferAttribute(new Float32Array(pointColors.array.length), 3).setUsage(DynamicDrawUsage));
   points.setAttribute('priority', priority);
   const projection = budProjection(points, indices);
   // A sphere's volume is proportional to the cube of its diameter.
@@ -211,7 +214,7 @@ export function drawingGeometry(trace, focusPrime) {
     i >= trace.roots && (trace.buds?.get(i)?.prime === focusPrime ||
       trace.votes[i].some(vote => vote.label === focusPrime)));
   let dark, last, mapped, playing = false;
-  const color = new Color(), strike = new Color();
+  const color = new Color(), strike = new Color(), colorWhite = new Color(white);
   const levels = new Float64Array(indices.length);
   const light = connectionLight(trace, indices, edgeColors.array);
   const hue = i => strikeColor(signals[i], trace.colorRange, dark, new Color());
@@ -247,7 +250,17 @@ export function drawingGeometry(trace, focusPrime) {
         levels[j] = level;
         displayColor(signals[i], dark, color, trace.colorRange);
         if (focused?.[j]) color.lerp(strike.setHex(dark ? white : charcoal), 0.65);
-        if (level) color.lerp(strikeColor(signals[i], trace.colorRange, dark, strike), level);
+        if (level) {
+          strikeColor(signals[i], trace.colorRange, dark, strike);
+          const wave = light.fields[j];
+          if (wave) {
+            // A cancelled emitter still has its colored, pickable body.
+            const power = exposure(wave[0] ** 2 + wave[1] ** 2);
+            strike.multiplyScalar(0.25 + 0.75 * Math.min(1, power));
+            if (power > 1) strike.lerp(colorWhite, 0.55 * (power - 1));
+          }
+          color.lerp(strike, level);
+        }
         color.toArray(pointColors.array, j * 3);
         dirty = true;
       }
@@ -352,9 +365,12 @@ function budMaterial() {
       'uniform float unit;',
       'attribute float diameter;',
       'attribute float priority;',
+      'attribute vec3 radiance;',
       'varying vec3 rgb;',
       'void main() {',
-      '  rgb = color;',
+      // Use the irradiance at the 3D tip, before its on-screen depth
+      // is changed to keep active notes visible over resting neighbors.
+      '  rgb = color + (1.0 - color) * (radiance / (1.0 + radiance));',
       '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
       // Keep the same circular silhouette. A sounding tip comes forward
       // and the forecast wins any overlap, without reviving clipped tips.
@@ -462,7 +478,8 @@ function wireRenderer(canvas, context, trace, focusPrime) {
     links.renderOrder = -1;
     scene.add(links);
   }
-  scene.add(edges, buds);
+  const emitters = pointLights();
+  scene.add(edges, buds, emitters.group);
   let width, height, ratio;
   return {
     pick: drawing.projection.pick,
@@ -478,10 +495,12 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       buds.material.uniforms.unit.value = unitSize(scale) * ratio;
       drawing.projection.frame(width, height, camera, scale);
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
+      emitters.update(drawing, frame.dark, width, height);
       renderer.render(scene, camera);
       return animating;
     },
     dispose() {
+      emitters.dispose();
       drawing.dispose();
       edges.material.dispose();
       bridgeInk?.dispose();
@@ -511,6 +530,8 @@ export function projectedRenderer(canvas, trace, focusPrime) {
   if (!ctx) throw new Error('A canvas rendering context is required');
   const drawing = drawingGeometry(trace, focusPrime);
   const { edges, points, quads, links } = drawing;
+  const emitters = pointLights();
+  const radiance = points.attributes.radiance.array;
   const xyz = edges.attributes.position.array;
   const handles = quads.attributes.control1.data.array;
   const { project, visible, pick, depth } = drawing.projection;
@@ -527,6 +548,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       ctx.clearRect(0, 0, width, height);
       drawing.projection.frame(width, height, camera, scale);
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
+      emitters.update(drawing, dark, width, height);
       if (theme !== dark) {
         theme = dark;
         paint = paintGroups(drawing);
@@ -604,14 +626,18 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       }
       ctx.globalAlpha = 1;
       for (const { i, x, y, radius } of visible().sort((a, b) => depth(b) - depth(a))) {
-        ctx.fillStyle = color.fromBufferAttribute(points.attributes.color, i).getStyle();
+        color.fromBufferAttribute(points.attributes.color, i);
+        const r = radiance[3 * i], g = radiance[3 * i + 1], b = radiance[3 * i + 2];
+        color.setRGB((color.r + r) / (1 + r), (color.g + g) / (1 + g), (color.b + b) / (1 + b));
+        ctx.fillStyle = color.getStyle();
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, 2 * Math.PI);
         ctx.fill();
       }
+      emitters.paint(ctx, project, width, height, dark);
       return animating;
     },
-    dispose: drawing.dispose,
+    dispose() { emitters.dispose(); drawing.dispose(); },
   };
 }
 

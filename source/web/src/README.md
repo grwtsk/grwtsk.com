@@ -73,7 +73,8 @@ frame scheduling, color scheme, reduced motion and cleanup.
 
 The public build [generates](../scripts/prime-ordinates.cpp) six million
 approximate ordinates and projects them into the
-[growth inputs](colonization/README.md) and [complex pitch weights](colonization/zero-piano.js).
+[growth inputs](colonization/README.md), [complex pitch weights](colonization/zero-piano.js)
+and [light from shared zeros](colonization/README.md#light-from-shared-zeros).
 The drawing [synthesizes each bud's tones](colonization/README.md#one-note-per-bud)
 on the [shared pitch scale](chamber/voices.js). The raw heights, reference bank,
 helix, piano recordings, helix styles and workers stay separate. The [local MIDI monitor](../monitor/README.md)

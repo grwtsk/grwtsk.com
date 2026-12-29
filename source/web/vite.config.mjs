@@ -86,9 +86,9 @@ export default defineConfig(({ mode }) => {
     preview: { host: '127.0.0.1' },
     build: {
       outDir,
-      // Only the single-file export also inlines the table of tone weights.
+      // Only the single-file export also inlines both phase tables.
       // The public chunks each retain their 600 KiB limit. Vite uses kB.
-      ...(view && { chunkSizeWarningLimit: (base === './' ? 680 : 600) * 1024 / 1000 }),
+      ...(view && { chunkSizeWarningLimit: (base === './' ? 768 : 600) * 1024 / 1000 }),
       modulePreload: false,
       copyPublicDir: false,
       emptyOutDir: true,

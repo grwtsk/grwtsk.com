@@ -255,3 +255,60 @@ test('Canvas tints the matching gradient stops and clears every tint on pause', 
   assert.equal(draw(true), false);
   assert.deepEqual(gradients, []);
 });
+
+test('opposing fronts produce a dark quarter and a bright center on the same physical link', t => {
+  const trace = linkedPair();
+  const wave = Float32Array.of(1, 0, 0, 1, -1, 0, 0, -1, 1, 0);
+  trace.bridges[0].field = wave;
+  for (const id of [4, 5]) trace.votes[id] = [{ color: [1, 0, 0], field: wave }];
+  const drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const { links, light } = drawing;
+  const active = new Map();
+  for (const dark of [true, false]) {
+    const draw = () => drawing.update(visibleAt(trace, 2), dark, undefined, active);
+    draw();
+    const grey = links.stops.slice();
+    active.set(4, 1);
+    draw();
+    const alone = links.stops.slice();
+    assert.equal(light.lights.get(4).power, 1);
+    for (let i = 3; i < 12; i += 4) assert.equal(links.emission[i], 1);
+    active.set(5, 1);
+    draw();
+    // F(1/4) = i, F(3/4) = -i, and F(1/2) = -1 in both directions.
+    for (const i of [0, 8]) {
+      assert.equal(links.emission[i + 3], 0);
+      assert.deepEqual(links.stops.slice(i, i + 4), grey.slice(i, i + 4));
+    }
+    assert.ok(Math.abs(links.emission[7] - 8 / 5) < 1e-6);
+    assert.ok(links.stops[7] > alone[7]);
+    assert.ok(links.stops[5] > alone[5], 'the constructive center gains a bright core');
+    active.delete(4);
+    draw();
+    assert.deepEqual(links.stops, alone);
+    active.clear();
+    draw();
+    assert.deepEqual(links.stops, grey);
+    assert.ok(links.emission.every(x => x === 0));
+  }
+});
+
+test('only common RGB components cancel and the zero field follows weighted terminal votes', t => {
+  const trace = linkedPair();
+  const wave = Float32Array.of(1, 0, 1, 0, 1, 0, -1, 0, -1, 0);
+  trace.bridges[0].field = wave;
+  trace.votes[4] = [
+    { color: [1, 1, 0], weight: 3, field: wave },
+    { color: [1, 1, 0], weight: 1, field: wave.map(x => -x) },
+  ];
+  trace.votes[5] = [{ color: [0, 1, 1], field: wave }];
+  const drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  drawing.update(visibleAt(trace, 2), true, undefined, new Map([[4, 1], [5, 1]]));
+  const { emission } = drawing.links;
+  assert.equal(drawing.light.lights.get(4).power, 0.4);
+  assert.equal(drawing.light.lights.get(5).power, 1);
+  assert.deepEqual([...emission.slice(0, 4)], [1, 0, 1, 1]);
+  assert.deepEqual([...emission.slice(4, 7)], [0.25, 1, 0.25]);
+});

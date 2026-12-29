@@ -4,10 +4,12 @@ import { basename } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build, createServer } from 'vite';
-import packed from '../.generated/zero-piano.js';
+import packed, { light } from '../.generated/zero-piano.js';
 import { budVoices } from '../src/colonization/piano.js';
+import { lightRows, projectLight } from '../src/colonization/zero-light.js';
 import { pianoRows } from '../src/colonization/zero-piano.js';
 import { treeField } from '../src/colonization/field.js';
+import { collisionBridges } from '../src/colonization/spatial.js';
 import { growthTrace } from '../src/colonization/trace.js';
 import { branchSignals, displayColor } from '../src/colonization/signals.js';
 import { primesThrough } from '../src/k-theory/k0.js';
@@ -19,6 +21,45 @@ const projection = new URL('../.generated/colony.json', import.meta.url);
 function checkProjection(config) {
   assert.equal(config.define.__COLONY__, readFileSync(projection, 'utf8'));
 }
+
+test('shared zeros can cancel or reinforce along the link without borrowing unshared phases', () => {
+  // The columns are out of order, 5 is empty and the last zero selects only 11.
+  const bytes = projectLight({
+    primes: [11, 5, 2, 7], counts: [3, 0, 4, 2],
+    heights: [0, Math.PI, 2 * Math.PI, 4 * Math.PI, 1.5 * Math.PI],
+    picks: [2, 0, 0, 2, 3, 2, 2, 3, 0], offsets: [0, 2, 4, 6, 8, 9],
+  });
+  const decode = data => lightRows([[2], [7], [11]], Buffer.from(data).toString('base64'));
+  const [bright, dark, empty] = decode(bytes);
+  const power = (field, k) => field[2 * k] ** 2 + field[2 * k + 1] ** 2;
+  assert.ok(Math.abs(power(bright, 0) - 2) < 1e-6);
+  assert.ok(power(dark, 0) < 1e-28);
+  assert.ok(power(bright, 2) < 1e-28);
+  assert.ok(Math.abs(power(dark, 4) - 2) < 1e-6);
+  assert.deepEqual(empty, new Float32Array(10));
+  assert.throws(() => decode(bytes.slice(4)), RangeError);
+  new DataView(bytes.buffer).setFloat32(4, NaN, true);
+  assert.throws(() => decode(bytes), RangeError);
+});
+
+test('tied captures divide the collision weight and preserve the pair field in either direction', () => {
+  const field = Float32Array.of(1, 0, 0, 1, -1, 0, 0, -1, 1, 0);
+  const nodes = [
+    { parent: -1, birth: 0, position: [-1, 0, 0] },
+    { parent: -1, birth: 0, position: [1, 0, 0] },
+    { parent: 0, birth: 1, position: [0, 1, 0] },
+    { parent: 0, birth: 1, position: [0, -1, 0] },
+  ];
+  const targets = [
+    { label: 2, partner: 7, weight: 6, eligible: [0], death: 1, position: [0, 0, 0], field },
+    { label: 7, partner: 2, weight: 6, eligible: [1], death: 0, position: [1, 0, 0], field },
+  ];
+  for (const order of [targets, targets.toReversed()]) {
+    const bridges = collisionBridges({ nodes, roots: 2, targets: order });
+    assert.equal(bridges.length, 2);
+    assert.ok(bridges.every(b => b.field === field && b.weight === 3));
+  }
+});
 
 test('the compact projection covers every ordinate and every selected prime reaches a bud', () => {
   const text = readFileSync(projection, 'utf8');
@@ -42,6 +83,9 @@ test('the compact projection covers every ordinate and every selected prime reac
   const primes = [...primesThrough(state.range.lastPrime)];
   const completed = primes.map(() => 0);
   const crossings = new Uint32Array(primes.length ** 2);
+  const sharedCount = new Uint32Array(primes.length ** 2);
+  const optical = new Float64Array(10 * sharedCount.length);
+  const wave = new Float64Array(10);
   const membersAt = new Uint32Array(primes.length);
   assert.deepEqual(state.primes.map(([p]) => p), primes);
   let total = 0, pairs = 0;
@@ -75,6 +119,11 @@ test('the compact projection covers every ordinate and every selected prime reac
       ticks += bytes.readUIntLE(i, 3);
       const height = ticks / 524288;
       const u = Math.cos(height), v = Math.sin(height);
+      for (let stop = 0; stop <= 4; stop++) {
+        const angle = height + height * stop / 4;
+        wave[2 * stop] = Math.cos(angle);
+        wave[2 * stop + 1] = Math.sin(angle);
+      }
       current += prevX * v - prevY * u;
       prevX = u;
       prevY = v;
@@ -109,7 +158,10 @@ test('the compact projection covers every ordinate and every selected prime reac
         moments[j][1] += v;
         for (let k = 0; k < members; k++) {
           const i = membersAt[k];
-          if (phase[i] * phase[j] < 0) crossings[j * primes.length + i]++;
+          const pair = j * primes.length + i;
+          if (phase[i] * phase[j] < 0) crossings[pair]++;
+          sharedCount[pair]++;
+          for (let q = 0; q < 10; q++) optical[10 * pair + q] += wave[q];
         }
         membersAt[members++] = j;
       }
@@ -142,6 +194,7 @@ test('the compact projection covers every ordinate and every selected prime reac
     assert.ok(row.mass.every((value, k) => Math.hypot(row.real[k], row.imag[k]) < value));
   }
   const mass = new Map(state.primes.map(([p, m]) => [p, m * (m - 1) / 2]));
+  state.light = lightRows(state.primes, light);
   const field = treeField(state);
   assert.equal(field.circular, true);
   for (const key of ['groups', 'axes', 'incidence']) assert.ok(!(key in state));
@@ -204,7 +257,8 @@ test('the compact projection covers every ordinate and every selected prime reac
   const contacts = new Set();
   const octants = new Set();
   let shared = 0;
-  for (const { label, partner, position, weight, eligible } of field.attractors) {
+  const fields = new Map();
+  for (const { label, partner, position, weight, eligible, field: samples } of field.attractors) {
     assert.ok(mass.has(label) && mass.has(partner) && label !== partner);
     contacts.add(label + '/' + partner);
     assert.deepEqual(eligible, permitted.get(label));
@@ -212,6 +266,13 @@ test('the compact projection covers every ordinate and every selected prime reac
     octants.add(position.map(x => x > 0).join());
     const common = (1 + Math.sqrt(1 + 8 * weight)) / 2;
     assert.ok(Number.isSafeInteger(common) && common >= 2);
+    const p = eligible[0], q = permitted.get(partner)[0];
+    const pair = Math.max(p, q) * primes.length + Math.min(p, q);
+    assert.equal(sharedCount[pair], common);
+    assert.ok(samples instanceof Float32Array && samples.length === 10);
+    for (let n = 0; n < 10; n++)
+      assert.equal(samples[n], Math.fround(optical[10 * pair + n] / Math.sqrt(common)));
+    fields.set(label + '/' + partner, samples);
     shared += common;
   }
   assert.equal(shared, directed);
@@ -262,8 +323,18 @@ test('the compact projection covers every ordinate and every selected prime reac
     (byRoot[root][birth] ??= []).push(position);
     if (parent >= 0) {
       assert.ok(trace.votes[i].length > 0);
-      for (const vote of trace.votes[i]) assert.equal(vote.label, primes[root]);
+      for (const vote of trace.votes[i]) {
+        assert.equal(vote.label, primes[root]);
+        assert.equal(vote.field, fields.get(vote.label + '/' + vote.partner));
+      }
     }
+  }
+  const bridges = collisionBridges(trace);
+  assert.equal(bridges.length, catalog.crossings.pairs);
+  for (const { a, b, field: samples } of bridges) {
+    const p = primes[lineage[a]], q = primes[lineage[b]];
+    assert.equal(samples, fields.get(p + '/' + q));
+    assert.equal(samples, fields.get(q + '/' + p));
   }
   for (const { death, eligible, position: [x, y, z], label, partner } of trace.targets) {
     assert.ok(Number.isInteger(death) && death >= 0 && death <= trace.duration);

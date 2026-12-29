@@ -26,8 +26,10 @@ white or charcoal according to the system color scheme.
 The original logo stays centered in the fixed footer. The drawing owns
 all interaction. Each bud holds its color and note while its silhouette
 touches the [invisible center square](src/colonization/README.md#play-a-bud).
-Its color travels toward the root and across collision connections,
-blending with other colors where their paths meet.
+Its color travels toward the root and across collision connections.
+The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
+set the brightness along each connection. Point lights illuminate nearby
+buds without playing extra notes.
 Drag or use the arrow keys to guide the buds. Where audio requires
 activation, the first interaction enables
 future crossings. The browser [builds each note](src/colonization/README.md#one-note-per-bud)
@@ -317,10 +319,11 @@ does not display or request this report.
    square spans 13% of the shorter canvas dimension. Move one bud toward
    the center and back. Listen for the note to swell and soften without
    restarting. Watch the bud's color spread along its connections.
+   Check for brighter and dimmer stretches and a glow on nearby buds.
    With reduced motion, the color should appear immediately. Hold the
    bud for at least five seconds, bring another in and let the first leave.
-   Only the first bud should return to grey and stop sounding. Its color
-   should fade from the connections while the other bud remains lit.
+   Only the first note should stop. Its light should fade from the
+   connections while the second bud continues to illuminate its neighbors.
    Pause with Space. Hovering, clicking or tapping alone should leave
    the instrument silent. There should be no requests for
    audio files, analytics, spectrum data, workers, WebAssembly or the monitor.

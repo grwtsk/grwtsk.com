@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { selectBank } from '../src/colonization/bank.js';
 import { certifyBuds } from '../src/colonization/bud-certificate.js';
 import { projectBank } from '../src/colonization/compile.js';
+import { projectLight } from '../src/colonization/zero-light.js';
 import { projectPiano } from '../src/colonization/zero-piano.js';
 
 const output = process.argv[2] ?? fileURLToPath(new URL('../.generated/', import.meta.url));
@@ -24,7 +25,9 @@ writeFileSync(join(output, 'bud-primes.json'), JSON.stringify(certificate));
 console.log('Certified', certificate.budCount, 'bud primes. Minimum separation',
   certificate.minSeparation, 'and maximum advance', certificate.maxAdvance);
 const piano = Buffer.from(projectPiano(bank)).toString('base64');
-writeFileSync(join(output, 'zero-piano.js'), `export default '${piano}';\n`);
+const light = Buffer.from(projectLight(bank)).toString('base64');
+writeFileSync(join(output, 'zero-piano.js'),
+  `export default '${piano}';\nexport const light = '${light}';\n`);
 writeFileSync(join(output, 'colony.json'), JSON.stringify(state));
 console.log('Projected', state.ordinates, 'ordinates onto', state.primes.length, 'primes across',
   state.vortex.roots.length, 'vortex marks. Spin', state.vortex.spin,

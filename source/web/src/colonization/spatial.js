@@ -40,7 +40,9 @@ export function collisionBridges({ nodes, roots, targets }) {
     const left = capture(other), right = capture(t);
     const weight = t.weight / (left.length * right.length);
     const birth = Math.max(other.death, t.death);
-    for (const a of left) for (const b of right) bridges.push({ a, b, weight, birth });
+    const field = other.field ?? t.field;
+    for (const a of left) for (const b of right)
+      bridges.push({ a, b, weight, birth, ...(field && { field }) });
   }
   if (pending.size) throw new RangeError('Missing reciprocal collision');
   return bridges.sort((a, b) => a.birth - b.birth);
