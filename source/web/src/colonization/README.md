@@ -1258,7 +1258,9 @@ allows cancellation as well as reinforcement.
 
 #### Ambient illumination from the scene
 
-One Three.js ambient light represents the fully mixed illumination.
+Each branch, bud and connection samples the ambient light at its own
+world position. The Three.js ambient light records the total energy
+for comparison.
 The [volume integral](light-volume.js) uses the entire 3D field, including
 offscreen emitters and overlaps between sources that reach neither center.
 It computes $H_c=\int I_c(\mathbf x)\,d^3\mathbf x$ before projection.
@@ -1274,15 +1276,35 @@ An interpolated radial primitive supplies the inner integral and
 Gauss–Legendre quadrature supplies the outer integral. Concentric sources
 use $4\pi r^2\,dr$ directly.
 
-The ambient intensity $A$ is the luminance of $H$ divided by the sum of
-the mature buds' individual energies at steady power with unit white
-color. This fixed reference lets growth, interference and contact change
-the illumination without camera-dependent exposure adjustments.
-For display, the [renderer](render.js) maps $A$ to a shared contrast
-$\sqrt{(0.18+A)/(1+A)}$. The middle-grey floor keeps early growth visible.
-This contrast scales wire opacity and the difference between each
-bud's color and the paper. Both renderers shade only the geometry.
-Empty space keeps its original background color.
+The [diffuse field](diffuse-field.js) approximates the spatial
+distribution of these integrals. It places each individual contribution
+at the emitter and each signed cross term at the midpoint of the overlap
+along the line of centers. When one sphere contains the other, this
+is the smaller sphere's center. Opposing phases subtract throughout the
+diffusion step. Only the final reading is clamped to nonnegative energy.
+
+The resting tree sets a fixed diffusion width. Each bud has weight
+$w_i=P_i(2r_i)^3$ at steady white power. Let $s$ be the root mean
+square of the three weighted coordinate standard deviations and
+$N_{\rm eff}=(\sum_i w_i)^2/\sum_i w_i^2$. We use Scott's bandwidth
+in three dimensions with the largest bud support radius as a lower bound,
+$\sigma=\max(sN_{\rm eff}^{-1/7},\max_i 2r_i)$. This width describes
+the mixing of ambient light independently of the direct emission radii.
+
+On a world-aligned grid with spacing $\sigma/\sqrt{2}$, cubic B-splines
+deposit and reconstruct luminance. Four heat steps with weights
+$(1,4,1)/6$ along each axis give the combined filter variance $\sigma^2$
+per axis. The reference is the mean reading at the mature tips with the
+steady white sources diffused independently. It stays fixed through
+growth, motion, playback and camera changes.
+
+For a local reading $A(\mathbf x)$ divided by this reference, the
+[renderer](render.js) uses contrast $\sqrt{(0.18+A)/(1+A)}$. The
+middle-grey floor keeps early growth visible. Short limbs share readings
+at their joints. Longer connections sample the moving cubic at its
+existing vertices, including each interval of a traveling wave.
+Both renderers scale wire opacity and the contrast of each bud against
+the paper. The space between them stays clear, with no halo or glow pass.
 
 At buds and short branch endpoints, unit-albedo
 [Lambertian reflection](https://www.pbr-book.org/4ed/Reflection_Models/Diffuse_Reflection)

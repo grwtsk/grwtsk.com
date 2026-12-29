@@ -1,0 +1,157 @@
+import { unitEnergy } from './light-volume.js';
+
+// Use the complete resting tree to set the diffusion scale. Scott's
+// bandwidth in three dimensions is σ_axis * N_eff^(-1/7). Weight each
+// bud by its volume-integrated white power. The widest coherence support
+// bounds the width from below, keeping the field broader than any bud.
+function calibration(emitters, xyz) {
+  let mass = 0, mass2 = 0, x = 0, y = 0, z = 0, variance = 0, widest = 0;
+  const rest = [];
+  for (let i = 0; i < emitters.length; i++) {
+    const source = emitters[i];
+    if (!(source?.radius > 0)) continue;
+    const width = 2 * source.radius;
+    const weight = (source.steady ?? source.power) * width ** 3;
+    if (!(weight > 0)) continue;
+    const p = source.origin ?? xyz.subarray(3 * i, 3 * i + 3);
+    widest = Math.max(widest, width);
+    mass += weight;
+    mass2 += weight * weight;
+    x += weight * p[0];
+    y += weight * p[1];
+    z += weight * p[2];
+    rest.push({ p, weight });
+  }
+  if (!mass) return;
+  x /= mass;
+  y /= mass;
+  z /= mass;
+  for (const { p, weight } of rest)
+    variance += weight * ((p[0] - x) ** 2 + (p[1] - y) ** 2 + (p[2] - z) ** 2);
+  const spread = Math.sqrt(variance / (3 * mass));
+  const sigma = Math.max(widest, spread * (mass2 / (mass * mass)) ** (1 / 7));
+  return { rest, sigma };
+}
+
+// Positive cubic B-spline weights form a partition of unity. Applying the
+// same basis to deposition and evaluation avoids jumps across voxel faces.
+function basis(w, t) {
+  const u = 1 - t, u2 = u * u, t2 = t * t;
+  w[0] = u2 * u / 6;
+  w[1] = (4 + t2 * (3 * t - 6)) / 6;
+  w[2] = (4 + u2 * (3 * u - 6)) / 6;
+  w[3] = t2 * t / 6;
+}
+
+// Each 1D heat step adds 1/3 cell² variance. The two cubic basis
+// operations contribute 1/3 each. Four steps per axis give 2 cell²
+// total, so the world-space lattice pitch is σ / √2.
+const steps = 4, pad = steps + 2;
+export function diffuseField(emitters, xyz) {
+  const setup = calibration(emitters, xyz);
+  if (!setup) return;
+  const { rest, sigma } = setup;
+  const scale = Math.SQRT2 / sigma;
+  const wx = new Float64Array(4), wy = new Float64Array(4), wz = new Float64Array(4);
+  let grid, work, ox, oy, oz, nx, ny, nz, plane, size, reference = 1;
+
+  function begin(lamps, count) {
+    if (!count) { size = 0; return; }
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < count; i++) {
+      const p = lamps[i].position;
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      z0 = Math.min(z0, p.z);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+      z1 = Math.max(z1, p.z);
+    }
+    // Anchor to the world lattice. Moving bounds only change storage,
+    // never the phase or position of the interpolation cells.
+    ox = Math.floor(x0 * scale) - pad;
+    oy = Math.floor(y0 * scale) - pad;
+    oz = Math.floor(z0 * scale) - pad;
+    nx = Math.floor(x1 * scale) - ox + pad + 2;
+    ny = Math.floor(y1 * scale) - oy + pad + 2;
+    nz = Math.floor(z1 * scale) - oz + pad + 2;
+    plane = nx * ny;
+    size = plane * nz;
+    if (!grid || grid.length < size) {
+      grid = new Float64Array(Math.max(size, 2 * (grid?.length ?? 0)));
+      work = new Float64Array(grid.length);
+    } else grid.fill(0, 0, size);
+  }
+
+  function add(x, y, z, power) {
+    x *= scale;
+    y *= scale;
+    z *= scale;
+    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+    basis(wx, x - i);
+    basis(wy, y - j);
+    basis(wz, z - k);
+    const first = (k - oz - 1) * plane + (j - oy - 1) * nx + i - ox - 1;
+    for (let c = 0; c < 4; c++) for (let b = 0; b < 4; b++) {
+      const f = first + c * plane + b * nx, w = power * wz[c] * wy[b];
+      for (let a = 0; a < 4; a++) grid[f + a] += w * wx[a];
+    }
+  }
+
+  function diffuse() {
+    if (!size) return;
+    // The padding leaves a zero boundary on every row through all steps.
+    for (const stride of [1, nx, plane]) {
+      for (let pass = 0; pass < steps; pass++) {
+        work.fill(0, 0, stride);
+        work.fill(0, size - stride, size);
+        for (let j = stride; j < size - stride; j++)
+          work[j] = (grid[j - stride] + 4 * grid[j] + grid[j + stride]) / 6;
+        const swap = grid;
+        grid = work;
+        work = swap;
+      }
+    }
+  }
+
+  function sample(x, y, z) {
+    if (!size) return 0;
+    x *= scale;
+    y *= scale;
+    z *= scale;
+    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+    const x0 = i - ox - 1, y0 = j - oy - 1, z0 = k - oz - 1;
+    if (x0 < -3 || x0 >= nx || y0 < -3 || y0 >= ny || z0 < -3 || z0 >= nz) return 0;
+    basis(wx, x - i);
+    basis(wy, y - j);
+    basis(wz, z - k);
+    let sum = 0;
+    // Most receivers lie inside the lattice. Read each four-cell row
+    // together, with partial rows only at the outer edge of the field.
+    const full = x0 >= 0 && x0 + 3 < nx;
+    for (let c = Math.max(0, -z0); c < 4 && z0 + c < nz; c++) {
+      let row = 0;
+      for (let b = Math.max(0, -y0); b < 4 && y0 + b < ny; b++) {
+        const f = (z0 + c) * plane + (y0 + b) * nx + x0;
+        if (full) {
+          row += wy[b] * (grid[f] * wx[0] + grid[f + 1] * wx[1] +
+            grid[f + 2] * wx[2] + grid[f + 3] * wx[3]);
+        } else {
+          for (let a = Math.max(0, -x0); a < 4 && x0 + a < nx; a++)
+            row += wy[b] * grid[f + a] * wx[a];
+        }
+      }
+      sum += row * wz[c];
+    }
+    // Keep negative interference through diffusion. Only detected energy
+    // at the receiver is constrained to be nonnegative.
+    return Math.max(0, sum / reference);
+  }
+
+  // One fixed white reference across growth, camera movement and replay.
+  begin(rest.map(({ p }) => ({ position: { x: p[0], y: p[1], z: p[2] } })), rest.length);
+  for (const { p, weight } of rest) add(p[0], p[1], p[2], unitEnergy * weight);
+  diffuse();
+  reference = rest.reduce((sum, { p }) => sum + sample(p[0], p[1], p[2]), 0) / rest.length;
+  return { begin, add, diffuse, sample, sigma };
+}

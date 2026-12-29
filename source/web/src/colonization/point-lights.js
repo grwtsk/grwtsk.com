@@ -1,4 +1,5 @@
 import { AmbientLight, Group, PointLight, Vector3 } from 'three';
+import { diffuseField } from './diffuse-field.js';
 import { receivers } from './light-field.js';
 import { lightVolume, unitEnergy } from './light-volume.js';
 import { squareSide, touches } from './square.js';
@@ -43,7 +44,7 @@ export function pointLights() {
   const integrate = lightVolume(), projected = new Vector3();
   const ambient = new AmbientLight(0xffffff, 0);
   group.add(ambient);
-  let count = 0;
+  let count = 0, field, model, slots;
   // Wire positions have a separate index space and can receive light
   // even where they coincide with a bud.
   const receive = points => illuminate(points, lamps, count, false);
@@ -111,14 +112,19 @@ export function pointLights() {
       lamps[i].visible = false;
       lamps[i].intensity = 0;
     }
-    // One neutral diffuse environment from the complete 3D field.
-    // The resting tree supplies a fixed exposure, even during growth.
-    // Color remains local to the sources crossing the contact square.
-    const energy = integrate(lamps, count);
+    // Retain the total flux for the Three.js light. The geometry samples
+    // its spatial distribution in world coordinates before projection.
+    if (light !== model || light.emitters.length !== slots) {
+      model = light;
+      slots = light.emitters.length;
+      field = diffuseField(light.emitters, points.attributes.position.array);
+      ambient.userData.sample = field?.sample;
+    }
+    const energy = integrate(lamps, count, field);
     const white = light.restingVolume ? unitEnergy * light.restingVolume : 1;
     ambient.intensity = (0.2126 * energy[0] + 0.7152 * energy[1] + 0.0722 * energy[2]) / white;
     ambient.visible = ambient.intensity > 0;
-    if (count || previous) {
+    if (count || previous || field) {
       illuminate(points, lamps, count, true);
       drawing.illuminate?.(receive, ambient);
     }

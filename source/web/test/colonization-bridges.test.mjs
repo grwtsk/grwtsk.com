@@ -494,6 +494,45 @@ test('all spectral buds cast light before contact, without triggering fronts or 
   assert.equal(drawing.casts.size, 0);
 });
 
+test('buds, joints, bridges and moving fronts read the same world-space ambient field', t => {
+  const trace = linkedPair(), field = opposingField();
+  trace.bridges[0].field = field;
+  for (const id of [4, 5]) trace.votes[id] = [{ color: [1, 0, 0], field }];
+  const drawing = drawingGeometry(trace), lamps = pointLights();
+  t.after(() => { lamps.dispose(); drawing.dispose(); });
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  const { points, quads, links } = drawing;
+  const offsets = new Float64Array(3 * trace.nodes.length);
+  offsets[3 * 5 + 2] = 0.5;
+  for (const active of [false, true]) {
+    drawing.update(visibleAt(trace, 2), true, active ? { offsets } : undefined,
+      active ? new Map([[4, 1]]) : undefined);
+    lamps.update(drawing, true, 400, 400, camera);
+    const { sample } = lamps.ambient.userData;
+    const contrast = ({ x, y, z }) => {
+      const e = sample(x, y, z);
+      return Math.sqrt((0.18 + e) / (1 + e));
+    };
+    for (let i = 2; i <= 3; i++) {
+      const tip = points.attributes.ambient.getX(i);
+      assert.equal(tip, quads.attributes.ambientEnd.getX(i));
+      assert.equal(quads.attributes.ambientStart.getX(i), quads.attributes.ambientEnd.getX(i - 2));
+      assert.equal(tip, Math.fround(contrast(new Vector3().fromBufferAttribute(points.attributes.position, i))));
+    }
+    const mesh = active ? links.spans : links.quads;
+    assert.ok(mesh.instanceCount);
+    const { branchStart, control1, control2, branchEnd, ambientStart } = mesh.attributes;
+    const { array, stride } = ambientStart.data;
+    assert.ok(stride > 2);
+    for (let i = 0; i < mesh.instanceCount; i++) {
+      const curve = new CubicBezierCurve3(...[branchStart, control1, control2, branchEnd]
+        .map(attr => new Vector3().fromBufferAttribute(attr, i)));
+      for (let k = 0; k < stride; k++)
+        assert.ok(Math.abs(array[i * stride + k] - contrast(curve.getPoint(k / (stride - 1)))) < 1e-7);
+    }
+  }
+});
+
 test('opposing waves suppress both outer peaks and reinforce the central light', t => {
   const trace = linkedPair(), field = opposingField();
   trace.bridges[0].field = field;

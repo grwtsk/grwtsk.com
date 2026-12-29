@@ -44,7 +44,7 @@ assert.equal(rootCount, trace.roots);
 
 // Record browser resources without coupling the test to the renderer or model.
 // Test waits use the original frame scheduler and never enter the pending set.
-function observePage({ force2D, rootCount, unitRoots }) {
+function observePage({ force2D, rootCount, unitRoots, limbCount }) {
   const tones = { notes: [], contexts: new Set(), starts: 0, heard: false, tinted: false };
   // A new bud can tap an already running oscillator. Record the routes
   // on connection, then inspect each bud's envelope on the audio clock.
@@ -157,6 +157,27 @@ function observePage({ force2D, rootCount, unitRoots }) {
       gl.bindBuffer(gl.ARRAY_BUFFER, previous);
     }
   }
+  // Read just the active scalar slots, allowing the two endpoint attributes
+  // to share an interleaved buffer. Root slots never reach the point draw.
+  function ambientValues(gl, name, first, count) {
+    const location = gl.getAttribLocation(gl.getParameter(gl.CURRENT_PROGRAM), name);
+    if (location < 0 || gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_SIZE) !== 1 ||
+        gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_TYPE) !== gl.FLOAT)
+      throw new Error('Missing scalar lighting attribute ' + name);
+    const stride = gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_STRIDE) / 4 || 1;
+    const offset = gl.getVertexAttribOffset(location, gl.VERTEX_ATTRIB_ARRAY_POINTER) / 4 + first * stride;
+    const values = floats(gl, name, offset + (count - 1) * stride + 1);
+    for (let i = 0; i < count; i++) values[i] = values[offset + i * stride];
+    return values.subarray(0, count);
+  }
+  function range(values) {
+    let low = Infinity, high = -Infinity;
+    for (const value of values) {
+      low = Math.min(low, value);
+      high = Math.max(high, value);
+    }
+    return { low, high };
+  }
   function sphereRoots(gl, xyz) {
     const program = gl.getParameter(gl.CURRENT_PROGRAM);
     const uniform = name => gl.getUniform(program, gl.getUniformLocation(program, name));
@@ -201,8 +222,7 @@ function observePage({ force2D, rootCount, unitRoots }) {
       const xyz = floats(this, 'position', 3 * rootCount);
       const draw = { first, count, ...sphereRoots(this, xyz), tintedWires: false };
       if (reduced.matches) {
-        const program = this.getParameter(this.CURRENT_PROGRAM);
-        draw.contrast = this.getUniform(program, this.getUniformLocation(program, 'contrast'));
+        if (count) draw.budLight = range(ambientValues(this, 'ambient', first, count));
         const received = floats(this, 'radiance', 3 * (first + count));
         draw.illuminated = received.subarray(3 * first).some(v => v > 0);
         const colors = floats(this, 'color', received.length);
@@ -219,6 +239,29 @@ function observePage({ force2D, rootCount, unitRoots }) {
     const draw = draws.get(this.canvas);
     const wire = this.getAttribLocation(this.getParameter(this.CURRENT_PROGRAM), 'branchStart') >= 0;
     if (!wire && instances) checkTriangles(this, mode);
+    if (wire && draw && reduced.matches && instances) {
+      const program = this.getParameter(this.CURRENT_PROGRAM);
+      const viewport = this.getUniform(program, this.getUniformLocation(program, 'viewportCss'));
+      if (!(viewport[0] > 0 && viewport[1] > 0)) throw new Error('Missing curve viewport');
+      if (this.getAttribLocation(program, 'ambientSamples') >= 0) draw.bridgeLight = true;
+    }
+    if (wire && draw && reduced.matches && instances === limbCount) {
+      const starts = ambientValues(this, 'ambientStart', 0, instances);
+      const ends = ambientValues(this, 'ambientEnd', 0, instances);
+      draw.startLight = range(starts);
+      draw.endLight = range(ends);
+      // A diffuse field changes less along a short limb than between
+      // independent endpoints. Compute the latter mean over every pairing.
+      let a = 0, b = 0, squares = 0, local = 0;
+      for (let i = 0; i < instances; i++) {
+        a += starts[i];
+        b += ends[i];
+        squares += starts[i] ** 2 + ends[i] ** 2;
+        local += (starts[i] - ends[i]) ** 2;
+      }
+      draw.localChange = local / instances;
+      draw.independentChange = squares / instances - 2 * (a / instances) * (b / instances);
+    }
     if (wire && draw && reduced.matches && instances && !draw.tintedWires) {
       const colors = floats(this, 'color', 8 * instances);
       if (colors) for (let i = 0; i < colors.length; i += 4) {
@@ -827,7 +870,7 @@ async function verifyPresentation(browser, force2D) {
   });
   // Measure browser automation on the same document with no application
   // script. Playwright may install its own observer on the document.
-  await page.addInitScript(observePage, { force2D, rootCount, unitRoots });
+  await page.addInitScript(observePage, { force2D, rootCount, unitRoots, limbCount: trace.limbs.length });
   assert.equal((await page.goto(origin)).status(), 200);
   assert.equal(page.url(), origin + '/spec-z-the-prime-spectrum-of-the-ring-of-integers/');
   await page.screenshot();
@@ -930,8 +973,15 @@ async function verifyPresentation(browser, force2D) {
         assert.equal(draw.first, rootCount, 'WebGL must skip every root in the point pass');
         assert.equal(draw.count, trace.buds.size, 'WebGL must draw all mature terminal buds');
         assert.ok(draw.illuminated, 'other buds must illuminate WebGL cores');
-        assert.ok(draw.contrast > Math.sqrt(0.18) && draw.contrast < 1,
-          'the mature scene must reflect ambient energy while retaining highlight headroom');
+        assert.ok(draw.bridgeLight, 'bridges must draw with a spatial light profile');
+        for (const key of ['budLight', 'startLight', 'endLight']) {
+          const light = draw[key];
+          assert.ok(light && light.low >= Math.fround(Math.sqrt(0.18)) && light.high < 1,
+            key + ' must retain the material floor and highlight headroom');
+          assert.ok(light.high > light.low, key + ' must vary across the tree');
+        }
+        assert.ok(draw.localChange > 0 && draw.localChange < draw.independentChange,
+          'nearby endpoints must vary more smoothly than unrelated points in the field');
         assert.ok(Math.abs(draw.angle) < 1e-6, 'the stationary sphere retains the original longitudes');
         assert.ok(draw.error < 1e-6, name + ' maximum world-space root error: ' + draw.error);
       }
@@ -961,7 +1011,7 @@ try {
   });
   await verifyPresentation(browser, false);
   await verifyPresentation(browser, true);
-  console.log('Verified WebGL2 and Canvas2D rendering, spherical prime anchors, ambient lighting on geometry, canvas-only layout, motion and clean replacement.');
+  console.log('Verified WebGL2 and Canvas2D rendering, spherical prime anchors, spatial ambient lighting, canvas-only layout, motion and clean replacement.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

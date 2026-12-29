@@ -4,6 +4,7 @@ import { amplitude } from './light-field.js';
 // For a radial wave g(t) = a(t²) exp(2it) on 0 <= t <= 1, tabulate the
 // primitive of t g(t). The angular integral on a spherical shell then
 // needs two lookups, independent of screen size and camera direction.
+const luminance = [0.2126, 0.7152, 0.0722];
 const bins = 2048;
 const re = new Float64Array(bins + 1), im = new Float64Array(bins + 1);
 const dre = new Float64Array(bins + 1), dim = new Float64Array(bins + 1);
@@ -82,7 +83,8 @@ export function lightVolume() {
   const order = [], power = new Float64Array(3), product = new Float64Array(2);
   const left = lamp => lamp.position.x - lamp.distance;
   const byLeft = (a, b) => left(a) - left(b);
-  return function integrate(lamps, count) {
+  return function integrate(lamps, count, field) {
+    field?.begin(lamps, count);
     order.length = count;
     power.fill(0);
     for (let i = 0; i < count; i++) order[i] = lamps[i];
@@ -90,8 +92,13 @@ export function lightVolume() {
     for (let i = 0; i < count; i++) {
       const lamp = order[i], R = lamp.distance, w = lamp.userData.wave;
       const volume = unitEnergy * R ** 3;
-      for (let c = 0; c < 3; c++)
-        power[c] += volume * (w[2 * c] ** 2 + w[2 * c + 1] ** 2);
+      let energy = 0;
+      for (let c = 0; c < 3; c++) {
+        const diagonal = volume * (w[2 * c] ** 2 + w[2 * c + 1] ** 2);
+        power[c] += diagonal;
+        energy += luminance[c] * diagonal;
+      }
+      field?.add(lamp.position.x, lamp.position.y, lamp.position.z, energy);
       const end = lamp.position.x + R;
       for (let j = i + 1; j < count; j++) {
         const other = order[j];
@@ -99,17 +106,29 @@ export function lightVolume() {
         const d2 = lamp.position.distanceToSquared(other.position);
         if (d2 >= (R + other.distance) ** 2) continue;
         const a = R <= other.distance ? lamp : other, b = a === lamp ? other : lamp;
-        overlap(product, a.distance, b.distance, Math.sqrt(d2));
+        const d = Math.sqrt(d2);
+        overlap(product, a.distance, b.distance, d);
+        let cross = 0;
         const A = a.userData.wave, B = b.userData.wave;
         for (let c = 0; c < 3; c++) {
           const k = 2 * c;
           const real = A[k] * B[k] + A[k + 1] * B[k + 1];
           const imag = A[k + 1] * B[k] - A[k] * B[k + 1];
-          power[c] += 2 * (real * product[0] - imag * product[1]);
+          const signed = 2 * (real * product[0] - imag * product[1]);
+          power[c] += signed;
+          cross += luminance[c] * signed;
+        }
+        if (field && cross) {
+          // Localize the signed integral at the midpoint of the common
+          // axial interval. A fully contained sphere uses its own center.
+          const t = d ? Math.max(0, d - b.distance + a.distance) / (2 * d) : 0;
+          const p = a.position, q = b.position;
+          field.add(p.x + t * (q.x - p.x), p.y + t * (q.y - p.y), p.z + t * (q.z - p.z), cross);
         }
       }
     }
     for (let c = 0; c < 3; c++) power[c] = Math.max(0, power[c]);
+    field?.diffuse();
     return power;
   };
 }

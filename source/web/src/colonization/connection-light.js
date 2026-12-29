@@ -39,7 +39,7 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
     const density = (x * x + y * y) / (radius * radius);
     totalDensity += density;
     sources++;
-    return { radius, density, phase };
+    return { radius, density, phase, origin: nodes[indices[slot]].position };
   });
   let restingVolume = 0;
   for (const emitter of emitters) {

@@ -78,6 +78,7 @@ export function wireGeometry(limbs) {
 
 // Each growth step instances the same strip of (curve parameter, side)
 // pairs. All subdivisions share the original controls and RGBA endpoints.
+const bridgeDivisions = 16;
 function branchQuads({ endpoints, controls }, colors, divisions = 5, geometry = new InstancedBufferGeometry()) {
   const vertices = [], triangles = [];
   for (let j = 0; j <= divisions; j++) {
@@ -93,6 +94,14 @@ function branchQuads({ endpoints, controls }, colors, divisions = 5, geometry = 
   geometry.setAttribute('control2', new InterleavedBufferAttribute(controls, 3, 3));
   geometry.setAttribute('color', new InterleavedBufferAttribute(colors, 4, 0));
   geometry.setAttribute('endColor', new InterleavedBufferAttribute(colors, 4, 4));
+  // Short growth steps need just their two endpoints. A bridge can
+  // cross the whole tree, so light every existing subdivision on it.
+  const bridge = divisions === bridgeDivisions;
+  const stride = bridge ? divisions + 1 : 2;
+  const ambient = dynamic(new Float32Array(stride * endpoints.count).fill(1), stride);
+  geometry.setAttribute('ambientStart', new InterleavedBufferAttribute(ambient, 1, 0));
+  geometry.setAttribute('ambientEnd', new InterleavedBufferAttribute(ambient, 1, stride - 1));
+  if (bridge) geometry.setAttribute('ambientSamples', new InterleavedBufferAttribute(ambient, 16, 1));
   geometry.instanceCount = 0;
   return geometry;
 }
@@ -140,7 +149,7 @@ function bridgeDrawing(trace, wires, focusPrime) {
   const curves = bridgeCurves(trace, wires, focusPrime);
   const endpoints = dynamic(curves.positions, 6), controls = dynamic(curves.handles, 6);
   const colors = dynamic(new Float32Array(curves.rgba.length), 8);
-  const quads = branchQuads({ endpoints, controls }, colors, 16);
+  const quads = branchQuads({ endpoints, controls }, colors, bridgeDivisions);
   const spans = new InstancedBufferGeometry();
   spans.instanceCount = 0;
   const ink = new Color();
@@ -158,7 +167,7 @@ function bridgeDrawing(trace, wires, focusPrime) {
       if (capacity) spans.dispose();
       capacity = Math.max(count, 2 * capacity);
       const allocate = size => dynamic(new Float32Array(capacity * size), size);
-      branchQuads({ endpoints: allocate(6), controls: allocate(6) }, allocate(8), 16, spans);
+      branchQuads({ endpoints: allocate(6), controls: allocate(6) }, allocate(8), bridgeDivisions, spans);
     }
     spans.instanceCount = count;
     if (!count) return;
@@ -252,6 +261,8 @@ export function drawingGeometry(trace, focusPrime) {
   points.setAttribute('position', position);
   points.setAttribute('diameter', diameter);
   points.setAttribute('color', pointColors);
+  const budAmbient = new BufferAttribute(new Float32Array(indices.length).fill(1), 1).setUsage(DynamicDrawUsage);
+  points.setAttribute('ambient', budAmbient);
   points.setAttribute('radiance', new BufferAttribute(new Float32Array(pointColors.array.length), 3).setUsage(DynamicDrawUsage));
   points.setAttribute('priority', priority);
   const projection = budProjection(points, indices);
@@ -299,21 +310,61 @@ export function drawingGeometry(trace, focusPrime) {
   // the signed interference along any limb carrying a traveling wave.
   const casts = new Set();
   edges.setAttribute('radiance', new BufferAttribute(new Float32Array(6 * trace.limbs.length), 3));
-  // Use the same bounded contrast for the entire drawing. The material
-  // starts at middle grey and reflects the ambient energy towards white.
-  // Work in display contrast on both paper themes, retaining clear gaps.
+  // Evaluate before projection. Neither camera depth nor a sounding
+  // bud's draw priority can move a receiver into another neighborhood.
   const ambientContrast = energy => light.restingVolume ? Math.sqrt((0.18 + energy) / (1 + energy)) : 1;
   let contrast = ambientContrast(0);
+  const limbLight = quads.attributes.ambientStart.data;
+  function shadeBranches(sample) {
+    // Growth order puts the parent first. Reuse each joint's reading
+    // for all its children and the terminal bud attached to that joint.
+    const xyz = edges.attributes.position.array, values = limbLight.array;
+    for (let i = 0; i < quads.instanceCount; i++) {
+      const j = 6 * i, parent = trace.nodes[trace.roots + i].parent - trace.roots;
+      values[2 * i] = parent < 0 ? ambientContrast(sample(xyz[j], xyz[j + 1], xyz[j + 2]))
+        : values[2 * parent + 1];
+      values[2 * i + 1] = ambientContrast(sample(xyz[j + 3], xyz[j + 4], xyz[j + 5]));
+    }
+    limbLight.needsUpdate = true;
+  }
+  function shadeCurves(mesh, sample) {
+    if (!mesh?.instanceCount) return;
+    const { branchStart, control1, ambientStart } = mesh.attributes;
+    const xyz = branchStart.data.array, handles = control1.data.array;
+    const buffer = ambientStart.data, values = buffer.array, n = buffer.stride - 1;
+    for (let i = 0; i < mesh.instanceCount; i++) {
+      const j = 6 * i, at = i * buffer.stride;
+      values[at] = ambientContrast(sample(xyz[j], xyz[j + 1], xyz[j + 2]));
+      values[at + n] = ambientContrast(sample(xyz[j + 3], xyz[j + 4], xyz[j + 5]));
+      for (let k = 1; k < n; k++) {
+        const t = k / n, u = 1 - t;
+        const a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+        const x = a * xyz[j] + b * handles[j] + c * handles[j + 3] + d * xyz[j + 3];
+        const y = a * xyz[j + 1] + b * handles[j + 1] + c * handles[j + 4] + d * xyz[j + 4];
+        const z = a * xyz[j + 2] + b * handles[j + 2] + c * handles[j + 5] + d * xyz[j + 5];
+        values[at + k] = ambientContrast(sample(x, y, z));
+      }
+    }
+    buffer.needsUpdate = true;
+  }
   function illuminate(receive, ambient) {
     contrast = ambientContrast(ambient?.intensity ?? 0);
+    const sample = ambient?.userData?.sample;
+    if (sample) {
+      shadeBranches(sample);
+      shadeCurves(links?.quads, sample);
+      shadeCurves(links?.spans, sample);
+    }
     const { contacts } = projection;
     const budLight = points.attributes.radiance.array;
     const { start, count } = points.drawRange;
     for (let j = start; j < start + count; j++) {
       const k = 3 * j;
+      budAmbient.array[j] = sample ? limbLight.array[2 * (indices[j] - trace.roots) + 1] : contrast;
       if (contacts && !contacts.has(j)) neutral(budLight, k);
       for (let c = k; c < k + 3; c++) budLight[c] *= diffuse;
     }
+    budAmbient.needsUpdate = true;
     receive(edges);
     const incoming = edges.attributes.radiance.array, rgba = edgeColors.array;
     for (let j = 0; j < edges.drawRange.count; j++) {
@@ -453,14 +504,21 @@ export function drawingGeometry(trace, focusPrime) {
 // Extrude half a CSS pixel to either side of the projected centerline.
 // Normalized coordinates span two units across the viewport.
 // Multiplication by clip.w cancels the perspective divide for this offset.
-function branchMaterial() {
+function branchMaterial(viewportCss, bridge = false) {
   return new ShaderMaterial({
+    defines: bridge ? { BRIDGE: bridgeDivisions } : {},
     vertexColors: true, transparent: true, depthWrite: false,
-    uniforms: { viewportCss: { value: new Vector2() }, contrast: { value: 1 } },
+    uniforms: { viewportCss: { value: viewportCss } },
     vertexShader: `
       uniform vec2 viewportCss;
       attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
+      attribute float ambientStart;
+      #ifdef BRIDGE
+        attribute mat4 ambientSamples;
+      #else
+        attribute float ambientEnd;
+      #endif
       varying vec4 ink;
       void main() {
         float t = position.x;
@@ -478,12 +536,17 @@ function branchMaterial() {
         clip.xy += position.y * side * clip.w / viewportCss;
         gl_Position = clip;
         ink = mix(color, endColor, t);
+        #ifdef BRIDGE
+          int k = int(t * float(BRIDGE) + 0.5) - 1;
+          ink.a *= k < 0 ? ambientStart : ambientSamples[k / 4][k % 4];
+        #else
+          ink.a *= mix(ambientStart, ambientEnd, t);
+        #endif
       }`,
     fragmentShader: `
       varying vec4 ink;
-      uniform float contrast;
       void main() {
-        gl_FragColor = vec4(ink.rgb, ink.a * contrast);
+        gl_FragColor = ink;
         #include <colorspace_fragment>
       }`,
   });
@@ -493,16 +556,19 @@ function branchMaterial() {
 function budMaterial() {
   return new ShaderMaterial({
     vertexColors: true,
-    uniforms: { unit: { value: 1 }, contrast: { value: 1 }, paper: { value: 0 } },
+    uniforms: { unit: { value: 1 }, paper: { value: 0 } },
     vertexShader: [
       'uniform float unit;',
       'attribute float diameter;',
       'attribute float priority;',
       'attribute vec3 radiance;',
+      'attribute float ambient;',
+      'varying float contrast;',
       'varying vec3 rgb;',
       'void main() {',
       // Use the irradiance at the 3D tip, before its on-screen depth
       // is changed to keep active notes visible over resting neighbors.
+      '  contrast = ambient;',
       '  rgb = color + (1.0 - color) * (radiance / (1.0 + radiance));',
       '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
       // Keep the same circular silhouette. A sounding tip comes forward
@@ -514,7 +580,8 @@ function budMaterial() {
     ].join('\n'),
     fragmentShader: [
       'varying vec3 rgb;',
-      'uniform float contrast, paper;',
+      'varying float contrast;',
+      'uniform float paper;',
       'void main() {',
       '  vec2 p = gl_PointCoord - 0.5;',
       '  if (dot(p, p) > 0.25) discard;',
@@ -615,14 +682,15 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   const drawing = drawingGeometry(trace, focusPrime);
   // Use straight vertex alpha. A translucent wire must not occlude
   // the other wires passing behind it.
-  const edges = new Mesh(drawing.quads, branchMaterial());
+  const viewportCss = new Vector2();
+  const edges = new Mesh(drawing.quads, branchMaterial(viewportCss));
   const buds = new Points(drawing.points, budMaterial());
   // Partial generations change the bounds of both geometries.
   edges.frustumCulled = buds.frustumCulled = false;
   let spans;
   if (drawing.links) {
-    const links = new Mesh(drawing.links.quads, edges.material);
-    spans = new Mesh(drawing.links.spans, edges.material);
+    const links = new Mesh(drawing.links.quads, branchMaterial(viewportCss, true));
+    spans = new Mesh(drawing.links.spans, links.material);
     links.frustumCulled = spans.frustumCulled = false;
     links.renderOrder = spans.renderOrder = -1;
     scene.add(links, spans);
@@ -639,14 +707,13 @@ function wireRenderer(canvas, context, trace, focusPrime) {
         ({ width, height, ratio } = frame);
         renderer.setPixelRatio(ratio);
         renderer.setSize(width, height, false);
-        edges.material.uniforms.viewportCss.value.set(width, height);
+        viewportCss.set(width, height);
       }
       buds.material.uniforms.unit.value = unitSize(scale) * ratio;
       drawing.projection.frame(width, height, camera, scale);
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
       if (spans) spans.visible = spans.geometry.instanceCount > 0;
       emitters.update(drawing, frame.dark, width, height, camera);
-      edges.material.uniforms.contrast.value = buds.material.uniforms.contrast.value = drawing.contrast;
       buds.material.uniforms.paper.value = frame.dark ? (charcoal & 255) / 255 : 1;
       renderer.render(scene, camera);
       return animating;
@@ -655,6 +722,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       emitters.dispose();
       drawing.dispose();
       edges.material.dispose();
+      spans?.material.dispose();
       buds.material.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
@@ -682,7 +750,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
   const drawing = drawingGeometry(trace, focusPrime);
   const { edges, points, quads, links } = drawing;
   const emitters = pointLights();
-  const radiance = points.attributes.radiance.array;
+  const radiance = points.attributes.radiance.array, ambient = points.attributes.ambient.array;
   const xyz = edges.attributes.position.array;
   const handles = quads.attributes.control1.data.array;
   const { project, visible, pick, depth } = drawing.projection;
@@ -700,7 +768,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       drawing.projection.frame(width, height, camera, scale);
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       emitters.update(drawing, dark, width, height, camera);
-      const { contrast } = drawing;
+      const spatial = drawing.light.restingVolume > 0;
       const paper = dark ? (charcoal & 255) / 255 : 1;
       if (theme !== dark) {
         theme = dark;
@@ -723,17 +791,22 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         ctx.bezierCurveTo(bx, by, cx, cy, d.x, d.y);
         return true;
       }
-      function ink(rgba, j) {
-        return '#' + color.fromArray(rgba, j).getHexString() +
-          Math.round(255 * rgba[j + 3]).toString(16).padStart(2, '0');
-      }
-      function paintLight(i, rgba) {
-        ctx.globalAlpha = contrast;
-        if (a.x === d.x && a.y === d.y) ctx.strokeStyle = ink(rgba, i * 8);
+      function paintLight(i, rgba, mesh) {
+        const light = mesh.attributes.ambientStart.data;
+        const at = i * light.stride, steps = spatial ? light.stride - 1 : 1;
+        const j = 8 * i;
+        const ink = k => {
+          const t = k / steps, u = 1 - t;
+          const alpha = (u * rgba[j + 3] + t * rgba[j + 7]) * light.array[at + k];
+          color.setRGB(u * rgba[j] + t * rgba[j + 4], u * rgba[j + 1] + t * rgba[j + 5],
+            u * rgba[j + 2] + t * rgba[j + 6]);
+          return '#' + color.getHexString() + Math.round(255 * alpha).toString(16).padStart(2, '0');
+        };
+        ctx.globalAlpha = 1;
+        if (a.x === d.x && a.y === d.y) ctx.strokeStyle = ink(0);
         else {
           const ramp = ctx.createLinearGradient(a.x, a.y, d.x, d.y);
-          ramp.addColorStop(0, ink(rgba, i * 8));
-          ramp.addColorStop(1, ink(rgba, i * 8 + 4));
+          for (let k = 0; k <= steps; k++) ramp.addColorStop(k / steps, ink(k));
           ctx.strokeStyle = ramp;
         }
         ctx.stroke();
@@ -743,21 +816,42 @@ export function projectedRenderer(canvas, trace, focusPrime) {
           if (links.profiles[i]) continue;
           ctx.beginPath();
           if (!curve(links.positions, links.handles, i * 6)) continue;
-          ctx.strokeStyle = dark ? '#fff' : '#1e1e1e';
-          ctx.globalAlpha = contrast * links.rgba[8 * i + 3];
-          ctx.stroke();
+          if (spatial) paintLight(i, links.rgba, links.quads);
+          else {
+            ctx.strokeStyle = dark ? '#fff' : '#1e1e1e';
+            ctx.globalAlpha = links.rgba[8 * i + 3];
+            ctx.stroke();
+          }
         }
         const { branchStart, control1, color } = links.spans.attributes;
         for (let i = 0; i < links.spans.instanceCount; i++) {
           ctx.beginPath();
           if (curve(branchStart.data.array, control1.data.array, i * 6))
-            paintLight(i, color.data.array);
+            paintLight(i, color.data.array, links.spans);
         }
       }
       for (const { ink, alpha, indices } of paint.values()) {
         if (indices[0] >= edges.drawRange.count) break;
         ctx.strokeStyle = ink;
-        ctx.globalAlpha = contrast * alpha;
+        ctx.globalAlpha = alpha;
+        if (spatial) {
+          const local = quads.attributes.ambientStart.data.array;
+          for (const i of indices) {
+            if (i >= edges.drawRange.count) break;
+            if (drawing.light.lit.has(i / 2) || drawing.casts.has(i / 2)) continue;
+            ctx.beginPath();
+            if (!curve(xyz, handles, i * 3)) continue;
+            const lo = alpha * local[i], hi = alpha * local[i + 1];
+            if (Math.abs(lo - hi) > 1 / 255) {
+              paintLight(i / 2, edges.attributes.color.array, quads);
+              ctx.strokeStyle = ink;
+            } else {
+              ctx.globalAlpha = (lo + hi) / 2;
+              ctx.stroke();
+            }
+          }
+          continue;
+        }
         ctx.beginPath();
         // The cubic stays inside its control hull. Preserve the original
         // paint batches and allow for stroke width and antialiasing.
@@ -776,13 +870,14 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       }
       for (const group of [drawing.light.lit, drawing.casts]) for (const i of group) {
         ctx.beginPath();
-        if (curve(xyz, handles, i * 6)) paintLight(i, edges.attributes.color.array);
+        if (curve(xyz, handles, i * 6)) paintLight(i, edges.attributes.color.array, quads);
       }
       ctx.globalAlpha = 1;
       for (const { i, x, y, radius } of visible().sort((a, b) => depth(b) - depth(a))) {
         color.fromBufferAttribute(points.attributes.color, i);
         const r = radiance[3 * i], g = radiance[3 * i + 1], b = radiance[3 * i + 2];
         color.setRGB((color.r + r) / (1 + r), (color.g + g) / (1 + g), (color.b + b) / (1 + b));
+        const contrast = ambient[i];
         color.convertLinearToSRGB().multiplyScalar(contrast).addScalar(paper * (1 - contrast));
         ctx.fillStyle = '#' + color.getHexString(LinearSRGBColorSpace);
         ctx.beginPath();
