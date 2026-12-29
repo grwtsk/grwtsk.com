@@ -11,6 +11,7 @@ export function bridgeCurves(trace, wires, focusPrime) {
   const rgba = new Float32Array(8 * bridges.length);
   const profiles = new Array(bridges.length);
   const emission = new Array(bridges.length);
+  const phases = new Array(bridges.length);
   const wave = new Float64Array(6);
   const bounds = new Array(bridges.length);
   // A world-space radius is half the distance between the two measured
@@ -94,6 +95,7 @@ export function bridgeCurves(trace, wires, focusPrime) {
   function shade(ink, lights) {
     profiles.fill(undefined);
     emission.fill(undefined);
+    phases.fill(undefined);
     bounds.fill(undefined);
     for (let i = 0; i < count; i++) {
       const { a, b, field } = bridges[i];
@@ -130,6 +132,7 @@ export function bridgeCurves(trace, wires, focusPrime) {
       append(right, true);
       const profile = profiles[i] = new Float32Array(5 * distances.size);
       const lamps = new Float32Array(6 * peaks.size);
+      const phase = new Float64Array(lamps.length);
       const span = new Float32Array(2 * peaks.size);
       let j = 0, used = 0;
       for (const t of [...distances].sort((a, b) => a - b)) {
@@ -143,6 +146,14 @@ export function bridgeCurves(trace, wires, focusPrime) {
           illuminate(wave, 0, profile, j, ink, opacity[i], peak ? lamps : undefined, used + 1);
           if (peak && lamps[used + 4] > 0) {
             lamps[used] = t;
+            // Preserve the unsquared RGB waves in the same order as the
+            // packed lamps. A dark channel has no phase and stays zero.
+            for (let c = 0; c < 6; c += 2) {
+              const magnitude = Math.hypot(wave[c], wave[c + 1]);
+              if (!magnitude) continue;
+              phase[used + c] = wave[c] / magnitude;
+              phase[used + c + 1] = wave[c + 1] / magnitude;
+            }
             span.set(peaks.get(t), used / 3);
             used += 6;
           }
@@ -160,10 +171,11 @@ export function bridgeCurves(trace, wires, focusPrime) {
       rgba.set(profile.subarray(-4), 8 * i + 4);
       if (used) {
         emission[i] = lamps.subarray(0, used);
+        phases[i] = phase.subarray(0, used);
         bounds[i] = span;
         measure(i);
       }
     }
   }
-  return { positions, handles, rgba, profiles, emission, move, shade };
+  return { positions, handles, rgba, profiles, emission, phases, move, shade };
 }

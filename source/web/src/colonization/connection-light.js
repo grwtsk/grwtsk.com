@@ -32,11 +32,14 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
   const emitters = fields.map((field, slot) => {
     if (!field?.bandwidth) return;
     const [x, y] = field.source;
+    // Preserve the sign of the weighted sum independently of hue and power.
+    const magnitude = Math.hypot(x, y);
+    const phase = magnitude ? [x / magnitude, y / magnitude] : [0, 0];
     const radius = length[indices[slot]] / field.bandwidth;
     const density = (x * x + y * y) / (radius * radius);
     totalDensity += density;
     sources++;
-    return { radius, density };
+    return { radius, density, phase };
   });
   for (const emitter of emitters) {
     if (!emitter) continue;
@@ -93,7 +96,7 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
     }
   }
 
-  function update(levels, hue, themeChanged, delta, count) {
+  function update(levels, hue, themeChanged, delta, count, reproject) {
     let changed = themeChanged, animating = false;
     if (themeChanged) {
       rest.set(rgba);
@@ -126,7 +129,9 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
       if (f && light.level > 0) light.power = exposure(light.level * (f[0] ** 2 + f[1] ** 2));
       if (emitter) emitter.power = emitter.steady + (lights.has(tip) ? light.power : 0);
     }
-    if (changed) paint();
+    // Restore the unmixed wire colors before a new camera-space mask,
+    // even if the front itself has stopped moving.
+    if (changed || (reproject && lit.size)) paint();
     return { changed, animating };
   }
   return { lights, rest, lit, fields, emitters, update };

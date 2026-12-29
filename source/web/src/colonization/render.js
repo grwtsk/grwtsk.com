@@ -9,6 +9,17 @@ import { pointLights } from './point-lights.js';
 import { exposure } from './interference.js';
 import { mappedCurves, writeCurve } from './curves.js';
 import { branchSignals, charcoal, displayColor, stretchChannels, white } from './signals.js';
+import { squareSide, touches } from './square.js';
+
+// Keep the linear luminance when a receiver leaves the contact square.
+function neutral(rgb, i) {
+  const y = 0.2126 * rgb[i] + 0.7152 * rgb[i + 1] + 0.0722 * rgb[i + 2];
+  rgb[i] = rgb[i + 1] = rgb[i + 2] = y;
+}
+
+// Unit-albedo Lambertian reflection divides incident power by π.
+// The mean positive cosine over a spherical receiver is 1/4.
+const diffuse = 1 / (4 * Math.PI);
 
 // Seeking only affects the previous and current partial generations.
 // The complete vertices between them already occupy their final positions.
@@ -135,7 +146,7 @@ function bridgeDrawing(trace, wires, focusPrime) {
   const ink = new Color();
   let dirty, moved, capacity = 0;
 
-  function updateSpans() {
+  function updateSpans(mask) {
     let count = 0;
     for (let i = 0; i < quads.instanceCount; i++) {
       const profile = curves.profiles[i];
@@ -157,6 +168,8 @@ function bridgeDrawing(trace, wires, focusPrime) {
       if (profile) offset = writeSpans(curves, i, profile, spans, offset);
     }
     const { branchStart, control1, color } = spans.attributes;
+    if (mask) for (let j = 0; j < count * 2; j++)
+      mask(branchStart.data.array, 3 * j, color.data.array, 4 * j);
     branchStart.data.needsUpdate = control1.data.needsUpdate = color.data.needsUpdate = true;
   }
   return {
@@ -168,13 +181,13 @@ function bridgeDrawing(trace, wires, focusPrime) {
       if (dirty || changed) endpoints.needsUpdate = controls.needsUpdate = true;
       quads.instanceCount = count;
     },
-    shade(dark, lights, recolor) {
+    shade(dark, lights, recolor, mask) {
       if (dirty || recolor) {
         curves.shade(ink.setHex(dark ? white : charcoal).r, lights);
         colors.array.set(curves.rgba);
         colors.needsUpdate = true;
       }
-      if (dirty || recolor || (moved && spans.instanceCount)) updateSpans();
+      if (dirty || recolor || ((moved || mask) && spans.instanceCount)) updateSpans(mask);
       dirty = moved = false;
     },
     dispose() { quads.dispose(); spans.dispose(); },
@@ -278,6 +291,7 @@ export function drawingGeometry(trace, focusPrime) {
   let dark, last, mapped, playing = false;
   const color = new Color(), strike = new Color(), colorWhite = new Color(white);
   const levels = new Float64Array(indices.length);
+  const colored = new Int8Array(indices.length);
   const light = connectionLight(trace, indices, edgeColors.array);
   const hue = i => strikeColor(signals[i], trace.colorRange, dark, new Color());
   // The same light grid illuminates the tips and the two endpoints of
@@ -286,15 +300,24 @@ export function drawingGeometry(trace, focusPrime) {
   const casts = new Set();
   edges.setAttribute('radiance', new BufferAttribute(new Float32Array(6 * trace.limbs.length), 3));
   function illuminate(receive) {
+    const { contacts } = projection;
+    const budLight = points.attributes.radiance.array;
+    const { start, count } = points.drawRange;
+    for (let j = start; j < start + count; j++) {
+      const k = 3 * j;
+      if (contacts && !contacts.has(j)) neutral(budLight, k);
+      for (let c = k; c < k + 3; c++) budLight[c] *= diffuse;
+    }
     receive(edges);
     const incoming = edges.attributes.radiance.array, rgba = edgeColors.array;
     for (let j = 0; j < edges.drawRange.count; j++) {
       const i = j >> 1, k = 3 * j, p = 4 * j;
-      const peak = Math.max(incoming[k], incoming[k + 1], incoming[k + 2]);
+      const peak = diffuse * Math.max(incoming[k], incoming[k + 1], incoming[k + 2]);
       if (!peak || light.lit.has(i)) continue;
       casts.add(i);
       for (let c = 0; c < 3; c++)
-        rgba[p + c] = (rgba[p + c] + incoming[k + c]) / (1 + peak);
+        rgba[p + c] = (rgba[p + c] + diffuse * incoming[k + c]) / (1 + peak);
+      if (contacts) projection.maskWire(edges.attributes.position.array, k, rgba, p);
       rgba[p + 3] = (rgba[p + 3] + peak) / (1 + peak);
     }
     if (casts.size) colors.needsUpdate = edgeColors.needsUpdate = true;
@@ -310,7 +333,9 @@ export function drawingGeometry(trace, focusPrime) {
     move(cut, flow);
     // Resolve contacts and any forecast against this frame before painting.
     // Start at half the collision color and arrive at full color on attack.
-    const next = onProject?.(projection.visible());
+    const { contacts } = projection;
+    const dots = projection.visible();
+    const next = onProject?.(dots);
     const preview = next && !reduced ? 0.5 + 0.5 * Math.sin(next.phase * Math.PI / 2) ** 2 : 0.5;
     const themeChanged = dark !== isDark;
     if (themeChanged) {
@@ -324,7 +349,7 @@ export function drawingGeometry(trace, focusPrime) {
       }
     }
     // A note can start or finish without any change in camera or growth.
-    const recolor = themeChanged || playing || active?.size || next;
+    const recolor = contacts || themeChanged || playing || active?.size || next;
     if (recolor) {
       playing = Boolean(active?.size || next);
       let dirty = false;
@@ -333,7 +358,13 @@ export function drawingGeometry(trace, focusPrime) {
         const selected = i === next?.node && i >= trace.roots;
         const level = i < trace.roots ? 0 : Math.max(active?.get(i) ?? 0, selected ? preview : 0);
         const layer = selected ? 2 : level > 0 || (individual && focused[j]) ? 1 : 0;
-        if (!themeChanged && levels[j] === level && priority.getX(j) === layer) continue;
+        // The drawn silhouette controls color, independently of audio
+        // activation, forecasts, releases and paused or reduced motion.
+        // A trace inspected before the first frame has no camera mask.
+        const contact = contacts ? Number(contacts.has(j)) : -1;
+        if (!themeChanged && levels[j] === level && priority.getX(j) === layer &&
+            colored[j] === contact) continue;
+        colored[j] = contact;
         priority.setX(j, layer);
         levels[j] = level;
         displayColor(signals[i], dark, color, trace.colorRange);
@@ -346,7 +377,8 @@ export function drawingGeometry(trace, focusPrime) {
           const amplitude = Math.sqrt(emitter.steady);
           color.lerp(strike, amplitude / (1 + amplitude));
         }
-        if (level) {
+        const bodyLevel = contacts ? contact : level;
+        if (bodyLevel) {
           strikeColor(signals[i], trace.colorRange, dark, strike);
           const wave = light.fields[j]?.source;
           if (wave) {
@@ -355,17 +387,23 @@ export function drawingGeometry(trace, focusPrime) {
             strike.multiplyScalar(0.25 + 0.75 * Math.min(1, power));
             if (power > 1) strike.lerp(colorWhite, 0.55 * (power - 1));
           }
-          color.lerp(strike, level);
+          color.lerp(strike, bodyLevel);
         }
         color.toArray(pointColors.array, j * 3);
+        if (!contact) neutral(pointColors.array, j * 3);
         dirty = true;
       }
       if (dirty) pointColors.needsUpdate = priority.needsUpdate = true;
     }
     const { changed, animating } = light.update(levels, hue, themeChanged,
-      reduced ? Infinity : delta, last.end);
-    if (changed) colors.needsUpdate = edgeColors.needsUpdate = true;
-    links?.shade(dark, light.lights, changed);
+      reduced ? Infinity : delta, last.end, Boolean(contacts));
+    const mask = contacts && projection.maskWire;
+    if (mask) for (const i of light.lit) {
+      mask(edges.attributes.position.array, 6 * i, edgeColors.array, 8 * i);
+      mask(edges.attributes.position.array, 6 * i + 3, edgeColors.array, 8 * i + 4);
+    }
+    if (changed || (mask && light.lit.size)) colors.needsUpdate = edgeColors.needsUpdate = true;
+    links?.shade(dark, light.lights, changed, mask);
     return animating;
   }
   function move(cut, flow) {
@@ -397,9 +435,11 @@ export function drawingGeometry(trace, focusPrime) {
     points.setDrawRange(trace.roots, current.end - trace.roots);
     markChanges(position, 3, last, current, changed);
     markChanges(diameter, 1, last, current);
+    projection.invalidate();
     last = current;
   }
   return { edges, quads, links, points, light, update, illuminate, casts, projection, position: budPosition,
+    get contacts() { return projection.contacts; },
     dispose() { edges.dispose(); quads.dispose(); links?.dispose(); points.dispose(); } };
 }
 
@@ -485,10 +525,12 @@ function unitSize(scale) {
 function budProjection(points, indices) {
   const matrix = new Matrix4(), point = new Vector4();
   const dots = [], pool = [];
-  let width, height, unit, changed = false;
+  let width, height, unit, half, contacts, changed = false;
   function frame(w, h, camera, scale) {
     width = w;
     height = h;
+    half = squareSide({ width, height }) / 2;
+    contacts ??= new Set();
     unit = unitSize(scale);
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     changed = true;
@@ -498,10 +540,21 @@ function budProjection(points, indices) {
     out.x = (1 + out.x / out.w) * width / 2;
     out.y = (1 - out.y / out.w) * height / 2;
   }
+  function invalidate() {
+    if (contacts) changed = true;
+  }
+  // Evaluate endpoints of the one-CSS-pixel wires after interference.
+  // Both renderers consume the same masked buffers.
+  function maskWire(xyz, j, rgba, k) {
+    project(point, xyz, j);
+    if (!half || point.w <= 0 || Math.abs(point.z) > point.w ||
+        !touches(point.x - width / 2, point.y - height / 2, 0.5, half)) neutral(rgba, k);
+  }
   function visible() {
     if (!changed) return dots;
     changed = false;
     dots.length = 0;
+    contacts.clear();
     const { start, count } = points.drawRange;
     const { position, diameter } = points.attributes;
     for (let i = start; i < start + count; i++) {
@@ -519,6 +572,7 @@ function budProjection(points, indices) {
       dot.radius = radius;
       dot.depth = z / w;
       dots.push(dot);
+      if (half && touches(x - width / 2, y - height / 2, radius, half)) contacts.add(i);
     }
     return dots;
   }
@@ -540,7 +594,7 @@ function budProjection(points, indices) {
     }
     if (nearest) return indices[nearest.i];
   }
-  return { frame, project, visible, pick, depth };
+  return { frame, project, visible, pick, depth, invalidate, maskWire, get contacts() { return contacts; } };
 }
 
 function wireRenderer(canvas, context, trace, focusPrime) {

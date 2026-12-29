@@ -1,7 +1,7 @@
 // The invisible contact square is centered on the canvas, in CSS pixels.
 export const squareSide = ({ width, height }) => 0.13 * Math.min(width, height);
 
-function touches(x, y, r, half) {
+export function touches(x, y, r, half) {
   const dx = Math.max(0, Math.abs(x) - half);
   const dy = Math.max(0, Math.abs(y) - half);
   return dx * dx + dy * dy <= r * r;

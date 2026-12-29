@@ -1129,10 +1129,14 @@ the original counts nor the geometry or bud sizes.
 For a bud's hue, subtract the smallest stretched channel from all three
 and divide by the channel span. Keep luminance at least 0.18 on charcoal
 and at most 0.24 on white. A flat mixture takes the contrasting ink.
-Every visible bud emits this hue, even while silent. On contact the bud
-brightens and the [renderer](render.js) carries its hue toward the root
-and across its collision connections. On release the extra light fades
-back to the steady glow. Reduced motion applies the changes immediately.
+All buds illuminate the scene, including silent ones. The [renderer](render.js)
+uses the [invisible square](square.js) to select color on every frame.
+A bud uses its projected disc, exactly as for audio. A connection peak
+uses its projected half-power radius. Other sources retain their linear
+luminance as grey. A contacting light can diffuse across the edge.
+The glow itself never triggers a note. When a bud leaves, its light loses
+color immediately even if the wave is still fading along a connection.
+The camera can change the selection during silent or paused frames.
 
 ### Light from shared zeros
 
@@ -1214,8 +1218,8 @@ connections' bandwidths. A zero bandwidth mixture emits no halo.
 The steady density is the source power divided by the squared radius,
 relative to the mean density across the tree. This keeps light output
 proportional to source power when the glow spreads over a larger area.
-The visible bud halo uses the square root of density before display
-compression to retain faint sources. Nearby receivers use linear power.
+The field calculation uses linear power. The camera compresses the
+square root of integrated radiance for display to retain faint sources.
 
 On a connection, a light appears when a color front reaches an interior
 maximum with $Q_{pq}>0$ and the combined waves give nonzero intensity.
@@ -1226,11 +1230,53 @@ these crossings to 3D points. Half the straight-line distance between
 them gives the radius. Coincident peaks from opposite ends use the
 overlap of their two intervals. A flat profile produces no interior lights.
 
-Each light follows a raised cosine in 3D, falling to half strength at
-its radius and zero at twice that distance. Both renderers apply the
-light to nearby buds and the endpoints of short branches. Branches
-carrying a color front retain their interference pattern. Projected
-halos leave the playable silhouettes unchanged and never trigger notes.
+#### Diffuse 3D interference
+
+The [field](light-field.js) models a coherent scalar wave in each
+linear RGB channel. Each bud retains the phase of its vote-weighted
+complex source. Each connection peak retains the three phases of
+its combined wave. A neutral peak uses their luminance-weighted
+circular mean, falling back to its strongest luminance contribution
+when that mean vanishes.
+
+For source $j$ with half-power radius $r_j$ let
+$t_j=|\mathbf x-\mathbf x_j|/(2r_j)$. With linear source power $P_j$,
+channel weight $C_{jc}$ and phase $\phi_{jc}$, the field at a receiver is
+
+$$
+E_c(\mathbf x)=\sum_{j:t_j<1}\sqrt{P_j C_{jc}}\,
+\frac{1-t_j^4}{\sqrt{1+(97/32)t_j^2}}\,
+e^{i(\phi_{jc}+2t_j)},\qquad I_c=|E_c|^2.
+$$
+
+This uses [inverse-square spreading](https://www.pbr-book.org/4ed/Light_Sources/Point_Lights)
+with a finite core and a smooth power cutoff. Solving
+$(1-1/16)^2/(1+B/4)=1/2$ gives $B=97/32$. The phase advances by one
+radian per coherence radius. That choice of wave number is a scene model
+in normalized units. The zero ordinates do not specify optical wavelengths.
+The [superposition law](https://phys.libretexts.org/Courses/University_of_Massachusetts_Dartmouth/Intro_to_Optics_and_Photonics/02%3A_Module_2_-_Wave_Optics/2.05%3A_Summary)
+allows cancellation as well as reinforcement.
+
+The indirect glow uses an optically thin medium with unit scattering
+coefficient in scene units, [isotropic scattering](https://www.pbr-book.org/4ed/Volume_Scattering/Phase_Functions)
+and no multiple scattering. The [volume pass](light-volume.js) integrates
+$L_c=\int I_c(\mathbf x(s))\,ds/(4\pi)$ between the camera's clipping
+planes. It expands the square into individual powers and pair terms
+$2\operatorname{Re}(E_{ic}\overline{E_{jc}})$. A table supplies the
+full radial chord integral for individual powers. A sweep finds overlapping
+spheres. Gauss–Legendre quadrature integrates each pair only through
+the shared part of each ray, splitting at closest approach to either center.
+Two lights separated in depth contribute independently even when their
+centers line up on screen. The camera filters the resulting power with a
+tent footprint and uses a common exposure for all channels. Both WebGL
+and Canvas display this same image.
+
+At buds and short branch endpoints, unit-albedo
+[Lambertian reflection](https://www.pbr-book.org/4ed/Reflection_Models/Diffuse_Reflection)
+contributes $I_c/(4\pi)$. This averages the positive incidence cosine
+over a sphere, giving $1/4$, then multiplies by $1/\pi$. A bud's own
+emission is excluded from its reflected light. Branches carrying a
+moving front keep their own wave calculation.
 
 ## Supply a different point cloud
 

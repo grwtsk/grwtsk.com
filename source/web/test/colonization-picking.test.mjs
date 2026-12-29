@@ -33,8 +33,8 @@ function fixture(trace = tree()) {
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
   camera.position.z = 2;
   camera.updateMatrixWorld();
-  const draw = (t = 2, flow, active, predict) =>
-    renderer.draw(frame, camera, visibleAt(trace, t), 236, flow, active, predict);
+  const draw = (t = 2, flow, active, predict, paused) =>
+    renderer.draw(frame, camera, visibleAt(trace, t), 236, flow, active, predict, paused);
   return { renderer, draw, frame, dots, camera };
 }
 
@@ -101,21 +101,15 @@ test('the WebGL picker uses the last rendered camera and CSS scale across orbit 
   drawing.dispose();
 });
 
-test('sounding buds reveal their collision hue, also on paused frames and theme changes', () => {
+test('unprojected collision colors and branch waves retain their amplitudes on theme changes', () => {
   const trace = tree(), drawing = drawingGeometry(trace);
-  const { renderer, draw, dots, frame } = fixture(trace);
   const levels = new Map(), cut = visibleAt(trace, trace.duration);
   const colors = drawing.points.attributes.color;
-  function paint() {
-    draw(2, undefined, levels);
-    drawing.update(cut, frame.dark, undefined, levels);
-    const rgb = Array.from({ length: colors.count }, (_, i) => new Color().fromBufferAttribute(colors, i));
-    // Match by position since illuminated tips paint above resting ones.
-    assert.deepEqual(dots.toSorted((a, b) => a.x - b.x).map(d => d.color), rgb.slice(1).map(c => c.getStyle()));
-    return rgb;
-  }
   for (const dark of [false, true]) {
-    frame.dark = dark;
+    const paint = () => {
+      drawing.update(cut, dark, undefined, levels);
+      return Array.from({ length: colors.count }, (_, i) => new Color().fromBufferAttribute(colors, i));
+    };
     const resting = paint();
     const wires = drawing.edges.attributes.color.array.slice();
     levels.set(2, 1);
@@ -141,44 +135,81 @@ test('sounding buds reveal their collision hue, also on paused frames and theme 
     assert.deepEqual(paint(), resting);
     assert.deepEqual(drawing.edges.attributes.color.array, wires);
   }
-  renderer.dispose();
   drawing.dispose();
 });
 
-test('the current prediction lights immediately, builds to the played color and clears on retarget or stop', () => {
-  const { renderer, draw, dots, frame } = fixture();
+test('Canvas uses silhouette contact for color even while silent, paused, fading or predicting', t => {
+  const { renderer, draw, dots, frame, camera } = fixture();
+  t.after(renderer.dispose);
   const levels = new Map();
-  const paint = next => {
+  const paint = (x, next, paused = false) => {
+    camera.position.x = x;
+    camera.updateMatrixWorld();
     draw(2, undefined, levels, next && (visible => {
       assert.deepEqual(visible.map(d => d.node), [2, 3]);
       return next;
-    }));
+    }), paused);
     return dots.toSorted((a, b) => a.x - b.x).map(d => new Color(d.color));
   };
+  const grey = c => c.r === c.g && c.g === c.b;
   for (const dark of [false, true]) {
     frame.dark = dark;
     frame.reduced = false;
-    const rest = paint();
-    const initial = paint({ node: 2, phase: 0 });
-    const mid = paint({ node: 2, phase: 0.5 });
-    const onset = paint({ node: 2, phase: 1 });
-    const saturation = ([c]) => c.r - c.b;
-    assert.ok(saturation(initial) > 0 && saturation(initial) < saturation(mid));
-    assert.ok(saturation(mid) < saturation(onset));
-    assert.deepEqual(mid[1], rest[1]);
+    assert.ok(paint(0, { node: 2, phase: 1 }).every(grey));
+    // The left bud's radius is 3px and the square extends 13px from center.
+    const silent = paint(-0.341, undefined, true);
+    assert.ok(silent[0].r > silent[0].g && silent[0].g > silent[0].b);
+    assert.ok(grey(silent[1]));
     assert.equal(levels.size, 0);
     levels.set(2, 1);
-    assert.deepEqual(paint({ node: 2, phase: 0.2 }), onset);
-    assert.deepEqual(paint(), onset);
-    levels.clear();
-    const [old, current] = paint({ node: 3, phase: 0.1 });
-    assert.deepEqual(old, rest[0]);
-    assert.ok(current.b > current.r);
+    assert.deepEqual(paint(-0.341, { node: 3, phase: 1 }), silent);
+    assert.ok(paint(-0.339).every(grey));
+    levels.set(2, 0.5);
     frame.reduced = true;
-    assert.deepEqual(paint({ node: 2, phase: 0.9 }), initial);
-    assert.deepEqual(paint(), rest);
+    const [old, current] = paint(0.4, { node: 2, phase: 0.9 });
+    assert.ok(grey(old));
+    assert.ok(current.b > current.r);
+    levels.clear();
+    assert.ok(paint(0).every(grey));
   }
-  renderer.dispose();
+});
+
+test('contact slots and diffuse radiance follow the current projection in the shared buffers', t => {
+  const trace = tree(), drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  const { points, edges, projection } = drawing;
+  const { color, radiance } = points.attributes;
+  const frame = (x, time = 2) => {
+    camera.position.set(x, 0, 2);
+    camera.updateMatrixWorld();
+    projection.frame(200, 200, camera, 236);
+    drawing.update(visibleAt(trace, time), true);
+  };
+  const light = geometry => {
+    const rgb = geometry.attributes.radiance.array;
+    for (let j = 0; j < rgb.length; j += 3) rgb[j] = 4 * Math.PI;
+  };
+  frame(-0.5);
+  assert.deepEqual(drawing.contacts, new Set([1]));
+  assert.ok(color.getX(1) > color.getY(1));
+  assert.equal(color.getX(2), color.getY(2));
+  const base = edges.attributes.color.getX(3);
+  light(points);
+  drawing.illuminate(light);
+  assert.deepEqual([...radiance.array.slice(3, 6)], [1, 0, 0]);
+  for (const v of radiance.array.slice(6, 9)) assert.ok(Math.abs(v - 0.2126) < 1e-6);
+  const wire = edges.attributes.color;
+  assert.ok(Math.abs(wire.getX(3) - (base + 1) / 2) < 1e-6);
+  assert.ok(Math.abs(wire.getY(3) - base / 2) < 1e-6);
+  assert.equal(wire.getX(5), wire.getY(5));
+  frame(0.5);
+  assert.deepEqual(drawing.contacts, new Set([2]));
+  assert.equal(color.getX(1), color.getY(1));
+  assert.ok(color.getZ(2) > color.getX(2));
+  // A rewind without another camera change must drop the old contact.
+  drawing.update(visibleAt(trace, 1), true);
+  assert.equal(drawing.contacts.size, 0);
 });
 
 test('a forecast behind another tip is visible and playable at the original radius', () => {

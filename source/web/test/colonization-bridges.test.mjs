@@ -302,6 +302,7 @@ test('only reached constructive peaks emit, at the shared phases in either direc
     assert.ok(lamps()[4] < alone[4]);
     draw(0.1);
     assert.equal(lamps(), undefined);
+    assert.equal(links.phases[0], undefined);
     assert.equal(links.profiles[0], undefined);
     active.set(5, 1);
     draw();
@@ -326,6 +327,96 @@ function opposingField() {
       0.625, -1, 0, 0.8125, 1, Math.PI, 1, -1, 0),
   };
 }
+
+test('bud phase preserves the signed vote sum through changes of power and hue', t => {
+  const trace = linkedPair(), field = opposingField();
+  const vote = (weight, x, y) => ({
+    color: [0, 0, 1], weight, field: { ...field, source: Float32Array.of(x, y) },
+  });
+  trace.votes[4] = [vote(3, -1, 0), vote(1, 0, 4)];
+  trace.votes[5] = [vote(1, -1, 2), vote(1, 1, -2)];
+  const drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const cut = visibleAt(trace, 2);
+  drawing.update(cut, true);
+  const [bud, cancelled] = drawing.light.emitters.filter(Boolean);
+  assert.deepEqual(bud.phase, [-0.6, 0.8]);
+  assert.deepEqual(cancelled.phase, [0, 0]);
+  assert.equal(cancelled.power, 0);
+  const hue = bud.color.clone(), steady = bud.power;
+  drawing.update(cut, false, undefined, new Map([[4, 1], [5, 1]]));
+  assert.ok(bud.power > steady);
+  assert.ok(!bud.color.equals(hue));
+  assert.deepEqual(bud.phase, [-0.6, 0.8]);
+  assert.deepEqual(cancelled.phase, [0, 0]);
+  assert.equal(cancelled.power, 0);
+});
+
+test('bridge lamps retain each channel’s complex phase after opposing fronts combine', t => {
+  const trace = linkedPair(), field = opposingField();
+  field.knots[17] = Math.PI / 2;
+  trace.bridges[0].field = field;
+  trace.votes[4] = [{ color: [1, 1, 0], field }];
+  trace.votes[5] = [{ color: [0, 1, 1], field }];
+  const drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const { links } = drawing;
+  const draw = active => drawing.update(visibleAt(trace, 2), true, undefined, new Map(active));
+  draw([[4, 1]]);
+  assert.deepEqual([...links.phases[0].slice(0, 6)], [1, 0, 1, 0, 0, 0]);
+  draw([[4, 1], [5, 0.25]]);
+  const [phase] = links.phases;
+  assert.ok(phase instanceof Float64Array);
+  assert.equal(phase.length, links.emission[0].length);
+  // Only green receives both fronts. The right front has half amplitude.
+  const x = Math.cos(field.knots[17]), y = Math.sin(field.knots[17]);
+  const left = Math.hypot(1 + x / 2, y / 2), right = Math.hypot(x + 0.5, y);
+  const expected = [
+    1, 0, (1 + x / 2) / left, y / 2 / left, x, y,
+    1, 0, 1, 0, 1, 0,
+    x, y, (x + 0.5) / right, y / right, 1, 0,
+  ];
+  assert.equal(phase.length, expected.length);
+  for (const [i, value] of expected.entries()) assert.ok(Math.abs(phase[i] - value) < 1e-12);
+  draw([]);
+  assert.equal(links.emission[0], undefined);
+  assert.equal(links.phases[0], undefined);
+  draw([[5, 1]]);
+  assert.deepEqual([...links.phases[0].slice(12)], [0, 0, 1, 0, 1, 0]);
+});
+
+test('orbiting a steady wave masks and restores the branch and bridge without changing its peaks', t => {
+  const trace = linkedPair();
+  trace.bridges[0].field = opposingField();
+  const drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const { links, edges } = drawing;
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  const active = new Map([[4, 1]]);
+  const draw = (x, y) => {
+    camera.position.set(x, y, 2);
+    camera.updateMatrixWorld();
+    drawing.projection.frame(200, 200, camera, 236);
+    drawing.update(visibleAt(trace, 2), true, undefined, active);
+  };
+  const tinted = rgba => rgba.some((r, j) => j % 4 === 0 && (r !== rgba[j + 1] || r !== rgba[j + 2]));
+  const spans = () => links.spans.attributes.color.data.array.slice(0, links.spans.instanceCount * 8);
+  draw(-0.6, 0.5);
+  assert.ok(tinted(edges.attributes.color.array));
+  const peaks = links.emission[0].slice();
+  const center = new Vector3().fromBufferAttribute(links.spans.attributes.branchStart, 3);
+  draw(center.x, center.y);
+  assert.ok(tinted(spans()));
+  assert.ok(!tinted(edges.attributes.color.array));
+  draw(0, 0);
+  assert.ok(!tinted(spans()));
+  assert.ok(!tinted(edges.attributes.color.array));
+  draw(center.x, center.y);
+  assert.ok(tinted(spans()));
+  draw(-0.6, 0.5);
+  assert.ok(tinted(edges.attributes.color.array));
+  assert.deepEqual(links.emission[0], peaks);
+});
 
 test('a peak radius follows its half-prominence crossings on the moving cubic', t => {
   const trace = linkedPair(), field = opposingField();
