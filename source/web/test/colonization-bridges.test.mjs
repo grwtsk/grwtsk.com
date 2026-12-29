@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { OrthographicCamera } from 'three';
+import { lightRows, projectLight } from '../src/colonization/zero-light.js';
 import { treeField } from '../src/colonization/field.js';
 import { drawingGeometry, projectedRenderer } from '../src/colonization/render.js';
 import { collisionBridges, spatialTrace } from '../src/colonization/spatial.js';
@@ -182,7 +183,7 @@ test('a colored front travels from each lit tip over its branch and bridge, blen
   const active = new Map();
   const rgb = (array, k = 0) => [...array.slice(k, k + 3)];
   const tip = i => rgb(points.attributes.color.array, 3 * (i - 2));
-  const bridge = () => [...links.rgba.slice(0, 4), ...links.stops, ...links.rgba.slice(4)];
+  const bridge = () => [...links.rgba];
   for (const dark of [false, true]) {
     const step = (delta, reduced) => drawing.update(cut, dark, undefined, active, undefined, reduced, delta);
     assert.equal(step(0), false);
@@ -193,24 +194,27 @@ test('a colored front travels from each lit tip over its branch and bridge, blen
     assert.deepEqual(rgb(strokes, 20), red);
     assert.deepEqual(rgb(strokes, 16), rgb(grey, 16), 'front has not reached parent');
     assert.deepEqual(rgb(bridge()), red);
-    assert.deepEqual(bridge().slice(8), rest.slice(8));
+    assert.deepEqual(bridge().slice(4), rest.slice(4));
+    assert.equal(links.profiles[0][5], Math.fround(1 / 3));
+    assert.deepEqual([...links.profiles[0].slice(6, 10)], rest.slice(4));
     step(0.09);
     const halfway = bridge();
-    assert.deepEqual(rgb(halfway, 4), red);
-    assert.ok(halfway[11] > rest[11] && halfway[11] < halfway[3]);
-    assert.deepEqual(halfway.slice(12), rest.slice(12));
+    assert.ok(rgb(links.profiles[0], 6).every((v, i) => Math.abs(v - red[i]) < 1e-7));
+    assert.equal(links.profiles[0][10], Math.fround(2 / 3));
+    assert.deepEqual([...links.profiles[0].slice(11, 15)], rest.slice(4));
+    assert.deepEqual(halfway.slice(4), rest.slice(4));
     assert.equal(step(0.18), false);
     assert.deepEqual(rgb(strokes), red);
     assert.deepEqual(rgb(strokes, 8), rgb(grey, 8));
-    assert.deepEqual(rgb(bridge(), 16), red);
+    assert.deepEqual(rgb(bridge(), 4), red);
     assert.deepEqual(tip(5), quiet, 'receiving color never activates a silent tip');
     active.set(5, 1);
     assert.equal(step(0.36), false);
     const blue = tip(5);
     assert.deepEqual(rgb(bridge()), red);
-    assert.deepEqual(rgb(bridge(), 16), blue);
-    for (let k = 0; k < 3; k++)
-      assert.ok(Math.abs(bridge()[8 + k] - (red[k] + blue[k]) / 2) < 1e-6);
+    assert.deepEqual(rgb(bridge(), 4), blue);
+    assert.equal(links.profiles[0].length, 10, 'a plain color gradient only needs its endpoints');
+    assert.equal(links.emission[0], undefined);
     active.clear();
     assert.equal(step(0.1), true);
     assert.ok(bridge()[3] > rest[3] && bridge()[3] < halfway[3]);
@@ -246,69 +250,116 @@ test('Canvas tints the matching gradient stops and clears every tint on pause', 
   const draw = paused => renderer.draw({ width: 240, height: 240, dark: false, ratio: 1, delta: 0.09 },
     camera, visibleAt(pair, 2), 150, undefined, active, undefined, paused);
   assert.equal(draw(false), true);
-  const [bridge, limb] = gradients;
-  assert.deepEqual(bridge.map(([offset]) => offset), [0, 0.25, 0.5, 0.75, 1]);
-  assert.equal(bridge[0][1], limb[1][1]);
-  assert.notEqual(bridge[0][1], bridge[4][1]);
-  assert.equal(bridge[2][1], bridge[4][1]);
+  const [front, remainder, limb] = gradients;
+  assert.deepEqual(front.map(([offset]) => offset), [0, 1]);
+  assert.equal(front[0][1], limb[1][1]);
+  assert.notEqual(front[0][1], front[1][1]);
+  assert.equal(front[1][1], remainder[0][1]);
+  assert.equal(remainder[0][1], remainder[1][1]);
   active.clear();
   assert.equal(draw(true), false);
   assert.deepEqual(gradients, []);
 });
 
-test('opposing fronts produce a dark quarter and a bright center on the same physical link', t => {
+test('only reached constructive peaks emit, at the shared phases in either direction', t => {
   const trace = linkedPair();
-  const wave = Float32Array.of(1, 0, 0, 1, -1, 0, 0, -1, 1, 0);
-  trace.bridges[0].field = wave;
-  for (const id of [4, 5]) trace.votes[id] = [{ color: [1, 0, 0], field: wave }];
+  const heights = [0.375, 13, 41.5, 68];
+  const bytes = projectLight({
+    primes: [2, 3], counts: [4, 4], heights, offsets: [0, 2, 4, 6, 8],
+    picks: [0, 1, 0, 1, 0, 1, 0, 1],
+  });
+  const [field] = lightRows([[2], [3]], Buffer.from(bytes).toString('base64'));
+  trace.bridges[0].field = field;
+  const k = field.knots;
+  const maxima = [];
+  for (let j = 3; j < k.length - 3; j += 3) {
+    const q = k[j + 1];
+    if (q > 0 && q > k[j - 2] && q > k[j + 4]) maxima.push([k[j], 2 * q / (1 + q)]);
+  }
+  assert.ok(maxima.length > 5);
   const drawing = drawingGeometry(trace);
   t.after(drawing.dispose);
-  const { links, light } = drawing;
+  const { links } = drawing;
   const active = new Map();
+  const lamps = () => links.emission[0];
   for (const dark of [true, false]) {
-    const draw = () => drawing.update(visibleAt(trace, 2), dark, undefined, active);
+    const draw = (delta = 0.36) =>
+      drawing.update(visibleAt(trace, 2), dark, undefined, active, undefined, false, delta);
     draw();
-    const grey = links.stops.slice();
     active.set(4, 1);
+    draw(0.09);
+    assert.equal(lamps()?.length || 0, 5 * maxima.filter(([d]) => d < 1 / 3).length);
     draw();
-    const alone = links.stops.slice();
-    assert.equal(light.lights.get(4).power, 1);
-    for (let i = 3; i < 12; i += 4) assert.equal(links.emission[i], 1);
+    assert.equal(lamps().length, 5 * maxima.length);
+    for (const [i, [position, power]] of maxima.entries()) {
+      assert.equal(lamps()[5 * i], position);
+      assert.ok(Math.abs(lamps()[5 * i + 4] - power) < 1e-6);
+    }
+    const alone = lamps().slice();
+    active.clear();
+    draw(0.1);
+    assert.ok(lamps()[4] < alone[4]);
+    draw(0.1);
+    assert.equal(lamps(), undefined);
+    assert.equal(links.profiles[0], undefined);
     active.set(5, 1);
     draw();
-    // F(1/4) = i, F(3/4) = -i, and F(1/2) = -1 in both directions.
-    for (const i of [0, 8]) {
-      assert.equal(links.emission[i + 3], 0);
-      assert.deepEqual(links.stops.slice(i, i + 4), grey.slice(i, i + 4));
+    assert.equal(lamps().length, alone.length);
+    for (const [i, [d, power]] of maxima.toReversed().entries()) {
+      assert.equal(lamps()[5 * i], Math.fround(1 - d));
+      assert.ok(Math.abs(lamps()[5 * i + 4] - power) < 1e-5);
     }
-    assert.ok(Math.abs(links.emission[7] - 8 / 5) < 1e-6);
-    assert.ok(links.stops[7] > alone[7]);
-    assert.ok(links.stops[5] > alone[5], 'the constructive center gains a bright core');
-    active.delete(4);
-    draw();
-    assert.deepEqual(links.stops, alone);
     active.clear();
     draw();
-    assert.deepEqual(links.stops, grey);
-    assert.ok(links.emission.every(x => x === 0));
   }
 });
 
+// A symmetric pair of peaks arrives in opposite phase. A third, shared
+// maximum reinforces at the center. Valleys and the endpoints stay dark.
+function opposingField() {
+  return {
+    source: Float32Array.of(1, 0),
+    knots: Float32Array.of(0, -1, 0, 0.1875, 1, 0, 0.375, -1, 0, 0.5, 1, 0,
+      0.625, -1, 0, 0.8125, 1, Math.PI, 1, -1, 0),
+  };
+}
+
+test('opposing waves suppress both outer peaks and reinforce the central light', t => {
+  const trace = linkedPair(), field = opposingField();
+  trace.bridges[0].field = field;
+  for (const id of [4, 5]) trace.votes[id] = [{ color: [1, 0, 0], field }];
+  const drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const { links, light } = drawing;
+  const draw = active => drawing.update(visibleAt(trace, 2), true, undefined, new Map(active));
+  draw([[4, 1]]);
+  assert.equal(light.lights.get(4).power, 1);
+  assert.equal(links.emission[0].length, 15);
+  const alone = links.profiles[0].slice();
+  draw([[4, 1], [5, 1]]);
+  const powers = [...links.emission[0].filter((_, i) => i % 5 === 4)];
+  assert.ok(powers.filter(p => p > 1e-12).length === 1);
+  assert.ok(Math.abs(Math.max(...powers) - 8 / 5) < 1e-6);
+  assert.ok(links.profiles[0][19] > alone[19]);
+  assert.ok(links.profiles[0][9] < alone[9]);
+});
+
 test('only common RGB components cancel and the zero field follows weighted terminal votes', t => {
-  const trace = linkedPair();
-  const wave = Float32Array.of(1, 0, 1, 0, 1, 0, -1, 0, -1, 0);
-  trace.bridges[0].field = wave;
+  const trace = linkedPair(), field = opposingField();
+  trace.bridges[0].field = field;
   trace.votes[4] = [
-    { color: [1, 1, 0], weight: 3, field: wave },
-    { color: [1, 1, 0], weight: 1, field: wave.map(x => -x) },
+    { color: [1, 1, 0], weight: 3, field },
+    { color: [1, 1, 0], weight: 1, field: { ...field, source: Float32Array.of(-1, 0) } },
   ];
-  trace.votes[5] = [{ color: [0, 1, 1], field: wave }];
+  trace.votes[5] = [{ color: [0, 1, 1], field }];
   const drawing = drawingGeometry(trace);
   t.after(drawing.dispose);
   drawing.update(visibleAt(trace, 2), true, undefined, new Map([[4, 1], [5, 1]]));
-  const { emission } = drawing.links;
+  const [emission] = drawing.links.emission;
   assert.equal(drawing.light.lights.get(4).power, 0.4);
   assert.equal(drawing.light.lights.get(5).power, 1);
-  assert.deepEqual([...emission.slice(0, 4)], [1, 0, 1, 1]);
-  assert.deepEqual([...emission.slice(4, 7)], [0.25, 1, 0.25]);
+  assert.equal(emission[1], 1);
+  assert.ok(emission[2] < 1e-12);
+  assert.equal(emission[3], 1);
+  assert.deepEqual([...emission.slice(6, 9)], [0.25, 1, 0.25]);
 });

@@ -9,9 +9,8 @@ export function bridgeCurves(trace, wires, focusPrime) {
   const positions = new Float32Array(6 * bridges.length);
   const handles = new Float32Array(6 * bridges.length);
   const rgba = new Float32Array(8 * bridges.length);
-  const stops = new Float32Array(12 * bridges.length);
-  const lit = new Uint8Array(bridges.length);
-  const emission = new Float32Array(stops.length);
+  const profiles = new Array(bridges.length);
+  const emission = new Array(bridges.length);
   const wave = new Float64Array(6);
   const ends = wires.endpoints.array, controls = wires.controls.array;
   const opacity = new Float32Array(bridges.length);
@@ -71,34 +70,68 @@ export function bridgeCurves(trace, wires, focusPrime) {
     }
     return count;
   }
-  // Long bridges have three intermediate stops so the color travels from
-  // the struck end before reaching the opposite tip. When both ends light,
-  // interpolate between their colors over the part reached by both fronts.
+  // Split the wire at the edges of each moving front and at its actual
+  // extrema. Front boundaries and valleys shape the gradient only.
   function shade(ink, lights) {
-    emission.fill(0);
+    profiles.fill(undefined);
+    emission.fill(undefined);
     for (let i = 0; i < count; i++) {
       const { a, b, field } = bridges[i];
       const left = lights.get(a), right = lights.get(b);
-      lit[i] = left || right ? 1 : 0;
-      for (let k = 0; k <= 4; k++) {
-        const t = k / 4, x = front(left, t), y = front(right, 1 - t);
-        const u = x * (1 - y * t), v = y * (1 - x * (1 - t));
-        const out = k === 0 || k === 4 ? rgba : stops;
-        const j = out === rgba ? 8 * i + k : 12 * i + (k - 1) * 4;
-        if (field && (x || y)) {
+      if (!left && !right) {
+        const start = 8 * i;
+        rgba.fill(ink, start, start + 7);
+        rgba[start + 3] = rgba[start + 7] = opacity[i];
+        continue;
+      }
+      const distances = new Set([0, 1]), peaks = new Set();
+      function append(light, reverse) {
+        if (!light) return;
+        const position = d => Math.fround(reverse ? 1 - d : d);
+        const edge = 4 * light.progress / 3;
+        for (const d of [edge - 1 / 3, edge])
+          if (d > 0 && d < 1) distances.add(position(d));
+        if (!field) return;
+        const k = field.knots;
+        for (let j = 3; j < k.length - 3 && k[j] < edge; j += 3) {
+          const t = position(k[j]);
+          distances.add(t);
+          if (t > 0 && t < 1 && k[j + 1] > 0 && k[j + 1] > k[j - 2] && k[j + 1] > k[j + 4])
+            peaks.add(t);
+        }
+      }
+      append(left, false);
+      append(right, true);
+      const profile = profiles[i] = new Float32Array(5 * distances.size);
+      const lamps = new Float32Array(5 * peaks.size);
+      let j = 0, used = 0;
+      for (const t of [...distances].sort((a, b) => a - b)) {
+        profile[j++] = t;
+        const x = front(left, t), y = front(right, 1 - t);
+        if (field) {
           wave.fill(0);
           if (x) addWave(wave, 0, field, t, left.color, x);
           if (y) addWave(wave, 0, field, 1 - t, right.color, y);
-          illuminate(wave, 0, out, j, ink, opacity[i], out === stops ? emission : undefined, j);
-          continue;
+          const peak = peaks.has(t);
+          illuminate(wave, 0, profile, j, ink, opacity[i], peak ? lamps : undefined, used + 1);
+          if (peak && lamps[used + 4] > 0) {
+            lamps[used] = t;
+            used += 5;
+          }
+        } else {
+          const u = x * (1 - y * t), v = y * (1 - x * (1 - t));
+          const base = ink * (1 - u - v);
+          profile[j] = base + (u && u * left.color.r) + (v && v * right.color.r);
+          profile[j + 1] = base + (u && u * left.color.g) + (v && v * right.color.g);
+          profile[j + 2] = base + (u && u * left.color.b) + (v && v * right.color.b);
+          profile[j + 3] = opacity[i] + (0.85 - opacity[i]) * (u + v);
         }
-        const base = ink * (1 - u - v);
-        out[j] = base + (u && u * left.color.r) + (v && v * right.color.r);
-        out[j + 1] = base + (u && u * left.color.g) + (v && v * right.color.g);
-        out[j + 2] = base + (u && u * left.color.b) + (v && v * right.color.b);
-        out[j + 3] = opacity[i] + (0.85 - opacity[i]) * (u + v);
+        j += 4;
       }
+      rgba.set(profile.subarray(1, 5), 8 * i);
+      rgba.set(profile.subarray(-4), 8 * i + 4);
+      if (used) emission[i] = lamps.subarray(0, used);
     }
   }
-  return { positions, handles, rgba, stops, emission, lit, move, shade };
+  return { positions, handles, rgba, profiles, emission, move, shade };
 }

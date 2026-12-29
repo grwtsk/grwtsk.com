@@ -95,7 +95,7 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
         if (light.level <= 0 || light.slot >= count) lights.delete(tip);
         else animating = true;
       }
-      const f = light.field;
+      const f = light.field?.source;
       if (f && light.level > 0) light.power = exposure(light.level * (f[0] ** 2 + f[1] ** 2));
     }
     if (changed) paint();

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BufferAttribute, BufferGeometry, Color, PointLight } from 'three';
+import { lightCore } from '../src/colonization/light-scale.js';
 import { pointLights } from '../src/colonization/point-lights.js';
 
 function fixture(t, xyz) {
@@ -47,7 +48,7 @@ test('Three point lights fall off in three dimensions and never color hidden or 
     near(rgb[3 * i + 1], irradiance * 0.2);
     near(rgb[3 * i + 2], 0);
   }
-  assert.ok(Number.isFinite(rgb[18]) && rgb[18] > rgb[6]);
+  near(rgb[18], lamp.intensity / lightCore ** 2);
   const weak = rgb[6];
   tip.power = 2;
   draw();
@@ -71,32 +72,68 @@ test('Three point lights fall off in three dimensions and never color hidden or 
   assert.equal(active()[0], lamp);
 });
 
-test('interference samples follow displaced cubic controls and disappear when rewound', t => {
+test('interference peaks follow the moving cubic, fade and disappear when rewound', t => {
   const { drawing, draw, active, halos } = fixture(t, [[0, 0, 0]]);
+  const peaks = new Float32Array([0.137, 1, 0, 0, 0.25, 0.62, 0, 1, 0, 1]);
   // The controls produce x=t, y=3t(1-t), z=t³.
   const links = drawing.links = { quads: { instanceCount: 1 },
     positions: [0, 0, 0, 1, 0, 1], handles: [1 / 3, 1, 0, 2 / 3, 1, 0],
-    emission: [1, 0, 0, 0.25, 0, 1, 0, 1, 0, 0, 1, 2] };
+    emission: [peaks] };
   draw();
   const sources = active();
-  assert.equal(sources.length, 3);
+  assert.equal(sources.length, 2);
   for (const [i, lamp] of sources.entries()) {
-    const t = (i + 1) / 4;
+    const t = peaks[5 * i];
     near(lamp.position.x, t);
     near(lamp.position.y, 3 * t * (1 - t));
     near(lamp.position.z, t ** 3);
     near(lamp.color.toArray()[i], 1);
-    near(lamp.intensity / sources[1].intensity, links.emission[4 * i + 3]);
+    near(lamp.intensity / sources[1].intensity, peaks[5 * i + 4]);
+    near(halos.geometry.attributes.centerRadius.getX(i), t);
   }
+  const full = sources[1].intensity;
   links.handles[1] = 2;
-  links.emission[3] = 0;
+  peaks[4] = 0;
+  peaks[9] = 0.375;
   draw();
-  assert.equal(active().length, 2);
-  near(active()[0].position.y, 1.125);
-  assert.equal(halos.geometry.instanceCount, 2);
+  assert.equal(active().length, 1);
+  assert.equal(active()[0], sources[0]);
+  near(active()[0].position.y, 3 * peaks[5] * (1 - peaks[5]) * (2 - peaks[5]));
+  near(active()[0].intensity / full, 0.375);
+  assert.equal(halos.geometry.instanceCount, 1);
+  assert.equal(sources[1].intensity, 0);
   links.quads.instanceCount = 0;
   draw();
   assert.equal(active().length, 0);
+});
+
+test('bridges can independently have no peaks, one peak, or many nonuniform peaks', t => {
+  const { drawing, draw, active, halos, rgb } = fixture(t, [[0, 0, 0], [2.11, 0, 0]]);
+  const ts = [0.11, 0.26, 0.4, 0.46, 0.53, 0.71, 0.95];
+  const many = new Float32Array(ts.flatMap((x, i) => [x, 0, 0, 1, i + 1]));
+  const emission = [new Float32Array([0.9, 1, 0, 0, 1]), undefined, many];
+  drawing.links = { quads: { instanceCount: 3 }, emission,
+    positions: [0, 1, 2].flatMap(i => [i, 0, 0, i + 1, 0, 0]),
+    handles: [0, 1, 2].flatMap(i => [i + 1 / 3, 0, 0, i + 2 / 3, 0, 0]) };
+  draw();
+  const [first, ...others] = active();
+  near(first.position.x, 0.9);
+  assert.equal(others.length, ts.length);
+  for (const [i, lamp] of others.entries()) {
+    near(lamp.position.x, 2 + ts[i]);
+    near(lamp.intensity / first.intensity, i + 1);
+    near(lamp.color.b, 1);
+  }
+  assert.equal(halos.geometry.instanceCount, ts.length + 1);
+  near(rgb[5], first.intensity / lightCore ** 2);
+  emission[2] = new Float32Array();
+  draw();
+  assert.equal(active().length, 1);
+  assert.ok(rgb.every(v => v === 0));
+  emission[0] = undefined;
+  draw();
+  assert.equal(active().length, 0);
+  assert.equal(halos.visible, false);
 });
 
 test('the glow pass grows without a light quota and releases its GPU resources', t => {

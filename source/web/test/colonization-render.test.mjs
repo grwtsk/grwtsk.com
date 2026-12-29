@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Color, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
+import { Color, CubicBezierCurve3, OrthographicCamera, PerspectiveCamera, Vector3, Vector4 } from 'three';
 import { displayColor, charcoal, white } from '../src/colonization/signals.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { frameCamera, orbit } from '../src/colonization/camera.js';
@@ -58,6 +58,53 @@ function singleCurve(start, control1, control2, end) {
     targets: [], votes: [[], [{ weight: 1 }]], weightUnit: 1, duration: 1,
   };
 }
+
+test('lit spans follow the complete displaced cubic at the moving profile knots', t => {
+  const trace = singleCurve([-0.5, 0, 0], [-0.5, 1, 0.25], [0.5, 1, -0.25], [0.5, 0, 0]);
+  trace.bridges = [{ a: 1, b: 0, birth: 1, weight: 1 }];
+  trace.votes[1][0].color = [1, 0, 0];
+  const drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const { quads, spans, profiles } = drawing.links;
+  const active = new Map([[1, 1]]);
+  const draw = (time, delta, flow) =>
+    drawing.update(visibleAt(trace, time), true, flow, active, undefined, false, delta);
+  function cubic({ branchStart, control1, control2, branchEnd }, i) {
+    return new CubicBezierCurve3(...[branchStart, control1, control2, branchEnd]
+      .map(attr => new Vector3().fromBufferAttribute(attr, i)));
+  }
+  function check() {
+    assert.equal(quads.instanceCount, 1);
+    assert.equal(quads.attributes.color.getW(0), 0, 'suppress the duplicate resting stroke');
+    const full = cubic(quads.attributes, 0), profile = profiles[0];
+    assert.equal(spans.instanceCount, profile.length / 5 - 1);
+    for (let i = 0; i < spans.instanceCount; i++) {
+      const span = cubic(spans.attributes, i);
+      const start = profile[5 * i], end = profile[5 * i + 5];
+      for (const f of [0, 0.37, 1])
+        assert.ok(span.getPoint(f).distanceTo(full.getPoint(start + f * (end - start))) < 1e-6);
+      const { color, endColor } = spans.attributes;
+      for (const [attr, j] of [[color, 5 * i + 1], [endColor, 5 * i + 6]])
+        assert.deepEqual(new Vector4().fromBufferAttribute(attr, i).toArray(), [...profile.slice(j, j + 4)]);
+    }
+  }
+  draw(1, 0.04);
+  check();
+  draw(1, 0.07);
+  check();
+  assert.ok(profiles[0].some((value, j, profile) =>
+    j % 5 === 0 && Math.abs(value - j / (profile.length - 5)) > 1e-6), 'the knots are nonuniform');
+  draw(1, 0.36);
+  check();
+  draw(1, 0, { version: 1, offsets: Float64Array.of(0, 0, 0, 0.1, 0.2, 0.3) });
+  check();
+  draw(0, 0);
+  assert.equal(spans.instanceCount, 0);
+  active.clear();
+  draw(1, 0);
+  assert.equal(spans.instanceCount, 0);
+  assert.ok(quads.attributes.color.getW(0) > 0);
+});
 
 test('prime focus changes only the resting grey of buds voting for that source', t => {
   const curve = singleCurve([-0.5, 0, 0], [-0.5, 1, 0], [0.5, 1, 0], [0.5, 0, 0]);

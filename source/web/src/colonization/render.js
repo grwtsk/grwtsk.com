@@ -67,8 +67,7 @@ export function wireGeometry(limbs) {
 
 // Each growth step instances the same strip of (curve parameter, side)
 // pairs. All subdivisions share the original controls and RGBA endpoints.
-function branchQuads({ endpoints, controls }, colors, divisions = 5) {
-  const geometry = new InstancedBufferGeometry();
+function branchQuads({ endpoints, controls }, colors, divisions = 5, geometry = new InstancedBufferGeometry()) {
   const vertices = [], triangles = [];
   for (let j = 0; j <= divisions; j++) {
     const t = j / divisions, i = 2 * j;
@@ -87,35 +86,98 @@ function branchQuads({ endpoints, controls }, colors, divisions = 5) {
   return geometry;
 }
 
-// One extra instanced draw for the longer curves between trees. Both
-// renderers consume the same positions, controls and collision opacities.
+const dynamic = (data, size) => new InstancedInterleavedBuffer(data, size).setUsage(DynamicDrawUsage);
+const knotStride = 5; // Curve parameter followed by linear RGBA.
+
+// Restrict the cubic to each consecutive pair of profile knots. On the
+// penultimate line of de Casteljau's triangle, b - a is P'(t) / 3.
+// Evaluating that line at the neighboring t gives the exact inner handle
+// for this span, including when the knots are very unevenly spaced.
+function writeSpans({ positions, handles }, i, profile, spans, offset) {
+  const { branchStart, control1, color } = spans.attributes;
+  const xyz = branchStart.data.array, controls = control1.data.array, rgba = color.data.array;
+  for (let j = 0; j < profile.length; j += knotStride) {
+    const t = profile[j], u = 1 - t, first = j === 0, last = j + knotStride === profile.length;
+    for (let axis = 0; axis < 3; axis++) {
+      const k = 6 * i + axis, m = 6 * offset + axis;
+      const mid = u * handles[k] + t * handles[k + 3];
+      const a = u * (u * positions[k] + t * handles[k]) + t * mid;
+      const b = u * mid + t * (u * handles[k + 3] + t * positions[k + 3]);
+      const point = u * a + t * b;
+      if (!first) {
+        xyz[m - 3] = point;
+        controls[m - 3] = a + profile[j - knotStride] * (b - a);
+      }
+      if (!last) {
+        xyz[m] = point;
+        controls[m] = a + profile[j + knotStride] * (b - a);
+      }
+    }
+    for (let c = 0; c < 4; c++) {
+      if (!first) rgba[8 * offset - 4 + c] = profile[j + 1 + c];
+      if (!last) rgba[8 * offset + c] = profile[j + 1 + c];
+    }
+    if (!last) offset++;
+  }
+  return offset;
+}
+
+// Keep the resting bridges in one batch. Lit ones move into a second
+// instanced batch shared by WebGL and Canvas, with one cubic per interval.
 function bridgeDrawing(trace, wires, focusPrime) {
   if (!trace.bridges?.length) return;
   const curves = bridgeCurves(trace, wires, focusPrime);
-  const dynamic = (data, size) => new InstancedInterleavedBuffer(data, size).setUsage(DynamicDrawUsage);
   const endpoints = dynamic(curves.positions, 6), controls = dynamic(curves.handles, 6);
-  const colors = dynamic(curves.rgba, 8);
-  const stops = dynamic(curves.stops, 12);
+  const colors = dynamic(new Float32Array(curves.rgba.length), 8);
   const quads = branchQuads({ endpoints, controls }, colors, 16);
-  quads.setAttribute('quarter', new InterleavedBufferAttribute(stops, 4, 0));
-  quads.setAttribute('halfway', new InterleavedBufferAttribute(stops, 4, 4));
-  quads.setAttribute('threeQuarters', new InterleavedBufferAttribute(stops, 4, 8));
+  const spans = new InstancedBufferGeometry();
+  spans.instanceCount = 0;
   const ink = new Color();
-  let dirty;
+  let dirty, moved, capacity = 0;
+
+  function updateSpans() {
+    let count = 0;
+    for (let i = 0; i < quads.instanceCount; i++) {
+      const profile = curves.profiles[i];
+      if (!profile) continue;
+      colors.array[8 * i + 3] = colors.array[8 * i + 7] = 0;
+      count += profile.length / knotStride - 1;
+    }
+    if (count > capacity) {
+      if (capacity) spans.dispose();
+      capacity = Math.max(count, 2 * capacity);
+      const allocate = size => dynamic(new Float32Array(capacity * size), size);
+      branchQuads({ endpoints: allocate(6), controls: allocate(6) }, allocate(8), 16, spans);
+    }
+    spans.instanceCount = count;
+    if (!count) return;
+    let offset = 0;
+    for (let i = 0; i < quads.instanceCount; i++) {
+      const profile = curves.profiles[i];
+      if (profile) offset = writeSpans(curves, i, profile, spans, offset);
+    }
+    const { branchStart, control1, color } = spans.attributes;
+    branchStart.data.needsUpdate = control1.data.needsUpdate = color.data.needsUpdate = true;
+  }
   return {
-    ...curves, quads,
+    ...curves, quads, spans,
     move(time, changed, rootPositions) {
       const count = curves.move(time, changed, rootPositions);
-      dirty = count > quads.instanceCount;
+      dirty = count !== quads.instanceCount;
+      moved = changed;
       if (dirty || changed) endpoints.needsUpdate = controls.needsUpdate = true;
       quads.instanceCount = count;
     },
     shade(dark, lights, recolor) {
-      if (!dirty && !recolor) return;
-      curves.shade(ink.setHex(dark ? white : charcoal).r, lights);
-      colors.needsUpdate = stops.needsUpdate = true;
-      dirty = false;
+      if (dirty || recolor) {
+        curves.shade(ink.setHex(dark ? white : charcoal).r, lights);
+        colors.array.set(curves.rgba);
+        colors.needsUpdate = true;
+      }
+      if (dirty || recolor || (moved && spans.instanceCount)) updateSpans();
+      dirty = moved = false;
     },
+    dispose() { quads.dispose(); spans.dispose(); },
   };
 }
 
@@ -252,7 +314,7 @@ export function drawingGeometry(trace, focusPrime) {
         if (focused?.[j]) color.lerp(strike.setHex(dark ? white : charcoal), 0.65);
         if (level) {
           strikeColor(signals[i], trace.colorRange, dark, strike);
-          const wave = light.fields[j];
+          const wave = light.fields[j]?.source;
           if (wave) {
             // A cancelled emitter still has its colored, pickable body.
             const power = exposure(wave[0] ** 2 + wave[1] ** 2);
@@ -304,24 +366,20 @@ export function drawingGeometry(trace, focusPrime) {
     last = current;
   }
   return { edges, quads, links, points, light, update, projection, position: budPosition,
-    dispose() { edges.dispose(); quads.dispose(); links?.quads.dispose(); points.dispose(); } };
+    dispose() { edges.dispose(); quads.dispose(); links?.dispose(); points.dispose(); } };
 }
 
 // Extrude half a CSS pixel to either side of the projected centerline.
 // Normalized coordinates span two units across the viewport.
 // Multiplication by clip.w cancels the perspective divide for this offset.
-function branchMaterial(bridges = false) {
+function branchMaterial() {
   return new ShaderMaterial({
-    defines: bridges ? { BRIDGES: 1 } : {},
     vertexColors: true, transparent: true, depthWrite: false,
     uniforms: { viewportCss: { value: new Vector2() } },
     vertexShader: `
       uniform vec2 viewportCss;
       attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
-      #ifdef BRIDGES
-        attribute vec4 quarter, halfway, threeQuarters;
-      #endif
       varying vec4 ink;
       void main() {
         float t = position.x;
@@ -338,14 +396,7 @@ function branchMaterial(bridges = false) {
         vec2 side = vec2(-axis.y, axis.x) / max(length(axis), 1e-7);
         clip.xy += position.y * side * clip.w / viewportCss;
         gl_Position = clip;
-        #ifdef BRIDGES
-          if (t < 0.25) ink = mix(color, quarter, 4.0 * t);
-          else if (t < 0.5) ink = mix(quarter, halfway, 4.0 * t - 1.0);
-          else if (t < 0.75) ink = mix(halfway, threeQuarters, 4.0 * t - 2.0);
-          else ink = mix(threeQuarters, endColor, 4.0 * t - 3.0);
-        #else
-          ink = mix(color, endColor, t);
-        #endif
+        ink = mix(color, endColor, t);
       }`,
     fragmentShader: `
       varying vec4 ink;
@@ -470,13 +521,13 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   const buds = new Points(drawing.points, budMaterial());
   // Partial generations change the bounds of both geometries.
   edges.frustumCulled = buds.frustumCulled = false;
-  const bridgeInk = drawing.links && branchMaterial(true);
+  let spans;
   if (drawing.links) {
-    bridgeInk.uniforms.viewportCss = edges.material.uniforms.viewportCss;
-    const links = new Mesh(drawing.links.quads, bridgeInk);
-    links.frustumCulled = false;
-    links.renderOrder = -1;
-    scene.add(links);
+    const links = new Mesh(drawing.links.quads, edges.material);
+    spans = new Mesh(drawing.links.spans, edges.material);
+    links.frustumCulled = spans.frustumCulled = false;
+    links.renderOrder = spans.renderOrder = -1;
+    scene.add(links, spans);
   }
   const emitters = pointLights();
   scene.add(edges, buds, emitters.group);
@@ -495,6 +546,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       buds.material.uniforms.unit.value = unitSize(scale) * ratio;
       drawing.projection.frame(width, height, camera, scale);
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
+      if (spans) spans.visible = spans.geometry.instanceCount > 0;
       emitters.update(drawing, frame.dark, width, height);
       renderer.render(scene, camera);
       return animating;
@@ -503,7 +555,6 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       emitters.dispose();
       drawing.dispose();
       edges.material.dispose();
-      bridgeInk?.dispose();
       buds.material.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
@@ -574,14 +625,12 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         return '#' + color.fromArray(rgba, j).getHexString() +
           Math.round(255 * rgba[j + 3]).toString(16).padStart(2, '0');
       }
-      function paintLight(i, rgba, stops) {
+      function paintLight(i, rgba) {
         ctx.globalAlpha = 1;
         if (a.x === d.x && a.y === d.y) ctx.strokeStyle = ink(rgba, i * 8);
         else {
           const ramp = ctx.createLinearGradient(a.x, a.y, d.x, d.y);
           ramp.addColorStop(0, ink(rgba, i * 8));
-          if (stops) for (let k = 0; k < 3; k++)
-            ramp.addColorStop((k + 1) / 4, ink(stops, i * 12 + 4 * k));
           ramp.addColorStop(1, ink(rgba, i * 8 + 4));
           ctx.strokeStyle = ramp;
         }
@@ -589,15 +638,18 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       }
       if (links) {
         for (let i = 0; i < links.quads.instanceCount; i++) {
+          if (links.profiles[i]) continue;
           ctx.beginPath();
           if (!curve(links.positions, links.handles, i * 6)) continue;
-          if (links.lit[i]) {
-            paintLight(i, links.rgba, links.stops);
-            continue;
-          }
           ctx.strokeStyle = dark ? '#fff' : '#1e1e1e';
           ctx.globalAlpha = links.rgba[8 * i + 3];
           ctx.stroke();
+        }
+        const { branchStart, control1, color } = links.spans.attributes;
+        for (let i = 0; i < links.spans.instanceCount; i++) {
+          ctx.beginPath();
+          if (curve(branchStart.data.array, control1.data.array, i * 6))
+            paintLight(i, color.data.array);
         }
       }
       for (const { ink, alpha, indices } of paint.values()) {

@@ -1,24 +1,49 @@
-// Map the terminal votes to the same complex amplitudes as their bridges.
-// Keep cancellations in the result instead of normalizing its magnitude.
+// Buds retain the original, unfiltered complex sum at the source. Along
+// the branch, each vote advances through its own nonuniform profile.
 export function budField(votes) {
-  let sum, weight = 0;
-  for (const { field, weight: w = 1 } of votes) {
-    if (!field || !(w > 0)) continue;
-    sum ??= new Float64Array(field.length);
-    for (let i = 0; i < field.length; i++) sum[i] += w * field[i];
-    weight += w;
+  const source = [0, 0], parts = [];
+  let total = 0;
+  for (const { field, weight = 1 } of votes) {
+    if (!field || !(weight > 0)) continue;
+    source[0] += weight * field.source[0];
+    source[1] += weight * field.source[1];
+    parts.push({ field, weight });
+    total += weight;
   }
-  if (sum) for (let i = 0; i < sum.length; i++) sum[i] /= weight;
-  return sum;
+  if (!total) return;
+  source[0] /= total;
+  source[1] /= total;
+  for (const part of parts) part.weight /= total;
+  return { source, parts };
 }
 
-// RGB is linear power. Take its square root before superposing waves.
-// Interpolate real and imaginary components, so even a phase wrap is smooth.
+// RGB and resolved excess are powers. Superpose amplitudes before taking
+// the squared norm. Interpolate in the complex plane across phase wraps.
 export function addWave(sum, offset, field, distance, color, level) {
   if (!level) return;
-  const at = 4 * distance, i = Math.min(3, Math.floor(at)), t = at - i;
-  const x = field[2 * i] * (1 - t) + field[2 * i + 2] * t;
-  const y = field[2 * i + 1] * (1 - t) + field[2 * i + 3] * t;
+  if (field.parts && distance) {
+    for (const part of field.parts)
+      addWave(sum, offset, part.field, distance, color, level * part.weight ** 2);
+    return;
+  }
+  let x, y;
+  if (field.parts) {
+    [x, y] = field.source;
+  } else {
+    const k = field.knots;
+    let lo = 0, hi = k.length / 3 - 1;
+    while (hi - lo > 1) {
+      const mid = (hi + lo) >> 1;
+      if (k[3 * mid] > distance) hi = mid;
+      else lo = mid;
+    }
+    const a = 3 * lo, b = 3 * hi;
+    const t = (distance - k[a]) / (k[b] - k[a]);
+    const u = (1 - t) * Math.sqrt(Math.max(0, k[a + 1]));
+    const v = t * Math.sqrt(Math.max(0, k[b + 1]));
+    x = u * Math.cos(k[a + 2]) + v * Math.cos(k[b + 2]);
+    y = u * Math.sin(k[a + 2]) + v * Math.sin(k[b + 2]);
+  }
   const scale = level / (Math.max(color.r, color.g, color.b) || 1);
   const r = Math.sqrt(scale * color.r), g = Math.sqrt(scale * color.g), b = Math.sqrt(scale * color.b);
   sum[offset] += r * x;
@@ -29,12 +54,12 @@ export function addWave(sum, offset, field, distance, color, level) {
   sum[offset + 5] += b * y;
 }
 
-// Incoherent power is one. Compress only after adding the signed fields.
+// Compress only after adding the signed fields.
 export const exposure = power => 2 * power / (1 + power);
 
 // The resting wire and its optical emission share a straight-alpha buffer.
 // A null leaves the unlit wire intact. Pass the same hue and power on to
-// the physical emitter, before the display's highlight roll-off.
+// the physical emitter, including the display's highlight roll-off.
 export function illuminate(sum, j, out, at, grey, alpha, emission, index) {
   const r = sum[j] ** 2 + sum[j + 1] ** 2;
   const g = sum[j + 2] ** 2 + sum[j + 3] ** 2;

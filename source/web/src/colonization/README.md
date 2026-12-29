@@ -548,8 +548,9 @@ An unresolved membership stops the build. This bank required 25 refined
 rows. The [full-bank test](../../test/colonization-build.test.mjs)
 also reconstructs the phases in radians and checks every multiplicity
 and all three packed values for each of the 5,104 prime and pitch
-combinations. It independently checks the 8,265 complex [light samples](#light-from-shared-zeros)
-across the 1,653 connections.
+combinations. It checks the source field and [light profile](#light-from-shared-zeros)
+structure for all 1,653 connections and independently verifies the
+interior maxima for primes 2 and 3.
 
 The first two generated ordinates select $\{107,167,257\}$ and
 $\{23,103\}$. Two rows select 23 primes, the largest cardinality. The [public index](https://grwtsk.com/bud-primes.json)
@@ -1137,40 +1138,69 @@ applies the color changes immediately.
 
 For a connection between primes $p$ and $q$, the [build](zero-light.js)
 uses only the zeros that selected both primes. Let $S_{pq}=S_p\cap S_q$
-and $N=|S_{pq}|$. At each quarter of the curve, including both ends,
-the complex field is
+and $N=|S_{pq}|$. The curve spans one unit of travel from the emitting
+bud. Each zero starts with its vortex phase $e^{i\gamma}$ and contributes
+equally to the complex field at distance $d$.
 
 $$
 F_{pq}(d)=\frac{1}{\sqrt N}\sum_{\gamma\in S_{pq}}e^{i\gamma(1+d)},
-\qquad d\in\{0,\tfrac{1}{4},\tfrac{1}{2},\tfrac{3}{4},1\}.
+\qquad 0\le d\le 1.
 $$
 
-The starting phase is the vortex phase $e^{i\gamma}$. The model assigns
-one unit of travel to the full curve. Light arriving from the other end
-uses $F_{pq}(1-d)$. Each shared zero has equal amplitude, giving a
-reference intensity of one for independent uniform phases.
+The [peak calculation](light-peaks.js) smooths the power $|F_{pq}|^2$
+along this unit path with a Gaussian of width $\sigma=0.012$, the
+[light core radius](light-scale.js). For gaps $\Delta_{jk}=\gamma_k-\gamma_j$
+between shared zeros, the smoothed power is
+
+$$
+P_{pq}(d)=1+\frac{2}{N}\sum_{j<k}
+e^{-(\sigma\Delta_{jk})^2/2}\cos\bigl(\Delta_{jk}(1+d)\bigr).
+$$
+
+Independent uniform phases give a reference power of one. The build
+isolates the strict interior extrema of $P_{pq}$ by locating sign
+changes in its derivative. Let $K_{pq}$ contain those extrema and the
+two endpoints. The signed excess $Q_{pq}(d)=(P_{pq}(d)-1)/s$ uses one
+root mean square scale for all connections so brightness stays comparable.
+
+$$
+s=\sqrt{\frac{\sum_{p<q}\sum_{d\in K_{pq}}(P_{pq}(d)-1)^2}
+{\sum_{p<q}|K_{pq}|}}.
+$$
+
+At each luminous knot the build evaluates the original field again to
+recover its phase. A dark knot between two dark neighbors can be omitted
+without changing the light. The complex amplitude for the wire is
+
+$$
+A_{pq}(d)=\sqrt{\max(0,Q_{pq}(d))}\,e^{i\arg F_{pq}(d)}.
+$$
+
+The renderer interpolates the real and imaginary parts between knots.
+From the opposite end it reads the same profile at $1-d$. Each bud
+keeps the vote-weighted mean of the original $F_{pq}(0)$ values.
 
 For each source $j$, divide its linear RGB values by its strongest
 channel. Let $C_j$ be one of those channel values, $a_j$ the arriving
-light's envelope and $F_j$ its field at the sample. The [intensity](interference.js)
+light's envelope and $A_j$ its complex amplitude. The [intensity](interference.js)
 in that channel is
 
 $$
-I=\left|\sum_j \sqrt{a_j C_j}\, F_j\right|^2.
+I=\left|\sum_j \sqrt{a_j C_j}\, A_j\right|^2.
 $$
 
 In-phase waves brighten that channel. Equal opposing waves cancel it.
 At a complete null the resting wire remains visible. The brightness
-scale is $2P/(1+P)$, where $P$ is the strongest channel intensity.
-For a branch, each tip supplies the vote-weighted mean of its fields.
-The renderer interpolates their real and imaginary parts along the
-path to the root before adding the contributions on shared spans.
+scale is $2I_{\max}/(1+I_{\max})$, where $I_{\max}$ is the strongest
+channel intensity.
 
-Three.js [point lights](point-lights.js) sit at active buds and the
-three interior samples of lit connections. Both renderers evaluate
-their light at nearby buds using 3D distance. Intensity falls with
-inverse distance squared outside the core and tapers to zero at the
-edge of the light's range. WebGL and Canvas 2D project a soft halo
+Three.js [point lights](point-lights.js) sit at active buds. On a
+connection, a light appears only when a color front reaches an interior
+maximum with $Q_{pq}>0$. A constant power profile produces no interior
+lights. Both renderers evaluate the light at nearby buds using 3D
+distance. Intensity falls with inverse distance squared outside the
+core and tapers to zero at the edge of the light's range.
+WebGL and Canvas 2D project a soft halo
 without changing the bud's playable silhouette or triggering a note.
 
 ## Supply a different point cloud
@@ -1299,9 +1329,10 @@ The resulting arc lengths depend on the shape of each turn. The complete
 reference control hull lies in the unit ball on the production bank.
 
 [Rendering](render.js) uses [de Casteljau subdivision](curves.js) to reveal a growing
-curve. The bud follows the exact tip. WebGL samples each tree curve at six
-parameter values and each connection between trees at seventeen. It
-draws a strip perpendicular to the projected tangent.
+curve. The bud follows the exact tip. Both renderers split lit connections
+at their [light profile knots](#light-from-shared-zeros). WebGL samples
+each tree curve at six parameter values and draws a strip perpendicular
+to the projected tangent.
 Canvas 2D uses a screen cubic with matching projected endpoint derivatives.
 The two renderers share widths, opacities, point positions and the camera.
 Replay restores the previous partial curves before evaluating a new cut.

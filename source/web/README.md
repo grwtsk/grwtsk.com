@@ -28,8 +28,9 @@ all interaction. Each bud holds its color and note while its silhouette
 touches the [invisible center square](src/colonization/README.md#play-a-bud).
 Its color travels toward the root and across collision connections.
 The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
-set the brightness along each connection. Point lights illuminate nearby
-buds without playing extra notes.
+set the positions and brightness of the peaks along each connection.
+As the color reaches those peaks, point lights illuminate nearby buds
+without playing extra notes.
 Drag or use the arrow keys to guide the buds. Where audio requires
 activation, the first interaction enables
 future crossings. The browser [builds each note](src/colonization/README.md#one-note-per-bud)
@@ -319,7 +320,8 @@ does not display or request this report.
    square spans 13% of the shorter canvas dimension. Move one bud toward
    the center and back. Listen for the note to swell and soften without
    restarting. Watch the bud's color spread along its connections.
-   Check for brighter and dimmer stretches and a glow on nearby buds.
+   Check that bright spots vary in number, spacing and intensity across
+   connections and cast a glow on nearby buds.
    With reduced motion, the color should appear immediately. Hold the
    bud for at least five seconds, bring another in and let the first leave.
    Only the first note should stop. Its light should fade from the

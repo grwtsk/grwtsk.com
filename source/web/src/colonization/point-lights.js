@@ -3,11 +3,11 @@ import {
   InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, NormalBlending, PointLight,
   ShaderMaterial, Vector2, Vector4,
 } from 'three';
+import { lightCore } from './light-scale.js';
 
 // Distances are in the tree's world coordinates. At 0.02 from a unit
 // bud, the unoccluded irradiance before the smooth cutoff is 0.5.
 const range = 0.1, budIntensity = 0.0002, bridgeIntensity = 0.00005;
-const core = 0.012;
 
 // The line and point materials are custom shaders. Evaluate each actual
 // PointLight at nearby bud positions in linear RGB, without specializing
@@ -46,7 +46,7 @@ function receivers() {
               const d2 = (xyz[j] - p.x) ** 2 + (xyz[j + 1] - p.y) ** 2 + (xyz[j + 2] - p.z) ** 2;
               if (d2 >= limit) continue;
               // Three.js point light decay 2, limited at the luminous core.
-              const energy = intensity * (1 - (d2 / limit) ** 2) ** 2 / Math.max(d2, core * core);
+              const energy = intensity * (1 - (d2 / limit) ** 2) ** 2 / Math.max(d2, lightCore * lightCore);
               rgb[j] += color.r * energy;
               rgb[j + 1] += color.g * energy;
               rgb[j + 2] += color.b * energy;
@@ -131,17 +131,19 @@ export function pointLights() {
       lamp.position.fromBufferAttribute(points.attributes.position, slot);
       lamp.color.copy(color);
     }
-    // A bridge is a cubic in world space. Evaluate its moving handles at
-    // the same three locations as the interference samples on the wire.
+    // Each bridge supplies its own peaks packed as [t, r, g, b, power].
+    // Re-evaluate the world-space cubic as its handles move.
     if (links?.emission) {
       const { positions, handles, emission } = links;
       for (let i = 0; i < links.quads.instanceCount; i++) {
-        for (let k = 0; k < 3; k++) {
-          const j = 12 * i + 4 * k, power = emission[j + 3];
-          if (!(power > 0)) continue;
+        const peaks = emission[i];
+        if (!peaks) continue;
+        for (let j = 0; j < peaks.length; j += 5) {
+          const t = peaks[j], power = peaks[j + 4];
+          if (!(power > 0 && t > 0 && t < 1)) continue;
           const lamp = source(power, -1);
-          lamp.color.fromArray(emission, j);
-          const t = (k + 1) / 4, u = 1 - t;
+          lamp.color.fromArray(peaks, j + 1);
+          const u = 1 - t;
           for (let axis = 0; axis < 3; axis++) {
             const m = 6 * i + axis;
             lamp.position.setComponent(axis, u ** 3 * positions[m] + 3 * u * u * t * handles[m] +

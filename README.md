@@ -43,8 +43,9 @@ All 1,653 pairs connect. Stronger collisions draw clearer curves. Open a
 [source prime](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
 to emphasize its 57 connections. When a bud lights up, its color travels
 toward the root and across its connections. The [phases of the shared zeros](source/web/src/colonization/README.md#light-from-shared-zeros)
-brighten the light where waves reinforce and dim it where they cancel.
-Three.js point lights illuminate nearby buds. The glow fades after release.
+determine where light peaks along each connection and how bright it gets.
+Three.js point lights at those peaks illuminate nearby buds as the color
+reaches them. The glow fades after release.
 
 The three lowest positive modes of the [collision graph Laplacian](source/web/src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 give the axes. Each bud takes its position from the directed votes along
