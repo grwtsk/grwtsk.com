@@ -1,116 +1,30 @@
 import { Vector3 } from 'three';
-import { recording, strikes } from '../chamber/piano.js';
-import { hertz, primePitch, voices } from '../chamber/voices.js';
+import { hertz, primePitch } from '../chamber/voices.js';
 import { spectrumReader } from './resonance.js';
 
-// Sum each source prime's zero spectrum in proportion to its votes.
-// Combine unisons before selecting a layer. Only standalone fields
-// without a zero bank use the prime's direct keyboard mapping.
+// Sum the zero weights of all voting primes at each pitch before
+// normalizing. Equal pitches reinforce one sine, regardless of provenance.
 export function budVoices(votes, zeroSpectrum) {
   const keys = new Map();
-  function add(rank, weight, prime) {
-    const key = keys.get(rank);
-    if (key) key.contribution += weight;
-    else keys.set(rank, { prime, rank, frequency: hertz(21 + rank), contribution: weight });
+  function add(rank, weight) {
+    if (weight > 0 && Number.isFinite(weight))
+      keys.set(rank, (keys.get(rank) ?? 0) + weight);
   }
   for (const { label, weight = 1 } of votes) {
     if (!Number.isSafeInteger(label) || label < 2 || !(weight > 0)) continue;
     if (!zeroSpectrum) {
-      add(primePitch(label).rank, weight, label);
+      add(primePitch(label).rank, weight);
       continue;
     }
     const row = zeroSpectrum.get(label);
     if (!row) continue;
-    for (let rank = 0; rank < row.length; rank++) {
-      if (row[rank]) add(rank, weight * row[rank], label);
-    }
+    for (let rank = 0; rank < row.length; rank++) add(rank, weight * row[rank]);
   }
-  return voices([...keys.values()]);
-}
-
-// Fetch only the roots in a played chord. The portable build supplies
-// the very same recordings inline and needs no server or network.
-function samples(context, signal, doc) {
-  const data = doc.getElementById('piano-samples');
-  const embedded = data && JSON.parse(data.textContent);
-  // A full spectrum may touch all 23 recordings. Decode each at most
-  // once per session, at its native rate even on high-rate devices.
-  let decoder;
-  try { decoder = new OfflineAudioContext(2, 1, 32000); }
-  catch { decoder = context; }
-  const cache = new Map();
-  async function decode(root) {
-    const bytes = embedded
-      ? Uint8Array.from(atob(embedded[root]), c => c.charCodeAt(0)).buffer
-      : await recording(root, signal);
-    if (!bytes || signal.aborted) return;
-    const buffer = await decoder.decodeAudioData(bytes);
-    if (buffer.numberOfChannels === 2 && Math.abs(buffer.duration - 12) < 0.1) return buffer;
-  }
-  return root => {
-    if (!cache.has(root)) {
-      cache.set(root, decode(root).catch(() => undefined).then(buffer => {
-        if (buffer && !signal.aborted) return buffer;
-        cache.delete(root);
-      }));
-    }
-    return cache.get(root);
-  };
-}
-
-// Identical keys in a simultaneous attack can share one sample cursor.
-// Fan out to separate gains before each bud's envelope and spatializer.
-function combinedNote(context, output, notes, buffers, chord, ended, batch) {
-  const envelope = chord.envelope = context.createGain();
-  envelope.connect(output);
-  const { when, sources } = batch;
-  const available = notes.filter((_, i) => buffers[i]);
-  const end = chord.end = when + Math.min(...available.map(n => n.remaining));
-  const { attack, release } = available[0];
-  const parts = [];
-  for (const [i, note] of notes.entries()) {
-    if (!buffers[i]) continue;
-    const key = note.rank + '/' + note.offset + '/' + end;
-    let part = sources.get(key);
-    if (!part) {
-      const source = context.createBufferSource(), outputs = [];
-      source.buffer = buffers[i];
-      source.playbackRate.value = note.rate;
-      source.onended = () => {
-        source.disconnect();
-        for (const release of outputs) release();
-      };
-      part = { source, outputs, offset: note.offset, end };
-      sources.set(key, part);
-      parts.push(source);
-    }
-    const mix = context.createGain();
-    mix.gain.value = note.level;
-    part.source.connect(mix);
-    mix.connect(envelope);
-    chord.playing++;
-    part.outputs.push(() => {
-      mix.disconnect();
-      if (!--chord.playing) ended();
-    });
-  }
-  const gain = envelope.gain;
-  gain.setValueAtTime(0, when);
-  gain.linearRampToValueAtTime(1, when + attack);
-  gain.setValueAtTime(1, end - release);
-  gain.linearRampToValueAtTime(0, end);
-  // A fast sweep should leave one short release, not a stack of tails.
-  return () => {
-    const at = context.currentTime + 0.01;
-    if (at >= end - release) return;
-    if (at > when) {
-      gain.cancelScheduledValues(at);
-      gain.linearRampToValueAtTime(Math.min(1, (at - when) / attack), at);
-      gain.linearRampToValueAtTime(0, at + 0.035);
-    }
-    chord.end = at > when ? at + 0.035 : when;
-    for (const source of parts) source.stop(chord.end);
-  };
+  let total = 0;
+  for (const weight of keys.values()) total += weight;
+  return Array.from(keys, ([rank, contribution]) => ({
+    rank, frequency: hertz(21 + rank), contribution, level: 0.8 * (contribution / total),
+  }));
 }
 
 export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectrum } = {}) {
@@ -146,8 +60,10 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
   function stop() {
     onStop?.();
     if (!session) return;
-    session.requests.abort();
-    for (const chord of chords) chord.panner?.disconnect();
+    for (const chord of chords) {
+      chord.envelope.disconnect();
+      chord.panner?.disconnect();
+    }
     session.context.close().catch(() => {});
     session = undefined;
     chords.clear();
@@ -159,13 +75,9 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
   doc.defaultView.addEventListener('pagehide', stop, { signal });
 
   function open() {
-    const context = new AudioContext({ latencyHint: 'interactive' });
-    const requests = new AbortController();
-    return { context, requests, dampers: new Set(), load: samples(context, requests.signal, doc) };
+    return { context: new AudioContext({ latencyHint: 'interactive' }) };
   }
 
-  // Unlocking can leave a silent context. Connect the piano bus only when
-  // an actual note is ready.
   function connect(player) {
     const { context } = player;
     const output = player.output = context.createDynamicsCompressor();
@@ -178,67 +90,101 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
 
   function finish(chord) {
     if (!chords.delete(chord)) return;
-    session.dampers.delete(chord);
-    chord.envelope?.disconnect();
+    chord.envelope.disconnect();
     chord.panner?.disconnect();
     if (![...chords].some(other => other.node === chord.node)) active.delete(chord.node);
     if (!chords.size) {
       session.read = undefined;
+      session.damp = undefined;
       if (!session.armed) session.context.suspend().catch(() => {});
     }
     invalidate();
   }
 
-  function sound(player, chord, notes, buffers, batch) {
-    if (!buffers.some(Boolean)) return finish(chord);
+  // For each bud synthesize envelope(t) × Σ level[k] sin(2π f[k] t).
+  // Coincident buds share phase and frequency, but keep separate gains,
+  // envelopes, positions and highlights. No threshold drops a quiet pitch.
+  function strikeGroup(player, group, duration, reply = false) {
+    const { context } = player;
     if (!player.output) connect(player);
-    const { context, output } = player;
     player.read ??= spectrumReader(context, player.analyser);
-    if (listener && context.createPanner) {
-      const panner = chord.panner = context.createPanner();
-      panner.panningModel = 'HRTF';
-      panner.distanceModel = 'inverse';
-      position(chord, context, true);
-      panner.connect(output);
+    const tones = new Map();
+    for (const chord of group) {
+      const envelope = chord.envelope = context.createGain();
+      if (listener && context.createPanner) {
+        const panner = chord.panner = context.createPanner();
+        panner.panningModel = 'HRTF';
+        panner.distanceModel = 'inverse';
+        position(chord, context, true);
+        panner.connect(player.output);
+      }
+      envelope.connect(chord.panner ?? player.output);
+      chord.playing = chord.notes.length;
+      for (const { rank, frequency, level } of chord.notes) {
+        let tone = tones.get(rank);
+        if (!tone) {
+          const source = context.createOscillator(), outputs = [];
+          source.type = 'sine';
+          source.frequency.value = frequency;
+          source.onended = () => {
+            source.disconnect();
+            for (const { mix, chord } of outputs) {
+              mix.disconnect();
+              if (!--chord.playing) finish(chord);
+            }
+          };
+          tone = { source, outputs };
+          tones.set(rank, tone);
+        }
+        const mix = context.createGain();
+        mix.gain.value = level * (reply ? 0.6 : 1) / group.length;
+        tone.source.connect(mix);
+        mix.connect(envelope);
+        tone.outputs.push({ mix, chord });
+      }
     }
-    const damp = combinedNote(context, chord.panner ?? output, notes, buffers, chord, () => finish(chord), batch);
-    if (zeroSpectrum && !chord.reply) {
-      chord.damp = damp;
-      player.dampers.add(chord);
-    }
-    if (chord.playing) invalidate();
-  }
 
-  function strikeGroup(player, group, buffers) {
-    const batch = { when: player.context.currentTime + 0.01, sources: new Map() };
-    group.forEach((chord, i) => sound(player, chord, chord.notes, buffers[i], batch));
-    for (const { source, offset, end } of batch.sources.values()) {
-      source.start(batch.when, offset);
+    // Choose the common onset after wiring the graph, even for a large group.
+    const when = context.currentTime + 0.01, end = when + duration;
+    const attack = Math.min(0.012, duration / 3), release = Math.min(0.14, duration / 3);
+    if (!reply) player.damp?.(when);
+    for (const chord of group) {
+      chord.end = end;
+      const gain = chord.envelope.gain;
+      gain.setValueAtTime(0, when);
+      gain.linearRampToValueAtTime(1, when + attack);
+      gain.setValueAtTime(1, end - release);
+      gain.linearRampToValueAtTime(0, end);
+      chords.add(chord);
+      active.set(chord.node, 1);
+    }
+    for (const { source } of tones.values()) {
+      source.start(when);
       source.stop(end);
     }
+    if (zeroSpectrum && !reply) player.damp = at => {
+      if (at >= end - release) return;
+      const until = at > when ? at + 0.035 : when;
+      for (const chord of group) {
+        const gain = chord.envelope.gain;
+        gain.cancelScheduledValues(at);
+        if (at > when) {
+          gain.linearRampToValueAtTime(Math.min(1, (at - when) / attack), at);
+          gain.linearRampToValueAtTime(0, until);
+        } else gain.setValueAtTime(0, when);
+        chord.end = until;
+      }
+      for (const { source } of tones.values()) source.stop(until);
+    };
+    invalidate();
   }
 
-  // Decode ahead of the expected onset. A completion only fills its
-  // own cue, never schedules sound. The next frame rechecks the winner.
   function answer({ node, label, interval, due }) {
     const player = session;
-    if (!player?.armed || !player.ready || doc.hidden || player.context.state !== 'running') return false;
-    if (player.cue?.label !== label) {
-      // One predicted prime, with the same zero timbre as a manual strike.
-      const components = budVoices([{ label }], zeroSpectrum);
-      for (const component of components) component.level *= 0.6;
-      const cue = player.cue = { label, components };
-      Promise.all(components.map(c => player.load(c.root))).then(buffers => { cue.buffers = buffers; });
-    }
-    const cue = player.cue;
-    if (!due || !cue.buffers) return false;
-    player.cue = undefined;
-    if (!cue.buffers.some(Boolean)) return true;
-    const chord = { node, playing: 0, reply: true };
-    chords.add(chord);
-    active.set(node, 1);
-    chord.notes = strikes({ voices: cue.components }, Math.min(4, 2 * interval));
-    strikeGroup(player, [chord], [cue.buffers]);
+    if (!due || !player?.armed || doc.hidden || player.context.state !== 'running') return false;
+    const notes = budVoices([{ label }], zeroSpectrum);
+    if (!notes.length) return false;
+    strikeGroup(player, [{ node, notes }], Math.min(4, 2 * interval), true);
     return true;
   }
 
@@ -257,10 +203,11 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
   // spectrum, envelope, color and spatial position for every entering bud.
   async function playTogether(nodes, votes) {
     if (signal.aborted || doc.hidden || !nodes.length) return;
-    const group = [], token = Symbol();
+    const group = [];
+    let player;
     try {
-      const player = session ??= open();
-      const { context, load } = player;
+      player = session ??= open();
+      const { context } = player;
       const now = performance.now();
       if (context.state !== 'running') {
         if (player.pending) return;
@@ -274,34 +221,15 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
         }
       }
       for (const node of nodes) {
-        const notes = strikes({ voices: budVoices(votes[node], zeroSpectrum) }, 4);
-        if (notes.length) group.push({ node, notes, end: Infinity, playing: 0 });
+        const notes = budVoices(votes[node], zeroSpectrum);
+        if (notes.length) group.push({ node, notes });
       }
       if (!group.length) return;
-      player.cue = undefined;
-      player.latest = token;
-      player.ready = false;
-      for (const chord of group) {
-        for (const note of chord.notes) note.level /= group.length;
-        player.armed = onInput?.(chord.node, now / 1000);
-        chords.add(chord);
-        active.set(chord.node, 1);
-      }
-      invalidate();
-      const buffers = await Promise.all(group.map(c => Promise.all(c.notes.map(n => load(n.root)))));
-      if (session !== player) return;
-      // During a cold load discard stale frames, never siblings in this frame.
-      if (zeroSpectrum && player.latest !== token) return group.forEach(finish);
-      player.ready = buffers.some(row => row.some(Boolean));
-      if (player.armed && !player.ready) return stop();
-      if (player.ready) {
-        for (const prior of player.dampers) prior.damp();
-        player.dampers.clear();
-      }
-      strikeGroup(player, group, buffers);
+      for (const chord of group) player.armed = onInput?.(chord.node, now / 1000);
+      strikeGroup(player, group, 4);
     } catch {
-      if (session?.latest === token && session.armed) stop();
-      for (const chord of group) if (!chord.playing) finish(chord);
+      // Close a partially wired graph if the device becomes unavailable.
+      if (player && session === player) stop();
     }
   }
 
@@ -313,13 +241,11 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     if (!chords.size) return;
     const now = session.context.currentTime;
     active.clear();
-    let playing = false;
-    for (const { node, end, playing: count } of chords) {
+    for (const { node, end } of chords) {
       const level = reduced ? 1 : Math.min(1, (end - now) / 0.35);
       active.set(node, Math.max(active.get(node) ?? 0, level));
-      if (count) playing = true;
     }
-    if (playing && !reduced) return session.read();
+    if (!reduced) return session.read();
   }
   return { unlock, play, playTogether, answer, spatialize, sample, stop, active };
 }

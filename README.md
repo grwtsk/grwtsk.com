@@ -52,18 +52,21 @@ with accumulated collision weight. A bud's volume is proportional to
 the weight of the targets that drove its final step. The display converts
 the additive RGB mixture to greyscale at rest.
 
-**Buds play the upright piano as they touch the center square.**
-The square inverts the drawing at 13% opacity. Each tip sounds once
-on contact. It can sound again after leaving the square. Drag or use
-the arrow keys to steer the tree. If the browser blocks audio, the
-first interaction enables sound for subsequent crossings.
+**Buds sound as they touch the center square.** The square fully inverts
+the background, branches, bridges and buds beneath it. Its side measures
+13% of the shorter canvas dimension. Each tip sounds once on contact.
+It can sound again after leaving the square. Drag or use the arrow keys
+to steer the tree. If the browser blocks audio, the first interaction
+enables sound for subsequent crossings.
 
-Each bud combines the zero frequencies of its source primes into one
-note across the 88 keys. Its collision weights set the mix. Buds that
-arrive together share the available volume and keep their own colors
-and spatial positions. The piano drives the fluid. Larger buds resonate
-at lower frequencies. Only square crossings trigger notes. The drawing
-leaves the [predictor](source/web/src/colonization/README.md#predict-the-next-prime)
+The browser [constructs each note](source/web/src/colonization/README.md#one-note-per-bud)
+from pure sine tones. The zeros associated with each source prime set the
+relative strength of all 88 pitches. Collision weights mix the primes.
+Buds that arrive together share the available volume and
+keep their own colors and spatial positions. The sound drives the fluid.
+Larger buds resonate at lower frequencies. Only square crossings
+trigger notes. The drawing leaves the
+[predictor](source/web/src/colonization/README.md#predict-the-next-prime)
 and its stored patterns untouched.
 
 The vortex supplies the helical background flow. Manual orbit and
@@ -88,7 +91,7 @@ The arithmetic model can also run without a browser.
 | Change the arithmetic or inspect an example | [K₀, support, restrictions and local coefficients](source/web/src/k-theory/README.md) |
 | Mount or clear a presentation | [Mounting and teardown](source/web/src/README.md) |
 | Change the wire drawing, target field or camera | [Space colonization](source/web/src/colonization/README.md) |
-| Inspect the piano and optional helix source | [Spectral data, geometry and timing](source/web/src/chamber/README.md) |
+| Inspect the optional helix and its sampled piano | [Spectral data, geometry and timing](source/web/src/chamber/README.md) |
 | Change packed state or the WebAssembly projector | [Affine kernel](source/affine/README.md) |
 | Inspect state over stdio, play through Logic or export MIDI | [Local tools](source/web/monitor/README.md) |
 | Trace build and data boundaries | [Source map](source/README.md) |
@@ -107,7 +110,7 @@ npm --prefix source/web run dev
 
 The server uses one HTML shell for all points. Only `source/web/dist/` is deployed as static
 content. The build computes the spectrum and sends the browser
-a compact set of growth inputs. The piano loads samples on demand.
+compact growth inputs and pitch weights for local synthesis.
 The raw heights, reference bank and optional helix stay outside the public bundle. The
 [local monitor](source/web/monitor/README.md) builds separately.
 A passing build checks the source. Verify the served revision separately.

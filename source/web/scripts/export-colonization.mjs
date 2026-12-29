@@ -2,7 +2,6 @@
 // Only the opt-in build is read. The production dist/ stays untouched.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { roots } from '../src/chamber/voices.js';
 
 const root = new URL('../.colonization/', import.meta.url);
 const assets = new URL('assets/', root);
@@ -22,12 +21,8 @@ function substitute(source, needle, value) {
 const read = name => readFileSync(new URL(name, assets), 'utf8');
 const entry = asset(/\.js$/), shell = asset(/^index-.*\.css$/);
 const view = asset(/^view-.*\.css$/), mark = asset(/\.webp$/);
-const samples = Object.fromEntries(roots.map(key => [
-  key, readFileSync(new URL('piano/' + key + '.mp3', root)).toString('base64'),
-]));
 const licenses = ['three/LICENSE', 'decimal.js/LICENCE.md'].map(path =>
   readFileSync(new URL('../node_modules/' + path, import.meta.url), 'utf8'));
-licenses.push(readFileSync(new URL('piano/LICENSE.txt', root), 'utf8'));
 const script = substitute(read(entry), 'new URL("' + view + '",import.meta.url).href',
   JSON.stringify(data(view, 'text/css')));
 const style = substitute(read(shell), './' + mark, data(mark, 'image/webp'));
@@ -36,7 +31,6 @@ if (/<\/script|import\.meta\.url/i.test(script) || /<\/style/i.test(style) ||
   throw new Error('Unexpected external reference or markup in inline bundle');
 let html = readFileSync(new URL('index.html', root), 'utf8');
 html = substitute(html, '<script type="module" crossorigin src="./assets/' + entry + '"></script>',
-  '<script type="application/json" id="piano-samples">' + JSON.stringify(samples) + '</script>\n' +
   '<script type="module">\n/*!\n' + licenses.join('\n') + '\n*/\n' + script + '\n</script>');
 html = substitute(html, '<link rel="stylesheet" crossorigin href="./assets/' + shell + '">',
   '<style>' + style + '</style>');

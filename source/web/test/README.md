@@ -34,12 +34,12 @@ from the current data. It parses the resulting DOM with parse5.
 | [Connections between trees](colonization-bridges.test.mjs) | Reconstruct both first captures for every prime pair, unpack shared counts and check order independence, ties, replay, flow, highlighting and Canvas output. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and fixed roots. |
-| [Resonance](colonization-resonance.test.mjs) | Check every positive piano FFT bin at 44.1 and 96 kHz, attack and release, volume-dependent peaks, viscosity, phase during growth and the full power sum against an independent calculation. |
+| [Resonance](colonization-resonance.test.mjs) | Check every positive output FFT bin at 44.1 and 96 kHz, attack and release, volume-dependent peaks, viscosity, phase during growth and the full power sum against an independent calculation. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
 | [Camera](colonization-camera.test.mjs) | Check full turns through both poles, mouse and touch momentum, keyboard acceleration, batched samples, cancellation, fixed zoom and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
-| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
+| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Check the frequency and gain of every pitch on every bud. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
 | [Alternate presentation](presentation-build.test.mjs) | Mount a different view in memory and check that the wire renderer, instrument assets and monitor stay out of its bundle. |
 | [Local MIDI](monitor.test.mjs) | Check distinct points on a shared key, timing, note release, stdio inspection and export. |
 | Homepage | The generator emits an empty `<spec-z-app>` and one fixed footer with a static `span.footer-logo`. The production module mounts the drawing inside the host. |
@@ -48,7 +48,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Optional projection](primitive.test.mjs) | Check full-rank contributions, overlapping windows, threshold crossings and incomplete replies. |
 | [Trace](trace.test.mjs) and [convolution](convolution.test.mjs) | Compare spectral bands and folded contributions with direct calculations. |
 | [Piano](piano.test.mjs) and [meter](meter.test.mjs) | Check sample selection, playback offsets, expression, gain and silence using source fixtures. |
-| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, square entry and re-entry, swept contacts, simultaneous arrivals, audio activation, visibility, chord color, sample reuse, acoustic forcing and cleanup. |
+| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, square entry and re-entry, swept contacts, simultaneous arrivals, audio activation, visibility, chord color, shared sine oscillators, acoustic forcing and cleanup. |
 | [Predictions](colonization-predictor.test.mjs) | Check prime identity, retention over 500 intervening gestures, viscosity, measured slip, timing, player overrides, independent mounts and the feedback from forecast pressure to onset. |
 | [Saved memory](colonization-storage.test.mjs) | Check the integrated decay at rest, recall after a day, timing across sessions, clock changes, blocked storage, invalid records and cleanup across tabs. |
 | [Collective model](collective-model.test.mjs) | Check two independent predictors, single-player parity, overlapping exposure, delayed responses, contextual timing, duplicates and SQLite restart. |
@@ -66,7 +66,7 @@ from the current data. It parses the resulting DOM with parse5.
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files. Response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
-| Real site | One HTML shell serves the Spec Z permalink and each prime with distinct metadata and source emphasis. Check slash redirects and composite rejection alongside the drawing and piano recordings. The raw bank, archive paths and MCP routes are absent. |
+| Real site | One HTML shell serves the Spec Z permalink and each prime with distinct metadata and source emphasis. Check slash redirects, composite rejection and the synthesized drawing audio. Piano recordings, the raw bank, archive paths and MCP routes are absent. |
 | Visual layout | Verify the fixed footer and static logo across replacement, both color schemes and scriptless fallback. |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
@@ -98,11 +98,12 @@ Chromium exercises two builds through the same HTTP server.
   in every drawing pixel, the absence of a drawn root circle, motion and
   a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
   motion samples. Desktop, portrait and landscape views must show
-  a centered square at 13% opacity. Hover, click and tap stay silent.
-  At known camera angles the test checks the entering buds against the
-  actual 88 recorded components, their gain, onset, color and HRTF
-  position. It checks the piano spectrum, sample reuse, pause and
-  visibility cleanup. Crossings must leave the shared predictor untouched.
+  a centered square with side length 13% of the shorter canvas dimension.
+  Check full pixel inversion inside the square in light and dark themes.
+  Hover, click and tap stay silent. At known camera angles the test
+  compares all 88 sine frequencies and gains with the entering buds'
+  calculated spectra. It checks shared oscillators, onset, color, HRTF
+  position, output analysis, pause and visibility cleanup. Crossings must leave the shared predictor untouched.
   Pressing M and tapping or clicking the static logo must never request
   microphone access, including with reduced motion enabled.
   Replacement must cancel pending frames and return observer

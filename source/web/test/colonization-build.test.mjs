@@ -5,8 +5,8 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build, createServer } from 'vite';
 import packed from '../.generated/zero-piano.js';
+import { budVoices } from '../src/colonization/piano.js';
 import { pianoRows } from '../src/colonization/zero-piano.js';
-import { roots } from '../src/chamber/voices.js';
 import { treeField } from '../src/colonization/field.js';
 import { growthTrace } from '../src/colonization/trace.js';
 import { branchSignals, displayColor } from '../src/colonization/signals.js';
@@ -280,6 +280,30 @@ test('the compact projection covers every ordinate and every selected prime reac
   assert.deepEqual(rootLight, terminal);
 });
 
+test('every playable bud has the full set of calculated sine frequencies and gains', () => {
+  const state = JSON.parse(readFileSync(projection, 'utf8'));
+  const keyboard = pianoRows(state.primes, packed);
+  const trace = growthTrace(treeField(state));
+  const parents = new Set(trace.nodes.map(node => node.parent));
+  let count = 0;
+  for (let i = trace.roots; i < trace.nodes.length; i++) {
+    if (parents.has(i)) continue;
+    const votes = trace.votes[i];
+    const weight = votes.reduce((sum, v) => sum + v.weight, 0);
+    const notes = budVoices(votes, keyboard);
+    assert.equal(notes.length, 88);
+    for (const [rank, note] of notes.entries()) {
+      const share = votes.reduce((sum, v) => sum + (v.weight / weight) * keyboard.get(v.label)[rank], 0);
+      assert.equal(note.rank, rank);
+      assert.ok(Math.abs(note.frequency / (27.5 * 2 ** (rank / 12)) - 1) < 1e-12);
+      assert.ok(Math.abs(note.level / (0.8 * share) - 1) < 1e-12);
+    }
+    count++;
+  }
+  const catalog = JSON.parse(readFileSync(new URL('../.generated/bud-primes.json', import.meta.url)));
+  assert.equal(count, catalog.budCount);
+});
+
 async function bundle(mode) {
   let config;
   const { output } = await build({
@@ -301,13 +325,8 @@ async function bundle(mode) {
   assert.equal(chunks.filter(chunk => chunk.isEntry).length, 1);
   assert.ok(modules.some(id => id.endsWith('/src/main.js')));
   assert.ok(!output.some(item => /spectrum\/|\.wasm$|\.bin$/.test(item.fileName)));
-  const piano = mode === 'shell' ? [] : [...roots.map(key => 'piano/' + key + '.mp3'), 'piano/LICENSE.txt'];
-  assert.deepEqual([...files.keys()].filter(name => name.startsWith('piano/')).sort(), piano.sort());
-  for (const name of piano) {
-    const source = readFileSync(new URL('../public/' + name, import.meta.url));
-    assert.deepEqual(Buffer.from(files.get(name).source), source);
-  }
-  assert.doesNotMatch(html, /piano-samples|\.mp3|<audio\b/, 'samples load only on a bud strike');
+  assert.ok(!output.some(item => /^piano\/|\.mp3$/i.test(item.fileName)));
+  assert.doesNotMatch(html, /piano-samples|\.mp3|<audio\b/);
   return { config, files, chunks, modules, html };
 }
 
@@ -346,12 +365,16 @@ async function checkView(mode, directory, base) {
   assert.ok(modules.some(id => id.endsWith('/src/colonization/entry.js')));
   assert.ok(modules.some(id => id.includes('/node_modules/three/')));
   assert.ok(!modules.some(id => id.endsWith('/src/colonization/annotations.js')));
+  assert.ok(!modules.some(id => id.endsWith('/src/chamber/piano.js')));
   for (const chunk of chunks) {
     assert.doesNotMatch(chunk.code, /__COLONY__/);
     assert.doesNotMatch(chunk.code, /getUserMedia|createMediaStreamSource|Ambient microphone/i);
+    assert.doesNotMatch(chunk.code, /decodeAudioData|createBufferSource|piano-samples|\.mp3/);
     for (const id of [...chunk.imports, ...chunk.dynamicImports]) assert.ok(files.has(id), id);
   }
   const entry = chunks.find(chunk => chunk.isEntry);
+  assert.match(entry.code, /createOscillator/);
+  assert.match(entry.code, /['"]sine['"]/);
   assert.ok(html.includes(`src="${base}${entry.fileName}"`));
   const sheets = [...files.keys()].filter(name => name.endsWith('.css'));
   assert.equal(sheets.length, 2);

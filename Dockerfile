@@ -18,7 +18,6 @@ RUN npm ci --no-audit --no-fund
 COPY source/web/vite.config.mjs source/web/spec-pages.mjs ./
 COPY source/web/scripts/compile-colony.mjs ./scripts/
 COPY source/web/src ./src
-COPY source/web/public/piano ./public/piano
 COPY --from=generator /app/source/affine/target/wasm32-unknown-unknown/release/affine.wasm ./public/affine.wasm
 COPY --from=generator /app/source/web/.generated .generated
 RUN node scripts/compile-colony.mjs && npm run build:static && npm prune --omit=dev

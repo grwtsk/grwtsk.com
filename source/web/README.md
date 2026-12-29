@@ -25,21 +25,22 @@ white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
 all interaction. Each bud plays once as its silhouette enters the
-[center square](src/colonization/README.md#play-a-bud). Drag or use the
-arrow keys to guide the buds. Where audio requires activation, the first
-interaction enables future crossings. Each note combines the zero
-frequencies of the bud's source primes on the sampled upright piano.
-Sound follows each colored bud in [three dimensions](src/colonization/README.md#spatial-piano)
+[center square](src/colonization/README.md#play-a-bud). The square fully
+inverts every pixel underneath it. Drag or use the arrow keys to guide
+the buds. Where audio requires activation, the first interaction enables
+future crossings. The browser [builds each note](src/colonization/README.md#one-note-per-bud)
+from sine tones weighted by the bud's zero spectrum and collision votes.
+Sound follows each colored bud in [three dimensions](src/colonization/README.md#spatial-audio)
 and drives the fluid. Space pauses the drawing and stops sound.
 The drawing makes no requests to the [shared predictor](src/colonization/README.md#collective-memory).
 
-Every positive frequency in the piano output contributes to
-[each bud's response](src/colonization/README.md#piano-driven-vibrations).
+Every positive frequency in the audio output contributes to
+[each bud's response](src/colonization/README.md#sound-driven-vibrations).
 The bud's volume sets its resonance, and the fluid receives the
 opposite impulse. Use the [host contract](src/README.md) to replace or
 clear it. The bare host builds separately for verification. A portable
 HTML export of the drawing is also available.
-The [optional helix](src/chamber/README.md) shares the piano recordings.
+The [optional helix](src/chamber/README.md) keeps its sampled piano separate.
 The [MIDI monitor and stdio MCP tools](monitor/README.md) are local only.
 The public server has no MCP endpoint. Its `/healthz` and `/traffic.json`
 routes operate independently of the homepage.
@@ -202,7 +203,7 @@ reference bank. The [colony compiler](scripts/compile-colony.mjs) writes
 The [bud index](https://grwtsk.com/bud-primes.json) is a separate static
 asset with each address, its history totals and its rest position.
 Ordinary visits derive the addresses and solve the graph locally without fetching it.
-Vite bundles the growth and piano tables with the active view.
+Vite bundles the growth and pitch tables with the active view.
 The runtime serves the public distribution, the shared predictor and
 the independent traffic snapshot. Only `dist/` is served as static
 files. The server reconstructs the same buds from the private build
@@ -307,12 +308,12 @@ does not display or request this report.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Check that the square stays centered as you resize the
-   drawing and inverts the image at 13% opacity. Drag buds through it
+   drawing. Its side should measure 13% of the shorter canvas dimension.
+   Check that all colors inside it invert fully. Drag buds through it
    and check for one colored attack per entry, including simultaneous
-   arrivals. Verify that recordings load from `/piano/`. Pause with Space.
-   Hovering, clicking or tapping alone should leave the piano silent.
-   There should be no analytics, spectrum,
-   worker, WebAssembly or monitor requests.
+   arrivals. Pause with Space. Hovering, clicking or tapping alone
+   should leave the instrument silent. There should be no requests for
+   audio files, analytics, spectrum data, workers, WebAssembly or the monitor.
 4. Compare the served HTML with the tested build. Check the canonical route, individual primes, composite rejection,
    successful health and traffic responses, and a 404 for unknown paths.
 

@@ -51,7 +51,7 @@ flowchart TD
 | [Dependency space](web/src/domain/dependency-space.js) | Reachability and readiness for finite inputs | This graph has its own topology |
 | [Space colonization](web/src/colonization/README.md) | Transparent roots, directed targets, growth and wire drawing | Generated phases govern root positions and motion. Shared selections and their counts drive branching. |
 | [Presentation host](web/src/presentation.js) | One fresh shadow root and lifetime per mount | Each view owns its own inputs and cleanup |
-| [Piano and optional helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | The drawing shares the piano voices and samples. The helix remains separate. |
+| [Piano and optional helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | The drawing shares the pitch scale. Only the helix uses the piano recordings. |
 | [Local monitor](web/monitor/README.md) | MIDI projection, export, loopback transport | Separate build and process |
 | [Generator](generator/README.md) | Static shell, metadata and offline document validation | Embedded templates, no application state |
 | [Web delivery](web/README.md) | Asset build, HTTP, health and the independent traffic report | One public HTML route |
@@ -66,8 +66,10 @@ same host without a view.
 
 The [web build](web/scripts/README.md) compiles the kernel for local use.
 It [generates the spectrum](web/scripts/prime-ordinates.cpp) and counts
-17,999,488 prime selections across the six million heights. The browser receives compact growth
-inputs and loads piano samples for the buds the visitor plays.
+17,999,488 prime selections across the six million heights. The browser
+receives compact growth inputs and pitch weights. It [synthesizes each
+note](web/src/colonization/README.md#one-note-per-bud) when a bud enters
+the square.
 Raw heights, the reference bank, WebAssembly and workers stay separate.
 The [Docker build](../Dockerfile) skips the offline parser and local monitor.
 The [verification suite](web/test/README.md) exercises those boundaries.

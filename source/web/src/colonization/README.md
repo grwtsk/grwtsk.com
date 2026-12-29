@@ -37,8 +37,8 @@ From the repository root, after [setup](../../README.md#first-time-setup),
 run `npm --prefix source/web run dev` and open the address Vite prints.
 For a portable copy, run `npm --prefix source/web run export:colonization`
 and open `source/web/.colonization/Space-Colonization.html` directly in
-a browser. The file embeds the renderer, growth inputs, styles, logo
-and dependency licenses, along with the piano recordings.
+a browser. The file embeds the renderer, growth inputs, pitch weights,
+styles, logo and dependency licenses. It synthesizes the sound offline.
 
 | Action | Pointer | Keyboard with the drawing focused |
 | --- | --- | --- |
@@ -69,9 +69,11 @@ fully grown, the fluid stays at rest and manual movement stops on release.
 ### Play a bud
 
 The [square](square.js) stays at the center of the drawing above the
-fixed footer. Its side is 13% of the shorter canvas dimension. A white
-difference blend at 13% opacity inverts light and dark beneath the square
-and lets all pointer events pass through to the canvas.
+fixed footer. Its side is 13% of the shorter canvas dimension. A fully
+opaque white [difference blend](view.css) maps each RGB channel $c$ to
+$255-c$ on an 8-bit display. This inverts the background, branches,
+bridges and colored buds together. Pointer events pass through to the
+canvas.
 
 The [renderer](render.js) supplies the projected circles of visible
 terminal buds in CSS pixels. First contact with the square, including
@@ -86,40 +88,66 @@ It discards contacts that happened while audio was blocked.
 
 ### One note per bud
 
-The [piano](piano.js) uses the source primes that voted for the terminal
-step. Each source prime contributes in proportion to its collision weight.
-Its partner affects that weight without adding a second pitch.
+Each bud sounds one combination of pure sine tones. The [synthesizer](piano.js)
+uses the source primes that voted for the terminal step. A partner
+prime affects the weight of its source's vote without adding a second
+pitch.
 
-The [piano projection](zero-piano.js) assigns each ordinate $\gamma$ to
-every prime it selected for the drawing. Use the chamber's $17\gamma$
-frequency scale, round to the nearest semitone above A0 and wrap around
-the 88-key keyboard. The resulting MIDI key and frequency in hertz are
+The [projection](zero-piano.js) assigns each ordinate $\gamma$ to every
+prime it selected for the drawing. Round the frequency $17\gamma$ to
+the nearest semitone relative to A0 and wrap around the 88-key scale.
+The resulting MIDI key and its frequency in hertz are
 
 $$
-k = 21 + \left(\operatorname{round}(12\log_2(17\gamma/27.5))\bmod 88\right),
-\qquad f = 440\,2^{(k-69)/12}.
+k(\gamma) = 21 + \left(\operatorname{round}(12\log_2(17\gamma/27.5))\bmod 88\right),
+\qquad f_k = 440\,2^{(k-69)/12}.
 $$
 
-For each prime, add $1/(1/4+\gamma^2)$ at the assigned key. This
-weight lets lower zeros remain audible among the more numerous high
-zeros. Normalize the 88 sums to unit total for each prime. Mix these
-rows using the bud's vote shares. The six million zeros produce 58
-different spectra, each covering the whole keyboard.
+For prime $p$, let $Z_p$ contain the ordinates that selected it. Give
+each ordinate weight $1/(1/4+\gamma^2)$ so lower zeros remain audible
+among the more numerous high zeros. The build adds these weights by
+key in double precision and stores the sums as 32-bit floats. The
+browser normalizes each row to unit total.
 
-The [sampler](../chamber/piano.js) tunes one recorded component per
-distinct key. The strongest component sets the reference for velocity
-layers. The combined signal has a single attack, release and spatial
-position. The envelope ends within the shortest safe sample slot.
-Simultaneous arrivals share the available gain and start together.
-A new group damps the previous group over 35 milliseconds.
-The only pitches in the sound come from the zeros.
+$$
+E_{p,k}=\sum_{\substack{\gamma\in Z_p \\ k(\gamma)=k}}
+  \frac{1}{1/4+\gamma^2},
+\qquad
+R_{p,k}=\frac{E_{p,k}}{\sum_{j=21}^{108} E_{p,j}}.
+$$
 
-The public page loads the needed [upright recordings](../../public/piano/LICENSE.txt)
-on demand. The standalone file embeds the same recordings. The bud
-shows its collision color immediately and returns to grey over the last
-350 ms of playback. Reduced motion uses a single change at the end.
-Space stops playback and freezes the physics. Hiding the page also
-stops the piano.
+Let $w_{b,p}$ be the total vote weight from source $p$ at bud $b$.
+For $N$ sounding buds entering together, the contribution and gain of
+key $k$ at bud $b$ are
+
+$$
+C_{b,k}=\sum_p w_{b,p} R_{p,k},
+\qquad
+g_{b,k}=\frac{0.8}{N}\frac{C_{b,k}}{\sum_{j=21}^{108}C_{b,j}}.
+$$
+
+Each bud receives total gain $0.8/N$. At time $t$ seconds after the
+common onset, its signal before [spatialization](#spatial-audio) is
+
+$$
+x_b(t)=a_b(t)\sum_{k=21}^{108}g_{b,k}\sin(2\pi f_k t).
+$$
+
+The public drawing and standalone file use one Web Audio sine
+oscillator per distinct active pitch in the group. Each bud receives
+its own mix of those oscillators, with envelope $a_b(t)$ and spatial
+position. The six million ordinates produce 58 prime spectra, each
+covering all 88 pitches. Two simultaneous buds therefore use 88
+oscillators and 176 independent gains.
+
+The envelope rises linearly from zero to one over 12 ms, holds there
+and returns linearly to zero over the last 140 ms of a four-second
+note. If the next group enters before the release begins, the previous
+group fades out over 35 ms from its current level.
+The bud shows its collision color immediately and returns to grey
+over the last 350 ms of playback. Reduced motion uses a single
+change at the end. Space stops playback and freezes the physics.
+Hiding the page also stops playback.
 
 ### Predict the next prime
 
@@ -131,7 +159,7 @@ storage and timing model.
 The [memory](memory.js) represents a gesture by a distribution over the
 source primes on its bud. For each prime, sum its vote weights and divide
 by the total at the bud. Keep the prime identities separate even when
-their frequencies share piano keys. The underlying collision graph gives
+their frequencies share keys. The underlying collision graph gives
 the first estimate. Normalize each source prime's outgoing target weights
 and mix those rows in proportion to the current gesture.
 
@@ -188,14 +216,14 @@ The tempo uses the aggregate mean collision volume and a one-second
 initial beat of unit weight. The collision graph contributes one unit
 of prior evidence at that tempo. For each candidate prime $q$, let
 $M_q$ be its combined weight and $T_q$ its weighted mean interval.
-The piano limits the interval to 0.25–4 seconds before motion modulation.
+The predictor limits the interval to 0.25–4 seconds before motion modulation.
 The stored durations keep their original measurements.
 
 ### Motion and timing
 
 The [predictor](predictor.js) rescans the projected buds after each
 physics step. For a bud with displacement $r$, velocity $v$ and
-[resonance](#piano-driven-vibrations) $\omega$, measure its activity as
+[resonance](#sound-driven-vibrations) $\omega$, measure its activity as
 
 $$
 D=\sqrt{\|r\|^2+\|v\|^2/\omega^2},\qquad
@@ -219,17 +247,16 @@ $m_0d^2\sin^2(\pi u)$ along the selected bud's terminal tangent
 and returns the opposite impulse to the fluid. The resulting activity
 can change the winner or the rate on the next frame.
 
-The predicted bud lights up before the piano attack. It starts halfway
+The predicted bud lights up before the note sounds. It starts halfway
 between grey and its collision color and reaches full color at phase one.
 It stays visible where buds overlap. Changing the forecast immediately
 moves the preview. A sounding bud keeps its own color until its fade ends.
 Reduced motion holds the preview at half color.
 
-At phase one the piano plays the combined zero note of the winning
-prime alone. Reply gain is 60% of manual gain. The sampler prepares
-the recordings in advance and checks the winner again before playback.
-A slow frame can trigger only one reply. A late decode delays the note.
-A missing recording leaves its components silent. Generated notes influence the next forecast
+At phase one the synthesizer plays the combined zero note of the
+winning prime alone. Reply gain is 60% of manual gain. A reply lasts
+two prediction intervals, capped at four seconds. A slow frame can
+trigger only one reply. Generated notes influence the next forecast
 through context, recent mass and measured sound. They never enter the
 player's transition history.
 
@@ -341,7 +368,7 @@ links. At one time constant, viscosity alone leaves about 37% of the
 original weight. As this evidence fades the collision prior gains
 influence again.
 
-### Spatial piano
+### Spatial audio
 
 Each sounding bud has its own Web Audio panner using
 a head-related transfer function (HRTF). The renderer supplies the
@@ -489,7 +516,7 @@ integer interval arithmetic. Its arithmetic guard never enlarges the arc.
 An unresolved membership stops the build. This bank required 25 refined
 rows. The [full-bank test](../../test/colonization-build.test.mjs)
 also reconstructs the phases in radians and checks every multiplicity
-and all 5,104 packed piano energies.
+and all 5,104 packed pitch energies.
 
 The first two generated ordinates select $\{107,167,257\}$ and
 $\{23,103\}$. Two rows select 23 primes, the largest cardinality. The [public index](https://grwtsk.com/bud-primes.json)
@@ -740,8 +767,8 @@ one third of the span. The endpoints follow the flow and replay.
 For weight normalized to $u$ between the weakest and strongest links,
 resting opacity is $0.015+0.14u^3$. This keeps overlapping spans light.
 A source-prime address emphasizes all its connections. A bud address,
-piano strike or prediction emphasizes links meeting that tip.
-The links add no growth votes, forces, bud addresses or piano notes.
+note or prediction emphasizes links meeting that tip.
+The links add no growth votes, forces, bud addresses or notes.
 
 ## Prime identity of a bud
 
@@ -851,7 +878,7 @@ The [growth solver](model.js) records parent links and the directed
 contacts voting at each step. Its reference coordinates still determine
 these events. The [spatial trace](spatial.js) keeps this history and
 replaces all nonroot positions. The roots retain their circle. The
-renderers, picker, fluid, prediction and spatial piano use the same
+renderers, picker, fluid, prediction and spatial audio use the same
 embedded tree. The addresses above depend only on the recorded histories.
 
 ### Three axes
@@ -1114,7 +1141,7 @@ All 58 roots grow. No targets are captured at generation zero.
 The run consumes all 3,306 targets by generation 45, with 11,603 nodes,
 11,545 tree curves, 1,653 connections between trees and 1,890 buds.
 Each bud has one source prime, which can
-contribute many piano keys. All 58 sources reach playable tips.
+contribute many pitches. All 58 sources reach playable tips.
 Previous bud addresses remain valid Spec Z pages. The
 [shared memory migration](../../README.md#collective-storage) preserves
 compatible evidence over the new graph.
@@ -1313,9 +1340,9 @@ for advection and pressure projection. The solver retains nonlinear
 transport and pressure coupling across all three dimensions. The
 coarse grid and first-order time integration limit the scales it resolves.
 
-### Piano-driven vibrations
+### Sound-driven vibrations
 
-The [spectrum reader](resonance.js) measures the piano output after its
+The [spectrum reader](resonance.js) measures the synthesized output after its
 gain envelopes and compressor.
 
 For a sample rate $S$, the FFT length $N$ is 4,096 up

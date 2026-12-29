@@ -35,62 +35,45 @@ assert.equal(rootCount, trace.roots);
 // Record browser resources without coupling the test to the renderer or model.
 // Test waits use the original frame scheduler and never enter the pending set.
 function observePage({ force2D, rootCount, unitRoots }) {
-  const piano = { notes: [], contexts: new Set(), heard: false, tinted: false };
-  // Follow each recording through its level, shared envelope and
-  // spatializer. Compare actual node identities across sample starts.
+  const tones = { notes: [], contexts: new Set(), starts: 0, heard: false, tinted: false };
+  // Follow each oscillator through its level, shared envelope and spatializer.
   const edges = new WeakMap(), gains = new Map(), panners = [], outputs = new Set();
   function gainId(node) {
     if (!(node instanceof GainNode)) return null;
     if (!gains.has(node)) gains.set(node, gains.size);
     return gains.get(node);
   }
-  // A recording may feed multiple buds. Retain connection order across
-  // shared sample cursors so each envelope can be checked independently.
+  // One oscillator can feed multiple buds. Retain connection order so
+  // each envelope and each contribution can be checked independently.
   let componentIndex = 0;
   const routes = new WeakMap();
   const connect = AudioNode.prototype.connect;
   AudioNode.prototype.connect = function (to, ...args) {
     const result = connect.call(this, to, ...args);
     edges.set(this, to);
-    if (this instanceof AudioBufferSourceNode && to instanceof GainNode) {
+    if (this instanceof OscillatorNode && to instanceof GainNode) {
       if (!routes.has(this)) routes.set(this, []);
       routes.get(this).push({ gain: to, index: componentIndex++ });
     }
     if (to instanceof PannerNode || to === this.context.destination) outputs.add(this.context);
     return result;
   };
-  piano.spatial = () => panners.map(p => p instanceof PannerNode && p.panningModel === 'HRTF' &&
+  tones.spatial = () => panners.map(p => p instanceof PannerNode && p.panningModel === 'HRTF' &&
     edges.get(p) instanceof DynamicsCompressorNode && {
     id: panners.indexOf(p), xyz: [p.positionX.value, p.positionY.value, p.positionZ.value],
   });
-  piano.isolated = () => [...outputs].every(context => piano.contexts.has(context));
-  // Recover the played key from the actual recording and its detuning.
-  const roots = new WeakMap();
-  const bytes = Response.prototype.arrayBuffer;
-  Response.prototype.arrayBuffer = async function (...args) {
-    const data = await bytes.apply(this, args);
-    const root = this.url.match(/\/piano\/(\d+)\.mp3$/);
-    if (root) roots.set(data, Number(root[1]));
-    return data;
-  };
-  const decode = BaseAudioContext.prototype.decodeAudioData;
-  BaseAudioContext.prototype.decodeAudioData = async function (data, ...args) {
-    const buffer = await decode.call(this, data, ...args);
-    if (roots.has(data)) roots.set(buffer, roots.get(data));
-    return buffer;
-  };
-  const start = AudioBufferSourceNode.prototype.start;
-  AudioBufferSourceNode.prototype.start = function (...args) {
+  tones.isolated = () => [...outputs].every(context => tones.contexts.has(context));
+  const start = OscillatorNode.prototype.start;
+  OscillatorNode.prototype.start = function (...args) {
     const result = start.apply(this, args);
-    piano.contexts.add(this.context);
-    if (this.buffer?.numberOfChannels === 2 && Math.abs(this.buffer.duration - 12) < 0.1) {
-      const midi = roots.get(this.buffer) + 12 * Math.log2(this.playbackRate.value);
-      for (const { gain, index } of routes.get(this)) {
-        const envelope = edges.get(gain);
-        panners[index] = edges.get(envelope);
-        piano.notes[index] = { when: args[0], midi, level: gain.gain.value,
-          component: gainId(gain), envelope: gainId(envelope) };
-      }
+    tones.contexts.add(this.context);
+    const source = tones.starts++;
+    for (const { gain, index } of routes.get(this)) {
+      const envelope = edges.get(gain);
+      panners[index] = edges.get(envelope);
+      tones.notes[index] = { source, when: args[0], type: this.type, hz: this.frequency.value,
+        detune: this.detune.value, level: gain.gain.value,
+        component: gainId(gain), envelope: gainId(envelope) };
     }
     return result;
   };
@@ -103,7 +86,7 @@ function observePage({ force2D, rootCount, unitRoots }) {
   const read = AnalyserNode.prototype.getFloatFrequencyData;
   AnalyserNode.prototype.getFloatFrequencyData = function (bins) {
     read.call(this, bins);
-    if (piano.contexts.has(this.context) && bins.some(db => db > -75)) piano.heard = true;
+    if (tones.contexts.has(this.context) && bins.some(db => db > -75)) tones.heard = true;
   };
   const contexts = new WeakMap();
   const getContext = HTMLCanvasElement.prototype.getContext;
@@ -195,8 +178,8 @@ function observePage({ force2D, rootCount, unitRoots }) {
       }
       return false;
     }
-    const { x, y } = piano.target;
-    piano.tinted ||= hasColor(pixels(Math.floor(x) - 3, Math.floor(y) - 3, 7, 7));
+    const { x, y } = tones.target;
+    tones.tinted ||= hasColor(pixels(Math.floor(x) - 3, Math.floor(y) - 3, 7, 7));
   }
 
   const pending = new Set();
@@ -206,7 +189,7 @@ function observePage({ force2D, rootCount, unitRoots }) {
     const id = request(time => {
       pending.delete(id);
       callback(window.probe.motionTime ?? time);
-      if (piano.canvas) inspectBud(piano.canvas);
+      if (tones.canvas) inspectBud(tones.canvas);
     });
     pending.add(id);
     return id;
@@ -239,7 +222,7 @@ function observePage({ force2D, rootCount, unitRoots }) {
   }
 
   window.probe = {
-    piano, radius, captureRequests: () => captureRequests,
+    tones, radius, captureRequests: () => captureRequests,
     points: canvas => draws.get(canvas),
     context(canvas) {
       const ctx = contexts.get(canvas);
@@ -362,6 +345,44 @@ async function capture(page, dark, moving = false) {
   return { png, ...stats };
 }
 
+// At 800 × 800 the 104-pixel square has integer edges. Compare both
+// composites of the same still frame, including the wires crossing it.
+async function verifyInversion(page, canvas, dark) {
+  const side = await canvas.evaluate(el => {
+    window.probe.inverted = window.probe.pixels.pixels;
+    return el.getRootNode().host.style.removeProperty('--square-side');
+  });
+  try {
+    await capture(page, dark);
+    const result = await page.evaluate(() => {
+      const { pixels, width, height } = window.probe.pixels;
+      const { inverted } = window.probe;
+      const half = 0.13 * Math.min(width, height) / 2;
+      const shades = new Set();
+      let wrong = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const inside = Math.abs(x + 0.5 - width / 2) < half && Math.abs(y + 0.5 - height / 2) < half;
+          const i = (y * width + x) * 4;
+          if (inside) shades.add(pixels[i]);
+          for (let c = i; c < i + 3; c++) {
+            const expected = inside ? 255 - pixels[c] : pixels[c];
+            if (Math.abs(inverted[c] - expected) > 1) wrong++;
+          }
+        }
+      }
+      return { wrong, shades: shades.size };
+    });
+    assert.ok(result.shades > 1, 'the underlying square must contain detail');
+    assert.equal(result.wrong, 0, 'invert every channel inside the square and preserve the exterior');
+  } finally {
+    await canvas.evaluate((el, side) => {
+      el.getRootNode().host.style.setProperty('--square-side', side);
+      delete window.probe.inverted;
+    }, side);
+  }
+}
+
 const staticLogo = 'footer > span.footer-logo[role=img][aria-label=Logo]:not([tabindex]):not([aria-pressed]):not([aria-disabled])';
 
 async function verifyCanvasOnly(page) {
@@ -403,9 +424,11 @@ function verifyZeroNote(parts, spatial, node, groupSize) {
   assert.equal(parts.length, 88);
   assert.ok(Number.isFinite(parts[0].when) && Number.isInteger(parts[0].envelope));
   for (const part of parts) {
-    const key = Math.round(part.midi);
-    assert.ok(key >= 21 && key <= 108 && Math.abs(part.midi - key) < 1e-4,
-      'expected an equal-tempered piano key from A0 through C8, received ' + part.midi);
+    assert.equal(part.type, 'sine');
+    assert.equal(part.detune, 0);
+    const key = Math.round(69 + 12 * Math.log2(part.hz / 440));
+    assert.ok(key >= 21 && key <= 108, 'expected a frequency from A0 through C8');
+    assert.equal(part.hz, Math.fround(440 * 2 ** ((key - 69) / 12)), 'pure tone in Hz');
     keys.add(key);
     assert.ok(Number.isInteger(part.component) && part.component !== part.envelope);
     gains.add(part.component);
@@ -426,7 +449,7 @@ function verifyZeroNote(parts, spatial, node, groupSize) {
   assert.ok(spatial[0].xyz.every(Number.isFinite) && Math.hypot(...spatial[0].xyz) > 0);
 }
 
-async function verifyPiano(page, canvas, touch, recordings) {
+async function verifyTones(page, canvas, touch) {
   const exchanges = [];
   function track(request) {
     if (request.url() === origin + '/api/memory') exchanges.push(request);
@@ -435,8 +458,7 @@ async function verifyPiano(page, canvas, touch, recordings) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();
   await verifyLayout(page, false);
-  const before = recordings.length;
-  const starts = () => page.evaluate(() => window.probe.piano.notes.length);
+  const starts = () => page.evaluate(() => window.probe.tones.notes.length);
   const frames = () => page.evaluate(() => window.probe.frames(3));
   const inside = d => Math.hypot(Math.max(0, Math.abs(d.x - 400) - 33.8),
     Math.max(0, Math.abs(d.y - 260) - 33.8)) <= d.radius;
@@ -446,7 +468,6 @@ async function verifyPiano(page, canvas, touch, recordings) {
   if (touch) await page.touchscreen.tap(Math.round(target.x), Math.round(target.y));
   else await page.mouse.click(target.x, target.y);
   await frames();
-  assert.equal(recordings.length, before, 'hover and tap cannot request piano samples');
   assert.equal(await starts(), 0);
   let count = 0;
   async function turn(step) {
@@ -455,24 +476,27 @@ async function verifyPiano(page, canvas, touch, recordings) {
     const contacts = dots.filter(d => inside(d) && !occupied.has(d.node));
     assert.ok(contacts.length);
     await canvas.evaluate((el, { x, y }) => {
-      const { piano } = window.probe;
-      piano.canvas = el;
-      piano.target = { x, y };
-      piano.tinted = false;
+      const { tones } = window.probe;
+      tones.canvas = el;
+      tones.target = { x, y };
+      tones.tinted = false;
       // One keyboard tap between animation frames turns exactly 0.05 radians.
       for (const type of ['keydown', 'keyup'])
         el.dispatchEvent(new KeyboardEvent(type, { key: 'ArrowRight', cancelable: true }));
     }, contacts[0]);
-    await page.waitForFunction(n => window.probe.piano.notes.length >= n,
+    await page.waitForFunction(n => window.probe.tones.notes.length >= n,
       count + contacts.length * 88, { timeout: 30000 });
     await frames();
-    const { notes, spatial, tinted } = await page.evaluate(() => {
-      const { piano } = window.probe;
-      return { notes: piano.notes, spatial: piano.spatial(), tinted: piano.tinted };
+    const { notes, spatial, tinted, sources } = await page.evaluate(() => {
+      const { tones } = window.probe;
+      return { notes: tones.notes, spatial: tones.spatial(), tinted: tones.tinted, sources: tones.starts };
     });
     assert.ok(tinted, 'the entering bud must light up at its projected position');
     assert.equal(notes.length, count + contacts.length * 88);
-    assert.equal(new Set(notes.slice(count).map(n => n.when)).size, 1, 'simultaneous contact time');
+    const attack = notes.slice(count);
+    assert.equal(new Set(attack.map(n => n.when)).size, 1, 'simultaneous contact time');
+    assert.equal(new Set(attack.map(n => n.source)).size, 88, 'simultaneous buds share one oscillator per frequency');
+    assert.equal(sources, 88 * step, 'no extra oscillator starts');
     for (const { node } of contacts) {
       verifyZeroNote(notes.slice(count, count + 88), spatial.slice(count, count + 88), node, contacts.length);
       count += 88;
@@ -485,21 +509,19 @@ async function verifyPiano(page, canvas, touch, recordings) {
   await turn(1);
   await turn(2);
   await turn(3);
-  assert.equal(recordings.length - before, 23, 'reuse the same 23 recordings across all attacks');
-  assert.ok(recordings.every(status => status === 200));
-  assert.ok(await page.evaluate(() => window.probe.piano.isolated()), 'only piano output reaches the speakers');
+  assert.ok(await page.evaluate(() => window.probe.tones.isolated()), 'only synthesized tones reach the speakers');
   assert.equal(await page.evaluate(() => window.probe.captureRequests()), 0);
 
   // Resume the analyser without advancing the motion clock.
   await page.evaluate(() => {
-    window.probe.piano.canvas = null;
+    window.probe.tones.canvas = null;
     window.probe.motionTime = performance.now();
   });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.waitForFunction(() => window.probe.piano.heard, undefined, { timeout: 15000 });
+  await page.waitForFunction(() => window.probe.tones.heard, undefined, { timeout: 15000 });
   await canvas.press('Space');
   const stopped = async () => {
-    await page.waitForFunction(() => [...window.probe.piano.contexts].every(ctx => ctx.state === 'closed'));
+    await page.waitForFunction(() => [...window.probe.tones.contexts].every(ctx => ctx.state === 'closed'));
     await frames();
     assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
   };
@@ -509,7 +531,7 @@ async function verifyPiano(page, canvas, touch, recordings) {
   await page.evaluate(() => { delete window.probe.motionTime; });
   // A normal orbit should also drive the square, with no direct bud selection.
   await page.keyboard.down('ArrowRight');
-  await page.waitForFunction(n => window.probe.piano.notes.length > n, count, { timeout: 30000 });
+  await page.waitForFunction(n => window.probe.tones.notes.length > n, count, { timeout: 30000 });
   await page.keyboard.up('ArrowRight');
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
@@ -523,7 +545,7 @@ async function verifyPiano(page, canvas, touch, recordings) {
   await frames();
   page.off('request', track);
   assert.equal(exchanges.length, 0, 'automatic collisions must not train shared memory');
-  console.log('Verified square entries, concurrent spatial piano notes, silent pointer selection and audio cleanup.');
+  console.log('Verified square entries, concurrent spatial sine tones, silent pointer selection and audio cleanup.');
 }
 
 async function verifyNoCapture(page, canvas, touch) {
@@ -552,10 +574,10 @@ async function verifyLayout(page, dark) {
   assert.deepEqual(await canvas.boundingBox(), { x: 0, y: 0, width, height: height - bar });
   const square = await canvas.evaluate(el => {
     const style = getComputedStyle(el.getRootNode().host, '::after');
-    return [style.width, style.height, style.mixBlendMode, style.opacity, style.pointerEvents];
+    return [style.width, style.height, style.backgroundColor, style.mixBlendMode, style.opacity, style.pointerEvents];
   });
   assert.ok(Math.abs(parseFloat(square[0]) - 0.13 * Math.min(width, height - bar)) < 0.02);
-  assert.deepEqual(square.slice(1), [square[0], 'difference', '0.13', 'none']);
+  assert.deepEqual(square.slice(1), [square[0], 'rgb(255, 255, 255)', 'difference', '1', 'none']);
   const footer = page.locator('body > footer');
   const mark = footer.locator('span.footer-logo');
   assert.deepEqual(await footer.boundingBox(), { x: 0, y: height - bar, width, height: bar });
@@ -600,7 +622,7 @@ async function verifyReplacement(page, baseline) {
   assert.deepEqual(result.immediate, baseline);
   assert.deepEqual(result.later, result.immediate);
   assert.ok(result.released && result.inert && result.empty, 'only the original footer and logo survive');
-  await page.waitForFunction(() => [...window.probe.piano.contexts].every(ctx => ctx.state === 'closed'),
+  await page.waitForFunction(() => [...window.probe.tones.contexts].every(ctx => ctx.state === 'closed'),
     undefined, { timeout: 15000 });
   assert.equal(await page.evaluate(() => window.probe.captureRequests()), 0);
   assert.equal(await page.locator(staticLogo).count(), 1);
@@ -665,9 +687,8 @@ async function verifyPresentation(browser, force2D) {
   });
   page.setDefaultTimeout(120_000);
   const errors = [];
-  const recordings = [];
-  page.on('response', response => {
-    if (/^\/piano\/\d+\.mp3$/.test(new URL(response.url()).pathname)) recordings.push(response.status());
+  page.on('request', request => {
+    if (/\.mp3$/i.test(new URL(request.url()).pathname)) errors.push('Unexpected recording request ' + request.url());
   });
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
@@ -744,7 +765,7 @@ async function verifyPresentation(browser, force2D) {
   }
   await page.evaluate(() => { delete window.probe.motionTime; });
   if (!force2D) await verifyTouchCoast(page, canvas);
-  await verifyPiano(page, canvas, !force2D, recordings);
+  await verifyTones(page, canvas, !force2D);
   await verifyNoCapture(page, canvas, !force2D);
   await verifyReplacement(page, baseline);
 
@@ -758,6 +779,7 @@ async function verifyPresentation(browser, force2D) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await verifyLayout(page, dark);
       const still = await capture(page, dark);
+      if (name === 'square') await verifyInversion(page, canvas, dark);
       const draw = await canvas.evaluate(el => window.probe.points(el));
       const clip = await canvas.boundingBox();
       assert.deepEqual([draw.width, draw.height], [clip.width, clip.height], 'expected a draw after resizing');

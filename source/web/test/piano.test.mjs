@@ -5,16 +5,13 @@ import { preloadOpening, roots, strikes } from '../src/chamber/piano.js';
 import { inRange, voices } from '../src/chamber/voices.js';
 import { durationForGap } from '../src/chamber/score/transport.js';
 
-test('the public piano contains the 23 original upright samples and license', () => {
+test('the optional chamber keeps its 23 upright samples and license outside the site build', () => {
   const dir = new URL('../public/piano/', import.meta.url);
   const files = [...roots.map(n => n + '.mp3'), 'LICENSE.txt'];
   assert.equal(roots.length, 23);
   assert.deepEqual(readdirSync(dir).sort(), files.sort());
   assert.match(readFileSync(new URL('LICENSE.txt', dir), 'utf8'), /CC0 1\.0/);
-  const publicDir = new URL('../dist/piano/', import.meta.url);
-  assert.deepEqual(readdirSync(publicDir).sort(), files);
-  for (const name of files)
-    assert.deepEqual(readFileSync(new URL(name, publicDir)), readFileSync(new URL(name, dir)));
+  assert.ok(!readdirSync(new URL('../dist/', import.meta.url)).includes('piano'));
 });
 
 const hz = key => 440 * 2 ** ((key - 69) / 12);

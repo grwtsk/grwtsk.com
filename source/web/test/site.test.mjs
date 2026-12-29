@@ -8,7 +8,6 @@ import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { parse } from 'parse5';
 import { createStaticServer } from '../server.mjs';
-import { roots } from '../src/chamber/voices.js';
 
 const source = fileURLToPath(new URL('../../', import.meta.url));
 const parser = join(source, 'parser/build/markdown-parser');
@@ -307,27 +306,20 @@ test('production serves only the homepage and its assets', async t => {
   assert.match(moduleResponse.headers.get('content-type'), /(?:text|application)\/javascript/);
   const entryCode = await moduleResponse.text();
   assert.match(entryCode, /getFloatFrequencyData/);
-  assert.match(entryCode, /decodeAudioData/);
-  assert.match(entryCode, /createBufferSource/);
+  assert.match(entryCode, /createOscillator/);
+  assert.doesNotMatch(entryCode, /decodeAudioData|createBufferSource/);
   assert.doesNotMatch(entryCode, /__COLONY__|requestMIDIAccess|MediaRecorder|\/spectrum\/freq-/);
   const sheets = files.filter(file => file.endsWith('.css'));
   assert.equal(sheets.length, 2);
-  const piano = ['piano/LICENSE.txt', ...roots.map(key => 'piano/' + key + '.mp3')];
-  assert.deepEqual(files.filter(file => !/^(?:index\.html|assets(?:\/[\w-]+\.(?:css|js|webp))?)$/.test(file)).sort(),
-    ['bud-primes.json', 'piano', ...piano].sort());
+  assert.deepEqual(files.filter(file => !/^(?:index\.html|assets(?:\/[\w-]+\.(?:css|js|webp))?)$/.test(file)),
+    ['bud-primes.json']);
   const catalog = await fetch(origin + '/bud-primes.json');
   assert.equal(catalog.status, 200);
   assert.match(catalog.headers.get('content-type'), /^application\/json/);
   assert.deepEqual(Buffer.from(await catalog.arrayBuffer()),
     readFileSync(new URL('../.generated/bud-primes.json', import.meta.url)));
-  for (const file of piano) {
-    const sample = await fetch(new URL(file, origin));
-    assert.equal(sample.status, 200);
-    assert.match(sample.headers.get('content-type'), file.endsWith('.mp3') ? /^audio\/mpeg/ : /^text\/plain/);
-    assert.deepEqual(Buffer.from(await sample.arrayBuffer()), readFileSync(join(source, 'web', 'public', file)));
-  }
   for (const path of ['/colony.json', '/.generated/colony.json', '/affine.wasm', '/spectrum/scores.bin', '/spectrum/freq-00.bin',
-    '/spectrum/freq-05.bin', '/piano/22.mp3', '/piano/21.wav', '/instrument', '/mcp']) {
+    '/spectrum/freq-05.bin', '/piano/21.mp3', '/piano/108.mp3', '/piano/LICENSE.txt', '/instrument', '/mcp']) {
     assert.equal((await fetch(origin + path, { method: 'HEAD' })).status, 404, path);
   }
   for (const path of ['/?instrument#instrument=expired', '/?play=1#prime=2', '/index.html?reading=dark']) {

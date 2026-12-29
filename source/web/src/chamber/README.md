@@ -1,10 +1,11 @@
-# Shared piano and optional helix
+# Sampled piano and optional helix
 
 The [public entry](../colonization/entry.js) mounts a wire drawing.
-It uses the prime pitches, velocity layers and sample offsets described
-below. [Playing a bud](../colonization/README.md#play-a-bud) loads only
-the required upright recordings. The homepage omits the helix, its
-styles, workers and WebAssembly module. It exposes no pairing endpoint.
+[Playing a bud](../colonization/README.md#one-note-per-bud) synthesizes
+sine tones on the same 88-key pitch scale. The velocity layers and sample
+offsets below belong to the optional helix. The homepage omits the helix,
+its recordings, styles, workers and WebAssembly module. It exposes no
+pairing endpoint.
 For local MIDI and stdio inspection see the [monitor guide](../../monitor/README.md).
 
 ## State and ownership
@@ -209,7 +210,7 @@ voices share an onset. Each recording fades within its four-second
 slot. On a mid-chord join the [sampler](piano.js) integrates the
 pitch curve to recover the recording offset.
 
-The shared sampler uses 23 [VSCO 2 CE upright piano](../../public/piano/LICENSE.txt) roots. In the optional helix, four recordings decode at a time. The
+The helix sampler uses 23 [VSCO 2 CE upright piano](../../public/piano/LICENSE.txt) roots. Four recordings decode at a time. The
 32 kHz stereo buffers occupy about 67 MiB. On Play the transport waits up
 to two seconds for the instrument. Any missing sample uses a quiet decaying
 tone and the same pitch curve until another crossing.

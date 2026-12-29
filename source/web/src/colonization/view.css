@@ -26,6 +26,5 @@ canvas:focus-visible { outline: 1px solid var(--ink); outline-offset: -2px; }
   height: var(--square-side, 0px);
   background: white;
   mix-blend-mode: difference;
-  opacity: 0.13;
   pointer-events: none;
 }
