@@ -23,7 +23,7 @@ function tree(tips = [[-0.5, 0, 0], [0.5, 0, 0]]) {
 function fixture(trace = tree()) {
   const dots = [];
   const ctx = {
-    setTransform() {}, fillRect() { dots.length = 0; }, stroke() {}, beginPath() {},
+    setTransform() {}, clearRect() { dots.length = 0; }, stroke() {}, beginPath() {},
     moveTo() {}, bezierCurveTo() {}, fill() {},
     arc(x, y, radius) { dots.push({ x, y, radius, color: this.fillStyle }); },
   };

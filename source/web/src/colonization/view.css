@@ -13,13 +13,14 @@ canvas:active { cursor: grabbing; }
 canvas:focus-visible { outline: 1px solid var(--ink); outline-offset: -2px; }
 
 :host {
+  --square-opacity: 0.13;
   position: relative;
   isolation: isolate;
+  background: var(--paper);
 }
-:host::after {
+:host::before, :host::after {
   content: "";
   position: absolute;
-  z-index: 1;
   inset: 0;
   margin: auto;
   width: var(--square-side, 0px);
@@ -28,3 +29,10 @@ canvas:focus-visible { outline: 1px solid var(--ink); outline-offset: -2px; }
   mix-blend-mode: difference;
   pointer-events: none;
 }
+/* The top layer inverts the drawing completely. Undo all but 13% of
+   that inversion on the paper alone, behind the transparent canvas. */
+:host::before {
+  z-index: -1;
+  opacity: calc(1 - var(--square-opacity));
+}
+:host::after { z-index: 1; }

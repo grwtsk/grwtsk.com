@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { frameCamera } from '../src/colonization/camera.js';
-import { circleAnchors, referenceRadius } from '../src/colonization/circle.js';
+import { sphereAnchors, sphereDirections } from '../src/colonization/circle.js';
 import { bankField } from '../src/colonization/field.js';
 import { projectBank } from '../src/colonization/compile.js';
 import { zeroVortex } from '../src/colonization/zero-vortex.js';
@@ -31,32 +31,57 @@ test('rewiring the same zeros changes the channel angles and preserves the globa
   assert.notDeepEqual(bankField(altered).roots, roots);
 });
 
-test('the projected flow makes one positive turn per 2π / ω seconds', () => {
-  const anchors = circleAnchors(roots), camera = new PerspectiveCamera();
+test('the sphere makes one turn per 2π / ω seconds at fixed latitude', () => {
+  const anchors = sphereAnchors(state.vortex.roots), camera = new PerspectiveCamera();
   const scale = frameCamera(camera, 800, 800, 0, 0);
-  const sample = t => anchors({ width: 800, height: 800 }, camera, scale, state.vortex.spin * t).slice();
+  const sample = t => anchors({ width: 800, height: 800 }, camera, scale, state.vortex.spin * t).positions.slice();
   const period = 2 * Math.PI / state.vortex.spin;
   const start = sample(0), quarter = sample(period / 4), full = sample(period);
   for (let j = 0; j < start.length; j += 3) {
     near(quarter[j], -start[j + 1]);
     near(quarter[j + 1], start[j]);
-    near(quarter[j + 2], 0);
+    near(quarter[j + 2], start[j + 2]);
     near(full[j], start[j]);
     near(full[j + 1], start[j + 1]);
   }
 });
 
-test('the camera keeps every spectral angle through an orbit and resize', () => {
-  const anchors = circleAnchors(roots), camera = new PerspectiveCamera();
-  for (const [width, height, yaw, tilt] of [[390, 740, 1.2, -1.1], [1440, 800, -0.8, 2.1]]) {
-    const scale = frameCamera(camera, width, height, yaw, tilt);
-    const positions = anchors({ width, height }, camera, scale);
-    for (const [i, [x, y]] of roots.entries()) {
-      const point = new Vector3().fromArray(positions, 3 * i).project(camera);
-      near(point.x * width / 2, x * Math.sqrt(width * height));
-      near(point.y * height / 2, y * Math.sqrt(width * height));
-      near(point.z, new Vector3().project(camera).z);
+test('latitude ranks normalized phase concentration and treats ties symmetrically', () => {
+  const marks = [
+    { x: 1, y: 0, sumX: 0, sumY: 2, count: 4 },
+    { x: 0, y: 1, sumX: 3, sumY: 4, count: 5 },
+    { x: -1, y: 0, sumX: 3, sumY: 4, count: 10 },
+    { x: 0, y: -1, sumX: 1, sumY: 0, count: 5 },
+  ];
+  const axes = sphereDirections(marks);
+  assert.deepEqual(axes.map(p => p[2]), [0, 0.75, 0, -0.75]);
+  assert.deepEqual(sphereDirections(marks.toReversed()).reverse(), axes);
+  for (const p of axes) near(Math.hypot(...p), 1);
+  assert.throws(() => sphereDirections([{ ...marks[0], count: 0 }]), RangeError);
+  assert.throws(() => sphereDirections([{ ...marks[0], x: 0 }]), RangeError);
+});
+
+test('the camera orbits a fixed world frame and swaps near and far hemispheres', () => {
+  const anchors = sphereAnchors(state.vortex.roots), camera = new PerspectiveCamera();
+  const origin = new Vector3();
+  for (const [width, height] of [[390, 740], [1440, 800]]) {
+    const sample = yaw => {
+      const scale = frameCamera(camera, width, height, yaw, 0);
+      const { positions, radius } = anchors({ width, height }, camera, scale);
+      return roots.map((_, i) => {
+        const axis = new Vector3().fromArray(positions, 3 * i).divideScalar(radius);
+        const depth = axis.dot(camera.position);
+        const projected = axis.clone().multiplyScalar(radius).project(camera);
+        assert.equal(Math.sign(origin.clone().project(camera).z - projected.z), Math.sign(depth));
+        return { axis, depth, x: projected.x };
+      });
+    };
+    const front = sample(0.8), back = sample(0.8 + Math.PI);
+    for (let i = 0; i < roots.length; i++) {
+      near(front[i].axis.distanceTo(back[i].axis), 0);
+      near(front[i].depth, -back[i].depth);
     }
+    assert.ok(front.some(({ x }, i) => Math.abs(x - back[i].x) > 0.1));
   }
 });
 

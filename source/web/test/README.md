@@ -22,7 +22,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Generated ordinates](prime-ordinates.test.mjs) | Match all six million generated ranks against the reference bank. Report the spacing comparison with the 2×2 GUE Wigner surmise. |
 | [Bank selection](colonization-bank.test.mjs) | Check the packed stream, shared crossings, the last uncovered frequency, banks with equal maximum height and different ranges, closed phase arcs, integer interval decisions and independent Decimal references. |
 | [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check prime lineages, directed targets and weights. |
-| [Cyclic layout](colonization-circle.test.mjs) | Check the branch starts and 61.18% disk area through orbit and resize, including clipped circles. |
+| [Spherical layout](colonization-circle.test.mjs) | Check root depth, spherical attachment and 61.18% projected area through orbit and resize. |
 | [Root angles](colonization-root-angles.test.mjs) | Check phase shifts, signed and balanced currents, contact rewiring and a full turn through the camera. |
 | [All-prime vortex](colonization-vortex.test.mjs) | Compare to complex Hermitian products, growing prime sections and the angular tail estimate. |
 | [Variable row widths](colonization-ragged.test.mjs) | Verify shared subsets, wide intersections and repeated rows by direct comparison. |
@@ -48,7 +48,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Optional projection](primitive.test.mjs) | Check full-rank contributions, overlapping windows, threshold crossings and incomplete replies. |
 | [Trace](trace.test.mjs) and [convolution](convolution.test.mjs) | Compare spectral bands and folded contributions with direct calculations. |
 | [Piano](piano.test.mjs) and [meter](meter.test.mjs) | Check sample selection, playback offsets, expression, gain and silence using source fixtures. |
-| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, square entry and re-entry, swept contacts, simultaneous arrivals, audio activation, visibility, chord color, shared sine oscillators, acoustic forcing and cleanup. |
+| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, square entry and re-entry, sustain, independent releases, simultaneous arrivals, audio activation, visibility, chord color, shared sine oscillators, acoustic forcing and cleanup. |
 | [Predictions](colonization-predictor.test.mjs) | Check prime identity, retention over 500 intervening gestures, viscosity, measured slip, timing, player overrides, independent mounts and the feedback from forecast pressure to onset. |
 | [Saved memory](colonization-storage.test.mjs) | Check the integrated decay at rest, recall after a day, timing across sessions, clock changes, blocked storage, invalid records and cleanup across tabs. |
 | [Collective model](collective-model.test.mjs) | Check two independent predictors, single-player parity, overlapping exposure, delayed responses, contextual timing, duplicates and SQLite restart. |
@@ -95,14 +95,16 @@ Chromium exercises two builds through the same HTTP server.
   It requires a live WebGL2 context under SwiftShader and repeats with
   WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
   color before compositing, exposed paper in landscape, equal channels
-  in every drawing pixel, the absence of a drawn root circle, motion and
+  in every drawing pixel, spherical root positions, motion and
   a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
   motion samples. Desktop, portrait and landscape views must show
   a centered square with side length 13% of the shorter canvas dimension.
-  Check full pixel inversion inside the square in light and dark themes.
+  The test compares every pixel against a reference with a 13% tint
+  on the paper and full inversion of the drawing in both themes.
   Hover, click and tap stay silent. At known camera angles the test
   compares all 88 sine frequencies and gains with the entering buds'
-  calculated spectra. It checks shared oscillators, onset, color, HRTF
+  calculated spectra. It checks sustain beyond four seconds, independent
+  releases, shared oscillators, color, HRTF
   position, output analysis, pause and visibility cleanup. Crossings must leave the shared predictor untouched.
   Pressing M and tapping or clicking the static logo must never request
   microphone access, including with reduced motion enabled.

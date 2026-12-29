@@ -3,6 +3,7 @@ import {
   InstancedInterleavedBuffer, InterleavedBufferAttribute,
   Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
+import { projectedSphere, zeroSphere } from './sphere.js';
 import { bridgeCurves } from './bridge-geometry.js';
 import { mappedCurves, writeCurve } from './curves.js';
 import { branchSignals, charcoal, displayColor, stretchChannels, white } from './signals.js';
@@ -208,11 +209,11 @@ export function drawingGeometry(trace, focusPrime) {
   let dark, last, mapped, playing = false;
   const color = new Color(), strike = new Color();
   const levels = new Float64Array(indices.length);
-  function update(cut, isDark, flow, active, predict, reduced) {
+  function update(cut, isDark, flow, active, onProject, reduced) {
     move(cut, flow);
-    // Resolve the forecast against the current silhouettes before painting.
+    // Resolve contacts and any forecast against this frame before painting.
     // Start at half the collision color and arrive at full color on attack.
-    const next = predict?.(projection.visible());
+    const next = onProject?.(projection.visible());
     const preview = next && !reduced ? 0.5 + 0.5 * Math.sin(next.phase * Math.PI / 2) ** 2 : 0.5;
     const themeChanged = dark !== isDark;
     if (themeChanged) {
@@ -422,7 +423,10 @@ function budProjection(points, indices) {
 
 function wireRenderer(canvas, context, trace, focusPrime) {
   const renderer = new WebGLRenderer({ canvas, context, antialias: true });
-  const scene = new Scene();
+  // The paper and its square tint are composited below both renderers.
+  renderer.setClearColor(0, 0);
+  const scene = new Scene(), globe = zeroSphere();
+  scene.add(globe.shell);
   const drawing = drawingGeometry(trace, focusPrime);
   // Use straight vertex alpha. A translucent wire must not occlude
   // the other wires passing behind it.
@@ -442,21 +446,22 @@ function wireRenderer(canvas, context, trace, focusPrime) {
     pick: drawing.projection.pick,
     visible: drawing.projection.visible,
     position: drawing.position,
-    draw(frame, camera, cut, scale, flow, active, predict) {
+    draw(frame, camera, cut, scale, flow, active, onProject) {
       if (width !== frame.width || height !== frame.height || ratio !== frame.ratio) {
         ({ width, height, ratio } = frame);
         renderer.setPixelRatio(ratio);
         renderer.setSize(width, height, false);
         edges.material.uniforms.viewportCss.value.set(width, height);
       }
-      renderer.setClearColor(frame.dark ? charcoal : white);
       buds.material.uniforms.unit.value = unitSize(scale) * ratio;
       drawing.projection.frame(width, height, camera, scale);
-      drawing.update(cut, frame.dark, flow, active, predict, frame.reduced);
+      drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced);
+      globe.update(frame);
       renderer.render(scene, camera);
     },
     dispose() {
       drawing.dispose();
+      globe.dispose();
       edges.material.dispose();
       buds.material.dispose();
       renderer.dispose();
@@ -480,7 +485,7 @@ function paintGroups({ edges }) {
 }
 
 export function projectedRenderer(canvas, trace, focusPrime) {
-  const ctx = canvas.getContext('2d', { alpha: false });
+  const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('A canvas rendering context is required');
   const drawing = drawingGeometry(trace, focusPrime);
   const { edges, points, quads, links } = drawing;
@@ -489,17 +494,18 @@ export function projectedRenderer(canvas, trace, focusPrime) {
   const { project, visible, pick, depth } = drawing.projection;
   const color = new Color();
   const a = new Vector4(), b = new Vector4(), c = new Vector4(), d = new Vector4();
-  let theme, paint;
+  let theme, paint, globe;
   return {
     pick, visible, position: drawing.position,
-    draw({ width, height, ratio, dark, reduced }, camera, cut, scale, flow, active, predict) {
+    draw(frame, camera, cut, scale, flow, active, onProject) {
+      const { width, height, ratio, dark, reduced } = frame;
       const w = Math.round(width * ratio), h = Math.round(height * ratio);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      ctx.fillStyle = dark ? '#1e1e1e' : '#fff';
-      ctx.fillRect(0, 0, width, height);
+      ctx.clearRect(0, 0, width, height);
+      if (frame.sphere) (globe ??= projectedSphere())(ctx, frame, camera, scale);
       drawing.projection.frame(width, height, camera, scale);
-      drawing.update(cut, dark, flow, active, predict, reduced);
+      drawing.update(cut, dark, flow, active, onProject, reduced);
       if (theme !== dark) {
         theme = dark;
         paint = paintGroups(drawing);
@@ -562,6 +568,6 @@ export function projectedRenderer(canvas, trace, focusPrime) {
 }
 
 export function createRenderer(canvas, trace, focusPrime) {
-  const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
+  const context = canvas.getContext('webgl2', { antialias: true, alpha: true });
   return context ? wireRenderer(canvas, context, trace, focusPrime) : projectedRenderer(canvas, trace, focusPrime);
 }

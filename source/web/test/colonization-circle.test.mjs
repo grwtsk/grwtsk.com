@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { frameCamera } from '../src/colonization/camera.js';
-import { circleAnchors, circlePoint, referenceRadius } from '../src/colonization/circle.js';
+import { circlePoint, referenceRadius, sphereAnchors } from '../src/colonization/circle.js';
 import { treeField } from '../src/colonization/field.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { drawingGeometry } from '../src/colonization/render.js';
@@ -26,13 +26,13 @@ test('regular polygon fixtures close after one turn at every order', () => {
   assert.throws(() => circlePoint(0, 0, 1), RangeError);
 });
 
-test('transparent branch starts enclose 61.18% of the viewport through orbit and resize', () => {
+test('the roots follow a sphere whose silhouette covers 61.18% of the viewport through orbit and resize', () => {
   const count = 501;
   const roots = Array.from({ length: count }, (_, i) => circlePoint(i, count, referenceRadius));
   const attractors = roots.map(([x, y], i) => ({ position: [x, y, 0.12], eligible: [i] }));
   const trace = growthTrace({ roots, attractors, step: 0.05, kill: 0.03 });
   assert.equal(trace.remaining, 0);
-  const anchors = circleAnchors(count);
+  const anchors = sphereAnchors(roots.map(([x, y], i) => ({ x, y, sumX: i + 1, sumY: 0, count })));
   const camera = new PerspectiveCamera(), flow = rotationFlow(trace), drawing = drawingGeometry(trace);
   const cut = visibleAt(trace, trace.duration);
   const { position } = drawing.points.attributes;
@@ -45,7 +45,7 @@ test('transparent branch starts enclose 61.18% of the viewport through orbit and
       [3440, 900, 2.4, 1.43], [320, 240, -4.5, 0.3], [700, 700, Math.PI, 0],
     ]) {
       const scale = frameCamera(camera, width, height, yaw, tilt);
-      const pinned = anchors({ width, height }, camera, scale);
+      const { radius, positions: pinned } = anchors({ width, height }, camera, scale);
       flow.pin(pinned);
       const version = flow.version;
       flow.pin(pinned);
@@ -54,17 +54,22 @@ test('transparent branch starts enclose 61.18% of the viewport through orbit and
       if (width === 390) flow.advance(1 / 60, [0.2, 1.1, -0.2], cut);
       drawing.update(cut, false, flow);
       assert.deepEqual(drawing.points.drawRange, { start: count, count });
-      const r = Math.sqrt(0.6118 * width * height / Math.PI);
-      assert.ok(Math.abs(Math.PI * r ** 2 / (width * height) - 0.6118) < 1e-12);
+      // A tangent touches the near hemisphere, ahead of the equator.
+      // Project the horizontal and vertical tangent points independently.
+      const d = camera.position.length(), depth = radius ** 2 / d;
+      const transverse = Math.sqrt(radius ** 2 - depth ** 2);
+      const rim = (x, y) => new Vector3(x, y, depth - d).applyMatrix4(camera.matrixWorld).project(camera);
+      const rx = rim(transverse, 0).x * width / 2, ry = rim(0, transverse).y * height / 2;
+      assert.ok(Math.abs(rx - ry) < 1e-9);
+      assert.ok(Math.abs(Math.PI * rx * ry / (width * height) - 0.6118) < 1e-12);
       for (let i = 0; i < count; i++) {
         const root = trace.nodes[count + i].parent;
         projected.fromBufferAttribute(starts, i);
         assert.deepEqual(projected, new Vector3().fromBufferAttribute(position, root));
+        assert.ok(Math.abs(projected.length() - radius) < 1e-7);
+        assert.ok(Math.abs(projected.z / radius - ((2 * root + 1) / count - 1)) < 1e-7);
         projected.project(camera);
-        const theta = root * 2 * Math.PI / count;
-        const dx = projected.x * width / 2 - r * Math.sin(theta);
-        const dy = projected.y * height / 2 - r * Math.cos(theta);
-        assert.ok(Math.hypot(dx, dy) < 0.0001);
+        assert.ok(Math.hypot(projected.x * width / 2, projected.y * height / 2) < rx + 0.0001);
       }
     }
   } finally {
@@ -76,7 +81,7 @@ test('the prime roots turn at the vortex rate about the origin with playable bud
   const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
   const field = treeField(state);
   const trace = spatialTrace(growthTrace(field));
-  const anchors = circleAnchors(field.roots);
+  const anchors = sphereAnchors(state.vortex.roots);
   const flow = rotationFlow(trace, { spin: field.spin, axialSpeed: field.axialSpeed }), drawing = drawingGeometry(trace);
   const { real, imaginary, roots } = state.vortex;
   assert.equal(roots.length, trace.roots);
@@ -90,22 +95,28 @@ test('the prime roots turn at the vortex rate about the origin with playable bud
     [900, 900, Math.PI, 0, 30], [1200, 800, 1.3, -1.43, 160],
   ]) {
     const scale = frameCamera(camera, width, height, yaw, tilt);
-    flow.pin(anchors({ width, height }, camera, scale, field.spin * seconds));
+    const { radius, positions, phase } = anchors({ width, height }, camera, scale, field.spin * seconds);
+    assert.equal(phase, field.spin * seconds);
+    flow.pin(positions);
     if (tilt < 0) flow.advance(1 / 60, [0.2, 1.1, -0.2], cut);
     frame(width, height, camera, scale);
     drawing.update(cut, false, flow);
-    // Compare rendered world coordinates to the camera axis. A circle
-    // painted at the right screen radius could still sit at the wrong depth.
     const normal = camera.position.clone().normalize();
-    const radius = referenceRadius * Math.sqrt(width * height);
+    // Check that the rendered starts cannot all lie on a tilted ring.
+    const start = i => new Vector3().fromBufferAttribute(position, i);
+    const a = start(0), plane = start(1).sub(a).cross(start(2).sub(a)).normalize();
+    assert.ok(roots.some((_, i) => Math.abs(start(i).sub(a).dot(plane)) > radius / 2));
+    const depths = [];
     for (let i = 0; i < trace.roots; i++) {
-      assert.ok(Math.abs(point.fromBufferAttribute(position, i).dot(normal)) < 1e-7);
+      point.fromBufferAttribute(position, i);
+      depths.push(point.dot(normal));
+      assert.ok(Math.abs(point.length() - radius) < 1e-7);
       const theta = Math.atan2(imaginary, real) - roots[i].remaining +
         Math.atan2(roots[i].sumY, roots[i].sumX) + seconds * field.axialSpeed * imaginary / real;
-      point.project(camera);
-      assert.ok(Math.hypot(point.x * width / 2 - radius * Math.cos(theta),
-        point.y * height / 2 - radius * Math.sin(theta)) < 0.0001);
+      const radial = Math.hypot(point.x, point.y);
+      assert.ok(Math.hypot(point.x / radial - Math.cos(theta), point.y / radial - Math.sin(theta)) < 1e-7);
     }
+    assert.ok(Math.min(...depths) < -radius / 2 && Math.max(...depths) > radius / 2);
 
     const primes = new Set();
     for (let i = trace.roots; i < trace.nodes.length; i++) {

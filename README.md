@@ -29,9 +29,10 @@ zeros selecting the same prime collide there. When the same pair of
 zeros shares two primes, it links those primes.
 
 The [zero phases](source/web/src/colonization/README.md#how-the-zeros-drive-the-vortex)
-locate the branch starts on a transparent circle through the center of
-the volume. The mean direction of the zeros selecting each prime rotates
-its [all-prime mark](source/web/src/colonization/README.md#angular-distribution-of-the-roots).
+place the branch starts on a translucent [sphere](source/web/src/colonization/README.md#from-the-shadow-to-the-tree)
+centered at $(0)$ in Spec ℤ. For each prime, phase concentration sets
+the latitude and the mean phase rotates the
+[all-prime mark](source/web/src/colonization/README.md#angular-distribution-of-the-roots).
 The signed motion from each zero to the next sets the speed along the
 helix. The 58 transparent roots turn together once every 282.5
 active seconds. All 3,306 targets resolve in 45 generations.
@@ -52,18 +53,18 @@ with accumulated collision weight. A bud's volume is proportional to
 the weight of the targets that drove its final step. The display converts
 the additive RGB mixture to greyscale at rest.
 
-**Buds sound as they touch the center square.** The square fully inverts
-the background, branches, bridges and buds beneath it. Its side measures
-13% of the shorter canvas dimension. Each tip sounds once on contact.
-It can sound again after leaving the square. Drag or use the arrow keys
+**Buds sound as they touch the center square.** The square has a 13%
+fill and fully inverts branches, bridges and buds. Its side measures
+13% of the shorter canvas dimension. A tip sustains its note from first
+visible contact until it leaves the square. Drag or use the arrow keys
 to steer the tree. If the browser blocks audio, the first interaction
 enables sound for subsequent crossings.
 
 The browser [constructs each note](source/web/src/colonization/README.md#one-note-per-bud)
 from pure sine tones. The zeros associated with each source prime set the
 relative strength of all 88 pitches. Collision weights mix the primes.
-Buds that arrive together share the available volume and
-keep their own colors and spatial positions. The sound drives the fluid.
+All sounding buds share the available volume and keep their own colors
+and spatial positions. The sound drives the fluid.
 Larger buds resonate at lower frequencies. Only square crossings
 trigger notes. The drawing leaves the
 [predictor](source/web/src/colonization/README.md#predict-the-next-prime)
@@ -73,7 +74,7 @@ The vortex supplies the helical background flow. Manual orbit and
 bud reactions perturb it through an incompressible Navier–Stokes solver.
 A bud's collision-weighted volume determines its mass. The fluid and
 each bud exchange equal and opposite drag impulses. The branches flex
-between the moving buds and the roots on the circle.
+between the moving buds and the roots on the sphere.
 
 The camera stays at 3.6× magnification. Drag with a mouse or finger
 to orbit. A faster flick carries the view farther after release. The

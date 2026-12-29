@@ -75,7 +75,8 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
   doc.defaultView.addEventListener('pagehide', stop, { signal });
 
   function open() {
-    return { context: new AudioContext({ latencyHint: 'interactive' }) };
+    return { context: new AudioContext({ latencyHint: 'interactive' }),
+      held: new Map(), waiting: new Set(), tones: new Map() };
   }
 
   function connect(player) {
@@ -95,87 +96,124 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     if (![...chords].some(other => other.node === chord.node)) active.delete(chord.node);
     if (!chords.size) {
       session.read = undefined;
-      session.damp = undefined;
       if (!session.armed) session.context.suspend().catch(() => {});
     }
     invalidate();
   }
 
-  // For each bud synthesize envelope(t) × Σ level[k] sin(2π f[k] t).
-  // Coincident buds share phase and frequency, but keep separate gains,
-  // envelopes, positions and highlights. No threshold drops a quiet pitch.
-  function strikeGroup(player, group, duration, reply = false) {
+  // Every bud retains its own spectral weights, envelope and 3D position.
+  function voice(player, node, notes) {
     const { context } = player;
     if (!player.output) connect(player);
     player.read ??= spectrumReader(context, player.analyser);
-    const tones = new Map();
-    for (const chord of group) {
-      const envelope = chord.envelope = context.createGain();
-      if (listener && context.createPanner) {
-        const panner = chord.panner = context.createPanner();
-        panner.panningModel = 'HRTF';
-        panner.distanceModel = 'inverse';
-        position(chord, context, true);
-        panner.connect(player.output);
-      }
-      envelope.connect(chord.panner ?? player.output);
-      chord.playing = chord.notes.length;
-      for (const { rank, frequency, level } of chord.notes) {
-        let tone = tones.get(rank);
-        if (!tone) {
-          const source = context.createOscillator(), outputs = [];
-          source.type = 'sine';
-          source.frequency.value = frequency;
-          source.onended = () => {
-            source.disconnect();
-            for (const { mix, chord } of outputs) {
-              mix.disconnect();
-              if (!--chord.playing) finish(chord);
-            }
-          };
-          tone = { source, outputs };
-          tones.set(rank, tone);
-        }
-        const mix = context.createGain();
-        mix.gain.value = level * (reply ? 0.6 : 1) / group.length;
-        tone.source.connect(mix);
-        mix.connect(envelope);
-        tone.outputs.push({ mix, chord });
-      }
+    const envelope = context.createGain();
+    const chord = { node, notes, envelope };
+    if (listener && context.createPanner) {
+      const panner = chord.panner = context.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      position(chord, context, true);
+      panner.connect(player.output);
     }
+    envelope.connect(chord.panner ?? player.output);
+    chords.add(chord);
+    active.set(node, 1);
+    return chord;
+  }
 
-    // Choose the common onset after wiring the graph, even for a large group.
-    const when = context.currentTime + 0.01, end = when + duration;
-    const attack = Math.min(0.012, duration / 3), release = Math.min(0.14, duration / 3);
-    if (!reply) player.damp?.(when);
-    for (const chord of group) {
-      chord.end = end;
-      const gain = chord.envelope.gain;
-      gain.setValueAtTime(0, when);
-      gain.linearRampToValueAtTime(1, when + attack);
-      gain.setValueAtTime(1, end - release);
-      gain.linearRampToValueAtTime(0, end);
-      chords.add(chord);
-      active.set(chord.node, 1);
+  function oscillator(context, frequency) {
+    const source = context.createOscillator();
+    source.type = 'sine';
+    source.frequency.value = frequency;
+    return source;
+  }
+
+  function component(context, source, envelope, level) {
+    const mix = context.createGain();
+    mix.gain.value = level;
+    source.connect(mix);
+    mix.connect(envelope);
+    return mix;
+  }
+
+  // A single phase per pitch across all contacts, even staggered ones.
+  // The audio clock ends each bud independently, including on a still frame.
+  function hold(player, node, notes) {
+    const { context, tones } = player;
+    const chord = voice(player, node, notes);
+    const gate = chord.gate = context.createConstantSource();
+    gate.offset.value = chord.envelope.gain.value = 0;
+    gate.connect(chord.envelope.gain);
+    const routes = notes.map(({ rank, frequency, level }) => {
+      let tone = tones.get(rank);
+      if (!tone) {
+        tone = { source: oscillator(context, frequency), users: 0 };
+        tones.set(rank, tone);
+      }
+      tone.users++;
+      return { rank, tone, mix: component(context, tone.source, chord.envelope, level) };
+    });
+    gate.onended = () => {
+      if (player !== session) return;
+      gate.disconnect();
+      for (const { rank, tone, mix } of routes) {
+        tone.source.disconnect(mix);
+        mix.disconnect();
+        if (!--tone.users) {
+          tone.source.stop();
+          tones.delete(rank);
+        }
+      }
+      finish(chord);
+    };
+    player.held.set(node, chord);
+    return chord;
+  }
+
+  // Interpolate the current level if another edge arrives mid-ramp.
+  // Rebalance the entire held set over the same 12 ms as each attack
+  // and release, so a new arrival never cancels an existing voice.
+  function ramp(chord, to, at) {
+    const offset = chord.gate.offset;
+    const prev = chord.ramp;
+    let from = 0;
+    if (prev) {
+      const t = Math.max(0, Math.min(1, (at - prev.at) / (prev.end - prev.at)));
+      from = prev.from + t * (prev.to - prev.from);
+      offset.cancelScheduledValues(at);
     }
-    for (const { source } of tones.values()) {
+    const end = at + 0.012;
+    chord.ramp = { at, end, from, to };
+    offset.setValueAtTime(from, at);
+    offset.linearRampToValueAtTime(to, end);
+    return end;
+  }
+
+  // Standalone gestures and predictor replies have their own finite clocks.
+  function strike(player, node, notes, duration, reply = false) {
+    const { context } = player;
+    const chord = voice(player, node, notes);
+    let remaining = notes.length;
+    const sources = notes.map(({ frequency, level }) => {
+      const source = oscillator(context, frequency);
+      const mix = component(context, source, chord.envelope, level * (reply ? 0.6 : 1));
+      source.onended = () => {
+        source.disconnect();
+        mix.disconnect();
+        if (!--remaining) finish(chord);
+      };
+      return source;
+    });
+    const when = context.currentTime + 0.01, end = chord.end = when + duration;
+    const gain = chord.envelope.gain;
+    gain.setValueAtTime(0, when);
+    gain.linearRampToValueAtTime(1, when + Math.min(0.012, duration / 3));
+    gain.setValueAtTime(1, end - Math.min(0.14, duration / 3));
+    gain.linearRampToValueAtTime(0, end);
+    for (const source of sources) {
       source.start(when);
       source.stop(end);
     }
-    if (zeroSpectrum && !reply) player.damp = at => {
-      if (at >= end - release) return;
-      const until = at > when ? at + 0.035 : when;
-      for (const chord of group) {
-        const gain = chord.envelope.gain;
-        gain.cancelScheduledValues(at);
-        if (at > when) {
-          gain.linearRampToValueAtTime(Math.min(1, (at - when) / attack), at);
-          gain.linearRampToValueAtTime(0, until);
-        } else gain.setValueAtTime(0, when);
-        chord.end = until;
-      }
-      for (const { source } of tones.values()) source.stop(until);
-    };
     invalidate();
   }
 
@@ -184,7 +222,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     if (!due || !player?.armed || doc.hidden || player.context.state !== 'running') return false;
     const notes = budVoices([{ label }], zeroSpectrum);
     if (!notes.length) return false;
-    strikeGroup(player, [{ node, notes }], Math.min(4, 2 * interval), true);
+    strike(player, node, notes, Math.min(4, 2 * interval), true);
     return true;
   }
 
@@ -195,38 +233,70 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     try {
       const player = session ??= open();
       player.pending = undefined;
+      player.waiting.clear();
       if (player.context.state !== 'running') player.context.resume().catch(() => {});
     } catch { /* The drawing works without Web Audio. */ }
   }
 
-  // All arrivals in one frame share the available gain. Keep a separate
-  // spectrum, envelope, color and spatial position for every entering bud.
-  async function playTogether(nodes, votes) {
-    if (signal.aborted || doc.hidden || !nodes.length) return;
-    const group = [];
+  // One pending resume for the whole drawing. While it waits, remove
+  // departing buds from the queue so they can never sound after leaving.
+  async function input(node, votes, changes) {
+    if (signal.aborted || doc.hidden || (!session && changes && !changes.entered.length)) return;
     let player;
     try {
       player = session ??= open();
-      const { context } = player;
+      const { context, waiting, held } = player;
       const now = performance.now();
+      if (changes) {
+        for (const id of changes.exited) {
+          waiting.delete(id);
+          const chord = held.get(id);
+          if (!chord) continue;
+          held.delete(id);
+          active.delete(id);
+          chord.gate.stop(ramp(chord, 0, context.currentTime));
+          invalidate();
+        }
+        for (const id of changes.entered) if (!held.has(id)) waiting.add(id);
+        if (!waiting.size && !held.size) return;
+      }
+      if (player.pending) return;
       if (context.state !== 'running') {
-        if (player.pending) return;
         const wake = player.pending = context.resume();
         try {
           await wake;
-          if (session !== player || player.pending !== wake ||
-              context.state !== 'running' || performance.now() - now > 150) return;
+          if (session !== player || player.pending !== wake) return;
+          if (context.state !== 'running' || performance.now() - now > 150) {
+            waiting.clear();
+            return;
+          }
         } finally {
           if (player.pending === wake) player.pending = undefined;
         }
       }
-      for (const node of nodes) {
-        const notes = budVoices(votes[node], zeroSpectrum);
-        if (notes.length) group.push({ node, notes });
+      if (!changes) {
+        const notes = budVoices(votes, zeroSpectrum);
+        if (notes.length) {
+          player.armed = onInput?.(node, now / 1000);
+          strike(player, node, notes, 4);
+        }
+        return;
       }
-      if (!group.length) return;
-      for (const chord of group) player.armed = onInput?.(chord.node, now / 1000);
-      strikeGroup(player, group, 4);
+      const fresh = [];
+      for (const id of waiting) {
+        const notes = budVoices(votes[id], zeroSpectrum);
+        if (notes.length) fresh.push(hold(player, id, notes));
+      }
+      waiting.clear();
+      const at = context.currentTime;
+      for (const tone of player.tones.values()) {
+        if (tone.started) continue;
+        tone.source.start(at);
+        tone.started = true;
+      }
+      for (const chord of held.values()) ramp(chord, 1 / held.size, at);
+      for (const chord of fresh) chord.gate.start(at);
+      if (fresh.length) invalidate();
     } catch {
       // Close a partially wired graph if the device becomes unavailable.
       if (player && session === player) stop();
@@ -234,18 +304,26 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
   }
 
   function play(node, votes) {
-    return playTogether([node], { [node]: votes });
+    return input(node, votes);
+  }
+
+  function updateContacts(changes, votes) {
+    return input(undefined, votes, changes);
   }
 
   function sample(reduced) {
     if (!chords.size) return;
     const now = session.context.currentTime;
     active.clear();
-    for (const { node, end } of chords) {
+    for (const { node, end, gate } of chords) {
+      if (gate) {
+        if (session.held.has(node)) active.set(node, 1);
+        continue;
+      }
       const level = reduced ? 1 : Math.min(1, (end - now) / 0.35);
       active.set(node, Math.max(active.get(node) ?? 0, level));
     }
     if (!reduced) return session.read();
   }
-  return { unlock, play, playTogether, answer, spatialize, sample, stop, active };
+  return { unlock, play, updateContacts, answer, spatialize, sample, stop, active };
 }

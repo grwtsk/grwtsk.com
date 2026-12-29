@@ -13,29 +13,49 @@ export const referenceRadius = Math.sqrt(0.6118 / Math.PI);
 // Size the full disk by viewport area. Clip at the canvas without stretching.
 export const shadowRadius = (width, height) => referenceRadius * Math.sqrt(width * height);
 
-// Project the circle back to the camera-facing plane through the origin.
-export function circleAnchors(roots) {
-  // Keep the reference directions through every camera move and resize.
-  // A bare count is the regular polygon used by synthetic circle fixtures.
-  const axes = typeof roots === 'number'
-    ? Array.from({ length: roots }, (_, i) => circlePoint(i, roots, 1))
-    : roots.map(([x, y]) => {
+// Keep each spectral longitude. Equal steps in z cut equal areas from
+// the unit sphere. Place each mark at the midpoint of its band, sharing
+// the combined band midpoint when phase concentrations tie.
+export function sphereDirections(marks) {
+  const order = marks.map(({ sumX, sumY, count }, i) => {
+    const concentration = Math.hypot(sumX, sumY) / count;
+    if (!(count > 0 && Number.isFinite(concentration))) throw new RangeError('Invalid phase concentration');
+    return { i, concentration };
+  }).sort((a, b) => a.concentration - b.concentration);
+  const axes = new Array(marks.length);
+  for (let first = 0; first < order.length;) {
+    let end = first + 1;
+    while (end < order.length && order[end].concentration === order[first].concentration) end++;
+    const z = (first + end) / order.length - 1;
+    const radial = Math.sqrt(1 - z * z);
+    for (; first < end; first++) {
+      const { i } = order[first];
+      const { x, y } = marks[i];
       const norm = Math.hypot(x, y);
-      if (!(norm > 0)) throw new RangeError('Invalid root direction');
-      return [x / norm, y / norm];
-    });
-  const count = axes.length;
-  const out = new Float64Array(3 * count);
-  return ({ width, height }, camera, scale, phase = 0) => {
-    const m = camera.matrixWorld.elements;
-    const cos = Math.cos(phase), sin = Math.sin(phase);
-    const radius = shadowRadius(width, height) / scale;
-    for (let i = 0; i < count; i++) {
-      const [u, v] = axes[i];
-      const x = u * cos - v * sin, y = u * sin + v * cos;
-      for (let k = 0; k < 3; k++)
-        out[3 * i + k] = radius * (x * m[k] + y * m[4 + k]);
+      if (!(norm > 0 && Number.isFinite(norm))) throw new RangeError('Invalid root direction');
+      axes[i] = [radial * x / norm, radial * y / norm, z];
     }
-    return out;
+  }
+  return axes;
+}
+
+// Rotate about the world vortex axis. The camera affects the scale of
+// the sphere but never changes the orientation of the root frame.
+export function sphereAnchors(marks) {
+  const axes = sphereDirections(marks);
+  const positions = new Float64Array(3 * axes.length);
+  return ({ width, height }, camera, scale, phase = 0) => {
+    const d = camera.position.length(), r = shadowRadius(width, height);
+    // The ray through the silhouette is tangent to the sphere. With
+    // focal length d * scale, its half-angle has tangent r / (d * scale).
+    const radius = d * r / Math.hypot(r, d * scale);
+    const cos = Math.cos(phase), sin = Math.sin(phase);
+    for (let i = 0; i < axes.length; i++) {
+      const [x, y, z] = axes[i];
+      positions[3 * i] = radius * (x * cos - y * sin);
+      positions[3 * i + 1] = radius * (x * sin + y * cos);
+      positions[3 * i + 2] = radius * z;
+    }
+    return { positions, radius, phase };
   };
 }

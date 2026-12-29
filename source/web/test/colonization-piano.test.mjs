@@ -25,48 +25,46 @@ test('source primes retain the 88-key pitches and shared keys combine collision 
   assert.deepEqual(budVoices([]), []);
 });
 
-test('the center square plays touching discs once per visit, including tangencies and simultaneous arrivals', () => {
+test('contact follows visible discs through tangency, clipping and re-entry', () => {
   const frame = { width: 400, height: 200 };
   const contacts = squareContacts();
   const a = { node: 0, x: 218, y: 101, radius: 4 };
   const b = { node: 5, x: 216, y: 117, radius: 4.9 };
+  const still = { entered: [], exited: [] };
   assert.equal(squareSide(frame), 26);
-  assert.deepEqual(contacts(frame, [a, b]), []);
-  assert.deepEqual(contacts(frame, [a, b]), [], 'outside the side and rounded corner');
+  assert.deepEqual(contacts(frame, [a, b]), still);
+  assert.deepEqual(contacts(frame, [a, b]), still, 'outside the side and rounded corner');
   a.x--;
   b.radius = 5;
-  assert.deepEqual(contacts(frame, [b, a]), [0, 5]);
+  assert.deepEqual(contacts(frame, [b, a]), { entered: [0, 5], exited: [] });
   a.x = 200;
-  assert.deepEqual(contacts(frame, [a, b]), []);
+  assert.deepEqual(contacts(frame, [a, b]), still);
   a.x = 182;
-  assert.deepEqual(contacts(frame, [a, b]), []);
+  assert.deepEqual(contacts(frame, [a, b]), { entered: [], exited: [0] });
   a.x = 183;
-  assert.deepEqual(contacts(frame, [a, b]), [0]);
-  assert.deepEqual(contacts(frame, [b]), []);
-  assert.deepEqual(contacts(frame, [a, b]), [0], 'visible again after clipping');
+  assert.deepEqual(contacts(frame, [a, b]), { entered: [0], exited: [] });
+  assert.deepEqual(contacts(frame, [b]), { entered: [], exited: [0] });
+  assert.deepEqual(contacts(frame, [a, b]), { entered: [0], exited: [] });
+  assert.deepEqual(contacts(frame, []), { entered: [], exited: [0, 5] });
 });
 
-test('fast turns cross the square between frames, while resize, pause and initial layout stay silent', () => {
+test('only rendered contacts attack, and resizing can release a held note', () => {
   const contacts = squareContacts();
   const frame = { width: 200, height: 400 };
-  const bud = { node: 1, x: 100, y: 200, radius: 2 };
-  const move = (x, y, silent) => {
-    Object.assign(bud, { x, y });
-    return contacts(frame, [bud], silent);
-  };
-  assert.deepEqual(move(100, 200), []);
-  assert.deepEqual(move(40, 200), []);
-  assert.deepEqual(move(160, 200), [1]);
-  assert.deepEqual(move(160, 200), []);
-  assert.deepEqual(move(100, 200, true), []);
-  assert.deepEqual(move(100, 200), []);
-  assert.deepEqual(move(160, 216), []);
-  assert.deepEqual(move(40, 216), [], 'near miss');
-  assert.deepEqual(move(40, 215), []);
-  assert.deepEqual(move(160, 215), [1], 'tangent along the bottom');
+  const move = (x, silent) => contacts(frame, [{ node: 1, x, y: 200, radius: 2 }], silent);
+  const still = { entered: [], exited: [] };
+  const exit = { entered: [], exited: [1] };
+  assert.deepEqual(move(100), still, 'initial layout');
+  assert.deepEqual(move(40), exit);
+  assert.deepEqual(move(160), still, 'no visible touch between frames');
+  assert.deepEqual(move(100, true), still, 'paused');
+  assert.deepEqual(move(100), still);
+  assert.deepEqual(move(160), exit);
+  assert.deepEqual(move(115), { entered: [1], exited: [] });
   frame.width = 320;
-  assert.deepEqual(move(160, 200), []);
-  assert.deepEqual(move(160, 200), []);
+  assert.deepEqual(move(115), exit);
+  frame.width = 200;
+  assert.deepEqual(move(100), still);
 });
 
 function instrument(t, events, blocked) {
@@ -81,7 +79,11 @@ function instrument(t, events, blocked) {
   });
   const node = () => ({ outputs: [],
     connect(to) { this.to = to; this.outputs.push(to); },
-    disconnect() { this.to = null; this.outputs.length = 0; },
+    disconnect(target) {
+      if (target) this.outputs.splice(this.outputs.indexOf(target), 1);
+      else this.outputs.length = 0;
+      this.to = this.outputs.at(-1) ?? null;
+    },
   });
   class Context {
     currentTime = 0;
@@ -89,6 +91,7 @@ function instrument(t, events, blocked) {
     sampleRate = 40960;
     destination = node();
     sources = [];
+    gates = [];
     constructor() { contexts.push(this); }
     async resume() {
       if (blocked) await blocked;
@@ -105,10 +108,16 @@ function instrument(t, events, blocked) {
     }
     createGain() { return { ...node(), gain: param() }; }
     createPanner() { return { ...node(), positionX: param(), positionY: param(), positionZ: param() }; }
+    createConstantSource() {
+      const gate = { ...node(), offset: param(),
+        start(time) { this.time = time; }, stop(end) { this.end = end; } };
+      this.gates.push(gate);
+      return gate;
+    }
     createOscillator() {
       const source = { ...node(), frequency: param(),
         start(time) { this.time = time; },
-        stop(end) { this.end = end; } };
+        stop(end = this.context.currentTime) { this.end = end; }, context: this };
       this.sources.push(source);
       return source;
     }
@@ -211,30 +220,49 @@ test('a forecast stays silent until due and uses the current winner', async t =>
   assert.equal(piano.active.has(4), true);
 });
 
-test('simultaneous contacts share gain and oscillators but keep separate attacks and colors', async t => {
+test('each contact sustains independently and shares the pitch bank until the last release', async t => {
   const row = new Float64Array(88).fill(1 / 88);
-  const { contexts, piano } = instrument(t, {
-    zeroSpectrum: new Map([[13, row]]),
-  });
-  await piano.playTogether([1, 3], { 1: votes, 3: votes });
+  const { contexts, piano } = instrument(t, { zeroSpectrum: new Map([[13, row]]) });
+  const change = (entered, exited) => piano.updateContacts({ entered, exited }, { 1: votes, 3: votes, 4: votes });
+  await change([1, 3], []);
   const [ctx] = contexts;
-  assert.equal(ctx.sources.length, 88, 'one sine per distinct frequency');
+  const [a, b] = ctx.gates;
+  assert.equal(ctx.sources.length, 88);
   assert.deepEqual(ctx.sources.map(s => s.frequency.value), Array.from(row, (_, i) => hertz(21 + i)));
-  assert.ok(ctx.sources.every(s => s.type === 'sine'));
-  assert.deepEqual([...piano.active.keys()], [1, 3]);
+  assert.ok(ctx.sources.every(s => s.type === 'sine' && s.end === undefined));
+  assert.equal(a.time, b.time);
+  assert.deepEqual(a.offset.events, [[0, 0], [0.012, 0.5]]);
   const mixes = ctx.sources.flatMap(s => s.outputs);
   assert.equal(mixes.length, 176);
   assert.equal(new Set(mixes.map(m => m.to)).size, 2);
-  assert.ok(ctx.sources.every(s => s.end > 3));
-  for (const mix of mixes) near(mix.gain.value, 0.8 / 176);
-  ctx.currentTime = 0.5;
-  await piano.play(4, votes);
-  assert.equal(ctx.sources.length, 176);
-  for (const source of ctx.sources.slice(0, 88)) {
-    assert.ok(source.end > 0.51 && source.end < 0.6);
-    source.onended();
+  for (const mix of mixes) near(mix.gain.value, 0.8 / 88);
+  ctx.currentTime = 60;
+  piano.sample();
+  assert.deepEqual([...piano.active], [[1, 1], [3, 1]]);
+  await change([4], []);
+  assert.equal(ctx.sources.length, 88);
+  assert.equal(ctx.gates.length, 3);
+  for (const gate of ctx.gates) {
+    assert.equal(gate.end, undefined);
+    near(gate.offset.events.at(-1)[1], 1 / 3);
   }
-  assert.deepEqual([...piano.active.keys()], [4]);
+  ctx.currentTime = 120;
+  await change([], [1]);
+  near(a.end, 120.012);
+  near(a.offset.events.at(-1)[1], 0);
+  near(b.offset.events.at(-1)[1], 0.5);
+  assert.equal(b.end, undefined);
+  ctx.currentTime = a.end;
+  a.onended();
+  assert.ok(ctx.sources.every(s => s.outputs.length === 2 && s.end === undefined));
+  assert.deepEqual([...piano.active.keys()], [3, 4]);
+  await change([], [3, 4]);
+  ctx.currentTime = b.end;
+  b.onended();
+  ctx.gates[2].onended();
+  assert.ok(ctx.sources.every(s => !s.outputs.length && s.end === ctx.currentTime));
+  assert.equal(piano.active.size, 0);
+  assert.equal(ctx.state, 'suspended');
 });
 
 test('every pitch is synthesized from the sum of its source contributions', async t => {
@@ -352,30 +380,36 @@ test('each ordinate sounds on its actual source primes, including across the 88-
   near(mix.reduce((sum, v) => sum + v.level, 0), 0.8);
 });
 
-test('a new contact releases every earlier sine smoothly, including mid-attack', async t => {
-  const input = [];
-  const row = new Float64Array(88).fill(1 / 88);
-  const { contexts, piano } = instrument(t, {
-    zeroSpectrum: new Map([[13, row]]), onInput(node) { input.push(node); },
-  });
-  const play = node => piano.play(node, [{ label: 13 }]);
-  await play(1);
-  const [ctx] = contexts;
+test('an exit during attack releases at the current level and re-entry survives old cleanup', async t => {
+  const { piano, contexts } = instrument(t);
+  const change = (entered, exited) => piano.updateContacts({ entered, exited }, { 1: votes });
+  await change([1], []);
+  const [ctx] = contexts, [first] = ctx.gates;
   ctx.currentTime = 0.006;
-  await play(2);
-  assert.deepEqual(input, [1, 2]);
-  assert.equal(ctx.sources.length, 176);
-  for (const source of ctx.sources.slice(0, 88)) {
-    near(source.end, 0.051);
-    const events = source.to.to.gain.events;
-    near(events.at(-2)[0], 0.016);
-    near(events.at(-2)[1], 0.5);
-    near(events.at(-1)[0], source.end);
-    assert.equal(events.at(-1)[1], 0);
-    source.onended();
-  }
+  await change([], [1]);
+  assert.deepEqual(first.offset.events.at(-2), [0.006, 0.5]);
+  near(first.end, 0.018);
+  assert.equal(piano.active.size, 0);
+  ctx.currentTime = 0.008;
+  await change([1], []);
+  ctx.currentTime = first.end;
+  first.onended();
+  assert.equal(ctx.gates.length, 2);
+  assert.equal(ctx.gates[1].end, undefined);
+  assert.equal(piano.active.get(1), 1);
+  assert.ok(ctx.sources.every(s => s.end === undefined && s.outputs.length === 1));
+});
+
+test('a bud leaving before audio resumes is never heard and never cancels a later arrival', async t => {
+  const gate = Promise.withResolvers();
+  const { piano, contexts } = instrument(t, undefined, gate.promise);
+  const change = (entered, exited) => piano.updateContacts({ entered, exited }, { 1: votes, 2: votes });
+  const first = change([1], []);
+  await change([2], [1]);
+  gate.resolve();
+  await first;
   assert.deepEqual([...piano.active.keys()], [2]);
-  assert.ok(ctx.sources.slice(88).every(source => source.end > 4));
+  assert.equal(contexts[0].gates.length, 1);
 });
 
 test('a prediction uses only the winner’s combined zero note and never teaches itself', async t => {

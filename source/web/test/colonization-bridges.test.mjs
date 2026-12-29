@@ -145,7 +145,7 @@ test('source focus and piano highlights follow only the incident connections', t
 test('Canvas draws the same complete links without adding any playable points', t => {
   let curves = 0, dots = 0;
   const ctx = {
-    setTransform() {}, fillRect() {}, stroke() {}, beginPath() {}, moveTo() {}, fill() {},
+    setTransform() {}, clearRect() {}, stroke() {}, beginPath() {}, moveTo() {}, fill() {},
     bezierCurveTo() { curves++; }, arc() { dots++; },
   };
   const renderer = projectedRenderer({ getContext: () => ctx }, trace);

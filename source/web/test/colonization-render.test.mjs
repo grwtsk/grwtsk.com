@@ -168,7 +168,7 @@ test('camera controls are local, pause holds time, replay resets and reduced mot
 test('the fallback projects the same growth trace and responds to pixel density', () => {
   const lines = [], points = [];
   const ctx = {
-    setTransform() {}, beginPath() {}, moveTo() {}, stroke() {}, fillRect(...rect) { points.push(rect); },
+    setTransform() {}, beginPath() {}, moveTo() {}, stroke() {}, clearRect(...rect) { points.push(rect); },
     bezierCurveTo(...curve) { lines.push(curve); },
     arc(x, y, r) { points.push([x, y, r]); }, fill() {},
   };
@@ -197,7 +197,7 @@ test('the transparent zero leaves an opaque prime bud visible directly behind it
   const drawing = drawingGeometry(field);
   const dots = [], fills = [];
   const ctx = {
-    setTransform() {}, fillRect() {}, beginPath() {}, moveTo() {}, bezierCurveTo() {}, stroke() {},
+    setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, bezierCurveTo() {}, stroke() {},
     arc(x, y, r) { dots.push([x, y, r]); },
     fill() { fills.push(this.globalAlpha); },
   };
@@ -455,7 +455,7 @@ test('bud volume follows collision weight and growth while forks inherit collisi
   drawing.dispose();
 });
 
-test('Canvas 2D keeps one CSS pixel at every opacity and restores opaque buds and paper', () => {
+test('Canvas 2D keeps one CSS pixel at every opacity and restores opaque buds over transparent paper', () => {
   const pair = growthTrace({
     roots: [[-1, 0, 0], [1, 0, 0]], step: 0.25, kill: 0.1,
     attractors: [
@@ -470,7 +470,7 @@ test('Canvas 2D keeps one CSS pixel at every opacity and restores opaque buds an
     beginPath() {}, moveTo() {}, bezierCurveTo() {}, arc() {},
     stroke() { strokes.push([this.globalAlpha, this.lineWidth * this.density]); },
     fill() { fills.push(this.globalAlpha); },
-    fillRect() { fills.push(this.globalAlpha); },
+    clearRect() {},
   };
   const renderer = projectedRenderer({ getContext: () => ctx }, pair);
   const camera = new PerspectiveCamera();
@@ -481,7 +481,7 @@ test('Canvas 2D keeps one CSS pixel at every opacity and restores opaque buds an
       renderer.draw({ width: 640, height: 480, ratio, dark },
         camera, visibleAt(pair, pair.duration), scale);
       assert.deepEqual(strokes.splice(0), [[Math.fround(0.13), ratio], [Math.fround(0.87), ratio]]);
-      assert.deepEqual(fills.splice(0), [1, 1, 1]);
+      assert.deepEqual(fills.splice(0), [1, 1]);
     }
   }
   renderer.dispose();
@@ -496,7 +496,7 @@ test('Canvas 2D culls outside strokes but retains crossings and grazing edges', 
   const ends = [];
   let dots = 0;
   const ctx = {
-    setTransform() {}, fillRect() {}, beginPath() {}, moveTo() {}, stroke() {}, fill() {},
+    setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, stroke() {}, fill() {},
     bezierCurveTo(...curve) { ends.push(curve.slice(-2)); },
     arc() { dots++; },
   };
@@ -518,7 +518,7 @@ test('Canvas 2D moves the spherical bud with the curve and skips its root', () =
   curve.votes[1][0].weight = 8;
   const dots = [], path = [];
   const ctx = {
-    setTransform() {}, fillRect() {}, beginPath() {}, stroke() {}, fill() {},
+    setTransform() {}, clearRect() {}, beginPath() {}, stroke() {}, fill() {},
     moveTo(x, y) { path.push([x, y]); },
     bezierCurveTo(...rest) { path.push(rest.slice(-2)); },
     arc(x, y, r) { dots.push([x, y, r]); },
@@ -542,7 +542,7 @@ test('Canvas retains a curve entering the view even when both endpoints are offs
   const curve = singleCurve([-0.5, 1.5, 0], [-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 1.5, 0]);
   const paths = [], dots = [];
   const ctx = {
-    setTransform() {}, fillRect() {}, beginPath() {}, stroke() {}, fill() {},
+    setTransform() {}, clearRect() {}, beginPath() {}, stroke() {}, fill() {},
     moveTo(...start) { paths.push(start); },
     bezierCurveTo(...rest) { paths.at(-1).push(...rest); },
     arc(x, y) { dots.push([x, y]); },
@@ -563,7 +563,7 @@ test('Canvas perspective handles preserve the projected tangents at both joints'
   const curve = singleCurve([-1, 0, 0], [-1, 1, 0.5], [1, 1, -0.5], [1, 0, 0]);
   const path = [];
   const ctx = {
-    setTransform() {}, fillRect() {}, beginPath() {}, stroke() {}, fill() {}, arc() {},
+    setTransform() {}, clearRect() {}, beginPath() {}, stroke() {}, fill() {}, arc() {},
     moveTo(...start) { path.push(...start); },
     bezierCurveTo(...rest) { path.push(...rest); },
   };

@@ -10,9 +10,9 @@ then maps each terminal history into three dimensions.
 
 The [zero phases](#how-the-zeros-drive-the-vortex) place the 58 branch
 starts relative to the [all-prime marks](#angular-distribution-of-the-roots).
-Consecutive phases set the speed of the vortex. The roots and their
-circle are transparent. The circle faces the camera through the center
-of the volume, with playable buds on both sides.
+Consecutive phases set the speed of the vortex. The transparent roots
+turn on a [sphere](#from-the-shadow-to-the-tree) centered at $(0)$.
+Orbiting reveals the depth of the tree on both sides of its surface.
 
 Short cubic Bézier curves connect each parent to its children.
 [Longer curves](#connections-between-trees) join different trees where
@@ -69,18 +69,20 @@ fully grown, the fluid stays at rest and manual movement stops on release.
 ### Play a bud
 
 The [square](square.js) stays at the center of the drawing above the
-fixed footer. Its side is 13% of the shorter canvas dimension. A fully
-opaque white [difference blend](view.css) maps each RGB channel $c$ to
-$255-c$ on an 8-bit display. This inverts the background, branches,
-bridges and colored buds together. Pointer events pass through to the
-canvas.
+fixed footer. Its side is 13% of the shorter canvas dimension. The fill
+has 13% opacity. Two white [difference layers](view.css) surround the
+transparent canvas. The upper layer fully inverts each RGB channel of
+the sphere, branches, bridges and colored buds, mapping $c$ to $255-c$. The lower
+layer reverses 87% of the effect on the paper alone, so a bare channel
+$p$ becomes $0.87p + 0.13(255-p)$. Both layers pass pointer events
+through to the canvas.
 
-The [renderer](render.js) supplies the projected circles of visible
-terminal buds in CSS pixels. First contact with the square, including
-a tangent at a corner, plays the bud once. A bud must leave before
-it can sound again. During a fast orbit the test follows the tip between
-successive frames. Initial layout, resizing and paused movements stay
-silent. Growth, fluid motion and manual orbit can all cause contact.
+The [renderer](render.js) tests the visible projected disc of each bud
+against the square before painting. First contact, including a tangent
+at a corner, starts a note. The note continues until the disc separates,
+is clipped or disappears during rewind. A crossing wholly between two
+displayed frames stays silent. Initial layout, resizing and paused
+movements cannot trigger notes. A resize still releases departing buds.
 
 Pointer movement, clicks and taps never select a note. A browser that
 blocks automatic sound can use a gesture to enable future crossings.
@@ -117,36 +119,33 @@ R_{p,k}=\frac{E_{p,k}}{\sum_{j=21}^{108} E_{p,j}}.
 $$
 
 Let $w_{b,p}$ be the total vote weight from source $p$ at bud $b$.
-For $N$ sounding buds entering together, the contribution and gain of
-key $k$ at bud $b$ are
+The contribution and unscaled gain of key $k$ at bud $b$ are
 
 $$
 C_{b,k}=\sum_p w_{b,p} R_{p,k},
 \qquad
-g_{b,k}=\frac{0.8}{N}\frac{C_{b,k}}{\sum_{j=21}^{108}C_{b,j}}.
+g_{b,k}=0.8\frac{C_{b,k}}{\sum_{j=21}^{108}C_{b,j}}.
 $$
 
-Each bud receives total gain $0.8/N$. At time $t$ seconds after the
-common onset, its signal before [spatialization](#spatial-audio) is
+Let $t_k$ be the start time of the oscillator for key $k$. The signal
+before [spatialization](#spatial-audio) is
 
 $$
-x_b(t)=a_b(t)\sum_{k=21}^{108}g_{b,k}\sin(2\pi f_k t).
+x_b(t)=a_b(t)\sum_{k=21}^{108}g_{b,k}\sin(2\pi f_k (t-t_k)).
 $$
 
-The public drawing and standalone file use one Web Audio sine
-oscillator per distinct active pitch in the group. Each bud receives
-its own mix of those oscillators, with envelope $a_b(t)$ and spatial
-position. The six million ordinates produce 58 prime spectra, each
-covering all 88 pitches. Two simultaneous buds therefore use 88
-oscillators and 176 independent gains.
+The public drawing and standalone file share one Web Audio sine
+oscillator per active pitch across all contacts, even when they start
+at different times. The six million ordinates produce 58 prime spectra
+covering all 88 pitches. Two overlapping buds use 88 oscillators,
+176 independent component gains and two spatial positions.
 
-The envelope rises linearly from zero to one over 12 ms, holds there
-and returns linearly to zero over the last 140 ms of a four-second
-note. If the next group enters before the release begins, the previous
-group fades out over 35 ms from its current level.
-The bud shows its collision color immediately and returns to grey
-over the last 350 ms of playback. Reduced motion uses a single
-change at the end. Space stops playback and freezes the physics.
+When the number of held buds changes to $N$, each continuing or entering
+bud's envelope $a_b$ ramps to $1/N$ in 12 ms. This keeps the combined
+steady gain at 0.8. Each departing bud fades to zero in the same 12 ms
+and releases its connections. The last user of a pitch stops its
+oscillator. A stationary contact has no time limit. Each bud shows its
+collision color while held. Space stops playback and freezes the physics.
 Hiding the page also stops playback.
 
 ### Predict the next prime
@@ -611,7 +610,7 @@ and preserves $y$. The construction uses no ordering of the prime labels.
 
 The [build evaluator](vortex.js) follows the [Hermitian collision flow](https://github.com/grwtsk/math/tree/3fb7f04781603da59ea19cda4ad59ec6bf0c7401/GRWTSK/NumberTheory/ZetaAndLFunctionsAnalyticTheory/PrimeCollisionFlow)
 and [vortex roots](https://github.com/grwtsk/math/tree/3fb7f04781603da59ea19cda4ad59ec6bf0c7401/GRWTSK/NumberTheory/ZetaAndLFunctionsAnalyticTheory/VortexRoots).
-The vortex axis represents the generic point $(0)$ of Spec ℤ. Each
+The sphere representing $(0)$ of Spec ℤ is centered on the vortex axis. Each
 marked orbit represents a closed point $(p)$. An angular mark is the intersection of such a trajectory with the
 height-zero plane. This bounded Hermitian operator
 supplies reference marks and a rotation rate. The signed Euler generator
@@ -711,14 +710,34 @@ and branch directions use the individual phases before binning.
 
 #### From the shadow to the tree
 
-Let $W,H$ be the browser viewport dimensions in CSS pixels and $c$
-the canvas center. At active time $t$, project $e^{i\omega Jt}u_p=x+iy$
-to $c+(rx,-ry)$, where $r=\sqrt{0.6118\,WH/\pi}$. The full disk
-occupies 61.18% of the viewport area before clipping. A narrow or wide
-canvas can clip some branch starts. The [view](view.js) preserves the
-circular shape and pins the roots in the camera-facing plane through
-the origin during orbit and resize. Both renderers leave the circle
-and root points transparent.
+The [sphere](sphere.js) represents the generic point $(0)$ of Spec ℤ
+in this visualization. The reference growth calculation retains the
+planar marks so that a change of view preserves all branch histories,
+prime identities and sound weights.
+
+For the displayed [root locations](circle.js), keep each mark's longitude
+$\theta_p=\arg u_p+\omega Jt$. Rank the primes by phase concentration,
+the magnitude of the mean unit phasor of their selected zeros. With $n$
+roots and zero-based ascending rank $j_p$, use the midpoints of equal-area
+bands. Tied concentrations share the mean rank. The resulting coordinates are
+
+$$
+z_p=\frac{2j_p+1}{n}-1,\qquad
+P_p=R\left(\sqrt{1-z_p^2}\cos\theta_p,
+           \sqrt{1-z_p^2}\sin\theta_p,z_p\right).
+$$
+
+The latitude rule is a display choice. The roots turn in world space
+about the vortex axis. The camera can orbit independently. A faint grid
+and surface shading distinguish the near side from the far side.
+Root points remain transparent and the shell never masks a playable bud.
+
+For viewport dimensions $W,H$, let $r=\sqrt{0.6118\,WH/\pi}$ be the
+desired radius in CSS pixels. The ray through the silhouette touches
+the sphere tangentially. At camera distance $d$ and focal length $f$
+in pixels, its world radius is $R=dr/\sqrt{r^2+f^2}$. The projected
+silhouette covers 61.18% of the viewport before clipping on narrow
+or wide canvases.
 
 The [field](field.js) assigns a directed target $p\to q$ exclusively
 to the tree rooted at $p$. Each tree checks occupancy among its own
@@ -877,7 +896,7 @@ node --test test/colonization-bud-primes.test.mjs test/colonization-laplacian.te
 The [growth solver](model.js) records parent links and the directed
 contacts voting at each step. Its reference coordinates still determine
 these events. The [spatial trace](spatial.js) keeps this history and
-replaces all nonroot positions. The roots retain their circle. The
+replaces all nonroot positions. The view pins the roots to the sphere. The
 renderers, picker, fluid, prediction and spatial audio use the same
 embedded tree. The addresses above depend only on the recorded histories.
 
@@ -945,7 +964,7 @@ all 1,890 remain distinct after Float32 rounding. The closest pair is
 about 0.00116924 model units apart. All eight octants are occupied.
 Perspective can still superimpose distinct positions on the screen.
 
-At fixed circle roots and tips, minimize the sum of squared chord lengths
+At fixed spherical roots and tips, minimize the sum of squared chord lengths
 over the remaining tree nodes. Each free joint equals the mean of its
 neighbors. The minimizer is unique because any difference of solutions
 has zero Dirichlet energy and vanishes at the roots of every tree.
@@ -1027,8 +1046,7 @@ Thus the volume $\pi D_v^3/6$ grows linearly with collision weight and
 with the revealed fraction. Doubling the weight multiplies the diameter
 by $\sqrt[3]{2}$. The two renderers draw the circular silhouettes of
 these spheres. Both renderers skip the roots in the point pass. They
-write neither color nor depth at those points. Only branches and buds
-appear on the canvas.
+write neither color nor depth at those points. The sphere is a separate translucent surface.
 
 Visit the nodes in reverse birth order. A single child passes its
 counts straight through. At a fork, sum the children's integer vectors
@@ -1213,7 +1231,7 @@ Replay restores the previous partial curves before evaluating a new cut.
 
 ### Rotation and viscosity
 
-#### Vortex time and the circular shadow
+#### Vortex time and spherical motion
 
 The [prime loop sum](vortex.js) gives the rotation per axial unit
 $\omega=\operatorname{Im}Z/\operatorname{Re}Z$. The [zero current](#how-the-zeros-drive-the-vortex)
@@ -1232,11 +1250,10 @@ holding a drag or enabling reduced motion holds the phase. The growth
 cut has its own clock, so rewinding or completing the trace does not
 reset the phase.
 
-For a unit root direction $u_p$, the [circular shadow](circle.js)
-uses $e^{i\omega s}u_p$ in the camera's right and up basis. A positive
-spin carries right toward up. Projection drops the axial displacement
-and keeps the circle in the plane through the origin. The renderer
-pins the branch starts there on every frame. The fluid uses the full
+The [sphere](circle.js) rotates the horizontal component of each
+root by $e^{i\omega s}$ and keeps its axial coordinate fixed during a
+turn. The root positions drive the branch starts through the same
+junction solve as moving tips. The fluid uses the full
 velocity in the model's fixed coordinates, including its axial component.
 Tethered buds respond to that velocity and can deviate from free helices.
 
@@ -1469,7 +1486,7 @@ after each substep. This keeps the explicit fluid reaction stable even
 when several buds pass through the same cell.
 
 Interior joints minimize the sum of squared displacement differences
-along edges, subject to the circular root constraints and moving bud endpoints.
+along edges, subject to the spherical root constraints and moving bud endpoints.
 Eliminate children in reverse birth order and substitute forward.
 The change in each chord adjusts its terminal handle in the same
 Fibonacci proportion. Each child uses the opposite handle at the fork,
