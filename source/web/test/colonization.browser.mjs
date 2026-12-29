@@ -817,13 +817,18 @@ async function verifyTouchCoast(page, canvas) {
     }, { once: true });
   });
   try {
-    const touch = (type, x) => session.send('Input.dispatchTouchEvent', {
-      type, touchPoints: x === undefined ? [] : [{ x, y: 240, id: 1 }],
+    // Software rendering can delay the next dispatch by hundreds of
+    // milliseconds. Keep the swipe and lift one input frame apart so
+    // waiting on the GPU never turns this flick into a stationary hold.
+    const start = Date.now() / 1000;
+    const touch = (type, frame, x) => session.send('Input.dispatchTouchEvent', {
+      type, timestamp: start + frame / 60,
+      touchPoints: x === undefined ? [] : [{ x, y: 240, id: 1 }],
     });
-    await touch('touchStart', 500);
-    await touch('touchMove', 450);
-    await touch('touchMove', 400);
-    await touch('touchEnd');
+    await touch('touchStart', 0, 500);
+    await touch('touchMove', 1, 450);
+    await touch('touchMove', 2, 400);
+    await touch('touchEnd', 3);
     const angles = await page.evaluate(async () => {
       await window.probe.frames(8);
       return window.probe.touchCoast;
