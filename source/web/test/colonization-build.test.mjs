@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { build, createServer } from 'vite';
 import packed, { light } from '../.generated/zero-piano.js';
 import { budVoices } from '../src/colonization/piano.js';
-import { lightCore } from '../src/colonization/light-scale.js';
 import { lightRows, projectLight } from '../src/colonization/zero-light.js';
 import { pianoRows } from '../src/colonization/zero-piano.js';
 import { treeField } from '../src/colonization/field.js';
@@ -32,30 +31,43 @@ test('shared phase gaps determine every peak, null and signed contrast', () => {
   });
   const decode = data => lightRows([[2], [7], [11]], Buffer.from(data).toString('base64'));
   const [many, single, empty] = decode(bytes);
-  // With two zeros, the only cross term is a cosine of their gap.
-  // Reconstruct the common RMS from extrema and endpoints.
-  const amplitude = gap => Math.exp(-0.5 * (lightCore * gap) ** 2);
+  // With two zeros σ = π/(2Δ), so their one cosine has the same
+  // attenuation for every gap Δ. Reconstruct the common RMS.
+  const amplitude = Math.exp(-(Math.PI ** 2) / 8);
   const contrasts = [];
   for (const gap of [41.125, 4.125]) {
-    const weight = amplitude(gap);
-    contrasts.push(weight * Math.cos(gap), weight * Math.cos(2 * gap));
-    for (let k = Math.ceil(gap / Math.PI); k * Math.PI < 2 * gap; k++) contrasts.push(weight * (-1) ** k);
+    contrasts.push(amplitude * Math.cos(gap), amplitude * Math.cos(2 * gap));
+    for (let k = Math.ceil(gap / Math.PI); k * Math.PI < 2 * gap; k++) contrasts.push(amplitude * (-1) ** k);
   }
   const scale = Math.hypot(...contrasts) / Math.sqrt(contrasts.length);
-  for (const [{ source, knots }, a, b, peaks] of [[many, 0.375, 41.5, 7], [single, 2.5, 6.625, 1]]) {
+  for (const [row, a, b, peaks] of [[many, 0.375, 41.5, 7], [single, 2.5, 6.625, 1]]) {
+    const { source, knots, bandwidth, flanks } = row;
     const gap = b - a, locations = [0];
     for (let k = Math.ceil(gap / Math.PI); k * Math.PI < 2 * gap; k++)
       locations.push(k * Math.PI / gap - 1);
     locations.push(1);
+    assert.equal(bandwidth, gap);
     assert.equal(knots.length, locations.length * 3);
+    assert.ok(flanks instanceof Float32Array && flanks.length === 2 * locations.length);
     assert.deepEqual(source, Float32Array.of((Math.cos(a) + Math.cos(b)) / Math.SQRT2,
       (Math.sin(a) + Math.sin(b)) / Math.SQRT2));
     let maxima = 0;
     for (const [i, t] of locations.entries()) {
       assert.ok(Math.abs(knots[3 * i] - t) < 1e-7);
-      const contrast = amplitude(gap) * Math.cos(gap * (1 + t)) / scale;
+      const contrast = amplitude * Math.cos(gap * (1 + t)) / scale;
       assert.ok(Math.abs(knots[3 * i + 1] - contrast) < 1e-6);
-      if (i && i < locations.length - 1 && contrast > 0) maxima++;
+      if (i && i < locations.length - 1 && contrast > 0) {
+        // A bright endpoint can raise the half-prominence level above 1/2.
+        const base = Math.max(0, Math.cos(gap * (1 + locations[i - 1])),
+          Math.cos(gap * (1 + locations[i + 1])));
+        const radius = Math.acos((1 + base) / 2) / gap;
+        assert.ok(Math.abs(flanks[2 * i] - (t - radius)) < 1e-7);
+        assert.ok(Math.abs(flanks[2 * i + 1] - (t + radius)) < 1e-7);
+        maxima++;
+      } else {
+        assert.equal(flanks[2 * i], 0);
+        assert.equal(flanks[2 * i + 1], 0);
+      }
       // At a true null the phase of the resultant is undefined.
       const x = Math.cos(a * (1 + t)) + Math.cos(b * (1 + t));
       const y = Math.sin(a * (1 + t)) + Math.sin(b * (1 + t));
@@ -65,9 +77,35 @@ test('shared phase gaps determine every peak, null and signed contrast', () => {
   }
   assert.deepEqual(empty.source, Float32Array.of(0, 0));
   assert.deepEqual(empty.knots, Float32Array.of(0, 0, 0, 1, 0, 0));
+  assert.equal(empty.bandwidth, 0);
+  assert.deepEqual(empty.flanks, new Float32Array(4));
   assert.throws(() => decode(bytes.slice(0, -4)), RangeError);
   new DataView(bytes.buffer).setFloat32(4, NaN, true);
   assert.throws(() => decode(bytes), RangeError);
+});
+
+test('interior spacings determine the resolution and bandwidth independently of row order', () => {
+  function project(heights) {
+    const bytes = projectLight({
+      primes: [2, 3], counts: [3, 3], heights,
+      picks: [0, 1, 0, 1, 0, 1], offsets: [0, 2, 4, 6],
+    });
+    return lightRows([[2], [3]], Buffer.from(bytes).toString('base64'))[0];
+  }
+  const even = project([1, 10, 19]), uneven = project([1, 5, 19]);
+  assert.deepEqual(uneven, project([19, 1, 5]));
+  assert.notEqual(even.bandwidth, uneven.bandwidth);
+  for (const [row, a, b] of [[even, 9, 9], [uneven, 4, 14]]) {
+    // The two adjacent gaps set σ. All three pairs contribute to the bandwidth.
+    const sigma = Math.PI / (2 * Math.sqrt(a * b));
+    let mass = 0, moment = 0;
+    for (const gap of [a, b, a + b]) {
+      const weight = Math.exp(-0.5 * (sigma * gap) ** 2);
+      mass += weight;
+      moment += weight * gap ** 2;
+    }
+    assert.equal(row.bandwidth, Math.fround(Math.sqrt(moment / mass)));
+  }
 });
 
 test('one shared zero rotates in phase but produces a flat field with no interior peaks', () => {
@@ -75,9 +113,11 @@ test('one shared zero rotates in phase but produces a flat field with no interio
     primes: [2, 3], counts: [2, 2], heights: [1, 1.25, 9],
     picks: [1, 1, 0, 0], offsets: [0, 1, 3, 4],
   });
-  const [{ source, knots }] = lightRows([[2], [3]], Buffer.from(bytes).toString('base64'));
+  const [{ source, knots, bandwidth, flanks }] = lightRows([[2], [3]], Buffer.from(bytes).toString('base64'));
   assert.deepEqual(source, Float32Array.of(Math.cos(1.25), Math.sin(1.25)));
   assert.deepEqual(knots, Float32Array.of(0, 0, 1.25, 1, 0, 2.5));
+  assert.equal(bandwidth, 0);
+  assert.deepEqual(flanks, new Float32Array(4));
 });
 
 test('a peak at the bud never becomes a duplicate interior emitter', () => {
@@ -85,13 +125,17 @@ test('a peak at the bud never becomes a duplicate interior emitter', () => {
     primes: [2, 3], counts: [2, 2], heights: [0, 2 * Math.PI],
     picks: [0, 1, 0, 1], offsets: [0, 2, 4],
   });
-  const [{ knots }] = lightRows([[2], [3]], Buffer.from(bytes).toString('base64'));
+  const [{ knots, flanks }] = lightRows([[2], [3]], Buffer.from(bytes).toString('base64'));
   assert.deepEqual([...knots.filter((_, i) => i % 3 === 0)], [0, 0.5, 1]);
   assert.ok(knots[4] < 0);
+  assert.deepEqual(flanks, new Float32Array(6));
 });
 
 test('tied captures divide the collision weight and preserve the pair field in either direction', () => {
-  const field = { source: Float32Array.of(1, 0), knots: Float32Array.of(0, 0, 0, 1, 0, 0) };
+  const field = {
+    source: Float32Array.of(1, 0), knots: Float32Array.of(0, 0, 0, 1, 0, 0),
+    bandwidth: 0, flanks: new Float32Array(4),
+  };
   const nodes = [
     { parent: -1, birth: 0, position: [-1, 0, 0] },
     { parent: -1, birth: 0, position: [1, 0, 0] },
@@ -315,38 +359,68 @@ test('the compact projection covers every ordinate and every selected prime reac
     const p = eligible[0], q = permitted.get(partner)[0];
     const pair = Math.max(p, q) * primes.length + Math.min(p, q);
     assert.equal(sharedCount[pair], common);
-    const { source, knots } = opticalField;
+    const { source, knots, bandwidth, flanks } = opticalField;
     assert.ok(source instanceof Float32Array && source.length === 2);
     for (let n = 0; n < 2; n++)
       assert.equal(source[n], Math.fround(optical[2 * pair + n] / Math.sqrt(common)));
     assert.ok(knots instanceof Float32Array && knots.length >= 6 && knots.length % 3 === 0);
+    assert.ok(Number.isFinite(bandwidth) && bandwidth > 0);
+    assert.ok(flanks instanceof Float32Array && flanks.length === 2 * knots.length / 3);
     assert.equal(knots[0], 0);
     assert.equal(knots.at(-3), 1);
     for (let i = 0; i < knots.length; i += 3) {
       if (i) assert.ok(knots[i] > knots[i - 3]);
       assert.ok(Number.isFinite(knots[i + 1]));
       assert.ok(Math.abs(knots[i + 2]) <= Math.fround(Math.PI));
+      const j = 2 * (i / 3);
+      if (i && i + 3 < knots.length && knots[i + 1] > Math.max(0, knots[i - 2], knots[i + 4])) {
+        assert.ok(knots[i - 3] < flanks[j] && flanks[j] < knots[i]);
+        assert.ok(knots[i] < flanks[j + 1] && flanks[j + 1] < knots[i + 3]);
+      } else {
+        assert.equal(flanks[j], 0);
+        assert.equal(flanks[j + 1], 0);
+      }
     }
     knotCounts.add(knots.length / 3);
     fields.set(label + '/' + partner, opticalField);
     shared += common;
   }
   assert.ok(knotCounts.size > 1);
-  // Independently evaluate the signed cross terms for primes 2 and 3.
-  // Heights are sorted, so once the Gaussian underflows the tail is zero.
-  function excess23(t) {
-    let sum = 0;
-    for (let i = 0; i < shared23.length; i++) {
-      for (let j = i + 1; j < shared23.length; j++) {
-        const gap = shared23[j] - shared23[i];
-        const weight = Math.exp(-0.5 * (lightCore * gap) ** 2);
-        if (weight === 0) break;
-        sum += weight * Math.cos(gap * (1 + t));
+  // Recover the resolution from adjacent spacings in the original 2/3 bank.
+  let logGap = 0, adjacent = 0;
+  for (let i = 1; i < shared23.length; i++) {
+    const gap = shared23[i] - shared23[i - 1];
+    if (gap > 0) {
+      logGap += Math.log(gap);
+      adjacent++;
+    }
+  }
+  const sigma = Math.PI / (2 * Math.exp(logGap / adjacent));
+  // Sum the Gaussian-weighted beats directly. The sorted tail is zero
+  // once the Gaussian underflows.
+  const gaps = [], weights = [];
+  let beatMass = 0, secondMoment = 0, slopeBound = 0;
+  for (let i = 0; i < shared23.length; i++) {
+    for (let j = i + 1; j < shared23.length; j++) {
+      const gap = shared23[j] - shared23[i];
+      const weight = Math.exp(-0.5 * (sigma * gap) ** 2);
+      if (weight === 0) break;
+      gaps.push(gap);
+      weights.push(weight);
+      if (gap > 0) {
+        beatMass += weight;
+        secondMoment += weight * gap ** 2;
+        slopeBound += weight * gap;
       }
     }
+  }
+  function excess23(t) {
+    let sum = 0;
+    for (let i = 0; i < gaps.length; i++) sum += weights[i] * Math.cos(gaps[i] * (1 + t));
     return 2 * sum / shared23.length;
   }
-  const { knots } = fields.get('2/3');
+  const { knots, flanks, bandwidth } = fields.get('2/3');
+  assert.equal(bandwidth, Math.fround(Math.sqrt(secondMoment / beatMass)));
   let peaks = 0;
   for (let i = 3; i < knots.length - 3; i += 3) {
     if (knots[i + 1] <= knots[i - 2] || knots[i + 1] <= knots[i + 4]) continue;
@@ -354,6 +428,13 @@ test('the compact projection covers every ordinate and every selected prime reac
     // Move far enough to resolve a change despite Float32 position rounding.
     assert.ok(power > excess23(t - 1e-5) && power > excess23(t + 1e-5));
     assert.equal(Math.sign(knots[i + 1]), Math.sign(power));
+    if (power <= 0) continue;
+    const level = (power + Math.max(0, excess23(knots[i - 3]), excess23(knots[i + 3]))) / 2;
+    // Bound the change in power from rounding each crossing to Float32.
+    const tolerance = 2 * slopeBound / shared23.length * 2 ** -24;
+    const j = 2 * (i / 3);
+    assert.ok(Math.abs(excess23(flanks[j]) - level) <= tolerance);
+    assert.ok(Math.abs(excess23(flanks[j + 1]) - level) <= tolerance);
     peaks++;
   }
   assert.ok(peaks > 0);

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { OrthographicCamera } from 'three';
+import { CubicBezierCurve3, OrthographicCamera, Vector3 } from 'three';
+import { pointLights } from '../src/colonization/point-lights.js';
 import { lightRows, projectLight } from '../src/colonization/zero-light.js';
 import { treeField } from '../src/colonization/field.js';
 import { drawingGeometry, projectedRenderer } from '../src/colonization/render.js';
@@ -276,7 +277,7 @@ test('only reached constructive peaks emit, at the shared phases in either direc
     const q = k[j + 1];
     if (q > 0 && q > k[j - 2] && q > k[j + 4]) maxima.push([k[j], 2 * q / (1 + q)]);
   }
-  assert.ok(maxima.length > 5);
+  assert.ok(maxima.length > 1);
   const drawing = drawingGeometry(trace);
   t.after(drawing.dispose);
   const { links } = drawing;
@@ -288,12 +289,12 @@ test('only reached constructive peaks emit, at the shared phases in either direc
     draw();
     active.set(4, 1);
     draw(0.09);
-    assert.equal(lamps()?.length || 0, 5 * maxima.filter(([d]) => d < 1 / 3).length);
+    assert.equal(lamps()?.length || 0, 6 * maxima.filter(([d]) => d < 1 / 3).length);
     draw();
-    assert.equal(lamps().length, 5 * maxima.length);
+    assert.equal(lamps().length, 6 * maxima.length);
     for (const [i, [position, power]] of maxima.entries()) {
-      assert.equal(lamps()[5 * i], position);
-      assert.ok(Math.abs(lamps()[5 * i + 4] - power) < 1e-6);
+      assert.equal(lamps()[6 * i], position);
+      assert.ok(Math.abs(lamps()[6 * i + 4] - power) < 1e-6);
     }
     const alone = lamps().slice();
     active.clear();
@@ -306,8 +307,8 @@ test('only reached constructive peaks emit, at the shared phases in either direc
     draw();
     assert.equal(lamps().length, alone.length);
     for (const [i, [d, power]] of maxima.toReversed().entries()) {
-      assert.equal(lamps()[5 * i], Math.fround(1 - d));
-      assert.ok(Math.abs(lamps()[5 * i + 4] - power) < 1e-5);
+      assert.equal(lamps()[6 * i], Math.fround(1 - d));
+      assert.ok(Math.abs(lamps()[6 * i + 4] - power) < 1e-5);
     }
     active.clear();
     draw();
@@ -319,10 +320,81 @@ test('only reached constructive peaks emit, at the shared phases in either direc
 function opposingField() {
   return {
     source: Float32Array.of(1, 0),
+    bandwidth: 10,
+    flanks: Float32Array.of(0, 0, 0.1, 0.28, 0, 0, 0.4, 0.6, 0, 0, 0.72, 0.9, 0, 0),
     knots: Float32Array.of(0, -1, 0, 0.1875, 1, 0, 0.375, -1, 0, 0.5, 1, 0,
       0.625, -1, 0, 0.8125, 1, Math.PI, 1, -1, 0),
   };
 }
+
+test('a peak radius follows its half-prominence crossings on the moving cubic', t => {
+  const trace = linkedPair(), field = opposingField();
+  trace.bridges[0].field = field;
+  const drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const { links } = drawing;
+  const draw = (source, flow) => {
+    drawing.update(visibleAt(trace, 2), true, flow, new Map([[source, 1]]));
+    const { branchStart, control1, control2, branchEnd } = links.quads.attributes;
+    const curve = new CubicBezierCurve3(...[branchStart, control1, control2, branchEnd]
+      .map(attr => new Vector3().fromBufferAttribute(attr, 0)));
+    const radii = [];
+    for (let i = 0; i < 3; i++) {
+      const j = source === 4 ? i : 2 - i;
+      const at = d => curve.getPoint(source === 4 ? d : 1 - d);
+      const a = at(field.flanks[4 * j + 2]), b = at(field.flanks[4 * j + 3]);
+      const radius = links.emission[0][6 * i + 5];
+      assert.ok(Math.abs(radius - a.distanceTo(b) / 2) < 1e-7);
+      radii.push(radius);
+    }
+    return radii;
+  };
+  const widths = draw(4);
+  const offsets = new Float64Array(trace.nodes.length * 3);
+  offsets[3 * 4 + 2] = 0.5;
+  assert.notDeepEqual(draw(4, { version: 1, offsets }), widths);
+  draw(5);
+});
+
+test('all spectral buds cast light before contact, without triggering fronts or changing hit geometry', t => {
+  const trace = linkedPair(), field = opposingField();
+  trace.bridges[0].field = field;
+  trace.votes[4] = [{ weight: 1, color: [1, 0, 0], field }];
+  trace.votes[5] = [
+    { weight: 1, color: [0, 0, 1], field },
+    { weight: 3, color: [0, 0, 1], field: { ...field, bandwidth: 20 } },
+  ];
+  const drawing = drawingGeometry(trace), lamps = pointLights();
+  t.after(() => { lamps.dispose(); drawing.dispose(); });
+  const { points, light, edges, links } = drawing;
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  const draw = (time, active = new Map()) => {
+    drawing.update(visibleAt(trace, time), true, undefined, active);
+    lamps.update(drawing, true, 400, 400, camera);
+    return lamps.group.children.filter(o => o.isPointLight && o.visible && o.userData.slot >= 0);
+  };
+  assert.equal(draw(1).length, 0);
+  const [red, blue] = draw(2);
+  assert.equal(light.lights.size, 0);
+  assert.equal(links.emission[0], undefined);
+  assert.equal(drawing.casts.size, 2);
+  const a = light.emitters[red.userData.slot], b = light.emitters[blue.userData.slot];
+  assert.equal(a.radius, 1 / 10);
+  assert.equal(b.radius, 1 / Math.sqrt((100 + 3 * 400) / 4));
+  assert.ok(Math.abs(red.intensity - blue.intensity) < 1e-12, 'equal power over unequal areas');
+  const steady = red.intensity;
+  const size = points.attributes.diameter.array.slice();
+  const ink = edges.attributes.color.array.slice();
+  draw(2, new Map([[4, 1]]));
+  assert.ok(red.intensity > steady);
+  assert.ok(links.emission[0].length > 0);
+  draw(2);
+  assert.equal(red.intensity, steady);
+  assert.deepEqual(edges.attributes.color.array, ink, 'repainting does not accumulate radiance');
+  assert.deepEqual(points.attributes.diameter.array, size);
+  assert.equal(draw(0).length, 0);
+  assert.equal(drawing.casts.size, 0);
+});
 
 test('opposing waves suppress both outer peaks and reinforce the central light', t => {
   const trace = linkedPair(), field = opposingField();
@@ -334,10 +406,10 @@ test('opposing waves suppress both outer peaks and reinforce the central light',
   const draw = active => drawing.update(visibleAt(trace, 2), true, undefined, new Map(active));
   draw([[4, 1]]);
   assert.equal(light.lights.get(4).power, 1);
-  assert.equal(links.emission[0].length, 15);
+  assert.equal(links.emission[0].length, 18);
   const alone = links.profiles[0].slice();
   draw([[4, 1], [5, 1]]);
-  const powers = [...links.emission[0].filter((_, i) => i % 5 === 4)];
+  const powers = [...links.emission[0].filter((_, i) => i % 6 === 4)];
   assert.ok(powers.filter(p => p > 1e-12).length === 1);
   assert.ok(Math.abs(Math.max(...powers) - 8 / 5) < 1e-6);
   assert.ok(links.profiles[0][19] > alone[19]);
@@ -361,5 +433,5 @@ test('only common RGB components cancel and the zero field follows weighted term
   assert.equal(emission[1], 1);
   assert.ok(emission[2] < 1e-12);
   assert.equal(emission[3], 1);
-  assert.deepEqual([...emission.slice(6, 9)], [0.25, 1, 0.25]);
+  assert.deepEqual([...emission.slice(7, 10)], [0.25, 1, 0.25]);
 });

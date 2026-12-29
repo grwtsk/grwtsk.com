@@ -280,7 +280,33 @@ export function drawingGeometry(trace, focusPrime) {
   const levels = new Float64Array(indices.length);
   const light = connectionLight(trace, indices, edgeColors.array);
   const hue = i => strikeColor(signals[i], trace.colorRange, dark, new Color());
+  // The same light grid illuminates the tips and the two endpoints of
+  // each short limb. Preserve the original ink for unlit geometry and
+  // the signed interference along any limb carrying a traveling wave.
+  const casts = new Set();
+  edges.setAttribute('radiance', new BufferAttribute(new Float32Array(6 * trace.limbs.length), 3));
+  function illuminate(receive) {
+    receive(edges);
+    const incoming = edges.attributes.radiance.array, rgba = edgeColors.array;
+    for (let j = 0; j < edges.drawRange.count; j++) {
+      const i = j >> 1, k = 3 * j, p = 4 * j;
+      const peak = Math.max(incoming[k], incoming[k + 1], incoming[k + 2]);
+      if (!peak || light.lit.has(i)) continue;
+      casts.add(i);
+      for (let c = 0; c < 3; c++)
+        rgba[p + c] = (rgba[p + c] + incoming[k + c]) / (1 + peak);
+      rgba[p + 3] = (rgba[p + 3] + peak) / (1 + peak);
+    }
+    if (casts.size) colors.needsUpdate = edgeColors.needsUpdate = true;
+  }
+
   function update(cut, isDark, flow, active, onProject, reduced, delta = Infinity) {
+    if (casts.size) {
+      for (const i of casts)
+        for (let k = 8 * i; k < 8 * i + 8; k++) edgeColors.array[k] = light.rest[k];
+      colors.needsUpdate = edgeColors.needsUpdate = true;
+      casts.clear();
+    }
     move(cut, flow);
     // Resolve contacts and any forecast against this frame before painting.
     // Start at half the collision color and arrive at full color on attack.
@@ -312,6 +338,14 @@ export function drawingGeometry(trace, focusPrime) {
         levels[j] = level;
         displayColor(signals[i], dark, color, trace.colorRange);
         if (focused?.[j]) color.lerp(strike.setHex(dark ? white : charcoal), 0.65);
+        // Every spectral bud has a luminous body, including silent ones.
+        // Keep the focused and sounding silhouettes distinct from that glow.
+        const emitter = light.emitters[j];
+        if (emitter && !focused?.[j]) {
+          strikeColor(signals[i], trace.colorRange, dark, strike);
+          const amplitude = Math.sqrt(emitter.steady);
+          color.lerp(strike, amplitude / (1 + amplitude));
+        }
         if (level) {
           strikeColor(signals[i], trace.colorRange, dark, strike);
           const wave = light.fields[j]?.source;
@@ -365,7 +399,7 @@ export function drawingGeometry(trace, focusPrime) {
     markChanges(diameter, 1, last, current);
     last = current;
   }
-  return { edges, quads, links, points, light, update, projection, position: budPosition,
+  return { edges, quads, links, points, light, update, illuminate, casts, projection, position: budPosition,
     dispose() { edges.dispose(); quads.dispose(); links?.dispose(); points.dispose(); } };
 }
 
@@ -547,7 +581,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       drawing.projection.frame(width, height, camera, scale);
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
       if (spans) spans.visible = spans.geometry.instanceCount > 0;
-      emitters.update(drawing, frame.dark, width, height);
+      emitters.update(drawing, frame.dark, width, height, camera);
       renderer.render(scene, camera);
       return animating;
     },
@@ -599,7 +633,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       ctx.clearRect(0, 0, width, height);
       drawing.projection.frame(width, height, camera, scale);
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
-      emitters.update(drawing, dark, width, height);
+      emitters.update(drawing, dark, width, height, camera);
       if (theme !== dark) {
         theme = dark;
         paint = paintGroups(drawing);
@@ -662,7 +696,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         let count = 0, dirty = false;
         for (const i of indices) {
           if (i >= edges.drawRange.count) break;
-          if (drawing.light.lit.has(i / 2)) continue;
+          if (drawing.light.lit.has(i / 2) || drawing.casts.has(i / 2)) continue;
           if (count++ % 128 === 0 && dirty) {
             ctx.stroke();
             ctx.beginPath();
@@ -672,7 +706,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         }
         if (dirty) ctx.stroke();
       }
-      for (const i of drawing.light.lit) {
+      for (const group of [drawing.light.lit, drawing.casts]) for (const i of group) {
         ctx.beginPath();
         if (curve(xyz, handles, i * 6)) paintLight(i, edges.attributes.color.array);
       }

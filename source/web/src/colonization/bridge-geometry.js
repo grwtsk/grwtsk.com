@@ -12,6 +12,24 @@ export function bridgeCurves(trace, wires, focusPrime) {
   const profiles = new Array(bridges.length);
   const emission = new Array(bridges.length);
   const wave = new Float64Array(6);
+  const bounds = new Array(bridges.length);
+  // A world-space radius is half the distance between the two measured
+  // crossings on the moving cubic. Camera zoom has no role in this step.
+  function measure(index) {
+    const lamps = emission[index];
+    if (!lamps) return;
+    const span = bounds[index];
+    for (let j = 0; j < lamps.length; j += 6) {
+      const lo = span[j / 3], hi = span[j / 3 + 1];
+      const a = 1 - lo, b = 1 - hi;
+      const s = a ** 3 - b ** 3, u = 3 * (a * a * lo - b * b * hi);
+      const v = 3 * (a * lo * lo - b * hi * hi), w = lo ** 3 - hi ** 3;
+      let length2 = 0;
+      for (let k = 6 * index; k < 6 * index + 3; k++)
+        length2 += (s * positions[k] + u * handles[k] + v * handles[k + 3] + w * positions[k + 3]) ** 2;
+      lamps[j + 5] = Math.sqrt(length2) / 2;
+    }
+  }
   const ends = wires.endpoints.array, controls = wires.controls.array;
   const opacity = new Float32Array(bridges.length);
   let lo = Infinity, hi = 0;
@@ -66,6 +84,7 @@ export function bridgeCurves(trace, wires, focusPrime) {
     while (count < bridges.length && bridges[count].birth <= time) {
       const { a, b } = bridges[count];
       connect(6 * count, a, b, rootPositions);
+      measure(count);
       count++;
     }
     return count;
@@ -75,6 +94,7 @@ export function bridgeCurves(trace, wires, focusPrime) {
   function shade(ink, lights) {
     profiles.fill(undefined);
     emission.fill(undefined);
+    bounds.fill(undefined);
     for (let i = 0; i < count; i++) {
       const { a, b, field } = bridges[i];
       const left = lights.get(a), right = lights.get(b);
@@ -84,7 +104,7 @@ export function bridgeCurves(trace, wires, focusPrime) {
         rgba[start + 3] = rgba[start + 7] = opacity[i];
         continue;
       }
-      const distances = new Set([0, 1]), peaks = new Set();
+      const distances = new Set([0, 1]), peaks = new Map();
       function append(light, reverse) {
         if (!light) return;
         const position = d => Math.fround(reverse ? 1 - d : d);
@@ -96,14 +116,21 @@ export function bridgeCurves(trace, wires, focusPrime) {
         for (let j = 3; j < k.length - 3 && k[j] < edge; j += 3) {
           const t = position(k[j]);
           distances.add(t);
-          if (t > 0 && t < 1 && k[j + 1] > 0 && k[j + 1] > k[j - 2] && k[j + 1] > k[j + 4])
-            peaks.add(t);
+          const h = 2 * (j / 3);
+          const lo = field.flanks[h], hi = field.flanks[h + 1];
+          if (hi > lo && t > 0 && t < 1) {
+            const a = reverse ? 1 - hi : lo, b = reverse ? 1 - lo : hi;
+            // Coincident opposing maxima share the overlap of their lobes.
+            const old = peaks.get(t);
+            peaks.set(t, old ? [Math.max(a, old[0]), Math.min(b, old[1])] : [a, b]);
+          }
         }
       }
       append(left, false);
       append(right, true);
       const profile = profiles[i] = new Float32Array(5 * distances.size);
-      const lamps = new Float32Array(5 * peaks.size);
+      const lamps = new Float32Array(6 * peaks.size);
+      const span = new Float32Array(2 * peaks.size);
       let j = 0, used = 0;
       for (const t of [...distances].sort((a, b) => a - b)) {
         profile[j++] = t;
@@ -116,7 +143,8 @@ export function bridgeCurves(trace, wires, focusPrime) {
           illuminate(wave, 0, profile, j, ink, opacity[i], peak ? lamps : undefined, used + 1);
           if (peak && lamps[used + 4] > 0) {
             lamps[used] = t;
-            used += 5;
+            span.set(peaks.get(t), used / 3);
+            used += 6;
           }
         } else {
           const u = x * (1 - y * t), v = y * (1 - x * (1 - t));
@@ -130,7 +158,11 @@ export function bridgeCurves(trace, wires, focusPrime) {
       }
       rgba.set(profile.subarray(1, 5), 8 * i);
       rgba.set(profile.subarray(-4), 8 * i + 4);
-      if (used) emission[i] = lamps.subarray(0, used);
+      if (used) {
+        emission[i] = lamps.subarray(0, used);
+        bounds[i] = span;
+        measure(i);
+      }
     }
   }
   return { positions, handles, rgba, profiles, emission, move, shade };

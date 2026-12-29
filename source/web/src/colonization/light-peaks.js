@@ -1,7 +1,7 @@
-import { lightCore } from './light-scale.js';
+import { coherenceLength } from './light-scale.js';
 
 // F(d) = sum exp(i γ (1+d)) / sqrt(N). Resolve |F|² on the same unit
-// path as the color front. A Gaussian core attenuates a beat of frequency
+// path as the color front. The coherence window attenuates a beat of frequency
 // Δ by exp(-σ²Δ²/2), even when both contributing ordinates are enormous.
 // Work in the difference spectrum so there is no carrier sampling or aliasing.
 const turn = 2 * Math.PI;
@@ -19,16 +19,23 @@ const terms = expansionLength();
 const stride = 2 * terms;
 
 function spectrum(heights) {
-  const n = heights.length;
+  const n = heights.length, sigma = coherenceLength(heights);
   // Bound the entire discarded Gaussian tail by machine epsilon.
-  const limit = Math.sqrt(2 * Math.log(n * n / Number.EPSILON)) / lightCore;
+  const limit = sigma ? Math.min(heights[n - 1] - heights[0],
+    Math.sqrt(2 * Math.log(n * n / Number.EPSILON)) / sigma) : 0;
   const bins = new Float64Array((1 + Math.round(limit / turn)) * stride);
-  let last = 0;
+  let last = 0, mass = 0, moment = 0;
   for (let j = 1; j < n; j++) {
     for (let i = j - 1; i >= 0; i--) {
       const gap = heights[j] - heights[i];
       if (gap > limit) break;
-      const weight = Math.exp(-0.5 * (lightCore * gap) ** 2);
+      const weight = Math.exp(-0.5 * (sigma * gap) ** 2);
+      // For a source with all relative phases aligned, the normalized
+      // beat autocorrelation has curvature -moment/mass at zero lag.
+      if (gap > 0) {
+        mass += weight;
+        moment += weight * gap * gap;
+      }
       const k = Math.round(gap / turn), delta = gap - k * turn;
       const real = weight * Math.cos(1.5 * gap), imag = weight * Math.sin(1.5 * gap);
       last = Math.max(k, last);
@@ -76,7 +83,7 @@ function spectrum(heights) {
     }
     return { d, value, slope };
   }
-  return { evaluate, third };
+  return { evaluate, third, bandwidth: mass ? Math.sqrt(moment / mass) : 0 };
 }
 
 // Isolate stationary points, including pairs hidden between slopes of the
@@ -111,13 +118,26 @@ function extrema({ evaluate, third }) {
   return points;
 }
 
+// The two adjacent valleys bound a single lobe. The higher valley or
+// the incoherent background, whichever is brighter, is its base. Locate
+// both half-prominence crossings on the continuous field before packing.
+function halfHeight(evaluate, high, low, level) {
+  while (Math.abs(high - low) > 1e-10) {
+    const mid = (high + low) / 2;
+    if (evaluate(mid).value > level) high = mid;
+    else low = mid;
+  }
+  return (high + low) / 2;
+}
+
 export function lightPeaks(heights) {
   const n = heights.length;
-  if (!n) return { source: [0, 0], knots: [0, 0, 0, 1, 0, 0], energy: 0, count: 0 };
+  if (!n) return { source: [0, 0], knots: [0, 0, 0, 1, 0, 0], bandwidth: 0,
+    flanks: [], energy: 0, count: 0 };
   heights.sort();
-  const points = extrema(spectrum(heights));
+  const beats = spectrum(heights), points = extrema(beats);
   let energy = 0;
-  const knots = [], source = [];
+  const knots = [], source = [], flanks = [];
   // Evaluate the actual carrier at the stored position. That preserves
   // its phase for counterpropagating colors, even for large ordinates.
   for (let i = 0; i < points.length; i++) {
@@ -129,6 +149,15 @@ export function lightPeaks(heights) {
       if (points[i - 1].value > 0 || points[i + 1].value > 0) knots.push(d, value, 0);
       continue;
     }
+    if (i && i + 1 < points.length) {
+      const a = points[i - 1], b = points[i + 1];
+      const base = Math.max(0, a.value, b.value);
+      if (value > base) {
+        const half = (value + base) / 2;
+        flanks.push(knots.length / 3, halfHeight(beats.evaluate, d, a.d, half),
+          halfHeight(beats.evaluate, d, b.d, half));
+      }
+    }
     let x = 0, y = 0;
     for (let j = 0; j < n; j++) {
       const angle = heights[j] * (1 + d);
@@ -138,5 +167,5 @@ export function lightPeaks(heights) {
     if (!d) source.push(x / Math.sqrt(n), y / Math.sqrt(n));
     knots.push(d, value, Math.atan2(y, x));
   }
-  return { source, knots, energy, count: points.length };
+  return { source, knots, bandwidth: beats.bandwidth, flanks, energy, count: points.length };
 }

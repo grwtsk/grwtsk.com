@@ -6,13 +6,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
 import { openCollective } from '../collective.mjs';
 import { treeField } from '../src/colonization/field.js';
-import { PerspectiveCamera } from 'three';
+import { Color, PerspectiveCamera } from 'three';
 import { frameCamera } from '../src/colonization/camera.js';
 import { drawingGeometry } from '../src/colonization/render.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { spatialTrace } from '../src/colonization/spatial.js';
+import { lightRows } from '../src/colonization/zero-light.js';
 import { pianoRows } from '../src/colonization/zero-piano.js';
-import packed from '../.generated/zero-piano.js';
+import packed, { light } from '../.generated/zero-piano.js';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
 assert.ok(modulePath, 'Set PLAYWRIGHT_MODULE to the installed playwright-core/index.mjs');
@@ -20,6 +21,7 @@ const { chromium } = await import(pathToFileURL(resolve(modulePath)).href);
 const output = resolve(process.env.LAYOUT_ARTIFACT_DIR ?? '.layout-check');
 mkdirSync(output, { recursive: true });
 const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
+state.light = lightRows(state.primes, light);
 const trace = spatialTrace(growthTrace(treeField(state)));
 const spectrum = pianoRows(state.primes, packed);
 const collective = openCollective(':memory:', { trace });
@@ -139,17 +141,24 @@ function observePage({ force2D, rootCount, unitRoots }) {
   const draws = new WeakMap();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const silhouette = () => Math.sqrt(0.6118 * innerWidth * innerHeight / Math.PI);
-  function sphereRoots(gl) {
+  function floats(gl, name, length) {
     const program = gl.getParameter(gl.CURRENT_PROGRAM);
-    const position = gl.getAttribLocation(program, 'position');
+    const location = gl.getAttribLocation(program, name);
+    if (location < 0) return;
     const previous = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
-    const xyz = new Float32Array(3 * rootCount);
+    const data = new Float32Array(length);
     try {
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.getVertexAttrib(position, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING));
-      gl.getBufferSubData(gl.ARRAY_BUFFER, 0, xyz);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING));
+      if (data.byteLength > gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE))
+        throw new Error('Vertex data shorter than draw range for ' + name);
+      gl.getBufferSubData(gl.ARRAY_BUFFER, 0, data);
+      return data;
     } finally {
       gl.bindBuffer(gl.ARRAY_BUFFER, previous);
     }
+  }
+  function sphereRoots(gl, xyz) {
+    const program = gl.getParameter(gl.CURRENT_PROGRAM);
     const uniform = name => gl.getUniform(program, gl.getUniformLocation(program, name));
     const modelView = uniform('modelViewMatrix'), projection = uniform('projectionMatrix');
     const { clientWidth: width, clientHeight: height } = gl.canvas;
@@ -169,26 +178,108 @@ function observePage({ force2D, rootCount, unitRoots }) {
     }
     return { width, height, angle, error, view: [...modelView] };
   }
+  // Match each drawn bud to one colored halo. The GPU clips after the
+  // instance upload, while Canvas can paint a halo whose center is offscreen.
+  const centers = new WeakMap();
+  function bud(draw, key) {
+    const pending = centers.get(draw);
+    pending.set(key, (pending.get(key) ?? 0) + 1);
+  }
+  function halo(draw, key) {
+    const pending = centers.get(draw);
+    if (pending.get(key)) {
+      pending.set(key, pending.get(key) - 1);
+      draw.halos++;
+    }
+  }
   const drawArrays = WebGL2RenderingContext.prototype.drawArrays;
   WebGL2RenderingContext.prototype.drawArrays = function (mode, first, count) {
     // Read one frame at each stationary sample of the test clock.
     if (mode === this.POINTS && (reduced.matches || window.probe.measureRoot)) {
       window.probe.measureRoot = false;
-      draws.set(this.canvas, { first, count, ...sphereRoots(this) });
+      const xyz = floats(this, 'position', 3 * (reduced.matches ? first + count : rootCount));
+      const draw = { first, count, ...sphereRoots(this, xyz), halos: 0, tintedWires: false };
+      if (reduced.matches) {
+        centers.set(draw, new Map());
+        for (let i = 3 * first; i < xyz.length; i += 3)
+          bud(draw, xyz[i] + '/' + xyz[i + 1] + '/' + xyz[i + 2]);
+        const received = floats(this, 'radiance', xyz.length);
+        draw.illuminated = received.subarray(3 * first).some(v => v > 0);
+      }
+      draws.set(this.canvas, draw);
     }
     return drawArrays.apply(this, arguments);
   };
-  const arc = CanvasRenderingContext2D.prototype.arc;
-  CanvasRenderingContext2D.prototype.arc = function () {
+  const instanced = WebGL2RenderingContext.prototype.drawElementsInstanced;
+  WebGL2RenderingContext.prototype.drawElementsInstanced = function (mode, count, type, offset, instances) {
     const draw = draws.get(this.canvas);
-    if (draw && reduced.matches) draw.dots++;
+    if (draw && reduced.matches && centers.has(draw) && instances) {
+      const glows = floats(this, 'centerRadius', 8 * instances);
+      if (glows) {
+        for (let i = 0; i < glows.length; i += 8) {
+          if (glows[i + 3] > 0 && glows[i + 7] > 0 &&
+              (glows[i + 4] !== glows[i + 5] || glows[i + 5] !== glows[i + 6]))
+            halo(draw, glows[i] + '/' + glows[i + 1] + '/' + glows[i + 2]);
+        }
+        draw.sources = instances;
+      } else if (!draw.tintedWires && this.getAttribLocation(this.getParameter(this.CURRENT_PROGRAM), 'endColor') >= 0) {
+        const colors = floats(this, 'color', 8 * instances);
+        if (colors) for (let i = 0; i < colors.length; i += 4) {
+          if (colors[i + 3] > 0 && (colors[i] !== colors[i + 1] || colors[i + 1] !== colors[i + 2])) {
+            draw.tintedWires = true;
+            break;
+          }
+        }
+      }
+    }
+    return instanced.apply(this, arguments);
+  };
+  const arc = CanvasRenderingContext2D.prototype.arc;
+  CanvasRenderingContext2D.prototype.arc = function (x, y) {
+    const draw = draws.get(this.canvas);
+    if (draw && reduced.matches) {
+      draw.dots++;
+      draw.cores.push(this.fillStyle);
+      bud(draw, x + '/' + y);
+    }
     return arc.apply(this, arguments);
+  };
+  const gradients = new WeakMap();
+  const linear = CanvasRenderingContext2D.prototype.createLinearGradient;
+  CanvasRenderingContext2D.prototype.createLinearGradient = function () {
+    const gradient = linear.apply(this, arguments);
+    const draw = draws.get(this.canvas);
+    if (draw && reduced.matches && !draw.tintedWires) gradients.set(gradient, { wire: draw });
+    return gradient;
+  };
+  const radial = CanvasRenderingContext2D.prototype.createRadialGradient;
+  CanvasRenderingContext2D.prototype.createRadialGradient = function (x, y, inner, x2, y2, outer) {
+    const gradient = radial.apply(this, arguments);
+    if (reduced.matches && draws.has(this.canvas) && outer > inner) gradients.set(gradient, { key: x + '/' + y });
+    return gradient;
+  };
+  const stop = CanvasGradient.prototype.addColorStop;
+  CanvasGradient.prototype.addColorStop = function (at, color) {
+    const entry = gradients.get(this);
+    if (entry && !entry.colored) {
+      entry.colored = color.slice(1, 3) !== color.slice(3, 5) || color.slice(3, 5) !== color.slice(5, 7);
+      if (entry.wire && entry.colored) entry.wire.tintedWires = true;
+    }
+    return stop.apply(this, arguments);
+  };
+  const fill = CanvasRenderingContext2D.prototype.fillRect;
+  CanvasRenderingContext2D.prototype.fillRect = function () {
+    const glow = reduced.matches && gradients.get(this.fillStyle);
+    if (glow?.colored && this.globalAlpha > 0) halo(draws.get(this.canvas), glow.key);
+    return fill.apply(this, arguments);
   };
   // Clearing the transparent surface begins a new projected frame.
   const clear = CanvasRenderingContext2D.prototype.clearRect;
   CanvasRenderingContext2D.prototype.clearRect = function (x, y, w, h) {
     if (x === 0 && y === 0 && w === this.canvas.clientWidth && h === this.canvas.clientHeight) {
-      draws.set(this.canvas, { width: w, height: h, dots: 0 });
+      const draw = { width: w, height: h, dots: 0, halos: 0, cores: [], tintedWires: false };
+      centers.set(draw, new Map());
+      draws.set(this.canvas, draw);
     }
     return clear.apply(this, arguments);
   };
@@ -343,7 +434,7 @@ async function capture(page, dark, moving = false) {
     window.probe.pixels = { pixels, tiles, width, height, paper };
     return { colored, shades: shades.size, background, foreground, quadrants, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
-  assert.equal(stats.colored, 0, 'a greyscale drawing must have equal channels in every pixel');
+  assert.ok(stats.colored > 0, 'the buds must cast visible color even when sound is off');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
   // The wide landscape fixture also exposes bare pixels at the sides.
   if (clip.width > 2 * clip.height) assert.ok(stats.background > 0, 'expected exposed logo paper');
@@ -374,12 +465,17 @@ async function verifyCanvasOnly(page) {
 
 // Compute the entering buds independently of the contact tracker at
 // stationary camera angles. Use the mature geometry without fluid motion.
-function projectedBuds(yaw, width = 800, height = 520) {
+function projectedBuds(yaw, width = 800, height = 520, dark = false) {
   const geometry = drawingGeometry(trace), camera = new PerspectiveCamera();
   const scale = frameCamera(camera, width, height, yaw, 0.075);
   geometry.projection.frame(width, height, camera, scale);
-  geometry.update(visibleAt(trace, trace.duration), false);
+  geometry.update(visibleAt(trace, trace.duration), dark);
   const dots = geometry.projection.visible();
+  // Core ink before receiving light from other buds. Compare it with the
+  // actual Canvas fills before the radial halos are composited on top.
+  const color = new Color();
+  for (const dot of dots)
+    dot.uncast = '#' + color.fromBufferAttribute(geometry.points.attributes.color, dot.i).getHexString();
   geometry.dispose();
   return dots;
 }
@@ -469,6 +565,7 @@ async function verifyTones(page, canvas, touch) {
       step === 1 ? 4.15 : 0.1, { timeout: 15000 });
     await frames();
     const draw = await canvas.evaluate(el => window.probe.points(el));
+    assert.ok(draw.tintedWires, 'connections must stay illuminated while playing');
     if (draw.view)
       assert.ok(Math.abs(draw.angle) < 1e-6 && draw.error < 1e-6,
         'manual orbit must move the camera without turning the sphere toward it');
@@ -806,12 +903,20 @@ async function verifyPresentation(browser, force2D) {
       const draw = await canvas.evaluate(el => window.probe.points(el));
       const clip = await canvas.boundingBox();
       assert.deepEqual([draw.width, draw.height], [clip.width, clip.height], 'expected a draw after resizing');
+      assert.equal(await page.evaluate(() => window.probe.tones.starts), 0, 'idle light must not start a tone');
+      assert.ok(draw.tintedWires, 'the resting buds must cast color on nearby wires');
       if (force2D) {
-        assert.equal(draw.dots, projectedBuds(0.22, clip.width, clip.height).length,
-          'Canvas draws only the visible terminal buds as dots');
+        const dots = projectedBuds(0.22, clip.width, clip.height, dark);
+        assert.equal(draw.dots, dots.length, 'Canvas draws only the visible terminal buds as dots');
+        assert.equal(draw.halos, dots.length, 'every visible bud must emit a colored halo before contact');
+        const uncast = new Set(dots.map(d => d.uncast));
+        assert.ok(draw.cores.some(rgb => !uncast.has(rgb)), 'other buds must illuminate Canvas cores');
       } else {
         assert.equal(draw.first, rootCount, 'WebGL must skip every root in the point pass');
         assert.equal(draw.count, trace.buds.size, 'WebGL must draw all mature terminal buds');
+        assert.equal(draw.sources, trace.buds.size, 'one resting source per bud and no idle bridge lights');
+        assert.equal(draw.halos, trace.buds.size, 'every bud must emit a colored halo before contact');
+        assert.ok(draw.illuminated, 'other buds must illuminate WebGL cores');
         assert.ok(Math.abs(draw.angle) < 1e-6, 'the stationary sphere retains the original longitudes');
         assert.ok(draw.error < 1e-6, name + ' maximum world-space root error: ' + draw.error);
       }
@@ -841,7 +946,7 @@ try {
   });
   await verifyPresentation(browser, false);
   await verifyPresentation(browser, true);
-  console.log('Verified WebGL2 and Canvas2D rendering, spherical prime anchors, greyscale, canvas-only layout, motion and clean replacement.');
+  console.log('Verified WebGL2 and Canvas2D rendering, spherical prime anchors, continuous bud lighting, canvas-only layout, motion and clean replacement.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

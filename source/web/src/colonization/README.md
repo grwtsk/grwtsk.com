@@ -16,11 +16,11 @@ Orbiting reveals the depth of the tree on both sides of its surface.
 
 Short cubic Bézier curves connect each parent to its children.
 [Longer curves](#connections-between-trees) join different trees where
-they capture the two directions of a shared collision. Grey buds
+they capture the two directions of a shared collision. Glowing buds
 mark terminal nodes. Their volumes reflect the weights of
 the prime targets that drove each final step. Each fork adds the raw
-RGB counts of its children. The display uses the luminance of the
-mixture to draw the tree in greyscale at rest. When a bud lights up,
+RGB counts of its children. The luminance of the mixture sets the
+grey base beneath the colored light. When a bud plays,
 its [color travels along its connections](#read-a-bud-and-trace-its-color).
 
 Each target votes for the nearest node descended from its source
@@ -76,9 +76,9 @@ or inverting any colors.
 
 The [renderer](render.js) tests the visible projected disc of each bud
 against the square before painting. First contact, including a tangent
-at a corner, lights up the bud and starts a note. The note grows louder
+at a corner, brightens the bud and starts a note. The note grows louder
 as the bud approaches the center and softer as it moves away. The bud
-keeps its color and sustains the note until its disc leaves the square,
+stays brighter and sustains the note until its disc leaves the square,
 is clipped or disappears during rewind. A crossing wholly between two
 displayed frames stays silent. Initial layout, resizing and paused
 movements cannot trigger notes. A resize still releases departing buds.
@@ -276,8 +276,8 @@ $m_0d^2\sin^2(\pi u)$ along the selected bud's terminal tangent
 and returns the opposite impulse to the fluid. The resulting activity
 can change the winner or the rate on the next frame.
 
-The predicted bud lights up before the note sounds. It starts halfway
-between grey and its collision color and reaches full color at phase one.
+The predicted bud brightens before the note sounds. It starts halfway
+between its resting and played colors and reaches full color at phase one.
 It stays visible where buds overlap. Changing the forecast immediately
 moves the preview. A sounding bud keeps its own color until its fade ends.
 Reduced motion holds the preview at half color.
@@ -1120,19 +1120,19 @@ $$
 Y=0.2126r+0.7152g+0.0722b.
 $$
 
-On charcoal the display intensity is $0.18+0.82Y$. On white it is
+On charcoal the base intensity is $0.18+0.82Y$. On white it is
 $0.24-(0.24-F)Y$, where $F$ is the linear intensity of `#1e1e1e`.
-All three displayed channels receive this same intensity. A node with
+All three channels start at this intensity. A node with
 no counts uses the contrasting logo ink. The conversion affects neither
 the original counts nor the geometry or bud sizes.
 
-For a played bud, subtract the smallest stretched channel from all three
+For a bud's hue, subtract the smallest stretched channel from all three
 and divide by the channel span. Keep luminance at least 0.18 on charcoal
 and at most 0.24 on white. A flat mixture takes the contrasting ink.
-The bud lights immediately. The [renderer](render.js) carries its hue
-along the branch toward the root and across its collision connections.
-As a bud leaves the square, its contribution fades. Reduced motion
-applies the color changes immediately.
+Every visible bud emits this hue, even while silent. On contact the bud
+brightens and the [renderer](render.js) carries its hue toward the root
+and across its collision connections. On release the extra light fades
+back to the steady glow. Reduced motion applies the changes immediately.
 
 ### Light from shared zeros
 
@@ -1147,14 +1147,17 @@ F_{pq}(d)=\frac{1}{\sqrt N}\sum_{\gamma\in S_{pq}}e^{i\gamma(1+d)},
 \qquad 0\le d\le 1.
 $$
 
+Sort the shared zeros by height and write $\Delta_{jk}=\gamma_k-\gamma_j$
+for $j<k$. For each positive gap between adjacent heights, the relative
+phase advances by a quarter turn over a distance $\pi/(2\Delta_{j,j+1})$.
+The geometric mean of these distances gives the [coherence length](light-scale.js)
+$\sigma$ for that connection. With no positive gaps, $\sigma=0$.
 The [peak calculation](light-peaks.js) smooths the power $|F_{pq}|^2$
-along this unit path with a Gaussian of width $\sigma=0.012$, the
-[light core radius](light-scale.js). For gaps $\Delta_{jk}=\gamma_k-\gamma_j$
-between shared zeros, the smoothed power is
+with a Gaussian of this width. Every pair of heights contributes.
 
 $$
-P_{pq}(d)=1+\frac{2}{N}\sum_{j<k}
-e^{-(\sigma\Delta_{jk})^2/2}\cos\bigl(\Delta_{jk}(1+d)\bigr).
+w_{jk}=e^{-(\sigma\Delta_{jk})^2/2},\qquad
+P_{pq}(d)=1+\frac{2}{N}\sum_{j<k}w_{jk}\cos\bigl(\Delta_{jk}(1+d)\bigr).
 $$
 
 Independent uniform phases give a reference power of one. The build
@@ -1194,14 +1197,40 @@ At a complete null the resting wire remains visible. The brightness
 scale is $2I_{\max}/(1+I_{\max})$, where $I_{\max}$ is the strongest
 channel intensity.
 
-Three.js [point lights](point-lights.js) sit at active buds. On a
-connection, a light appears only when a color front reaches an interior
-maximum with $Q_{pq}>0$. A constant power profile produces no interior
-lights. Both renderers evaluate the light at nearby buds using 3D
-distance. Intensity falls with inverse distance squared outside the
-core and tapers to zero at the edge of the light's range.
-WebGL and Canvas 2D project a soft halo
-without changing the bud's playable silhouette or triggering a note.
+#### Point light radii
+
+Every bud has its own Three.js [point light](point-lights.js).
+The source field sets its steady glow. Each connection has a bandwidth
+$B_{pq}$ computed over all positive gaps, or zero if there are none.
+
+$$
+B_{pq}^2=\frac{\sum_{\Delta_{jk}>0}w_{jk}\Delta_{jk}^2}
+{\sum_{\Delta_{jk}>0}w_{jk}}.
+$$
+
+The [bud's light radius](connection-light.js) is the length of its resting
+path to the root divided by the vote-weighted root mean square of its
+connections' bandwidths. A zero bandwidth mixture emits no halo.
+The steady density is the source power divided by the squared radius,
+relative to the mean density across the tree. This keeps light output
+proportional to source power when the glow spreads over a larger area.
+The visible bud halo uses the square root of density before display
+compression to retain faint sources. Nearby receivers use linear power.
+
+On a connection, a light appears when a color front reaches an interior
+maximum with $Q_{pq}>0$ and the combined waves give nonzero intensity.
+For a peak of height $Q$ with neighboring values $Q_L$ and $Q_R$, the
+build finds the two crossings of the half-prominence level
+$(Q+\max(0,Q_L,Q_R))/2$. The [moving cubic](bridge-geometry.js) maps
+these crossings to 3D points. Half the straight-line distance between
+them gives the radius. Coincident peaks from opposite ends use the
+overlap of their two intervals. A flat profile produces no interior lights.
+
+Each light follows a raised cosine in 3D, falling to half strength at
+its radius and zero at twice that distance. Both renderers apply the
+light to nearby buds and the endpoints of short branches. Branches
+carrying a color front retain their interference pattern. Projected
+halos leave the playable silhouettes unchanged and never trigger notes.
 
 ## Supply a different point cloud
 

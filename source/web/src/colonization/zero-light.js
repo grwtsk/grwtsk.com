@@ -32,16 +32,23 @@ export function projectLight({ primes, heights, counts, offsets, picks }) {
   const energy = fields.reduce((s, f) => s + f.energy, 0);
   const count = fields.reduce((s, f) => s + f.count, 0);
   const scale = energy ? Math.sqrt(energy / count) : 1;
-  const size = fields.reduce((s, f) => s + 3 + f.knots.length, 0);
+  const size = fields.reduce((s, f) => s + 5 + f.knots.length + f.flanks.length, 0);
   const out = new DataView(new ArrayBuffer(4 * size));
   let pos = 0;
-  for (const { source, knots } of fields) {
+  for (const { source, knots, bandwidth, flanks } of fields) {
     out.setFloat32(pos, source[0], true);
     out.setFloat32(pos + 4, source[1], true);
     out.setUint32(pos + 8, knots.length / 3, true);
-    pos += 12;
+    out.setFloat32(pos + 12, bandwidth, true);
+    out.setUint32(pos + 16, flanks.length / 3, true);
+    pos += 20;
     for (let i = 0; i < knots.length; i++, pos += 4)
       out.setFloat32(pos, i % 3 === 1 ? knots[i] / scale : knots[i], true);
+    for (let i = 0; i < flanks.length; i += 3, pos += 12) {
+      out.setUint32(pos, flanks[i], true);
+      out.setFloat32(pos + 4, flanks[i + 1], true);
+      out.setFloat32(pos + 8, flanks[i + 2], true);
+    }
   }
   return new Uint8Array(out.buffer);
 }
@@ -59,7 +66,11 @@ export function lightRows(primes, packed) {
     const source = Float32Array.of(read(), read());
     const count = data.getUint32(pos, true);
     pos += 4;
-    if (count < 2 || count > (data.byteLength - pos) / 12) throw new RangeError('Invalid peak count');
+    const bandwidth = read();
+    const peaks = data.getUint32(pos, true);
+    pos += 4;
+    if (bandwidth < 0 || count < 2 || peaks > count - 2 || count + peaks > (data.byteLength - pos) / 12)
+      throw new RangeError('Invalid light profile');
     const knots = new Float32Array(3 * count);
     for (let j = 0; j < knots.length; j += 3) {
       const t = knots[j] = read();
@@ -68,7 +79,18 @@ export function lightRows(primes, packed) {
       knots[j + 1] = read();
       knots[j + 2] = read();
     }
-    return { source, knots };
+    const flanks = new Float32Array(2 * count);
+    for (let j = 0; j < peaks; j++) {
+      const i = data.getUint32(pos, true);
+      pos += 4;
+      const lo = read(), hi = read();
+      if (!i || i >= count - 1 || flanks[2 * i + 1] || lo < knots[3 * i - 3] ||
+          lo > knots[3 * i] || hi < knots[3 * i] || hi > knots[3 * i + 3] || lo >= hi)
+        throw new RangeError('Invalid peak width');
+      flanks[2 * i] = lo;
+      flanks[2 * i + 1] = hi;
+    }
+    return { source, knots, bandwidth, flanks };
   });
   if (pos !== data.byteLength) throw new RangeError('Invalid light projection');
   return fields;

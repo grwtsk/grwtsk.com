@@ -15,7 +15,7 @@ on an invisible, rotating 3D sphere centered at $(0)$. Its projection
 covers 61.18% of the CSS viewport area before clipping at the canvas edges.
 Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
-Each fork sums its children's raw RGB counts before conversion to grey.
+Each fork sums its children's raw RGB counts to set the base shade of grey.
 Collision weights set bud volume and line opacity. Every branch is
 one CSS pixel wide. Manual orbit perturbs the [viscous flow](src/colonization/README.md#rotation-and-viscosity)
 in three dimensions. Each bud's volume sets its inertia. The bud returns
@@ -24,13 +24,14 @@ inertia to viscous drag sets the duration of a coast. The background matches the
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
-all interaction. Each bud holds its color and note while its silhouette
-touches the [invisible center square](src/colonization/README.md#play-a-bud).
+all interaction. Every bud glows, even when silent. A bud brightens
+and holds a note while its silhouette touches the
+[invisible center square](src/colonization/README.md#play-a-bud).
 Its color travels toward the root and across collision connections.
 The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
-set the positions and brightness of the peaks along each connection.
-As the color reaches those peaks, point lights illuminate nearby buds
-without playing extra notes.
+set the position, brightness and width of each peak along a connection.
+Point lights at the buds and at peaks reached by the color illuminate
+nearby buds and branches without playing extra notes.
 Drag or use the arrow keys to guide the buds. Where audio requires
 activation, the first interaction enables
 future crossings. The browser [builds each note](src/colonization/README.md#one-note-per-bud)
@@ -38,7 +39,7 @@ from sine tones. Each zero contributes its vortex phase, and the
 collision votes weight the resulting spectra.
 The note grows louder toward the center and softer as the bud moves
 away. Shared pitches can reinforce or cancel each other.
-Sound follows each colored bud in [three dimensions](src/colonization/README.md#spatial-audio)
+Sound follows each playing bud in [three dimensions](src/colonization/README.md#spatial-audio)
 and drives the fluid. Space pauses the drawing and stops sound.
 The drawing makes no requests to the [shared predictor](src/colonization/README.md#collective-memory).
 
@@ -303,7 +304,8 @@ does not display or request this report.
 1. Check the deployment ID, build result and routing against the tested commit.
 2. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Check
    that the drawing fills the space above the fixed footer. In both color
-   schemes, check for greyscale at rest and no text overlays.
+   schemes, check that silent buds cast color on nearby branches and
+   that no text overlays the drawing.
    Focus the drawing and press Space to pause. Try the same drag slowly
    and quickly with a mouse and with one finger. The faster flick should
    coast farther. Let the view settle before lifting to check that it
@@ -320,12 +322,12 @@ does not display or request this report.
    square spans 13% of the shorter canvas dimension. Move one bud toward
    the center and back. Listen for the note to swell and soften without
    restarting. Watch the bud's color spread along its connections.
-   Check that bright spots vary in number, spacing and intensity across
-   connections and cast a glow on nearby buds.
+   Check that bright spots vary in number, spacing, width and intensity
+   across connections and cast a glow on nearby buds.
    With reduced motion, the color should appear immediately. Hold the
    bud for at least five seconds, bring another in and let the first leave.
-   Only the first note should stop. Its light should fade from the
-   connections while the second bud continues to illuminate its neighbors.
+   Only the first note should stop. Its bud should return to its steady
+   glow as the extra light fades from its connections.
    Pause with Space. Hovering, clicking or tapping alone should leave
    the instrument silent. There should be no requests for
    audio files, analytics, spectrum data, workers, WebAssembly or the monitor.

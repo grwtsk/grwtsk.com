@@ -23,6 +23,26 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
     length[i] = length[parent] + (Math.hypot(x - u, y - v, z - w) || Number.EPSILON);
   }
 
+  // The steady sources are independent of both the playable aperture
+  // and the transient fronts. Each field spans the bud's root path.
+  // Spread each bud's coherent power over its own luminous area.
+  // One mean density sets exposure for the whole tree, even during
+  // growth. A broad halo cannot gain energy just by covering more area.
+  let totalDensity = 0, sources = 0;
+  const emitters = fields.map((field, slot) => {
+    if (!field?.bandwidth) return;
+    const [x, y] = field.source;
+    const radius = length[indices[slot]] / field.bandwidth;
+    const density = (x * x + y * y) / (radius * radius);
+    totalDensity += density;
+    sources++;
+    return { radius, density };
+  });
+  for (const emitter of emitters) {
+    if (!emitter) continue;
+    emitter.steady = emitter.power = totalDensity ? emitter.density * sources / totalDensity : 0;
+  }
+
   function add(index, light, distance, level) {
     const { color, field } = light;
     if (field) {
@@ -75,7 +95,13 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
 
   function update(levels, hue, themeChanged, delta, count) {
     let changed = themeChanged, animating = false;
-    if (themeChanged) rest.set(rgba);
+    if (themeChanged) {
+      rest.set(rgba);
+      for (let slot = roots; slot < emitters.length; slot++) {
+        const emitter = emitters[slot];
+        if (emitter) emitter.color = hue(indices[slot]);
+      }
+    }
     for (let slot = roots; slot < count; slot++) {
       const tip = indices[slot];
       if (!levels[slot] || lights.has(tip)) continue;
@@ -95,11 +121,13 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
         if (light.level <= 0 || light.slot >= count) lights.delete(tip);
         else animating = true;
       }
+      const emitter = emitters[light.slot];
       const f = light.field?.source;
       if (f && light.level > 0) light.power = exposure(light.level * (f[0] ** 2 + f[1] ** 2));
+      if (emitter) emitter.power = emitter.steady + (lights.has(tip) ? light.power : 0);
     }
     if (changed) paint();
     return { changed, animating };
   }
-  return { lights, rest, lit, fields, update };
+  return { lights, rest, lit, fields, emitters, update };
 }

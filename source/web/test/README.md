@@ -32,6 +32,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Collision Laplacian](colonization-laplacian.test.mjs) | Check [integer bounds](colonization-laplacian-certificate.mjs) for all eigenvalues and all pairs of tips, recompute the three mode equations, permute histories and labels, check all rest positions and harmonic joints, and pick linked tips across the address range. |
 | [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, shared tangents, uniform width, collision opacity and bud volume in both renderers. |
 | [Connections between trees](colonization-bridges.test.mjs) | Reconstruct both first captures for every prime pair, unpack shared counts and check order independence, ties, replay, flow, highlighting and Canvas output. |
+| [Point lights](colonization-point-lights.test.mjs) | Check 3D falloff at buds and branch endpoints, moving peaks, replay, resource cleanup and halo projection in WebGL and Canvas. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and fixed roots. |
 | [Resonance](colonization-resonance.test.mjs) | Check every positive output FFT bin at 44.1 and 96 kHz, attack and release, volume-dependent peaks, viscosity, phase during growth and the full power sum against an independent calculation. |
@@ -39,7 +40,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
 | [Camera](colonization-camera.test.mjs) | Check full turns through both poles, mouse and touch momentum, keyboard acceleration, batched samples, cancellation, fixed zoom and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
-| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Reconstruct the pitch coefficients and check the complex source of every connection against all six million ordinates. Verify [light peaks](../src/colonization/README.md#light-from-shared-zeros) against analytic examples and direct summation for primes 2 and 3. Check each bud’s frequencies and coefficients. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
+| [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Reconstruct the pitch coefficients and check the complex source of every connection against all six million ordinates. Verify bandwidth, [light peaks](../src/colonization/README.md#light-from-shared-zeros) and half-prominence crossings against analytic examples and direct summation for primes 2 and 3. Check each bud’s frequencies and coefficients. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
 | [Alternate presentation](presentation-build.test.mjs) | Mount a different view in memory and check that the wire renderer, instrument assets and monitor stay out of its bundle. |
 | [Local MIDI](monitor.test.mjs) | Check distinct points on a shared key, timing, note release, stdio inspection and export. |
 | Homepage | The generator emits an empty `<spec-z-app>` and one fixed footer with a static `span.footer-logo`. The production module mounts the drawing inside the host. |
@@ -94,11 +95,11 @@ Chromium exercises two builds through the same HTTP server.
 - [colonization.browser.mjs](colonization.browser.mjs) serves `dist/`.
   It requires a live WebGL2 context under SwiftShader and repeats with
   WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
-  color before compositing, exposed paper in landscape, equal channels
-  in resting pixels, spherical root positions, motion and
+  color before compositing, exposed paper in landscape, a colored halo
+  at each silent bud, light on nearby branches, spherical root positions, motion and
   a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
   motion samples. The sphere, grid and center square must stay invisible
-  in both themes. Buds still light up and sound when they enter the
+  in both themes. Buds brighten and sound when they enter the
   square, whose side measures 13% of the shorter canvas dimension.
   Hover, click and tap stay silent. At known camera angles the test
   compares the frequencies and signed sine and cosine gains of all 88

@@ -41,11 +41,11 @@ The 58 trees form one visible network. A [shared-zero connection](source/web/src
 joins the two branches that reach the reciprocal targets of a prime pair.
 All 1,653 pairs connect. Stronger collisions draw clearer curves. Open a
 [source prime](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
-to emphasize its 57 connections. When a bud lights up, its color travels
-toward the root and across its connections. The [phases of the shared zeros](source/web/src/colonization/README.md#light-from-shared-zeros)
-determine where light peaks along each connection and how bright it gets.
-Three.js point lights at those peaks illuminate nearby buds as the color
-reaches them. The glow fades after release.
+to emphasize its 57 connections. Each bud casts a steady colored glow
+on nearby buds and branches. Playing a bud sends its color toward the
+root and across its connections. The [phases of the shared zeros](source/web/src/colonization/README.md#light-from-shared-zeros)
+determine the positions, brightness and widths of the peaks along each
+connection. Three.js point lights appear as the color reaches those peaks.
 
 The three lowest positive modes of the [collision graph Laplacian](source/web/src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 give the axes. Each bud takes its position from the directed votes along
@@ -53,13 +53,13 @@ its path. Interior joints sit at the mean of their tree neighbors when at rest.
 
 The branches are one CSS pixel wide. Opacity increases from 13% to 87%
 with accumulated collision weight. A bud's volume is proportional to
-the weight of the targets that drove its final step. The display converts
-the additive RGB mixture to greyscale at rest.
+the weight of the targets that drove its final step. The additive RGB
+mixture sets the grey base of the drawing and the hue of each bud.
 
-**Buds light up and sound as they cross the center.** An invisible
+**Buds brighten and sound as they cross the center.** An invisible
 square at the center has sides measuring 13% of the shorter canvas
-dimension. Each bud holds its color and note from first contact
-until it leaves the square. Drag or use the arrow keys
+dimension. Each bud sustains its note until it leaves the square.
+The extra light then fades back to the steady glow. Drag or use the arrow keys
 to steer the tree. If the browser blocks audio, the first interaction
 enables sound for subsequent crossings.
 

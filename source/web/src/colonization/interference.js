@@ -13,8 +13,14 @@ export function budField(votes) {
   if (!total) return;
   source[0] /= total;
   source[1] /= total;
-  for (const part of parts) part.weight /= total;
-  return { source, parts };
+  // The vote mixture has the weighted mean of the individual curvature
+  // magnitudes. Its reciprocal square root is the source coherence radius.
+  let curvature = 0;
+  for (const part of parts) {
+    part.weight /= total;
+    curvature += part.weight * (part.field.bandwidth ?? 0) ** 2;
+  }
+  return { source, parts, bandwidth: Math.sqrt(curvature) };
 }
 
 // RGB and resolved excess are powers. Superpose amplitudes before taking
