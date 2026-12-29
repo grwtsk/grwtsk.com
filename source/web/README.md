@@ -24,19 +24,14 @@ inertia to viscous drag sets the duration of a coast. The background matches the
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
-all interaction. Move the mouse over a bud, click it or tap it to hear
-one note combining the zero frequencies of its source primes on the
-sampled upright piano. Some browsers need
-one click to enable audio. The selected bud shows its collision color
-while the notes sound. The piano spectrum drives the model directly.
-Your first gesture on a bud starts a [sequence of piano replies](src/colonization/README.md#predict-the-next-prime).
-Play another bud to redirect the sequence. Press Space to stop it.
-The next bud lights up before its note sounds. Both your notes and
-the replies follow the moving buds in [spatial audio](src/colonization/README.md#spatial-piano).
-Collision weights and the fluid determine [memory retention](src/colonization/README.md#retention-from-collisions-and-drag).
-The live site shares [learned patterns and timing](src/colonization/README.md#collective-memory)
-across devices. The portable file and disconnected browsers use local
-memory. Clearing site data resets only that browser's fallback.
+all interaction. Each bud plays once as its silhouette enters the
+[center square](src/colonization/README.md#play-a-bud). Drag or use the
+arrow keys to guide the buds. Where audio requires activation, the first
+interaction enables future crossings. Each note combines the zero
+frequencies of the bud's source primes on the sampled upright piano.
+Sound follows each colored bud in [three dimensions](src/colonization/README.md#spatial-piano)
+and drives the fluid. Space pauses the drawing and stops sound.
+The drawing makes no requests to the [shared predictor](src/colonization/README.md#collective-memory).
 
 Press M or tap the logo to toggle local microphone
 analysis while the drawing runs. Every positive frequency in the
@@ -241,8 +236,8 @@ Explicit `COLONY_DB` paths outside hosted mode retain strict unit checks.
 
 Outside Docker, `npm start` uses a temporary in-memory database unless
 `COLONY_DB` specifies a writable SQLite file outside `dist/`. Use the
-Node server to test sharing. Vite dev and the portable export use only
-the local predictor. `GET /api/memory` checks readiness without returning
+Node server to test the predictor separately from the drawing.
+`GET /api/memory` checks readiness without returning
 learned data. The [same-origin endpoint](memory-http.mjs) accepts bounded
 JSON requests. Only the [model](collective.mjs) computes training weights.
 
@@ -312,11 +307,12 @@ does not display or request this report.
    enable same-origin microphone access. No capture should start on load.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
-   embedded. Sweep across buds, then click or tap one. Check that each
-   bud plays once on entry, its color appears and the
-   needed recordings load from `/piano/`. Wait for two single-note
-   replies and press Space to stop. Loading or dragging alone should
-   leave the piano silent. There should be no analytics, spectrum,
+   embedded. Check that the square stays centered as you resize the
+   drawing and inverts the image at 13% opacity. Drag buds through it
+   and check for one colored attack per entry, including simultaneous
+   arrivals. Verify that recordings load from `/piano/`. Pause with Space.
+   Hovering, clicking or tapping alone should leave the piano silent.
+   There should be no analytics, spectrum,
    worker, WebAssembly or monitor requests.
 4. Compare the served HTML with the tested build. Check the canonical route, individual primes, composite rejection,
    successful health and traffic responses, and a 404 for unknown paths.

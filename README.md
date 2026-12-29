@@ -52,28 +52,19 @@ with accumulated collision weight. A bud's volume is proportional to
 the weight of the targets that drove its final step. The display converts
 the additive RGB mixture to greyscale at rest.
 
-**Move the mouse across the buds to play the upright piano.** Each
-bud sounds once as you enter it. You can also click or tap a bud.
-If the browser blocks sound, click once to enable it. The zeros that
-selected the bud's source primes give it one combined piano note.
-Their frequencies fold onto the 88 keys. Collision weights determine
-how much each prime contributes to the sound. The bud's color comes
-from the underlying collision counts and fades as the notes end.
-The sound of the piano drives the fluid even with the microphone off.
+**Buds play the upright piano as they touch the center square.**
+The square inverts the drawing at 13% opacity. Each tip sounds once
+on contact. It can sound again after leaving the square. Drag or use
+the arrow keys to steer the tree. If the browser blocks audio, the
+first interaction enables sound for subsequent crossings.
 
-**Play a bud to start a continuing piano response.** The
-[predictor](source/web/src/colonization/README.md#predict-the-next-prime)
-learns which primes you play together and how long you wait between
-gestures. The predicted bud lights up before the note sounds. Each
-piano sound follows its bud in three dimensions. The forecast pushes
-on its bud, and the resulting motion affects both the next choice and
-its timing. Stronger collision links hold a pattern longer. Viscosity
-and relative motion between buds and fluid determine how fast it fades.
-Play again to redirect it. Space stops the loop. On the live site,
-everyone teaches the [same predictor](source/web/src/colonization/README.md#collective-memory).
-Each player's own sequence contributes prime transitions and timing.
-When everyone leaves, the fluid settles and the patterns fade.
-The piano stays silent until you play a bud.
+Each bud combines the zero frequencies of its source primes into one
+note across the 88 keys. Its collision weights set the mix. Buds that
+arrive together share the available volume and keep their own colors
+and spatial positions. The piano drives the fluid even with the
+microphone off. Only square crossings trigger notes. The drawing
+leaves the [predictor](source/web/src/colonization/README.md#predict-the-next-prime)
+and its stored patterns untouched.
 
 The vortex supplies the helical background flow. Manual orbit and
 bud reactions perturb it through an incompressible Navier–Stokes solver.
@@ -85,7 +76,7 @@ The camera stays at 3.6× magnification. Drag with a mouse or finger
 to orbit. A faster flick carries the view farther after release. The
 arrow keys use the same acceleration and braking. The visible buds'
 inertia and viscous drag determine how quickly the turn slows. Both axes allow
-full turns. Press Space to pause. Double-click the background or press R to replay growth.
+full turns. Press Space to pause. Double-click the drawing or press R to replay growth.
 
 Press **M** or tap the footer logo to let ambient sound vibrate the
 fluid. Repeat to switch it off. Microphone use requires permission.

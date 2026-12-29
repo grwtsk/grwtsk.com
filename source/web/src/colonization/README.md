@@ -44,8 +44,8 @@ and dependency licenses, along with the piano recordings.
 | --- | --- | --- |
 | Orbit | Drag with a mouse or finger, then release to coast | Hold an arrow to accelerate, release to slow down |
 | Hold growth and the vortex | Hold a drag, then release to resume | Space pauses or resumes the whole simulation |
-| Play a bud | Move the mouse over it, click or tap | |
-| Replay from the roots | Double-click the background | R |
+| Play a bud | Drag the bud into the center square | Orbit into the square with the arrows |
+| Replay from the roots | Double-click the drawing | R |
 | Toggle ambient sound input | Tap the footer logo | M |
 
 The [camera](camera.js) holds a centered 3.6× close-up, including
@@ -56,7 +56,7 @@ The vortex keeps turning the roots and driving the fluid after growth
 ends. Replay rewinds the growth for 1.5 seconds, then shows the whole
 trace over 12 seconds. The vortex continues forward through the rewind.
 A link to an individual bud opens the mature tree facing that tip.
-Its silhouette stays pickable through overlaps.
+Its silhouette stays in front of overlapping resting buds.
 
 The camera stays still until you orbit. Both axes allow full turns,
 and the screen basis follows the camera through either pole. A faster
@@ -77,16 +77,21 @@ without microphone input.
 
 ### Play a bud
 
-Move the mouse into a visible tip to play it. Moving within that tip or
-holding the mouse still as the drawing moves produces no extra strikes.
-Leave and re-enter to play it again. The [renderer](render.js) tests the
-projected silhouettes of the moving tips. The nearest visible surface
-wins when buds overlap.
+The [square](square.js) stays at the center of the drawing above the
+fixed footer. Its side is 13% of the shorter canvas dimension. A white
+difference blend at 13% opacity inverts light and dark beneath the square
+and lets all pointer events pass through to the canvas.
 
-Click or tap to play a tip directly. A click within 120 ms of entering
-the same tip counts as one strike. Dragging past the tap tolerance
-cancels the click. If the browser blocks hover audio, click once to
-enable sound. Earlier movements never queue up for playback.
+The [renderer](render.js) supplies the projected circles of visible
+terminal buds in CSS pixels. First contact with the square, including
+a tangent at a corner, plays the bud once. A bud must leave before
+it can sound again. During a fast orbit the test follows the tip between
+successive frames. Initial layout, resizing and paused movements stay
+silent. Growth, fluid motion and manual orbit can all cause contact.
+
+Pointer movement, clicks and taps never select a note. A browser that
+blocks automatic sound can use a gesture to enable future crossings.
+It discards contacts that happened while audio was blocked.
 
 ### One note per bud
 
@@ -114,24 +119,23 @@ The [sampler](../chamber/piano.js) tunes one recorded component per
 distinct key. The strongest component sets the reference for velocity
 layers. The combined signal has a single attack, release and spatial
 position. The envelope ends within the shortest safe sample slot.
-A new gesture damps the preceding manual note over 35 milliseconds.
+Simultaneous arrivals share the available gain and start together.
+A new group damps the previous group over 35 milliseconds.
 The only pitches in the sound come from the zeros.
 
 The public page loads the needed [upright recordings](../../public/piano/LICENSE.txt)
 on demand. The standalone file embeds the same recordings. The bud
 shows its collision color immediately and returns to grey over the last
 350 ms of playback. Reduced motion uses a single change at the end.
-Space stops playback and freezes the physics. You can still play a bud
-while inspecting the paused geometry. Leaving the page stops the piano.
+Space stops playback and freezes the physics. Hiding the page also
+stops the piano.
 
 ### Predict the next prime
 
-Playing a bud while the drawing runs starts a sequence of single piano
-notes. Each note predicts the next prime you might play among the buds
-in view. Each answer becomes the starting point for the next prediction.
-Moving over another bud, clicking or tapping replaces the pending answer.
-Rotation changes the visible candidates and stirs the fluid. The optional
-microphone and both kinds of piano notes drive the same resonances.
+The square plays only the buds it touches. It leaves the predictor
+inactive, so motion cannot train local or shared memory. The following
+sections describe the separate [predictor](predictor.js) and its
+storage and timing model.
 
 The [memory](memory.js) represents a gesture by a distribution over the
 source primes on its bud. For each prime, sum its vote weights and divide
@@ -244,7 +248,7 @@ uses the learned timing without fluid modulation.
 
 ### Collective memory
 
-Everyone playing the hosted drawing contributes to one [SQLite model](../../collective.mjs).
+Clients of the predictor share one [SQLite model](../../collective.mjs).
 Each browser maintains its own phrase. Your first strike requests the
 learned continuations of that bud. Each subsequent strike also teaches
 one transition and, when available, its preceding context. Automatic
@@ -348,7 +352,7 @@ influence again.
 
 ### Spatial piano
 
-Each manual and predicted note has its own Web Audio panner using
+Each sounding bud has its own Web Audio panner using
 a head-related transfer function (HRTF). The renderer supplies the
 displaced three-dimensional tip, including partial growth and positions
 outside the viewport. Transform the tip into camera coordinates, scale

@@ -49,7 +49,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Optional projection](primitive.test.mjs) | Check full-rank contributions, overlapping windows, threshold crossings and incomplete replies. |
 | [Trace](trace.test.mjs) and [convolution](convolution.test.mjs) | Compare spectral bands and folded contributions with direct calculations. |
 | [Piano](piano.test.mjs) and [meter](meter.test.mjs) | Check sample selection, playback offsets, expression, gain and silence using source fixtures. |
-| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, hover entry and re-entry, audio activation, tap and drag separation, visibility, chord color, sample reuse, acoustic forcing, simultaneous microphone input and cleanup. |
+| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, square entry and re-entry, swept contacts, simultaneous arrivals, audio activation, visibility, chord color, sample reuse, acoustic forcing, simultaneous microphone input and cleanup. |
 | [Predictions](colonization-predictor.test.mjs) | Check prime identity, retention over 500 intervening gestures, viscosity, measured slip, timing, player overrides, independent mounts and the feedback from forecast pressure to onset. |
 | [Saved memory](colonization-storage.test.mjs) | Check the integrated decay at rest, recall after a day, timing across sessions, clock changes, blocked storage, invalid records and cleanup across tabs. |
 | [Collective model](collective-model.test.mjs) | Check two independent predictors, single-player parity, overlapping exposure, delayed responses, contextual timing, duplicates and SQLite restart. |
@@ -98,21 +98,13 @@ Chromium exercises two builds through the same HTTP server.
   color before compositing, exposed paper in landscape, equal channels
   in every drawing pixel, the absence of a drawn root circle, motion and
   a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
-  motion samples. Desktop,
-  portrait and landscape views must show the drawing without overlays.
-  Moving the mouse onto a bud must trigger stereo piano playback, a
-  measurable internal spectrum and a colored bud. Moving within the bud
-  must not retrigger its chord. After a click or tap the test checks
-  that a predicted bud lights up before its note and verifies two
-  distinct single-note replies against the prime keys. It checks
-  separate HRTF panners for the human attack and both replies, with
-  distinct positions and an isolated microphone path. Pause and
-  page hiding must stop playback. A reload must stay silent until
-  a new gesture, preserve learned intervals and reduce the stored
-  weights without learning a transition across visits. A separate browser
-  context must read the learned prime and timing evidence with empty local
-  storage. Automatic answers must not add training samples. Dragging alone
-  must stay silent.
+  motion samples. Desktop, portrait and landscape views must show
+  a centered square at 13% opacity. Hover, click and tap stay silent.
+  At known camera angles the test checks the entering buds against the
+  actual 88 recorded components, their gain, onset, color and HRTF
+  position. It checks the internal spectrum, microphone isolation,
+  sample reuse, pause and visibility cleanup. Crossings must leave
+  the shared predictor untouched.
   A synthetic stream exercises microphone opt-in, simultaneous detection
   of four frequencies and shutdown through the logo, M key, pause and replacement.
   Replacement must cancel pending frames and return observer

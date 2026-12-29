@@ -3,7 +3,8 @@ import test from 'node:test';
 import { PerspectiveCamera } from 'three';
 import { hertz } from '../src/chamber/voices.js';
 import { zeroRank, projectPiano, pianoRows } from '../src/colonization/zero-piano.js';
-import { frameCamera, orbit } from '../src/colonization/camera.js';
+import { frameCamera } from '../src/colonization/camera.js';
+import { squareContacts, squareSide } from '../src/colonization/square.js';
 import { budPiano, budVoices } from '../src/colonization/piano.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { spectrumResponse } from '../src/colonization/resonance.js';
@@ -25,75 +26,48 @@ test('source primes retain the 88-key pitches and shared keys combine collision 
   assert.deepEqual(budVoices([]), []);
 });
 
-test('a tap plays the latched tip once, drags and cancellations never play, and only background double-clicks rewind', () => {
-  const played = [], picked = [];
-  const canvas = Object.assign(new EventTarget(), {
-    clientWidth: 600, clientHeight: 500, setPointerCapture() {},
-    getBoundingClientRect: () => ({ left: 10, top: 25 }),
-  });
-  const life = new AbortController();
-  const advance = orbit(canvas, life.signal, () => {}, 20, {
-    pick(x, y, pad) { picked.push([x, y, pad]); return x < 100 ? 42 : undefined; },
-    onPlay: i => played.push(i),
-  });
-  const tick = delta => advance({ delta, width: 600, height: 500, reduced: false });
-  const pointer = (type, x = 60, pointerType = 'mouse') =>
-    canvas.dispatchEvent(Object.assign(new Event(type), { pointerType, button: 0, pointerId: 7,
-      clientX: x, clientY: 100, isPrimary: true }));
-  const start = tick(0).time;
-  pointer('pointerdown');
-  pointer('pointermove', 81);
-  pointer('pointerup');
-  pointer('pointerdown');
-  pointer('pointercancel');
-  pointer('pointerup');
-  assert.deepEqual(played, []);
-  pointer('pointerdown');
-  pointer('pointerup');
-  pointer('lostpointercapture');
-  pointer('pointerdown', 60, 'touch');
-  pointer('pointerup', 65, 'touch');
-  assert.deepEqual(played, [42, 42]);
-  assert.deepEqual(picked.at(-1), [50, 75, 10]);
-  canvas.dispatchEvent(new Event('dblclick'));
-  assert.ok(tick(0.2).time >= start);
-  pointer('pointerdown', 180);
-  pointer('pointerup', 180);
-  canvas.dispatchEvent(new Event('dblclick'));
-  assert.ok(tick(0.5).time < start);
-  assert.deepEqual(played, [42, 42]);
-  life.abort();
+test('the center square plays touching discs once per visit, including tangencies and simultaneous arrivals', () => {
+  const frame = { width: 400, height: 200 };
+  const contacts = squareContacts();
+  const a = { node: 0, x: 218, y: 101, radius: 4 };
+  const b = { node: 5, x: 216, y: 117, radius: 4.9 };
+  assert.equal(squareSide(frame), 26);
+  assert.deepEqual(contacts(frame, [a, b]), []);
+  assert.deepEqual(contacts(frame, [a, b]), [], 'outside the side and rounded corner');
+  a.x--;
+  b.radius = 5;
+  assert.deepEqual(contacts(frame, [b, a]), [0, 5]);
+  a.x = 200;
+  assert.deepEqual(contacts(frame, [a, b]), []);
+  a.x = 182;
+  assert.deepEqual(contacts(frame, [a, b]), []);
+  a.x = 183;
+  assert.deepEqual(contacts(frame, [a, b]), [0]);
+  assert.deepEqual(contacts(frame, [b]), []);
+  assert.deepEqual(contacts(frame, [a, b]), [0], 'visible again after clipping');
 });
 
-test('the moving mouse enters each visible tip once, including coalesced motion and re-entry', () => {
-  const played = [], life = new AbortController();
-  const canvas = Object.assign(new EventTarget(), {
-    clientWidth: 600, clientHeight: 500, setPointerCapture() {},
-    getBoundingClientRect: () => ({ left: 10, top: 25 }),
-  });
-  const advance = orbit(canvas, life.signal, () => {}, 20, {
-    pick: (x, y, pad) => y === 75 && pad === 3 && x < 100 ? Math.floor(x / 50) : undefined,
-    onPlay: (node, hover) => played.push([node, hover]),
-  });
-  const point = clientX => ({ clientX, clientY: 100 });
-  const move = (x, extra = {}) => canvas.dispatchEvent(Object.assign(new Event('pointermove'),
-    { pointerType: 'mouse', ...point(x), ...extra }));
-  move(20, { pointerType: 'touch' });
-  move(20, { pointerType: 'pen' });
-  move(20, { buttons: 1 });
-  move(20, { isPrimary: false });
-  assert.equal(played.length, 0);
-  move(20);
-  move(22);
-  advance({ delta: 0.15, width: 600, height: 500, reduced: false });
-  assert.deepEqual(played, [[0, true]]);
-  move(20, { getCoalescedEvents: () => [21, 70, 71, 140, 80, 20].map(point) });
-  assert.deepEqual(played.map(hit => hit[0]), [0, 1, 1, 0]);
-  canvas.dispatchEvent(new Event('pointerleave'));
-  move(20);
-  life.abort();
-  move(70);
-  assert.deepEqual(played.map(hit => hit[0]), [0, 1, 1, 0, 0]);
+test('fast turns cross the square between frames, while resize, pause and initial layout stay silent', () => {
+  const contacts = squareContacts();
+  const frame = { width: 200, height: 400 };
+  const bud = { node: 1, x: 100, y: 200, radius: 2 };
+  const move = (x, y, silent) => {
+    Object.assign(bud, { x, y });
+    return contacts(frame, [bud], silent);
+  };
+  assert.deepEqual(move(100, 200), []);
+  assert.deepEqual(move(40, 200), []);
+  assert.deepEqual(move(160, 200), [1]);
+  assert.deepEqual(move(160, 200), []);
+  assert.deepEqual(move(100, 200, true), []);
+  assert.deepEqual(move(100, 200), []);
+  assert.deepEqual(move(160, 216), []);
+  assert.deepEqual(move(40, 216), [], 'near miss');
+  assert.deepEqual(move(40, 215), []);
+  assert.deepEqual(move(160, 215), [1], 'tangent along the bottom');
+  frame.width = 320;
+  assert.deepEqual(move(160, 200), []);
+  assert.deepEqual(move(160, 200), []);
 });
 
 function instrument(t, inline = false, blocked, events) {
@@ -107,9 +81,13 @@ function instrument(t, inline = false, blocked, events) {
     setTargetAtTime(value, now, smoothing) { this.value = value; this.smoothing = smoothing; },
     linearRampToValueAtTime() {}, cancelScheduledValues() {},
   });
-  const node = () => ({ connect(to) { this.to = to; }, disconnect() { this.to = null; } });
+  const node = () => ({ outputs: [],
+    connect(to) { this.to = to; this.outputs.push(to); },
+    disconnect() { this.to = null; this.outputs.length = 0; },
+  });
   class Context {
     currentTime = 0;
+    state = blocked ? 'suspended' : 'running';
     sampleRate = 40960;
     destination = node();
     sources = [];
@@ -165,7 +143,6 @@ test('only accepted gestures train memory, and predictions play a single colored
   const next = { label: 13, node: 3, interval: 0.5, due: false };
   assert.equal(piano.answer(next), false);
   assert.equal(contexts.length, 0);
-  await piano.play(1, votes, true);
   await piano.play(1, votes);
   assert.deepEqual(input, [[1, 1.5]]);
   const [ctx] = contexts;
@@ -246,51 +223,56 @@ test('a superseded forecast finishing its download cannot sound or relight the b
   assert.equal(piano.active.has(3), false);
 });
 
-test('hover plays once, merges an immediate click, and permits deliberate repeats', async t => {
-  const { contexts, piano } = instrument(t);
-  let now = 0;
-  t.mock.method(performance, 'now', () => now);
-  await piano.play(1, votes, true);
+test('simultaneous contacts share gain and recordings but keep separate attacks and colors', async t => {
+  const row = new Float64Array(88).fill(1 / 88);
+  const { contexts, requests, piano } = instrument(t, false, undefined, {
+    zeroSpectrum: new Map([[13, row]]),
+  });
+  await piano.playTogether([1, 3], { 1: votes, 3: votes });
   const [ctx] = contexts;
-  assert.equal(ctx.sources.length, 2);
-  assert.equal(piano.active.get(1), 1);
-  ctx.currentTime = 0.1;
-  assert.ok(piano.sample().power[90] > 0);
-  await piano.play(1, votes);
-  assert.equal(ctx.sources.length, 2);
-  await piano.play(1, votes);
-  assert.equal(ctx.sources.length, 4);
-  await piano.play(2, votes, true);
-  now += 200;
-  await piano.play(2, votes);
-  assert.equal(ctx.sources.length, 8);
+  assert.equal(ctx.sources.length, 88, 'identical layers share their sample cursors');
+  assert.equal(requests.length, 23);
+  assert.deepEqual([...piano.active.keys()], [1, 3]);
+  const mixes = ctx.sources.flatMap(s => s.outputs);
+  assert.equal(mixes.length, 176);
+  assert.equal(new Set(mixes.map(m => m.to)).size, 2);
+  assert.ok(ctx.sources.every(s => s.end > 3));
+  for (const mix of mixes) near(mix.gain.value, 0.8 / 176);
+  ctx.currentTime = 0.5;
+  await piano.play(4, votes);
+  assert.equal(ctx.sources.length, 176);
+  for (const source of ctx.sources.slice(0, 88)) {
+    assert.ok(source.end > 0.51 && source.end < 0.6);
+    source.onended();
+  }
+  assert.deepEqual([...piano.active.keys()], [4]);
 });
 
 test('a sweep across the keyboard shares every pending download', async t => {
   const { contexts, requests, piano } = instrument(t);
-  await piano.play(1, votes, true);
+  await piano.play(1, votes);
   const primes = [2, 5, 7, 11, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67];
-  const sweep = [...primes, ...primes].map(label => piano.play(label, [{ label }], true));
+  const sweep = [...primes, ...primes].map(label => piano.play(label, [{ label }]));
   await Promise.all(sweep);
   assert.ok(requests.length > 12);
   assert.equal(requests.length, new Set(requests.map(r => r.url)).size);
   assert.equal(contexts[0].sources.length, 2 + sweep.length);
 });
 
-test('locked hover never queues chords, downloads samples or colors buds on the first click', async t => {
+test('blocked contacts never queue sound, download samples or color buds on unlock', async t => {
   const gate = Promise.withResolvers();
   const { contexts, requests, doc, piano } = instrument(t, false, gate.promise);
-  const first = piano.play(1, votes, true);
-  await piano.play(2, votes, true);
+  const first = piano.play(1, votes);
+  await piano.play(2, votes);
   assert.equal(requests.length, 0);
   assert.equal(piano.active.size, 0);
-  doc.dispatchEvent(new Event('pointerdown'));
+  piano.unlock();
   gate.resolve();
   await first;
   assert.equal(contexts[0].sources.length, 0);
   assert.equal(requests.length, 0);
   await piano.play(3, votes);
-  await piano.play(4, votes, true);
+  await piano.play(4, votes);
   assert.equal(contexts[0].sources.length, 4);
   assert.deepEqual([...piano.active.keys()], [3, 4]);
 });

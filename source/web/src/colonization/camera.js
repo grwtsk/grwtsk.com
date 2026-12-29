@@ -65,7 +65,7 @@ function axis(decay, angle = 0) {
 }
 
 export function orbit(canvas, signal, invalidate, duration, {
-  releaseTime = () => referenceTime, onPause = () => {}, pick, onPlay, focus,
+  releaseTime = () => referenceTime, onPause = () => {}, focus,
 } = {}) {
   const camera = new PerspectiveCamera(24, 1, 0.1, 16);
   const options = { signal };
@@ -77,14 +77,13 @@ export function orbit(canvas, signal, invalidate, duration, {
   let previousElevation = focus ? Math.atan2(focus[1], Math.hypot(focus[0], focus[2])) : 0.075;
   const yaw = axis(decay, previousYaw), elevation = axis(decay, previousElevation);
   const pan = axis(decay), tilt = axis(decay);
-  let drag = null, reducedMotion = false, sampledTime = 0, played = false, hovered;
+  let drag = null, reducedMotion = false, sampledTime = 0;
   const arrows = new Map([
     ['ArrowLeft', [yaw, -1]], ['ArrowRight', [yaw, 1]],
     ['ArrowDown', [elevation, -1]], ['ArrowUp', [elevation, 1]],
   ]);
   const held = new Set(), taps = new Set();
   function stopInput() {
-    hovered = undefined;
     held.clear();
     taps.clear();
     yaw.hold();
@@ -103,48 +102,16 @@ export function orbit(canvas, signal, invalidate, duration, {
   }, options);
   let paused = false;
 
-  // Use the last displayed frame only when the mouse actually moves.
-  // Camera rotation under a resting pointer must never play a note.
-  function hover(e) {
-    if (!pick || e.pointerType !== 'mouse' || e.buttons || e.isPrimary === false) return;
-    const bounds = canvas.getBoundingClientRect();
-    const points = e.getCoalescedEvents?.();
-    for (const point of points?.length ? points : [e]) {
-      const bud = pick(point.clientX - bounds.left, point.clientY - bounds.top, 3);
-      if (bud === hovered) continue;
-      hovered = bud;
-      if (bud !== undefined) onPlay(bud, true);
-    }
-  }
-  canvas.addEventListener('pointerleave', () => { hovered = undefined; }, options);
-
   canvas.addEventListener('pointerdown', e => {
-    if (drag) {
-      if (drag.id !== e.pointerId) drag.bud = undefined;
-      return;
-    }
-    if (!e.isPrimary || e.button !== 0) return;
+    if (drag || !e.isPrimary || e.button !== 0) return;
     stopInput();
-    played = false;
     canvas.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, id: e.pointerId, at: e.timeStamp, quiet: 0, fresh: true };
-    if (pick) {
-      const bounds = canvas.getBoundingClientRect();
-      const touch = e.pointerType === 'touch';
-      drag.bud = pick(e.clientX - bounds.left, e.clientY - bounds.top, touch ? 10 : 3);
-      drag.slop = touch ? 8 : 4;
-    }
     invalidate();
   }, options);
 
   function sample(e) {
     const x = e.clientX ?? drag.x, y = e.clientY ?? drag.y;
-    // Latch the hit on press. Once the pointer leaves the tap tolerance
-    // it remains a drag, even if it comes back over the same moving bud.
-    if (drag.bud !== undefined) {
-      if (Math.hypot(x - drag.x, y - drag.y) <= drag.slop) return;
-      drag.bud = undefined;
-    }
     const dt = Math.max(0, (e.timeStamp - drag.at) / 1000);
     const sensitivity = Math.PI / Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
     const dx = (drag.x - x) * sensitivity, dy = (y - drag.y) * sensitivity;
@@ -166,35 +133,26 @@ export function orbit(canvas, signal, invalidate, duration, {
     drag.fresh = true;
   }
   canvas.addEventListener('pointermove', e => {
-    if (!drag) return hover(e);
-    if (drag.id !== e.pointerId) return;
+    if (!drag || drag.id !== e.pointerId) return;
     const events = e.getCoalescedEvents?.();
     if (events?.length) for (const point of events) sample(point);
     else sample(e);
     invalidate();
   }, options);
   function release(e) {
-    if (e.type === 'pointercancel') hovered = undefined;
     if (!drag || drag.id !== e.pointerId) return;
     if (e.type === 'pointerup') sample(e);
     else {
       pan.hold(drag.quiet);
       tilt.hold(drag.quiet);
     }
-    const bud = e.type === 'pointerup' ? drag.bud : undefined;
     drag = null;
-    played = bud !== undefined;
-    if (played) {
-      if (e.pointerType === 'mouse') hovered = bud;
-      onPlay(bud, false);
-    }
     invalidate();
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     canvas.addEventListener(type, release, options);
 
   function replay() {
-    hovered = undefined;
     rewindFrom = time;
     start = 0;
     elapsed = -rewindSeconds;
@@ -202,7 +160,7 @@ export function orbit(canvas, signal, invalidate, duration, {
     onPause(paused);
     invalidate();
   }
-  canvas.addEventListener('dblclick', () => { if (!played) replay(); }, options);
+  canvas.addEventListener('dblclick', replay, options);
   canvas.addEventListener('keydown', event => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (arrows.has(event.key)) {

@@ -6,7 +6,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
 import { openCollective } from '../collective.mjs';
 import { treeField } from '../src/colonization/field.js';
-import { growthTrace } from '../src/colonization/trace.js';
+import { PerspectiveCamera } from 'three';
+import { frameCamera } from '../src/colonization/camera.js';
+import { drawingGeometry } from '../src/colonization/render.js';
+import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { spatialTrace } from '../src/colonization/spatial.js';
 import { pianoRows } from '../src/colonization/zero-piano.js';
 import packed from '../.generated/zero-piano.js';
@@ -18,7 +21,6 @@ const output = resolve(process.env.LAYOUT_ARTIFACT_DIR ?? '.layout-check');
 mkdirSync(output, { recursive: true });
 const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
 const trace = spatialTrace(growthTrace(treeField(state)));
-const nodeForPrime = new Map(Array.from(trace.buds, ([node, { prime }]) => [prime, node]));
 const spectrum = pianoRows(state.primes, packed);
 const collective = openCollective(':memory:', { trace });
 const server = createStaticServer(fileURLToPath(new URL('../dist/', import.meta.url)),
@@ -34,7 +36,7 @@ assert.equal(rootCount, trace.roots);
 // Test waits use the original frame scheduler and never enter the pending set.
 function observePage({ force2D, rootCount, unitRoots }) {
   // Listen to the actual sampler before enabling the synthetic microphone.
-  const piano = { notes: [], contexts: new Set(), voices: 0, heard: false, tinted: false };
+  const piano = { notes: [], contexts: new Set(), heard: false, tinted: false };
   // Follow each recording through its level, shared envelope and
   // spatializer. Compare actual node identities across sample starts.
   const edges = new WeakMap(), gains = new Map(), panners = [], outputs = new Set();
@@ -43,10 +45,18 @@ function observePage({ force2D, rootCount, unitRoots }) {
     if (!gains.has(node)) gains.set(node, gains.size);
     return gains.get(node);
   }
+  // A recording may feed multiple buds. Retain connection order across
+  // shared sample cursors so each envelope can be checked independently.
+  let componentIndex = 0;
+  const routes = new WeakMap();
   const connect = AudioNode.prototype.connect;
   AudioNode.prototype.connect = function (to, ...args) {
     const result = connect.call(this, to, ...args);
     edges.set(this, to);
+    if (this instanceof AudioBufferSourceNode && to instanceof GainNode) {
+      if (!routes.has(this)) routes.set(this, []);
+      routes.get(this).push({ gain: to, index: componentIndex++ });
+    }
     if (to instanceof PannerNode || to === this.context.destination) outputs.add(this.context);
     return result;
   };
@@ -76,12 +86,12 @@ function observePage({ force2D, rootCount, unitRoots }) {
     piano.contexts.add(this.context);
     if (this.buffer?.numberOfChannels === 2 && Math.abs(this.buffer.duration - 12) < 0.1) {
       const midi = roots.get(this.buffer) + 12 * Math.log2(this.playbackRate.value);
-      const gain = edges.get(this), envelope = edges.get(gain);
-      panners.push(edges.get(envelope));
-      piano.notes.push({ when: args[0], midi, level: gain?.gain?.value,
-        component: gainId(gain), envelope: gainId(envelope) });
-      piano.voices++;
-      this.addEventListener('ended', () => piano.voices--, { once: true });
+      for (const { gain, index } of routes.get(this)) {
+        const envelope = edges.get(gain);
+        panners[index] = edges.get(envelope);
+        piano.notes[index] = { when: args[0], midi, level: gain.gain.value,
+          component: gainId(gain), envelope: gainId(envelope) };
+      }
     }
     return result;
   };
@@ -195,8 +205,7 @@ function observePage({ force2D, rootCount, unitRoots }) {
   };
 
   // Read inside the rendering callback, while the WebGL buffer is valid.
-  // The test viewport uses one device pixel per CSS pixel. Locate a solid
-  // disc by its interior, avoiding the one-pixel branches and canvas edges.
+  // A sounding bud must appear in color where it meets the square.
   function inspectBud(canvas) {
     const ctx = contexts.get(canvas);
     function pixels(x, y, width, height) {
@@ -212,27 +221,8 @@ function observePage({ force2D, rootCount, unitRoots }) {
       }
       return false;
     }
-    if (!piano.target) {
-      const { width, height } = canvas;
-      const rgba = pixels(0, 0, width, height);
-      const offsets = [-2, 2, -2 * width, 2 * width, -1, 1, -width, width];
-      let best = Infinity;
-      for (let y = 40; y < height - 40; y++) for (let x = 40; x < width - 40; x++) {
-        const i = 4 * (y * width + x);
-        if (rgba[i] < 24 || rgba[i] > 140 || !offsets.every(d => rgba[i + 4 * d] === rgba[i])) continue;
-        const score = Math.hypot(x - width / 2, y - height / 2);
-        if (score >= best) continue;
-        best = score;
-        piano.target = { x, y: force2D ? y : height - 1 - y };
-      }
-    } else if (!piano.tinted) {
-      const { x, y } = piano.target;
-      piano.tinted = hasColor(pixels(x - 24, y - 24, 48, 48));
-    } else if (piano.hold && !piano.voices && !piano.preview && piano.notes.length) {
-      // The audio clock has finished the manual note. The frozen frame
-      // clock holds the first prediction before its note is due.
-      if (hasColor(pixels(0, 0, canvas.width, canvas.height))) piano.preview = piano.notes.length;
-    }
+    const { x, y } = piano.target;
+    piano.tinted ||= hasColor(pixels(Math.floor(x) - 3, Math.floor(y) - 3, 7, 7));
   }
 
   const pending = new Set();
@@ -241,9 +231,7 @@ function observePage({ force2D, rootCount, unitRoots }) {
   window.requestAnimationFrame = callback => {
     const id = request(time => {
       pending.delete(id);
-      // Freeze the scene for hit testing while the audio clock keeps running.
-      if (piano.hold) piano.time ??= time;
-      callback(window.probe.motionTime ?? (piano.hold ? piano.time : time));
+      callback(window.probe.motionTime ?? time);
       if (piano.canvas) inspectBud(piano.canvas);
     });
     pending.add(id);
@@ -419,39 +407,22 @@ async function verifyCanvasOnly(page) {
   assert.deepEqual(contents, { shadow: true, extra: [], text: '' });
 }
 
-async function verifyCollective(browser, note) {
-  // A second visitor has neither the first visitor's local model nor
-  // their audio session. Ask for the exact source of the played pair.
-  const visitor = await browser.newContext();
-  try {
-    const other = await visitor.newPage();
-    await other.goto(origin + '/healthz');
-    assert.equal(await other.evaluate(() => localStorage.length), 0);
-    const result = await other.evaluate(async source => {
-      const response = await fetch('/api/memory', {
-        method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ note: source }),
-      });
-      return { status: response.status, model: await response.json() };
-    }, note);
-    assert.equal(result.status, 200);
-    const { tempo, edges } = result.model;
-    assert.ok(tempo[0] > 0 && tempo[1] > 0, 'expected shared timing evidence');
-    assert.ok(edges.some(([, , mass, duration]) => mass > 0 && duration > 0),
-      'expected learned prime weights in a second browser context');
-    console.log('Verified shared prime and timing evidence in an isolated visitor context.');
-  } finally {
-    await visitor.close();
-  }
+// Compute the entering buds independently of the contact tracker at
+// stationary camera angles. Use the mature geometry without fluid motion.
+function projectedBuds(yaw) {
+  const geometry = drawingGeometry(trace), camera = new PerspectiveCamera();
+  const scale = frameCamera(camera, 800, 520, yaw, 0.075);
+  geometry.projection.frame(800, 520, camera, scale);
+  geometry.update(visibleAt(trace, trace.duration), false);
+  const dots = geometry.projection.visible();
+  geometry.dispose();
+  return dots;
 }
 
-// The memory request identifies the actual bud or winning prime. Check
-// the signal at each key against its share of that attack's zero spectrum.
-function verifyZeroNote(parts, spatial, note) {
-  if (note > 0) assert.ok(nodeForPrime.has(note), 'expected a unique bud prime on manual attack');
-  const votes = note > 0 ? trace.votes[nodeForPrime.get(note)] : [{ label: -note, weight: 1 }];
+function verifyZeroNote(parts, spatial, node, groupSize) {
+  const votes = trace.votes[node];
   const total = votes.reduce((sum, vote) => sum + vote.weight, 0);
-  const level = note > 0 ? 0.8 : 0.48;
+  const level = 0.8 / groupSize;
   const keys = new Set(), gains = new Set();
   let sum = 0;
   assert.equal(parts.length, 88);
@@ -468,7 +439,7 @@ function verifyZeroNote(parts, spatial, note) {
     const expected = level * votes.reduce((v, { label, weight }) =>
       v + weight * spectrum.get(label)[key - 21], 0) / total;
     assert.ok(part.level > 0 && Math.abs(part.level - expected) <= 1e-6 * expected,
-      'wrong zero contribution for MIDI key ' + key + ' on note ' + note);
+      'wrong zero contribution for MIDI key ' + key + ' on bud ' + node);
     sum += part.level;
   }
   assert.equal(keys.size, 88, 'one component per key');
@@ -483,173 +454,100 @@ function verifyZeroNote(parts, spatial, note) {
 async function verifyPiano(page, canvas, touch, recordings) {
   const exchanges = [];
   function track(request) {
-    if (request.url() === origin + '/api/memory' && request.method() === 'POST') exchanges.push(request);
+    if (request.url() === origin + '/api/memory') exchanges.push(request);
   }
   page.on('request', track);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await verifyLayout(page, false);
+  const before = recordings.length;
   const starts = () => page.evaluate(() => window.probe.piano.notes.length);
-  const waitForStarts = n => page.waitForFunction(count => window.probe.piano.notes.length >= count,
-    n, { timeout: 30000 });
-  const pick = () => canvas.evaluate(async el => {
-    const { piano, frames } = window.probe;
-    piano.canvas = el;
-    if (!piano.hold) piano.time = undefined;
-    piano.hold = true;
-    piano.target = null;
-    await frames(2);
-    return piano.target;
-  });
-  const first = await pick();
-  assert.ok(first, 'expected a visible bud to drag');
-  // Approach with a button held from outside the canvas. This activates
-  // browser audio without hovering a bud before the actual orbit gesture.
-  const footerY = page.viewportSize().height - 1;
-  await page.mouse.move(first.x, footerY);
-  await page.mouse.down();
-  await page.mouse.move(first.x, first.y);
-  await page.mouse.up();
-  await page.mouse.down();
-  await page.mouse.move(first.x + 32, first.y, { steps: 3 });
-  await page.mouse.up();
-  await page.mouse.move(first.x, footerY);
-  const target = await pick();
-  assert.ok(target, 'expected a visible bud to play');
-  assert.equal(recordings.length, 0, 'loading and dragging must not fetch samples');
-  assert.equal(await page.evaluate(() => window.probe.piano.contexts.size), 0);
-  assert.equal(await page.evaluate(() => window.probe.piano.tinted), false);
-
+  const frames = () => page.evaluate(() => window.probe.frames(3));
+  const inside = d => Math.hypot(Math.max(0, Math.abs(d.x - 400) - 33.8),
+    Math.max(0, Math.abs(d.y - 260) - 33.8)) <= d.radius;
+  let dots = projectedBuds(0.22);
+  const target = dots.find(d => d.x > 100 && d.x < 700 && d.y > 100 && d.y < 420 && !inside(d));
   await page.mouse.move(target.x, target.y);
-  await waitForStarts(1);
-  assert.ok(recordings.length > 0 && recordings.every(code => code === 200), 'expected real piano recordings');
-  await page.waitForFunction(() => window.probe.piano.heard, undefined, { timeout: 15000 });
-  await page.waitForFunction(() => window.probe.piano.tinted, undefined, { timeout: 15000 });
-  assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
-
-  // All 88 components share the cached piano recordings.
-  const hovered = await starts();
-  assert.equal(hovered, 88);
-  await page.mouse.move(target.x + 0.25, target.y);
-  await page.waitForFunction(() => window.probe.piano.preview, undefined, { timeout: 15000 });
-  assert.equal(await page.evaluate(() => window.probe.piano.preview), hovered,
-    'a predicted bud must be lit after the manual note ends and before the first reply starts');
-  assert.equal(await starts(), hovered, 'moving inside one bud must not replay it');
-  if (touch) await page.touchscreen.tap(target.x, target.y);
-  else {
-    await page.mouse.down();
-    await page.mouse.up();
+  if (touch) await page.touchscreen.tap(Math.round(target.x), Math.round(target.y));
+  else await page.mouse.click(target.x, target.y);
+  await frames();
+  assert.equal(recordings.length, before, 'hover and tap cannot request piano samples');
+  assert.equal(await starts(), 0);
+  let count = 0;
+  async function turn(step) {
+    const occupied = new Set(dots.filter(inside).map(d => d.node));
+    dots = projectedBuds(0.22 + step * 0.05);
+    const contacts = dots.filter(d => inside(d) && !occupied.has(d.node));
+    assert.ok(contacts.length);
+    await canvas.evaluate((el, { x, y }) => {
+      const { piano } = window.probe;
+      piano.canvas = el;
+      piano.target = { x, y };
+      piano.tinted = false;
+      // One keyboard tap between animation frames turns exactly 0.05 radians.
+      for (const type of ['keydown', 'keyup'])
+        el.dispatchEvent(new KeyboardEvent(type, { key: 'ArrowRight', cancelable: true }));
+    }, contacts[0]);
+    await page.waitForFunction(n => window.probe.piano.notes.length >= n,
+      count + contacts.length * 88, { timeout: 30000 });
+    await frames();
+    const { notes, spatial, tinted } = await page.evaluate(() => {
+      const { piano } = window.probe;
+      return { notes: piano.notes, spatial: piano.spatial(), tinted: piano.tinted };
+    });
+    assert.ok(tinted, 'the entering bud must light up at its projected position');
+    assert.equal(notes.length, count + contacts.length * 88);
+    assert.equal(new Set(notes.slice(count).map(n => n.when)).size, 1, 'simultaneous contact time');
+    for (const { node } of contacts) {
+      verifyZeroNote(notes.slice(count, count + 88), spatial.slice(count, count + 88), node, contacts.length);
+      count += 88;
+    }
+    assert.equal(new Set(notes.map(n => n.envelope)).size, count / 88);
+    assert.equal(new Set(spatial.map(p => p.id)).size, count / 88);
+    await frames();
+    assert.equal(await starts(), count, 'holding a contact must not repeat the attack');
   }
-  await waitForStarts(hovered + 1);
-  const manual = await page.evaluate(() => {
-    window.probe.piano.hold = false;
-    window.probe.piano.canvas = null;
-    return window.probe.piano.notes.length;
-  });
-
-  // Two gestures and two replies produce four distinct attacks. Each
-  // attack sums all 88 components through a single envelope and panner.
-  assert.equal(manual, 2 * 88);
-  await waitForStarts(manual + 2 * 88);
-  const { notes, spatial } = await page.evaluate(async () => {
-    await window.probe.frames(2);
-    const { piano } = window.probe;
-    return { notes: piano.notes, spatial: piano.spatial() };
-  });
-  const events = exchanges.map(request => request.postDataJSON().note).filter(Boolean).slice(0, 4);
-  assert.deepEqual(events.map(note => Math.sign(note)), [1, 1, -1, -1]);
-  const attacks = events.map((note, i) => {
-    const start = 88 * i, end = start + 88;
-    verifyZeroNote(notes.slice(start, end), spatial.slice(start, end), note);
-    assert.ok(!notes[end] || notes[start].when < notes[end].when, 'successive notes require distinct onsets');
-    return spatial[start];
-  });
-  assert.equal(new Set(events.map((_, i) => notes[i * 88].envelope)).size, 4,
-    'each note needs its own envelope');
-  assert.equal(new Set(attacks.map(p => p.id)).size, 4, 'each attack needs an independent spatial position');
-  assert.ok(new Set(attacks.map(p => p.xyz.join(','))).size > 1, 'bud positions must vary');
+  await turn(1);
+  await turn(2);
+  await turn(3);
+  assert.equal(recordings.length - before, 23, 'reuse the same 23 recordings across all attacks');
+  assert.ok(recordings.every(status => status === 200));
   assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
 
+  // Resume the analyser without advancing the motion clock.
+  await page.evaluate(() => {
+    window.probe.piano.canvas = null;
+    window.probe.motionTime = performance.now();
+  });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForFunction(() => window.probe.piano.heard, undefined, { timeout: 15000 });
+  await canvas.press('Space');
   const stopped = async () => {
     await page.waitForFunction(() => [...window.probe.piano.contexts].every(ctx => ctx.state === 'closed'));
-    await page.evaluate(() => window.probe.frames(2));
+    await frames();
     assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
   };
-  await canvas.press('Space');
   await stopped();
-  const updates = exchanges.filter(request => request.postDataJSON().train);
-  assert.equal(updates.length, 1, 'two gestures and automatic replies must teach just one transition');
-  assert.equal((await updates[0].response())?.status(), 200);
-  await verifyCollective(page.context().browser(), updates[0].postDataJSON().before);
+  assert.equal(await starts(), count);
   await canvas.press('Space');
-  await page.mouse.move(target.x, footerY);
-  const rearm = await pick();
-  assert.ok(rearm, 'expected a bud after resuming');
-  const before = await starts();
-  await page.mouse.move(rearm.x, rearm.y);
-  await waitForStarts(before + 1);
-  // Simulate hiding this page without relying on headless tab focus.
-  const hidden = await page.evaluate(() => {
-    const { piano } = window.probe;
-    piano.hold = false;
-    piano.canvas = null;
+  await page.evaluate(() => { delete window.probe.motionTime; });
+  // A normal orbit should also drive the square, with no direct bud selection.
+  await page.keyboard.down('ArrowRight');
+  await page.waitForFunction(n => window.probe.piano.notes.length > n, count, { timeout: 30000 });
+  await page.keyboard.up('ArrowRight');
+  await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));
-    return piano.notes.length;
   });
   await stopped();
   await page.evaluate(() => {
     delete document.hidden;
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await page.waitForFunction(at => performance.now() - at > 2000, await page.evaluate(() => performance.now()));
-  assert.equal(await starts(), hidden, 'returning to a page must not restart predictions');
-  console.log('Verified sampled piano, internal spectrum and bud color on hover, then', touch ? 'tap' : 'click',
-    'and a visible forecast before playback, two predicted piano replies, pause and visibility cleanup');
-
-  // A new document has a new performance clock and no live predictor.
-  // One fresh gesture cannot teach a transition, so any evidence it
-  // saves must have survived the previous document.
-  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('colonization.memory.v4')));
-  const learned = await saved();
-  assert.ok(learned?.edges.length && learned.tempo[0] > 0 && learned.tempo[1] > 0,
-    'the two manual gestures must persist prime and timing evidence');
-  await page.mouse.move(1, footerY);
-  const requests = recordings.length;
-  await page.reload();
-  await verifyLayout(page, false);
-  const fresh = await pick();
-  assert.ok(fresh, 'expected a bud on a fresh page');
-  assert.equal(await starts(), 0);
-  assert.equal(recordings.length, requests, 'restoring memory must not load the piano');
-  assert.equal(await page.evaluate(() => window.probe.mic.tracks.length), 0);
-  // Activate audio away from the canvas, then play exactly one bud.
-  await page.mouse.click(1, footerY);
-  await page.mouse.move(fresh.x, fresh.y);
-  await waitForStarts(1);
-  await canvas.press('Space');
-  await stopped();
-  const restored = await saved();
+  await frames();
   page.off('request', track);
-  assert.equal(exchanges.filter(request => request.postDataJSON().train).length, 1,
-    'neither a new phrase nor reloading an old local model may replay prior training');
-  for (const request of exchanges) {
-    assert.doesNotMatch(request.postData(), /"(?:edges|tempo|savedAt|audio|spectrum|pointer|user|device|session|cookie)"/i);
-    assert.equal(await request.headerValue('cookie'), null);
-  }
-  assert.ok(restored.savedAt > learned.savedAt);
-  const prior = new Map(learned.edges.map(([p, q, ...stat]) => [p + '/' + q, stat]));
-  assert.equal(restored.edges.length, prior.size, 'no transition may bridge two sessions');
-  function checkDecay([mass, moment], [prevMass, prevMoment]) {
-    assert.ok(mass > 0 && mass < prevMass, 'the saved evidence should decay between visits');
-    assert.ok(Math.abs(moment / mass - prevMoment / prevMass) < 1e-8,
-      'time away must not be learned as a musical interval');
-  }
-  checkDecay(restored.tempo, learned.tempo);
-  for (const [p, q, ...stat] of restored.edges) checkDecay(stat, prior.get(p + '/' + q));
-  await page.evaluate(() => {
-    window.probe.piano.hold = false;
-    window.probe.piano.canvas = null;
-  });
-  await canvas.press('Space');
-  console.log('Verified silent reload, a fresh piano gesture and decayed prime and timing memory.');
+  assert.equal(exchanges.length, 0, 'automatic collisions must not train shared memory');
+  console.log('Verified square entries, concurrent spatial piano notes, silent pointer selection and audio cleanup.');
 }
 
 async function verifyMicrophone(page, canvas, touch) {
@@ -695,6 +593,12 @@ async function verifyLayout(page, dark) {
   assert.equal(await page.locator('canvas').count(), 1);
   assert.equal(await canvas.getAttribute('aria-label'), 'Space colonization in three dimensions');
   assert.deepEqual(await canvas.boundingBox(), { x: 0, y: 0, width, height: height - bar });
+  const square = await canvas.evaluate(el => {
+    const style = getComputedStyle(el.getRootNode().host, '::after');
+    return [style.width, style.height, style.mixBlendMode, style.opacity, style.pointerEvents];
+  });
+  assert.ok(Math.abs(parseFloat(square[0]) - 0.13 * Math.min(width, height - bar)) < 0.02);
+  assert.deepEqual(square.slice(1), [square[0], 'difference', '0.13', 'none']);
   const footer = page.locator('body > footer');
   const mark = footer.locator('span.footer-logo');
   assert.deepEqual(await footer.boundingBox(), { x: 0, y: height - bar, width, height: bar });
