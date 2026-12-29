@@ -2,8 +2,8 @@ import { Vector3 } from 'three';
 import { hertz, primePitch } from '../chamber/voices.js';
 import { spectrumReader } from './resonance.js';
 
-// Sum the zero weights of all voting primes at each pitch before
-// normalizing. Equal pitches reinforce one sine, regardless of provenance.
+// Sum the zero weights within one bud. The sign of each component
+// relative to other buds is assigned once, when the contact starts.
 export function budVoices(votes, zeroSpectrum) {
   const keys = new Map();
   function add(rank, weight) {
@@ -27,7 +27,31 @@ export function budVoices(votes, zeroSpectrum) {
   }));
 }
 
-export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectrum } = {}) {
+// Paley's 44 x 44 matrix, doubled to fit the 88 keys. Distinct rows
+// are orthogonal: 44 equal signs and 44 opposite signs in every pair.
+const squares = new Set(Array.from({ length: 21 }, (_, i) => (i + 1) ** 2 % 43));
+function polarity(row, rank) {
+  const i = row >> 1, j = rank >> 1;
+  const base = !i || !j || squares.has((j - i + 43) % 43) ? 1 : -1;
+  // Interleave the two halves. Flip alternate row pairs so even the
+  // first pitch can oppose another bud.
+  return base * ((row & rank & 1) ? -1 : 1) * (i % 2 ? -1 : 1);
+}
+
+// Prefer the bud's own row. Resolve simultaneous collisions without ever
+// changing a sounding bud's phase, even if all 88 rows are already in use.
+function phaseRow(held, preferred) {
+  const users = new Uint32Array(88);
+  for (const chord of held.values()) users[chord.row]++;
+  let best = preferred % users.length;
+  for (let k = 1; users[best] && k < users.length; k++) {
+    const row = (preferred + k) % users.length;
+    if (users[row] < users[best]) best = row;
+  }
+  return best;
+}
+
+export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectrum, buds } = {}) {
   const active = new Map(), chords = new Set();
   const point = new Vector3();
   let session, listener, locate;
@@ -136,11 +160,17 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     return mix;
   }
 
-  // A single phase per pitch across all contacts, even staggered ones.
+  // A shared clock per pitch keeps opposite polarities exactly aligned
+  // even for staggered contacts. Each bud keeps its own spatial path.
   // The audio clock ends each bud independently, including on a still frame.
   function hold(player, node, notes) {
     const { context, tones } = player;
     const chord = voice(player, node, notes);
+    const identity = buds?.get(node);
+    chord.row = phaseRow(player.held, identity ? Math.floor(identity.prime / 2) : node);
+    // Screen distance controls loudness. Keep HRTF direction without
+    // applying a second, unrelated falloff from camera depth.
+    if (chord.panner) chord.panner.rolloffFactor = 0;
     const gate = chord.gate = context.createConstantSource();
     gate.offset.value = chord.envelope.gain.value = 0;
     gate.connect(chord.envelope.gain);
@@ -151,7 +181,8 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
         tones.set(rank, tone);
       }
       tone.users++;
-      return { rank, tone, mix: component(context, tone.source, chord.envelope, level) };
+      const signed = polarity(chord.row, rank) * level;
+      return { rank, tone, mix: component(context, tone.source, chord.envelope, signed) };
     });
     gate.onended = () => {
       if (player !== session) return;
@@ -170,9 +201,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     return chord;
   }
 
-  // Interpolate the current level if another edge arrives mid-ramp.
-  // Rebalance the entire held set over the same 12 ms as each attack
-  // and release, so a new arrival never cancels an existing voice.
+  // Interpolate the current level if a motion update arrives mid-ramp.
   function ramp(chord, to, at) {
     const offset = chord.gate.offset;
     const prev = chord.ramp;
@@ -187,6 +216,21 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     offset.setValueAtTime(from, at);
     offset.linearRampToValueAtTime(to, end);
     return end;
+  }
+
+  // Preserve the radial dynamics of a solo bud. Limit the sum of squared
+  // gains for dense contacts without boosting quiet edges or a phase null.
+  function balance({ held, levels }, at) {
+    let power = 0;
+    for (const chord of held.values()) {
+      chord.level = levels?.get(chord.node) ?? 1;
+      power += chord.level ** 2;
+    }
+    const divisor = Math.max(1, Math.sqrt(power));
+    for (const chord of held.values()) {
+      const target = chord.level / divisor;
+      if (chord.ramp?.to !== target) ramp(chord, target, at);
+    }
   }
 
   // Standalone gestures and predictor replies have their own finite clocks.
@@ -248,6 +292,12 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
       const { context, waiting, held } = player;
       const now = performance.now();
       if (changes) {
+        // Keep the latest positions even while a browser resume is pending.
+        player.levels = changes.levels;
+        if (!changes.entered.length && !changes.exited.length) {
+          balance(player, context.currentTime);
+          return;
+        }
         for (const id of changes.exited) {
           waiting.delete(id);
           const chord = held.get(id);
@@ -294,7 +344,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
         tone.source.start(at);
         tone.started = true;
       }
-      for (const chord of held.values()) ramp(chord, 1 / held.size, at);
+      balance(player, at);
       for (const chord of fresh) chord.gate.start(at);
       if (fresh.length) invalidate();
     } catch {

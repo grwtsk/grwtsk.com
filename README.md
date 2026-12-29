@@ -63,8 +63,9 @@ enables sound for subsequent crossings.
 The browser [constructs each note](source/web/src/colonization/README.md#one-note-per-bud)
 from pure sine tones. The zeros associated with each source prime set the
 relative strength of all 88 pitches. Collision weights mix the primes.
-All sounding buds share the available volume and keep their own colors
-and spatial positions. The sound drives the fluid.
+Each note grows louder toward the center and softer toward the edges.
+Overlapping notes can reinforce or cancel each other at shared pitches.
+The buds keep their own colors and spatial positions. The sound drives the fluid.
 Larger buds resonate at lower frequencies. Only square crossings
 trigger notes. The drawing leaves the
 [predictor](source/web/src/colonization/README.md#predict-the-next-prime)

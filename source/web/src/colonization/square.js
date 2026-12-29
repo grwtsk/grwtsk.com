@@ -10,20 +10,23 @@ function touches(x, y, r, half) {
 // Track only silhouettes present in the rendered frame. A dot that
 // disappears through clipping or during rewind also ends its contact.
 export function squareContacts() {
-  let previous = new Set(), width, height;
+  let previous = new Map(), width, height;
   return (bounds, dots, silent = false) => {
     const resized = width !== bounds.width || height !== bounds.height;
     ({ width, height } = bounds);
     const half = squareSide(bounds) / 2;
-    const touching = new Set(), entered = [], exited = [];
+    const levels = new Map(), entered = [], exited = [];
     for (const { node, x, y, radius } of dots) {
-      if (!touches(x - width / 2, y - height / 2, radius, half)) continue;
-      touching.add(node);
+      const dx = x - width / 2, dy = y - height / 2;
+      if (!half || !touches(dx, dy, radius, half)) continue;
+      // Use the projected center for loudness, the full disc for contact.
+      // A Gaussian keeps even grazing buds audible beyond the corners.
+      levels.set(node, 2 ** (-2 * (dx * dx + dy * dy) / (half * half)));
       if (!silent && !resized && !previous.has(node)) entered.push(node);
     }
-    for (const node of previous) if (!touching.has(node)) exited.push(node);
-    previous = touching;
+    for (const node of previous.keys()) if (!levels.has(node)) exited.push(node);
+    previous = levels;
     // Canvas draws by depth. Match WebGL's node order for simultaneous notes.
-    return { entered: entered.sort((a, b) => a - b), exited };
+    return { entered: entered.sort((a, b) => a - b), exited, levels };
   };
 }

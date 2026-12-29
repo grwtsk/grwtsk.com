@@ -75,9 +75,10 @@ or inverting any colors.
 
 The [renderer](render.js) tests the visible projected disc of each bud
 against the square before painting. First contact, including a tangent
-at a corner, lights up the bud and starts a note. The bud holds its
-color and note until the disc leaves the square, is clipped or disappears
-during rewind. A crossing wholly between two
+at a corner, lights up the bud and starts a note. The note grows louder
+as the bud approaches the center and softer as it moves away. The bud
+keeps its color and sustains the note until its disc leaves the square,
+is clipped or disappears during rewind. A crossing wholly between two
 displayed frames stays silent. Initial layout, resizing and paused
 movements cannot trigger notes. A resize still releases departing buds.
 
@@ -124,12 +125,44 @@ C_{b,k}=\sum_p w_{b,p} R_{p,k},
 g_{b,k}=0.8\frac{C_{b,k}}{\sum_{j=21}^{108}C_{b,j}}.
 $$
 
-Let $t_k$ be the start time of the oscillator for key $k$. The signal
-before [spatialization](#spatial-audio) is
+#### Distance and volume
+
+Each frame measures the distance $d_b$ from the projected center of bud
+$b$ to the center of the square in CSS pixels. Let $h$ be half the side
+length and $B$ the set of held buds. The distance weight and target
+amplitude are
 
 $$
-x_b(t)=a_b(t)\sum_{k=21}^{108}g_{b,k}\sin(2\pi f_k (t-t_k)).
+w_b=2^{-2(d_b/h)^2},
+\qquad
+a_b^*=\frac{w_b}{\max\left(1,\sqrt{\sum_{i\in B}w_i^2}\right)}.
 $$
+
+For a single bud, the target is 1 at the center, 1/4 at the midpoint of
+a side and 1/16 at a corner. With several buds, the common divisor keeps
+the sum of squared targets at or below 1 while preserving their ratios.
+The envelope $a_b(t)$ ramps linearly from its current value to each new
+target over 12 ms. Moving a held bud never restarts its note.
+
+#### Interference between buds
+
+The shared oscillator for key $k$ starts at $t_k$. Each bud applies a
+fixed sign $s_{b,k}\in\{-1,1\}$ to each pitch for the duration of the
+contact. The signal before [spatialization](#spatial-audio) is
+
+$$
+x_b(t)=a_b(t)\sum_{k=21}^{108}s_{b,k}g_{b,k}\sin(2\pi f_k (t-t_k)).
+$$
+
+Each bud takes a row of an order-88 Hadamard matrix formed by doubling
+the order-44 Paley matrix over the field of 43 elements. A bud with prime
+address $p$ starts its search at row $\lfloor p/2\rfloor\bmod 88$.
+New contacts take an unused row when available and otherwise reuse a
+least-used row. A held bud keeps its row as others enter or leave.
+Distinct rows agree on 44 pitches and have opposite signs on the other
+44. Equal amplitudes therefore double on matching pitches and cancel
+on opposing ones before spatialization. The amount of cancellation at
+each ear depends on the pitch weights, distance and spatial position.
 
 The public drawing and standalone file share one Web Audio sine
 oscillator per active pitch across all contacts, even when they start
@@ -137,13 +170,10 @@ at different times. The six million ordinates produce 58 prime spectra
 covering all 88 pitches. Two overlapping buds use 88 oscillators,
 176 independent component gains and two spatial positions.
 
-When the number of held buds changes to $N$, each continuing or entering
-bud's envelope $a_b$ ramps to $1/N$ in 12 ms. This keeps the combined
-steady gain at 0.8. Each departing bud fades to zero in the same 12 ms
-and releases its connections. The last user of a pitch stops its
-oscillator. A stationary contact has no time limit. Each bud shows its
-collision color while held. Space stops playback and freezes the physics.
-Hiding the page also stops playback.
+Each departing bud fades to zero in 12 ms and releases its connections.
+The last user of a pitch stops its oscillator. A stationary contact has
+no time limit. Each bud shows its collision color while held. Space
+stops playback and freezes the physics. Hiding the page also stops playback.
 
 ### Predict the next prime
 
@@ -373,8 +403,10 @@ outside the viewport. Transform the tip into camera coordinates, scale
 the horizontal and vertical coordinates by the corresponding perspective
 projection coefficients and divide all three by the camera's distance
 from the origin. The frame edges correspond to 45 degrees on each axis.
-Depth remains continuous through an orbit. Each position update smooths
-over one 128-sample audio quantum.
+Depth remains continuous through an orbit. For square contacts the panner
+applies directional filtering with distance attenuation disabled. The
+projected distance to the square's center controls the envelope. Each
+position update smooths over one 128-sample audio quantum.
 
 Both renderers share this path. The compressor and spectrum analyser
 receive the spatial mix, so the model responds to the sound reaching

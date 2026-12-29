@@ -30,6 +30,8 @@ Drag or use the arrow keys to guide the buds. Where audio requires
 activation, the first interaction enables
 future crossings. The browser [builds each note](src/colonization/README.md#one-note-per-bud)
 from sine tones weighted by the bud's zero spectrum and collision votes.
+The note grows louder toward the center and softer as the bud moves
+away. Shared pitches can reinforce or cancel each other.
 Sound follows each colored bud in [three dimensions](src/colonization/README.md#spatial-audio)
 and drives the fluid. Space pauses the drawing and stops sound.
 The drawing makes no requests to the [shared predictor](src/colonization/README.md#collective-memory).
@@ -309,8 +311,10 @@ does not display or request this report.
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Check that the sphere, grid and square stay invisible
    through orbit and resize. Drag buds through the center. The invisible
-   square spans 13% of the shorter canvas dimension. Hold one bud there
-   for at least five seconds, bring another in and let the first leave.
+   square spans 13% of the shorter canvas dimension. Move one bud toward
+   the center and back. Listen for the note to swell and soften without
+   restarting. Hold it for at least five seconds, bring another in and
+   let the first leave.
    Only the first bud should return to grey and stop sounding.
    Pause with Space. Hovering, clicking or tapping alone should leave
    the instrument silent. There should be no requests for

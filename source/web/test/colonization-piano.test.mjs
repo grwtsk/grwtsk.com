@@ -25,9 +25,19 @@ test('source primes retain the 88-key pitches and shared keys combine collision 
   assert.deepEqual(budVoices([]), []);
 });
 
+function edgesOnly() {
+  const track = squareContacts();
+  return (...args) => {
+    const { entered, exited, levels } = track(...args);
+    for (const node of entered) assert.ok(levels.get(node) > 0);
+    for (const node of exited) assert.ok(!levels.has(node));
+    return { entered, exited };
+  };
+}
+
 test('contact follows visible discs through tangency, clipping and re-entry', () => {
   const frame = { width: 400, height: 200 };
-  const contacts = squareContacts();
+  const contacts = edgesOnly();
   const a = { node: 0, x: 218, y: 101, radius: 4 };
   const b = { node: 5, x: 216, y: 117, radius: 4.9 };
   const still = { entered: [], exited: [] };
@@ -49,7 +59,7 @@ test('contact follows visible discs through tangency, clipping and re-entry', ()
 });
 
 test('only rendered contacts attack, and resizing can release a held note', () => {
-  const contacts = squareContacts();
+  const contacts = edgesOnly();
   const frame = { width: 200, height: 400 };
   const move = (x, silent) => contacts(frame, [{ node: 1, x, y: 200, radius: 2 }], silent);
   const still = { entered: [], exited: [] };
@@ -65,6 +75,23 @@ test('only rendered contacts attack, and resizing can release a held note', () =
   assert.deepEqual(move(115), exit);
   frame.width = 200;
   assert.deepEqual(move(100), still);
+});
+
+test('gain follows radial distance in CSS pixels while the disc controls contact', () => {
+  const track = squareContacts();
+  const frame = { width: 400, height: 200 };
+  const weight = (x, y, radius = 2) => track(frame, [{ node: 2, x: 200 + x, y: 100 + y, radius }]).levels.get(2);
+  near(weight(0, 0), 1);
+  near(weight(6.5, 0), Math.SQRT1_2);
+  near(weight(3, 4), weight(-5, 0, 6));
+  near(weight(-13, 0), 0.25);
+  near(weight(0, 13), 0.25);
+  near(weight(13, 13), 1 / 16);
+  assert.ok(weight(15, 0) > 0);
+  assert.equal(weight(15.01, 0), undefined);
+  const resized = track({ width: 400, height: 800 }, [{ node: 2, x: 226, y: 400, radius: 2 }]);
+  assert.deepEqual(resized.entered, []);
+  near(resized.levels.get(2), 0.25);
 });
 
 function instrument(t, events, blocked) {
@@ -231,11 +258,11 @@ test('each contact sustains independently and shares the pitch bank until the la
   assert.deepEqual(ctx.sources.map(s => s.frequency.value), Array.from(row, (_, i) => hertz(21 + i)));
   assert.ok(ctx.sources.every(s => s.type === 'sine' && s.end === undefined));
   assert.equal(a.time, b.time);
-  assert.deepEqual(a.offset.events, [[0, 0], [0.012, 0.5]]);
+  assert.deepEqual(a.offset.events, [[0, 0], [0.012, 1 / Math.sqrt(2)]]);
   const mixes = ctx.sources.flatMap(s => s.outputs);
   assert.equal(mixes.length, 176);
   assert.equal(new Set(mixes.map(m => m.to)).size, 2);
-  for (const mix of mixes) near(mix.gain.value, 0.8 / 88);
+  for (const mix of mixes) near(Math.abs(mix.gain.value), 0.8 / 88);
   ctx.currentTime = 60;
   piano.sample();
   assert.deepEqual([...piano.active], [[1, 1], [3, 1]]);
@@ -244,13 +271,13 @@ test('each contact sustains independently and shares the pitch bank until the la
   assert.equal(ctx.gates.length, 3);
   for (const gate of ctx.gates) {
     assert.equal(gate.end, undefined);
-    near(gate.offset.events.at(-1)[1], 1 / 3);
+    near(gate.offset.events.at(-1)[1], 1 / Math.sqrt(3));
   }
   ctx.currentTime = 120;
   await change([], [1]);
   near(a.end, 120.012);
   near(a.offset.events.at(-1)[1], 0);
-  near(b.offset.events.at(-1)[1], 0.5);
+  near(b.offset.events.at(-1)[1], Math.SQRT1_2);
   assert.equal(b.end, undefined);
   ctx.currentTime = a.end;
   a.onended();
@@ -263,6 +290,85 @@ test('each contact sustains independently and shares the pitch bank until the la
   assert.ok(ctx.sources.every(s => !s.outputs.length && s.end === ctx.currentTime));
   assert.equal(piano.active.size, 0);
   assert.equal(ctx.state, 'suspended');
+});
+
+test('motion adjusts the same running envelope without retriggering or changing phase', async t => {
+  const { contexts, piano } = instrument(t);
+  const track = squareContacts(), frame = { width: 200, height: 400 };
+  const move = x => piano.updateContacts(track(frame, [{ node: 1, x, y: 200, radius: 2 }]), { 1: votes });
+  await move(80);
+  assert.equal(contexts.length, 0);
+  await move(87);
+  const [ctx] = contexts, [gate] = ctx.gates;
+  const signs = () => ctx.sources.map(s => s.to.gain.value);
+  const original = signs();
+  near(gate.offset.events.at(-1)[1], 0.25);
+  ctx.currentTime = 0.006;
+  await move(100);
+  assert.deepEqual(gate.offset.events.at(-2), [0.006, 0.125]);
+  near(gate.offset.events.at(-1)[1], 1);
+  const edges = gate.offset.events.length;
+  ctx.currentTime = 1;
+  await move(100);
+  assert.equal(gate.offset.events.length, edges, 'stationary bud needs no new automation');
+  await move(113);
+  near(gate.offset.events.at(-1)[1], 0.25);
+  assert.deepEqual(signs(), original);
+  assert.equal(ctx.gates.length, 1);
+  assert.equal(piano.active.get(1), 1);
+  ctx.currentTime = 1.006;
+  await move(120);
+  near(gate.offset.events.at(-2)[1], 0.625);
+  near(gate.offset.events.at(-1)[1], 0);
+  near(gate.end, 1.018);
+  assert.equal(piano.active.size, 0);
+});
+
+test('each pair of distinct phase rows doubles 44 identical tones and nulls 44', async t => {
+  const row = new Float64Array(88).fill(1 / 88);
+  const { contexts, piano } = instrument(t, { zeroSpectrum: new Map([[13, row]]) });
+  // Force the same preferred row for every arrival, including the 89th.
+  const ids = Array.from({ length: 89 }, (_, i) => 88 * (i + 1));
+  const bank = Object.fromEntries(ids.map(id => [id, votes]));
+  await piano.updateContacts({ entered: ids.slice(0, 1), exited: [] }, bank);
+  const [ctx] = contexts;
+  ctx.currentTime = 1;
+  await piano.updateContacts({ entered: ids.slice(1), exited: [] }, bank);
+  assert.equal(ctx.sources.length, 88);
+  assert.equal(ctx.gates.length, 89);
+  const signed = ids.map((_, i) => ctx.sources.map(s => s.outputs[i].gain.value));
+  for (let i = 0; i < 88; i++) {
+    for (let j = 0; j < i; j++) {
+      let cancelled = 0;
+      for (let k = 0; k < 88; k++) {
+        const sum = signed[i][k] + signed[j][k];
+        if (sum === 0) cancelled++;
+        else near(Math.abs(sum), 2 * 0.8 / 88);
+      }
+      assert.equal(cancelled, 44);
+    }
+  }
+  assert.deepEqual(signed[88], signed[0], 'full bank keeps playing using a least-used row');
+});
+
+test('a pending audio resume uses the latest position and normalizes only held buds', async t => {
+  const gate = Promise.withResolvers();
+  const { contexts, piano } = instrument(t, undefined, gate.promise);
+  const move = (entered, a, b) => piano.updateContacts({
+    entered, exited: [], levels: new Map([[1, a], [2, b], [3, 1]]),
+  }, { 1: votes, 2: votes });
+  const first = move([1, 2], 1, 1);
+  await move([], 0.2, 0.4);
+  gate.resolve();
+  await first;
+  const [ctx] = contexts, [a, b] = ctx.gates;
+  near(a.offset.events.at(-1)[1], 0.2);
+  near(b.offset.events.at(-1)[1], 0.4);
+  ctx.currentTime = 1;
+  await move([], 1, 0.75);
+  near(a.offset.events.at(-1)[1], 0.8);
+  near(b.offset.events.at(-1)[1], 0.6);
+  assert.equal(ctx.gates.length, 2);
 });
 
 test('every pitch is synthesized from the sum of its source contributions', async t => {

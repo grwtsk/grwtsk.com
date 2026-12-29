@@ -387,9 +387,10 @@ function verifyZeroNote(parts, node) {
     assert.equal(part.envelope, parts[0].envelope, 'all components must share one envelope');
     const expected = level * votes.reduce((v, { label, weight }) =>
       v + weight * spectrum.get(label)[key - 21], 0) / total;
-    assert.ok(part.level > 0 && Math.abs(part.level - expected) <= 1e-6 * expected,
+    const magnitude = Math.abs(part.level);
+    assert.ok(magnitude > 0 && Math.abs(magnitude - expected) <= 1e-6 * expected,
       'wrong zero contribution for MIDI key ' + key + ' on bud ' + node);
-    sum += part.level;
+    sum += magnitude;
   }
   assert.equal(keys.size, 88, 'one component per key');
   assert.equal(gains.size, 88, 'one independent level per component');
@@ -413,6 +414,7 @@ async function verifyTones(page, canvas, touch) {
   const frames = () => page.evaluate(() => window.probe.frames(3));
   const inside = d => Math.hypot(Math.max(0, Math.abs(d.x - 400) - 33.8),
     Math.max(0, Math.abs(d.y - 260) - 33.8)) <= d.radius;
+  const weight = d => 2 ** (-2 * (Math.hypot(d.x - 400, d.y - 260) / 33.8) ** 2);
   let dots = projectedBuds(0.22);
   const target = dots.find(d => d.x > 100 && d.x < 700 && d.y > 100 && d.y < 420 && !inside(d));
   await page.mouse.move(target.x, target.y);
@@ -467,15 +469,45 @@ async function verifyTones(page, canvas, touch) {
     }
     assert.equal(new Set(notes.map(n => n.envelope)).size, count / 88);
     assert.equal(new Set(notes.map(n => n.spatial.id)).size, count / 88);
-    const sounding = new Set(held.values());
-    for (const { envelope, ended, share } of notes) {
-      assert.equal(ended, !sounding.has(envelope), 'only the buds that left the square must end');
-      if (!ended) assert.ok(Math.abs(share - 1 / held.size) < 1e-6, 'share gain among all held buds');
+    const weights = new Map(dots.filter(d => held.has(d.node)).map(d => [held.get(d.node), weight(d)]));
+    const scale = Math.max(1, Math.hypot(...weights.values()));
+    const signs = new Map();
+    for (const { envelope, ended, share, source, level } of notes) {
+      assert.equal(ended, !weights.has(envelope), 'only the buds that left the square must end');
+      if (ended) continue;
+      assert.ok(Math.abs(share - weights.get(envelope) / scale) < 1e-6, 'gain must track projected distance');
+      if (!signs.has(envelope)) signs.set(envelope, new Map());
+      signs.get(envelope).set(source, Math.sign(level));
+    }
+    // Compare by oscillator identity, so opposite gains really invert the same wave.
+    for (const [a, first] of signs) for (const [b, second] of signs) {
+      if (a >= b) continue;
+      let agreement = 0;
+      for (const [source, sign] of first) agreement += sign * second.get(source);
+      assert.equal(first.size, 88);
+      assert.equal(agreement, 0, '44 shared pitches reinforce and 44 oppose each other');
     }
     await frames();
     assert.equal(await starts(), count, 'holding a contact must not repeat the attack');
   }
   await turn(1);
+  // A two-pixel drag brings the first bud closer, then back, without
+  // changing which discs touch the square. No attack can drive this update.
+  const [first] = held.keys();
+  const original = weight(dots.find(d => d.node === first));
+  const closer = weight(projectedBuds(0.27 + 2 * Math.PI / 520).find(d => d.node === first));
+  assert.ok(closer > original);
+  await page.mouse.move(240, 220);
+  await page.mouse.down();
+  for (const [x, expected] of [[238, closer], [240, original]]) {
+    await page.mouse.move(x, 220);
+    await page.waitForFunction(value => {
+      const note = window.probe.tones.snapshot()[0];
+      return !note.ended && Math.abs(note.share - value) < 1e-6;
+    }, expected, { timeout: 10000 });
+    assert.equal(await starts(), count, 'moving inside the square must preserve the running tones');
+  }
+  await page.mouse.up();
   await turn(2);
   await turn(3);
   assert.ok(held.size > 1 && held.size < count / 88, 'exercise overlapping notes and an independent exit');
@@ -515,7 +547,7 @@ async function verifyTones(page, canvas, touch) {
   await frames();
   page.off('request', track);
   assert.equal(exchanges.length, 0, 'automatic collisions must not train shared memory');
-  console.log('Verified sustained square contacts, independent releases, spatial sine tones and audio cleanup.');
+  console.log('Verified sustained contacts, radial gain, balanced sine phases, independent releases and audio cleanup.');
 }
 
 async function verifyNoCapture(page, canvas, touch) {
