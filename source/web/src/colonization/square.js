@@ -1,4 +1,4 @@
-// CSS pixels throughout. The same side length sets the overlay and its hit area.
+// The invisible contact square is centered on the canvas, in CSS pixels.
 export const squareSide = ({ width, height }) => 0.13 * Math.min(width, height);
 
 function touches(x, y, r, half) {

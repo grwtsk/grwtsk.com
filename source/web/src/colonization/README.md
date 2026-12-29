@@ -11,7 +11,7 @@ then maps each terminal history into three dimensions.
 The [zero phases](#how-the-zeros-drive-the-vortex) place the 58 branch
 starts relative to the [all-prime marks](#angular-distribution-of-the-roots).
 Consecutive phases set the speed of the vortex. The transparent roots
-turn on a [sphere](#from-the-shadow-to-the-tree) centered at $(0)$.
+turn on an invisible [sphere](#from-the-shadow-to-the-tree) centered at $(0)$.
 Orbiting reveals the depth of the tree on both sides of its surface.
 
 Short cubic Bézier curves connect each parent to its children.
@@ -44,7 +44,7 @@ styles, logo and dependency licenses. It synthesizes the sound offline.
 | --- | --- | --- |
 | Orbit | Drag with a mouse or finger, then release to coast | Hold an arrow to accelerate, release to slow down |
 | Hold growth and the vortex | Hold a drag, then release to resume | Space pauses or resumes the whole simulation |
-| Play a bud | Drag the bud into the center square | Orbit into the square with the arrows |
+| Play a bud | Drag the bud to the center of the drawing | Orbit the bud to the center with the arrows |
 | Replay from the roots | Double-click the drawing | R |
 
 The [camera](camera.js) holds a centered 3.6× close-up, including
@@ -68,19 +68,16 @@ fully grown, the fluid stays at rest and manual movement stops on release.
 
 ### Play a bud
 
-The [square](square.js) stays at the center of the drawing above the
-fixed footer. Its side is 13% of the shorter canvas dimension. The fill
-has 13% opacity. Two white [difference layers](view.css) surround the
-transparent canvas. The upper layer fully inverts each RGB channel of
-the sphere, branches, bridges and colored buds, mapping $c$ to $255-c$. The lower
-layer reverses 87% of the effect on the paper alone, so a bare channel
-$p$ becomes $0.87p + 0.13(255-p)$. Both layers pass pointer events
-through to the canvas.
+The [invisible square](square.js) stays at the center of the drawing
+above the fixed footer. Its side is 13% of the shorter canvas dimension.
+It defines the contact area without changing the appearance of the paper
+or inverting any colors.
 
 The [renderer](render.js) tests the visible projected disc of each bud
 against the square before painting. First contact, including a tangent
-at a corner, starts a note. The note continues until the disc separates,
-is clipped or disappears during rewind. A crossing wholly between two
+at a corner, lights up the bud and starts a note. The bud holds its
+color and note until the disc leaves the square, is clipped or disappears
+during rewind. A crossing wholly between two
 displayed frames stays silent. Initial layout, resizing and paused
 movements cannot trigger notes. A resize still releases departing buds.
 
@@ -710,12 +707,12 @@ and branch directions use the individual phases before binning.
 
 #### From the shadow to the tree
 
-The [sphere](sphere.js) represents the generic point $(0)$ of Spec ℤ
+The [sphere](circle.js) represents the generic point $(0)$ of Spec ℤ
 in this visualization. The reference growth calculation retains the
 planar marks so that a change of view preserves all branch histories,
 prime identities and sound weights.
 
-For the displayed [root locations](circle.js), keep each mark's longitude
+For the root locations, keep each mark's longitude
 $\theta_p=\arg u_p+\omega Jt$. Rank the primes by phase concentration,
 the magnitude of the mean unit phasor of their selected zeros. With $n$
 roots and zero-based ascending rank $j_p$, use the midpoints of equal-area
@@ -728,9 +725,9 @@ P_p=R\left(\sqrt{1-z_p^2}\cos\theta_p,
 $$
 
 The latitude rule is a display choice. The roots turn in world space
-about the vortex axis. The camera can orbit independently. A faint grid
-and surface shading distinguish the near side from the far side.
-Root points remain transparent and the shell never masks a playable bud.
+about the vortex axis. The camera can orbit independently. The sphere
+constrains the branch starts in three dimensions. Both renderers omit
+the surface, grid and root markers.
 
 For viewport dimensions $W,H$, let $r=\sqrt{0.6118\,WH/\pi}$ be the
 desired radius in CSS pixels. The ray through the silhouette touches
@@ -1046,7 +1043,7 @@ Thus the volume $\pi D_v^3/6$ grows linearly with collision weight and
 with the revealed fraction. Doubling the weight multiplies the diameter
 by $\sqrt[3]{2}$. The two renderers draw the circular silhouettes of
 these spheres. Both renderers skip the roots in the point pass. They
-write neither color nor depth at those points. The sphere is a separate translucent surface.
+write neither color nor depth at those points.
 
 Visit the nodes in reverse birth order. A single child passes its
 counts straight through. At a fork, sum the children's integer vectors

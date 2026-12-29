@@ -5,7 +5,7 @@ import { spatialTrace } from './spatial.js';
 import { sphereAnchors } from './circle.js';
 import { rotationFlow } from './flow.js';
 import { budPiano } from './piano.js';
-import { squareContacts, squareSide } from './square.js';
+import { squareContacts } from './square.js';
 import { orbit } from './camera.js';
 import { createRenderer } from './render.js';
 
@@ -19,9 +19,9 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
       signal,
       setup(canvas, invalidate) {
         canvas.tabIndex = 0;
-        canvas.setAttribute('aria-description', 'A sphere centered at zero anchors the branches. Buds sound while they touch the center square. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'Branches start on an invisible sphere. Buds light up and sound while touching the invisible square at the center. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
         const { spin, axialSpeed } = input;
-        let phase = 0, flow = rotationFlow(trace, { spin, axialSpeed }), reduced = false, side;
+        let phase = 0, flow = rotationFlow(trace, { spin, axialSpeed }), reduced = false;
         const win = canvas.ownerDocument.defaultView;
         const contacts = squareContacts();
         const piano = budPiano(canvas.ownerDocument, signal, invalidate, { zeroSpectrum });
@@ -41,20 +41,16 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         return {
           draw(frame) {
             const { camera, time, moving, scale, angularVelocity, running } = advance(frame);
-            if (side !== squareSide(frame)) {
-              side = squareSide(frame);
-              canvas.getRootNode().host.style.setProperty('--square-side', side + 'px');
-            }
             if (frame.reduced && !reduced) flow = rotationFlow(trace, { spin, axialSpeed });
             const modeChanged = reduced !== frame.reduced;
             reduced = frame.reduced;
             // Advance the sphere and the fluid on the same signed zero clock.
             if (running && spin) phase = (phase + spin * frame.delta) % (2 * Math.PI);
             if (anchors) {
-              frame.sphere = anchors({
+              const { positions } = anchors({
                 width: win.innerWidth || frame.width, height: win.innerHeight || frame.height,
               }, camera, scale, phase);
-              flow.pin(frame.sphere.positions);
+              flow.pin(positions);
             }
             const cut = visibleAt(trace, time);
             const spectrum = piano.sample(reduced);

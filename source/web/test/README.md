@@ -97,10 +97,9 @@ Chromium exercises two builds through the same HTTP server.
   color before compositing, exposed paper in landscape, equal channels
   in every drawing pixel, spherical root positions, motion and
   a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
-  motion samples. Desktop, portrait and landscape views must show
-  a centered square with side length 13% of the shorter canvas dimension.
-  The test compares every pixel against a reference with a 13% tint
-  on the paper and full inversion of the drawing in both themes.
+  motion samples. The sphere, grid and center square must stay invisible
+  in both themes. Buds still light up and sound when they enter the
+  square, whose side measures 13% of the shorter canvas dimension.
   Hover, click and tap stay silent. At known camera angles the test
   compares all 88 sine frequencies and gains with the entering buds'
   calculated spectra. It checks sustain beyond four seconds, independent

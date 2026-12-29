@@ -11,7 +11,7 @@ sets the reference marks and the rotation per unit of axial travel.
 The [zero phases](src/colonization/README.md#how-the-zeros-drive-the-vortex)
 position the roots and set the speed along the helix. Sorting by height
 makes the result independent of row order. The transparent roots lie
-on a rotating 3D sphere centered at $(0)$. Its projected silhouette
+on an invisible, rotating 3D sphere centered at $(0)$. Its projection
 covers 61.18% of the CSS viewport area before clipping at the canvas edges.
 Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
@@ -24,10 +24,10 @@ inertia to viscous drag sets the duration of a coast. The background matches the
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
-all interaction. Each bud sustains a note while its silhouette touches the
-[center square](src/colonization/README.md#play-a-bud). The square tints the
-paper at 13% opacity and fully inverts the drawing. Drag or use the arrow
-keys to guide the buds. Where audio requires activation, the first interaction enables
+all interaction. Each bud holds its color and note while its silhouette
+touches the [invisible center square](src/colonization/README.md#play-a-bud).
+Drag or use the arrow keys to guide the buds. Where audio requires
+activation, the first interaction enables
 future crossings. The browser [builds each note](src/colonization/README.md#one-note-per-bud)
 from sine tones weighted by the bud's zero spectrum and collision votes.
 Sound follows each colored bud in [three dimensions](src/colonization/README.md#spatial-audio)
@@ -307,11 +307,11 @@ does not display or request this report.
    individual prime pages send `microphone=()` in `Permissions-Policy`.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
-   embedded. Check that the square stays centered as you resize the
-   drawing. Its side should measure 13% of the shorter canvas dimension.
-   Check for a 13% tint on the paper and full inversion of the drawing.
-   Drag buds through it. Hold one there for at least five seconds, bring
-   another in and let the first leave. Only the first note should stop.
+   embedded. Check that the sphere, grid and square stay invisible
+   through orbit and resize. Drag buds through the center. The invisible
+   square spans 13% of the shorter canvas dimension. Hold one bud there
+   for at least five seconds, bring another in and let the first leave.
+   Only the first bud should return to grey and stop sounding.
    Pause with Space. Hovering, clicking or tapping alone should leave
    the instrument silent. There should be no requests for
    audio files, analytics, spectrum data, workers, WebAssembly or the monitor.

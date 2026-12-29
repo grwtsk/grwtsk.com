@@ -68,8 +68,8 @@ The [web build](web/scripts/README.md) compiles the kernel for local use.
 It [generates the spectrum](web/scripts/prime-ordinates.cpp) and counts
 17,999,488 prime selections across the six million heights. The browser
 receives compact growth inputs and pitch weights. It [synthesizes each
-note](web/src/colonization/README.md#one-note-per-bud) when a bud enters
-the square.
+note](web/src/colonization/README.md#one-note-per-bud) while a bud touches
+the invisible square at the center of the drawing.
 Raw heights, the reference bank, WebAssembly and workers stay separate.
 The [Docker build](../Dockerfile) skips the offline parser and local monitor.
 The [verification suite](web/test/README.md) exercises those boundaries.

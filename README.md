@@ -29,7 +29,7 @@ zeros selecting the same prime collide there. When the same pair of
 zeros shares two primes, it links those primes.
 
 The [zero phases](source/web/src/colonization/README.md#how-the-zeros-drive-the-vortex)
-place the branch starts on a translucent [sphere](source/web/src/colonization/README.md#from-the-shadow-to-the-tree)
+place the branch starts on an invisible [sphere](source/web/src/colonization/README.md#from-the-shadow-to-the-tree)
 centered at $(0)$ in Spec ℤ. For each prime, phase concentration sets
 the latitude and the mean phase rotates the
 [all-prime mark](source/web/src/colonization/README.md#angular-distribution-of-the-roots).
@@ -53,10 +53,10 @@ with accumulated collision weight. A bud's volume is proportional to
 the weight of the targets that drove its final step. The display converts
 the additive RGB mixture to greyscale at rest.
 
-**Buds sound as they touch the center square.** The square has a 13%
-fill and fully inverts branches, bridges and buds. Its side measures
-13% of the shorter canvas dimension. A tip sustains its note from first
-visible contact until it leaves the square. Drag or use the arrow keys
+**Buds light up and sound as they cross the center.** An invisible
+square at the center has sides measuring 13% of the shorter canvas
+dimension. Each bud holds its color and note from first contact
+until it leaves the square. Drag or use the arrow keys
 to steer the tree. If the browser blocks audio, the first interaction
 enables sound for subsequent crossings.
 

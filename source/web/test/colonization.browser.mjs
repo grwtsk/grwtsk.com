@@ -166,22 +166,11 @@ function observePage({ force2D, rootCount, unitRoots }) {
     if (draw && reduced.matches) draw.dots++;
     return arc.apply(this, arguments);
   };
-  // The graticule uses straight segments. Branches and bridges use cubics.
-  let drawing;
-  const line = Path2D.prototype.lineTo;
-  Path2D.prototype.lineTo = function (x, y) {
-    if (drawing && reduced.matches) {
-      const distance = Math.hypot(x - drawing.width / 2, y - drawing.height / 2);
-      drawing.extent = Math.max(drawing.extent, distance);
-    }
-    return line.apply(this, arguments);
-  };
   // Clearing the transparent surface begins a new projected frame.
   const clear = CanvasRenderingContext2D.prototype.clearRect;
   CanvasRenderingContext2D.prototype.clearRect = function (x, y, w, h) {
     if (x === 0 && y === 0 && w === this.canvas.clientWidth && h === this.canvas.clientHeight) {
-      drawing = { width: w, height: h, radius: silhouette(), extent: 0, dots: 0 };
-      draws.set(this.canvas, drawing);
+      draws.set(this.canvas, { width: w, height: h, dots: 0 });
     }
     return clear.apply(this, arguments);
   };
@@ -343,51 +332,6 @@ async function capture(page, dark, moving = false) {
   // One-pixel curves cover a smaller fraction on larger displays.
   assert.ok(stats.quadrants.every(n => n > stats.center / 80), 'expected growth in each quadrant');
   return { png, ...stats };
-}
-
-// At 800 × 800 the 104-pixel square has integer edges. Remove both
-// layers and give the canvas a reference background. Its complement
-// should match the 13% tint behind the fully inverted drawing.
-async function verifyInversion(page, canvas, dark) {
-  const side = await canvas.evaluate(el => {
-    const { pixels, paper } = window.probe.pixels;
-    window.probe.inverted = pixels;
-    const side = el.getRootNode().host.style.removeProperty('--square-side');
-    const tint = Math.round(0.87 * paper + 0.13 * (255 - paper));
-    const base = 'rgb(' + [255 - tint, 255 - tint, 255 - tint].join(',') + ')';
-    el.style.background = `linear-gradient(${base}, ${base}) center / ${side} ${side} no-repeat`;
-    return side;
-  });
-  try {
-    await capture(page, dark);
-    const result = await page.evaluate(() => {
-      const { pixels, width, height } = window.probe.pixels;
-      const { inverted } = window.probe;
-      const half = 0.13 * Math.min(width, height) / 2;
-      const shades = new Set();
-      let wrong = 0;
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          const inside = Math.abs(x + 0.5 - width / 2) < half && Math.abs(y + 0.5 - height / 2) < half;
-          const i = (y * width + x) * 4;
-          if (inside) shades.add(pixels[i]);
-          for (let c = i; c < i + 3; c++) {
-            const expected = inside ? 255 - pixels[c] : pixels[c];
-            if (Math.abs(inverted[c] - expected) > 1) wrong++;
-          }
-        }
-      }
-      return { wrong, shades: shades.size };
-    });
-    assert.ok(result.shades > 1, 'the underlying square must contain detail');
-    assert.equal(result.wrong, 0, 'invert the drawing fully over a 13% tint and preserve the exterior');
-  } finally {
-    await canvas.evaluate((el, side) => {
-      el.style.removeProperty('background');
-      el.getRootNode().host.style.setProperty('--square-side', side);
-      delete window.probe.inverted;
-    }, side);
-  }
 }
 
 const staticLogo = 'footer > span.footer-logo[role=img][aria-label=Logo]:not([tabindex]):not([aria-pressed]):not([aria-disabled])';
@@ -598,12 +542,9 @@ async function verifyLayout(page, dark) {
   assert.equal(await page.locator('canvas').count(), 1);
   assert.equal(await canvas.getAttribute('aria-label'), 'Space colonization in three dimensions');
   assert.deepEqual(await canvas.boundingBox(), { x: 0, y: 0, width, height: height - bar });
-  const square = await canvas.evaluate(el => {
-    const style = getComputedStyle(el.getRootNode().host, '::after');
-    return [style.width, style.height, style.backgroundColor, style.mixBlendMode, style.opacity, style.pointerEvents];
-  });
-  assert.ok(Math.abs(parseFloat(square[0]) - 0.13 * Math.min(width, height - bar)) < 0.02);
-  assert.deepEqual(square.slice(1), [square[0], 'rgb(255, 255, 255)', 'difference', '1', 'none']);
+  const overlays = await canvas.evaluate(el => ['::before', '::after'].map(pseudo =>
+    getComputedStyle(el.getRootNode().host, pseudo).content));
+  assert.deepEqual(overlays, ['none', 'none'], 'the center square has no visible overlay');
   const footer = page.locator('body > footer');
   const mark = footer.locator('span.footer-logo');
   assert.deepEqual(await footer.boundingBox(), { x: 0, y: height - bar, width, height: bar });
@@ -806,15 +747,25 @@ async function verifyPresentation(browser, force2D) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await verifyLayout(page, dark);
       const still = await capture(page, dark);
-      if (name === 'square') await verifyInversion(page, canvas, dark);
+      // On the square fixture, both the projected sphere and the entire
+      // 104px contact region overlap the center. Bare paper stays untinted.
+      if (name === 'square') {
+        const clear = await page.evaluate(() => {
+          const { pixels, width, height, paper } = window.probe.pixels;
+          let count = 0;
+          for (let y = height / 2 - 52; y < height / 2 + 52; y++)
+            for (let x = width / 2 - 52; x < width / 2 + 52; x++)
+              if (pixels[4 * (y * width + x)] === paper) count++;
+          return count;
+        });
+        assert.ok(clear > 0, 'expect unshaded paper through the sphere and central contact area');
+      }
       const draw = await canvas.evaluate(el => window.probe.points(el));
       const clip = await canvas.boundingBox();
       assert.deepEqual([draw.width, draw.height], [clip.width, clip.height], 'expected a draw after resizing');
       if (force2D) {
         assert.equal(draw.dots, projectedBuds(0.22, clip.width, clip.height).length,
           'Canvas draws only the visible terminal buds as dots');
-        assert.ok(draw.extent > 0.99 * draw.radius && draw.extent <= draw.radius + 0.01,
-          name + ' graticule must reach the perspective silhouette');
       } else {
         assert.equal(draw.first, rootCount, 'WebGL must skip every root in the point pass');
         assert.equal(draw.count, trace.buds.size, 'WebGL must draw all mature terminal buds');

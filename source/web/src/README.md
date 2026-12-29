@@ -9,7 +9,7 @@ zeros selecting the same two primes to position and weight its targets.
 The [prime loop sum](colonization/vortex.js) assigns a reference mark to
 each source prime. The [zero phases](colonization/zero-vortex.js) rotate
 these marks and set the velocity of the helical flow. The branch starts
-and their circle are transparent. The fluid grid,
+lie on an invisible [sphere](colonization/circle.js). The fluid grid,
 two-way coupling, moving buds and Bézier joints belong to the view.
 Changing a projection should leave arithmetic, numerical inputs and
 offline records untouched.

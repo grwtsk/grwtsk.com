@@ -3,7 +3,6 @@ import {
   InstancedInterleavedBuffer, InterleavedBufferAttribute,
   Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
-import { projectedSphere, zeroSphere } from './sphere.js';
 import { bridgeCurves } from './bridge-geometry.js';
 import { mappedCurves, writeCurve } from './curves.js';
 import { branchSignals, charcoal, displayColor, stretchChannels, white } from './signals.js';
@@ -423,10 +422,9 @@ function budProjection(points, indices) {
 
 function wireRenderer(canvas, context, trace, focusPrime) {
   const renderer = new WebGLRenderer({ canvas, context, antialias: true });
-  // The paper and its square tint are composited below both renderers.
+  // Both renderers leave the paper visible between branches.
   renderer.setClearColor(0, 0);
-  const scene = new Scene(), globe = zeroSphere();
-  scene.add(globe.shell);
+  const scene = new Scene();
   const drawing = drawingGeometry(trace, focusPrime);
   // Use straight vertex alpha. A translucent wire must not occlude
   // the other wires passing behind it.
@@ -456,12 +454,10 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       buds.material.uniforms.unit.value = unitSize(scale) * ratio;
       drawing.projection.frame(width, height, camera, scale);
       drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced);
-      globe.update(frame);
       renderer.render(scene, camera);
     },
     dispose() {
       drawing.dispose();
-      globe.dispose();
       edges.material.dispose();
       buds.material.dispose();
       renderer.dispose();
@@ -494,7 +490,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
   const { project, visible, pick, depth } = drawing.projection;
   const color = new Color();
   const a = new Vector4(), b = new Vector4(), c = new Vector4(), d = new Vector4();
-  let theme, paint, globe;
+  let theme, paint;
   return {
     pick, visible, position: drawing.position,
     draw(frame, camera, cut, scale, flow, active, onProject) {
@@ -503,7 +499,6 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      if (frame.sphere) (globe ??= projectedSphere())(ctx, frame, camera, scale);
       drawing.projection.frame(width, height, camera, scale);
       drawing.update(cut, dark, flow, active, onProject, reduced);
       if (theme !== dark) {
