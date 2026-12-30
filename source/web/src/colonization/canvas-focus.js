@@ -31,29 +31,29 @@ export function canvasFocus(ctx) {
     return matte;
   }
 
-  function shade(xyz, j) {
+  function shade(xyz, j, memory) {
     const distance = Math.hypot(xyz[j], xyz[j + 1], xyz[j + 2]);
-    return gray[Math.round(255 * focusAmount(distance, bounds))];
+    return gray[Math.round(255 * focusAmount(distance, bounds, memory))];
   }
 
-  function start(a, xyz, offset) {
+  function start(a, xyz, offset, memory) {
     first = a;
     mask.beginPath();
     mask.moveTo(a.x, a.y);
     shades.length = 1;
-    shades[0] = shade(xyz, offset);
+    shades[0] = shade(xyz, offset, memory);
   }
 
-  function line(d, vertex) {
+  function line(d, vertex, memory) {
     last = d;
     mask.lineTo(d.x, d.y);
-    shades.push(shade(vertex, 0));
+    shades.push(shade(vertex, 0, memory));
   }
 
-  function cubic(bx, by, cx, cy, d, xyz, offset) {
+  function cubic(bx, by, cx, cy, d, xyz, offset, memory) {
     last = d;
     mask.bezierCurveTo(bx, by, cx, cy, d.x, d.y);
-    shades.push(shade(xyz, offset + 3));
+    shades.push(shade(xyz, offset + 3, memory));
   }
 
   // Short branches interpolate their endpoints. Long bridges carry a
@@ -77,9 +77,9 @@ export function canvasFocus(ctx) {
     mask.stroke();
   }
 
-  function bud(x, y, radius, xyz, offset) {
+  function bud(x, y, radius, xyz, offset, memory) {
     mask.globalAlpha = 1;
-    mask.fillStyle = shade(xyz, offset);
+    mask.fillStyle = shade(xyz, offset, memory);
     mask.beginPath();
     mask.arc(x, y, radius, 0, 2 * Math.PI);
     mask.fill();

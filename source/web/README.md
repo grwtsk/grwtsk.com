@@ -37,14 +37,14 @@ all interaction. Every bud glows, even when silent. A bud brightens
 and holds a note while its silhouette touches the
 [invisible center circle](src/colonization/README.md#play-a-bud).
 [Focus](src/colonization/README.md#spherical-focus) depends on distance
-from the origin in three dimensions. The center stays sharp. Blur
+from the origin in three dimensions. The center stays sharp. Base blur
 reaches 13% at the inner sphere and eases to 87% at the sphere of zeros.
 At light speed the surfaces coincide. The shared boundary and all
 points beyond it have 87% blur.
-The sound fades logarithmically with that blur. At 87% blur a bud stays
-silent even at screen center, in front of the sphere or behind it.
+The sound fades logarithmically with that blur. At 87% blur the fade
+retains about 9.7% of the note's amplitude, in front or behind.
 The outer radius contracts as orbit speed increases. If focus returns
-during contact, the same note fades back in without a new attack.
+during contact, the same note swells without a new attack.
 The footer and logo remain sharp.
 
 A touching bud's color travels toward the root and across collision connections.
@@ -52,9 +52,12 @@ The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
 Point lights at the buds and at peaks reached by the color illuminate
 nearby buds and branches without playing extra notes.
-Hold an arrow key or drag and hold to accelerate. From rest, reaching
-the simulated light speed takes the length of the local calendar day
-when acceleration began, including any clock changes on that day.
+Hold an arrow key or drag and hold to accelerate. The
+[frame controller](src/colonization/README.md#frame-pacing) estimates
+the sustainable frame rate from browser callbacks, rendering time and
+GPU readiness. Its embedded WebAssembly module skips frames before
+simulation and submission. The simulation's light speed scales with
+that target rate. The drive can reach it when delivery keeps up.
 The [spiral disk](src/colonization/README.md#spiral-disk) takes its arm
 count and winding from the shared zero spectra, bud masses and vortex.
 Release to watch the cloud expand. Hold Shift to reverse acceleration.
@@ -72,7 +75,13 @@ sets the screen gain independently of the 3D fade.
 Sound follows each playing bud in [three dimensions](src/colonization/README.md#spatial-audio)
 and drives the fluid. Space clears momentum and stops sound. Press
 Space again to resume from rest.
-The drawing makes no requests to the [shared predictor](src/colonization/README.md#collective-memory).
+Direct pointer hits on buds and arrow presses teach the
+[local predictor](src/colonization/README.md#predict-the-next-prime).
+Constructive recall sharpens the image and destructive recall softens
+it. The same response changes spatial gain. The predicted bud receives
+a pressure pulse and a gain adjustment while touching the circle.
+Playback and crossings never train the model. The drawing makes no
+requests to the [shared predictor](src/colonization/README.md#collective-memory).
 
 Every positive frequency in the audio output contributes to
 [each bud's response](src/colonization/README.md#sound-driven-vibrations).
@@ -184,7 +193,9 @@ This compiles C++ and Rust, generates the HTML and CSS and builds
 [`source/affine`](../affine/) into `source/web/public/affine.wasm`.
 Local kernel tests use this file. The [ordinate generator](scripts/prime-ordinates.cpp)
 writes `.generated/prime-ordinates.bin` from scratch. Vite bundles
-compact growth inputs and omits the Wasm module and raw heights. Keep generated binaries out of Git. Open the
+compact growth inputs and the small frame controller. The affine Wasm
+module and raw heights stay out of the public bundle.
+Keep generated binaries out of Git. Open the
 address Vite prints in the terminal (normally http://localhost:5173/).
 Press Ctrl+C to stop it.
 
@@ -356,9 +367,9 @@ does not display or request this report.
    blurred as they cross the center of the screen, both in front of the
    sphere and behind it. The logo should stay sharp. Resume playback
    and drag a sharp bud toward the center and back. Listen for the low
-   tones to swell and soften. Check that a fully blurred bud can light
-   up silently. As it comes into focus during the same contact, the note
-   should fade in without restarting. Watch the bud's color spread along
+   tones to swell and soften. Check that a fully blurred bud still
+   sounds quietly. As it comes into focus during the same contact, the
+   note should grow louder without restarting. Watch its color spread along
    its connections.
    Check that bright spots vary in number, spacing, width and intensity
    across connections and cast a glow on nearby buds.
@@ -366,9 +377,14 @@ does not display or request this report.
    bud for at least five seconds, bring another in and let the first leave.
    Only the first note should stop. Its bud should return to its steady
    glow as the extra light fades from its connections.
+   With local storage enabled, press two arrows in sequence and check
+   that the browser stores transitions under `colonization.memory.v4`.
+   Waiting through more crossings should add no new transitions.
    Pause with Space. Hovering, clicking or tapping alone should leave
-   the instrument silent. There should be no requests for
-   audio files, analytics, spectrum data, workers, WebAssembly or the monitor.
+   the instrument silent. Check that no requests go to `/api/memory`.
+   The frame controller runs from the bundle. There should be no requests
+   for audio files, analytics, spectrum data, workers, external WebAssembly
+   modules or the monitor.
 4. Compare the served HTML with the tested build. Check the canonical route, individual primes, composite rejection,
    successful health and traffic responses, and a 404 for unknown paths.
 

@@ -40,6 +40,72 @@ test('the center stays sharp and the two world-space boundaries have 13% and 87%
     assert.ok(Math.abs(blur(edge + sign * h) - blur(edge)) / h < 1e-5);
 });
 
+test('signed recall redistributes blur without moving the center or the outer boundary', () => {
+  for (const outer of [0.4, 0.6]) {
+    const bounds = { inner: 0.4, outer };
+    for (const memory of [-1, -0.4, 0, 0.4, 1]) {
+      let last = 0;
+      for (let j = 0; j <= 100; j++) {
+        const radius = outer * j / 100;
+        const base = focusAmount(radius, bounds);
+        const amount = focusAmount(radius, bounds, memory);
+        near(amount, base - memory * base * (1 - base / 0.87));
+        assert.ok(amount >= last && amount <= 0.87);
+        last = amount;
+      }
+      near(focusAmount(0, bounds, memory), 0);
+      near(focusAmount(outer, bounds, memory), 0.87);
+      near(focusAmount(2 * outer, bounds, memory), 0.87);
+    }
+    const r = bounds.inner * 0.95;
+    assert.ok(focusAmount(r, bounds, 1) < focusAmount(r, bounds));
+    assert.ok(focusAmount(r, bounds, -1) > focusAmount(r, bounds));
+  }
+});
+
+test('recall follows terminal masses into joints, bridges and their moving profile knots', t => {
+  const nodes = [
+    { position: [0, 0, 0], parent: -1, birth: 0 },
+    { position: [0.25, 0, 0], parent: 0, birth: 1 },
+    { position: [0.75, 0, 0], parent: 1, birth: 2 },
+    { position: [0, 0.5, 0], parent: 1, birth: 3 },
+  ];
+  const trace = {
+    roots: 1, nodes, targets: [], duration: 3, weightUnit: 1,
+    votes: [[], [], [{ weight: 3, color: [1, 0, 0] }], [{ weight: 1, color: [0, 0, 1] }]],
+    limbs: nodes.slice(1).map(({ position, birth, parent }) => ({
+      start: nodes[parent].position, end: position, birth,
+    })),
+    bridges: [{ a: 2, b: 3, birth: 3, weight: 1 }],
+  };
+  const drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const memory = { running: true, at: node => node === 2 ? 1 : -1 };
+  const draw = time => drawing.update(visibleAt(trace, time), true, undefined,
+    new Map([[2, 1]]), undefined, false, 0.1, memory);
+  const { recall } = drawing.points.attributes;
+  const branches = drawing.quads.attributes.recallPair;
+  draw(2);
+  assert.equal(branches.getY(0), 1, 'unborn terminals contribute no mass');
+  draw(2.5);
+  assert.equal(branches.getY(0), Math.fround((3 - 0.5) / (3 + 0.5)));
+  draw(3);
+  assert.deepEqual([...recall.array], [0, 1, -1]);
+  assert.deepEqual([...branches.array], [0.5, 0.5, 0.5, 1, 0.5, -1]);
+  const { quads, profiles, spans } = drawing.links;
+  assert.deepEqual([...quads.attributes.recallPair.array], [1, -1]);
+  assert.ok(spans.instanceCount > 0);
+  const pairs = spans.attributes.recallPair;
+  for (let i = 0; i < spans.instanceCount; i++) {
+    assert.equal(pairs.getX(i), Math.fround(1 - 2 * profiles[0][5 * i]));
+    assert.equal(pairs.getY(i), Math.fround(1 - 2 * profiles[0][5 * i + 5]));
+  }
+  memory.running = false;
+  draw(3);
+  for (const attr of [recall, branches, quads.attributes.recallPair, pairs])
+    assert.ok(attr.array.every(v => v === 0), 'stopped playback clears the entire response');
+});
+
 test('buds along the optical axis share maximum contact gain but differ in focus', () => {
   const camera = new PerspectiveCamera(), width = 800, height = 520;
   const frame = { width, height, ratio: 2 };

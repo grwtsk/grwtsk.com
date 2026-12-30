@@ -1,5 +1,10 @@
 import { primeMemory, primeShares } from './memory.js';
 
+// Only playback is tempo limited. Memory keeps the measured gaps.
+export function playbackInterval(interval, motion) {
+  return Math.min(4, Math.max(0.25, interval)) / (1 + 0.25 * motion);
+}
+
 // One causal loop per presentation. Prime evidence changes at an onset.
 // Motion and visibility can change the winner and its clock on every draw.
 export function primePredictor(trace, medium = () => undefined, store, collective) {
@@ -27,27 +32,32 @@ export function primePredictor(trace, medium = () => undefined, store, collectiv
     begin(chord, before, now);
     collective?.request(memory, trace.buds?.get(node)?.prime ?? node, now);
     if (before) store?.checkpoint(memory);
+    return memory.clock;
   }
 
-  function advance(now, visible, activity) {
+  function advance(now, visible, activity, field) {
     if (!current) return;
     const dt = Math.max(0, now - last);
     last += dt;
-    memory.advance(now, medium());
+    const fluid = medium();
+    memory.advance(now, fluid);
     const estimates = memory.predict(current, context, collective?.shared);
-    let best = 0, label, node, interval;
+    field?.prepare(estimates, memory.clock, activity, fluid?.rate);
+    let best = 0, label, node, interval, power;
     for (const dot of visible) {
+      const weight = field?.power(dot.node) ?? 1;
+      if (!weight) continue;
       const motion = activity(dot.node);
       for (const [p, share] of tip(dot.node)) {
         const e = estimates.get(p);
         if (!e) continue;
-        const score = e.mass * (1 + motion) * Math.sqrt(share) / (1 + e.recent);
+        const score = weight * e.mass * (1 + motion) * Math.sqrt(share) / (1 + e.recent);
         if (score <= best) continue;
         best = score;
         node = dot.node;
         label = p;
-        // Bound the playable tempo only. Memory keeps the measured gaps.
-        interval = Math.min(4, Math.max(0.25, e.interval)) / (1 + 0.25 * motion);
+        power = weight;
+        interval = playbackInterval(e.interval, motion);
       }
     }
     if (!best) {
@@ -57,8 +67,18 @@ export function primePredictor(trace, medium = () => undefined, store, collectiv
     // Integrate tempo instead of moving a deadline backwards. A late
     // frame can produce at most one note and never a burst of attacks.
     phase = Math.min(1, phase + dt / interval);
-    forecast = { node, label, phase, interval, strength: Math.sin(Math.PI * phase) ** 2, due: phase === 1 };
+    forecast = { node, label, phase, interval, strength: power * Math.sin(Math.PI * phase) ** 2, due: phase === 1 };
     return forecast;
+  }
+
+  // Playback consumes the current declaration without changing the
+  // gesture context, recent mass, transition counts or timing evidence.
+  function acknowledge(now) {
+    if (!forecast?.due) return false;
+    phase = 0;
+    last = Math.max(now, last);
+    forecast = undefined;
+    return true;
   }
 
   function reply(now) {
@@ -77,7 +97,7 @@ export function primePredictor(trace, medium = () => undefined, store, collectiv
     }
     current = context = forecast = undefined;
   }
-  return { observe, advance, reply, stop,
+  return { observe, advance, acknowledge, reply, stop,
     get running() { return !!current; },
     get pressure() { return forecast; },
   };

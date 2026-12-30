@@ -25,7 +25,7 @@ light. Buds touching the invisible circle tint the surrounding tree.
 The phases of shared zeros determine where each color intensifies or fades.
 [Focus follows distance from the origin in three dimensions](#spherical-focus).
 Each note fades with its bud's blur. A bud at or beyond the sphere of
-zeros can light up silently at the center of the screen.
+zeros still sounds quietly when it crosses the center circle.
 
 Each target votes for the nearest node descended from its source
 prime, including that prime's root. The targets themselves remain
@@ -61,6 +61,7 @@ to the page restores canvas focus.
 | Reverse acceleration | Hold Shift while dragging | Hold Shift with the arrows |
 | Hold growth and the background current | Hold a drag, then release to resume | Space stops motion and sound, then resumes from rest on the next press |
 | Play a bud | Drag a sharp bud to the center of the drawing | Orbit a sharp bud to the center with the arrows |
+| Teach a pattern | Press on a bud or drag over successive buds | Press arrows in sequence to select buds near the corresponding edges of the circle |
 | Replay from the roots | Double-click the drawing | R |
 
 The [camera](camera.js) holds a centered 3.6× close-up, including
@@ -74,8 +75,8 @@ A link to an individual bud opens the mature tree facing that tip.
 Its silhouette stays in front of overlapping resting buds.
 
 The camera stays still until you orbit. Hold an arrow or drag and hold
-to accelerate. From rest it takes one [local day](#manual-orbit) of
-continuous drive to reach the speed limit. Sustained acceleration winds
+to accelerate. The [drive](#manual-orbit) approaches light speed as
+the browser sustains its [target frame rate](#frame-pacing). Sustained acceleration winds
 the cloud into a [spiral disk](#spiral-disk). The branches fade as the
 disk thins. Release to unwind the cloud. Both axes allow full turns,
 and the screen basis follows the camera through either pole. A faster
@@ -105,14 +106,14 @@ deflection and projection. A bud of projected radius $r_b$ touches the
 circle whenever the distance $d_b$ between their centers satisfies
 $d_b\le R+r_b$. First contact, including a tangent, brightens the bud
 and starts a note. The screen gain rises toward the center. A separate
-[spatial gain](#spatial-audio) fades the note to silence as the bud
-reaches 87% blur. The bud stays brighter and holds the note until
+[spatial gain](#spatial-audio) falls to about 9.7% of its sharp value
+at 87% blur. The bud stays brighter and holds the note until
 its disc leaves the circle, is clipped or disappears
 during rewind. A crossing wholly between two displayed frames stays
 silent. Initial layout, resizing and paused movements cannot trigger
 notes. A resize still releases departing buds.
 
-Pointer movement, clicks and taps never select a note. A browser that
+Pointer movement, clicks and taps cannot trigger a note directly. A browser that
 blocks automatic sound can use a gesture to enable future crossings.
 It discards contacts that happened while audio was blocked.
 
@@ -185,7 +186,7 @@ overlaps the circle. With several buds, the common divisor keeps
 the sum of squared targets at or below 1 while preserving their ratios.
 The envelope $a_b(t)$ ramps linearly from its current value to each new
 target over 12 ms. The [spatial gain](#spatial-audio) applies separately.
-Even a silent, fully blurred contact remains in $B$ until release.
+Even a fully blurred contact remains in $B$ until release.
 
 #### Interference between buds
 
@@ -225,10 +226,19 @@ page also stops playback.
 
 ### Predict the next prime
 
-Only buds touching the circle play. The predictor stays inactive,
-so motion cannot train local or shared memory. The following
-sections describe the separate [predictor](predictor.js) and its
-storage and timing model.
+Only circle crossings start notes. The [predictor](predictor.js)
+chooses a bud already in contact for a pressure pulse and a gain
+adjustment. Every other contact keeps playing. The [recall field](recall.js)
+also changes the focus and spatial gain of each bud.
+
+The [gesture reader](gestures.js) takes observations from the latest
+displayed positions. A primary press or drag selects the frontmost
+bud under the pointer. Remaining over that bud adds no further
+observations. Each new arrow press selects the closest visible bud
+to the corresponding point on the circle in that half of the canvas.
+Shift reverses this direction. Hover, key repeat, untrusted events and
+paused inspection supply no evidence. A camera update, a crossing, a
+sound and a prediction can all change playback without teaching the model.
 
 The [memory](memory.js) represents a gesture by a distribution over the
 source primes on its bud. For each prime, sum its vote weights and divide
@@ -295,9 +305,9 @@ The stored durations keep their original measurements.
 
 ### Motion and timing
 
-The [predictor](predictor.js) rescans the projected buds after each
-physics step. For a bud with displacement $r$, velocity $v$ and
-[resonance](#sound-driven-vibrations) $\omega$, measure its activity as
+The [predictor](predictor.js) evaluates each bud's response after the
+motion step. For displacement $r$, velocity $v$ and
+[resonance](#sound-driven-vibrations) $\omega$, its activity is
 
 $$
 D=\sqrt{\|r\|^2+\|v\|^2/\omega^2},\qquad
@@ -305,48 +315,89 @@ A=\frac{D}{D+0.08/3.5}.
 $$
 
 The reference displacement $0.08/3.5$ comes from the linear tether
-under unit pressure. Each gesture or reply contributes its distribution
-to recent prime mass $R$. This mass fades by the same retention law at
-each prime's source volume. For each prime of share $s_q$ on a visible
-bud, score the pair by
+under unit pressure. A gesture adds its distribution to recent prime
+mass $R_q$. This mass fades by the retention law at the source volume.
+The playback interval in wall seconds is $T=T_q/(1+0.25A)$.
+
+#### Interference in memory
+
+Each bud $b$ has a [local response](#a-local-response-for-each-bud)
+$F_b$ and a complex source $Z_b=\sum_\gamma e^{i\gamma}/\sqrt{N_b}$
+over its $N_b$ distinct shared zeros. Evaluate the response at the
+predicted frequency. At [clock rate](#frame-pacing) $\lambda$ the
+delay bin $\delta=1/60$ in model seconds spans $\delta/\lambda$ wall
+seconds. The [recall calculation](recall.js) uses
 
 $$
-M_q(1+A)\sqrt{s_q}/(1+R_q).
+H_b(T)=Z_b\sum_{k\ge1}
+  [F_b(k\delta)-F_b((k-1)\delta)]e^{-2\pi i k\delta/(\lambda T)}.
 $$
 
-The highest scoring pair sets the clock rate $(1+0.25A)/T_q$. Integrate
-that rate over elapsed seconds to get phase $u$ from zero to one.
-The [solver](flow.js) applies a force of magnitude
-$m_0d^2\sin^2(\pi u)$ along the selected bud's terminal tangent
-and returns the opposite impulse to the fluid. The resulting activity
-can change the winner or the rate on the next frame.
+For the latest gesture at bud $a$, weight each outgoing link $p\to q$
+by the gesture's share of $p$ times the normalized outgoing collision
+weight. Normalize these weights over $p$ at each destination $q$ to
+get $w_{pq}$. A learned repetition has unit link weight and unit
+transfer. Every other link carries the [shared complex source](#light-from-shared-zeros)
+$F_{pq}(0)$. Let $f_{pq}$ be the retained fraction since the gesture.
+The incident amplitude and signed contrast at $b$ are
 
-The predicted bud brightens before the note sounds. It starts halfway
-between its resting and played colors and reaches full color at phase one.
-It stays visible where buds overlap. Changing the forecast immediately
-moves the preview. A sounding bud keeps its own color until its fade ends.
-Reduced motion holds the preview at half color.
+$$
+I_q=H_a(T)\sqrt{\frac{M_q}{1+R_q}}
+   \sum_p w_{pq}\sqrt{f_{pq}}\,F_{pq}(0),\qquad
+C_{bq}=\frac{2\operatorname{Re}(\overline{H_b(T)}I_q)}
+ {|H_b(T)|^2+|I_q|^2}.
+$$
 
-At phase one the synthesizer plays the combined zero note of the
-winning prime alone. Reply gain is 60% of manual gain. A reply lasts
-two prediction intervals, capped at four seconds. A slow frame can
-trigger only one reply. Generated notes influence the next forecast
-through context, recent mass and measured sound. They never enter the
-player's transition history.
+This contrast measures the change from incoherent power. Equal waves
+in phase give $+1$ and equal opposite waves give $-1$. A missing or
+zero incident wave contributes zero contrast and zero playback weight.
+For source-prime shares $s_q$ at bud $b$, its focus response $C_b$ and
+available power $P_b$ are
 
-Space, replay and hiding the page stop the sequence. Play another bud
-while running to restart. Reduced motion keeps the geometry still and
-uses the learned timing without fluid modulation.
+$$
+C_b=\sum_q s_q C_{bq},\qquad
+P_b=\sum_q s_q\frac{1+C_{bq}}{2}\sum_p w_{pq}f_{pq}.
+$$
+
+The model evaluates signed recall across the tree even when no notes
+are playing. It scores only buds touching the circle, using
+$P_b M_q(1+A)\sqrt{s_q}/(1+R_q)$. The winning pair determines the
+clock rate $1/T$. Integrating this rate over elapsed wall seconds
+gives a playback phase $u$ from zero to one. At phase one the clock
+resets without adding any evidence or starting another note.
+
+The dimensionless pulse is $p_b=P_b\sin^2(\pi u)$ on the winning bud
+and zero on all others. The [instrument](#spatial-audio) adjusts the held
+note's gain. On the next step the [solver](flow.js) applies a force
+of magnitude $m_0d^2p_b$ along the bud's terminal tangent and returns
+the opposite impulse to the fluid. Activity and slip can change the
+next prediction. Only another direct gesture changes the phrase.
+
+Space, replay, hiding the page and a change of motion preference end
+the phrase. With reduced motion the model responds to manual redraws
+without starting an animation.
+
+#### Local storage
+
+The [browser store](storage.js) opens on the first gesture. It keeps
+aggregate transition and timing data under `colonization.memory.v4`.
+If v4 is absent, the store can reuse active primes and contexts from
+`colonization.memory.v3`, then v2 or v1. It leaves the old keys intact.
+Recent mass, active predictions and the last gesture stay out of the
+snapshot. Clearing site data resets the stored model. Blocked storage
+still allows learning in the open page.
 
 ### Collective memory
 
-Clients of the predictor share one [SQLite model](../../collective.mjs).
-Each browser maintains its own phrase. Your first strike requests the
-learned continuations of that bud. Each subsequent strike also teaches
-one transition and, when available, its preceding context. Automatic
-replies request the next projection and report motion without adding
-training samples. A stop ends the phrase. Two players can influence
-the same prime without creating an interval between their gestures.
+The public drawing and portable export use local storage only.
+The separate [SQLite model](../../collective.mjs) supports clients
+that explicitly use the collective API. Each client maintains its own
+phrase. A first strike requests learned continuations. Each subsequent
+strike also teaches one transition and, when available, its preceding
+context. Automatic replies in this API can request the next projection
+and report motion without adding training samples. A stop ends the
+phrase. Two players can influence the same prime without creating an
+interval between their gestures.
 
 The [client](collective.js) sends [bud primes](#prime-identity-of-a-bud) or a predicted source prime,
 measured gaps and integrated relative travel, slip speed and rotational
@@ -367,18 +418,10 @@ The latest answer replaces the local estimate for that onset, preventing
 double counting. Camera position, bud activity and recent notes remain
 local, so two players can hear different results from the same memory.
 
-The [local store](storage.js) keeps its own totals in `colonization.memory.v4`
-for immediate response, network failures and the portable file. Previous
-local history and missed offline contributions stay on the device. Clearing
-site data resets this fallback. If browser storage is unavailable the open
-page can still play and contribute. On the first gesture the local model
-can reuse materialized moments for active primes and contexts from
-`colonization.memory.v3`, falling back to v2 and then v1 if absent.
-It applies the new decay law from the saved time and keeps earlier keys
-intact. The [server migration](../../README.md#collective-storage)
-can apply the old law through the transition using the previous graph.
-The server accepts the new bud primes for attacks. Prior node slots
-could refer to other notes and are rejected.
+The [server migration](../../README.md#collective-storage) can apply the
+old decay law through the transition using the previous graph. The
+server accepts the new bud primes for attacks. Prior node slots could
+refer to other notes and are rejected.
 
 ### Learning from MIDI
 
@@ -413,10 +456,11 @@ equations. The database retains no MIDI file or ordered performance.
 
 ### Between visits
 
-When nobody is driving the shared model, the server applies the following
-decay over elapsed wall time. The local fallback uses the same calculation
-on return. A backwards clock change cannot increase the retained strength.
-Each visit starts silently with a fresh phrase and recent-note penalty.
+The local store applies decay over elapsed wall time on return.
+The server applies the same calculation when nobody is driving the
+shared model. A backwards clock change cannot increase the retained
+strength. Each visit starts silently with a fresh phrase and recent
+prime mass reset to zero.
 
 For an inactive pattern we model the whole set of collisions as one
 aggregate. Each individual collision contributes one unit of volume
@@ -437,7 +481,7 @@ $$
 
 This uses one calculation per stored statistic, with no background
 simulation or expiry timer. For the current six million ordinates the
-viscous time constant ranges from 11.46 to 13.21 days across directed
+viscous time constant at unit clock rate ranges from 11.46 to 13.21 days across directed
 links. At one time constant, viscosity alone leaves about 37% of the
 original weight. As this evidence fades the collision prior gains
 influence again.
@@ -457,28 +501,29 @@ $$
 
 The integrator uses the midpoint of each mesh-length segment, including
 the shorter last segment. The listener has unit lapse outside the box.
-For sample rate $S$ the delay line targets $D_b=\max(0,128/S+\delta t_b)$
-seconds. The shared buffer accommodates small negative excess times.
-One delay shifts all partials of a bud while preserving the shared carrier
-frequencies. This mapping uses the scene's light travel time for sound
-design. It omits acoustic propagation through the fluid.
+At sample rate $S$ and [clock rate](#frame-pacing) $\lambda$,
+the delay line targets $D_b=\operatorname{clip}(128/S+\delta t_b/\lambda,0,1)$
+wall seconds. The shared buffer accommodates small negative excess
+times. One delay shifts all partials of a bud while preserving the
+shared carrier frequencies. This mapping uses the scene's light travel
+time for sound design. It omits acoustic propagation through the fluid.
 
-Before directional filtering, multiply the tip's local lapse $\alpha$
-by a logarithmic fade. Evaluate the [same blur fraction](#spherical-focus)
-$b(d)$ used by the renderer at the physical tip's distance from the
-origin, before light deflection or projection. The pressure gain targets
+Before directional filtering, multiply the local lapse $\alpha$ by
+a logarithmic fade and the amplitude of the [prediction pulse](#interference-in-memory).
+Use the same [blur](#spherical-focus) $b_C$ as the renderer, measured at
+the physical tip before light deflection or projection. The pressure
+gain targets
 
 $$
-g_b^*=\alpha(\mathbf x_b)
-\left[1-\log_2\!\left(1+\frac{b(\|\mathbf x_b\|)}{0.87}\right)\right].
+g_b^*=\alpha(\mathbf x_b)\sqrt{1+C_b p_b}
+\left[1-\log_2(1+b_C(\|\mathbf x_b\|))\right].
 $$
 
-The fade factor is 1 at the origin, about 0.80 at 13% blur and zero
-at 87% blur. It follows the changing outer radius as the camera speeds
-up or slows down. A bud can therefore fall silent or become audible
-while its projected disc stays inside the circle. Its carriers keep
-running in phase throughout that contact, so the sound returns without
-a fresh attack.
+The logarithmic factor is 1 at the origin, about 0.82 at 13% blur and
+0.097 at 87% blur. Each crossing still opens a gate at full blur.
+The pulse adjusts the predicted bud's gain while all other contacts
+retain their usual spatial fade. The carriers keep running in phase
+throughout contact, so the note can swell again without a fresh attack.
 
 The delay and pressure gain smooth over one 128-sample quantum. The
 [screen envelope](#distance-and-volume) opens when the first delayed
@@ -1277,17 +1322,36 @@ $4\times 2^{-23}$ at the outer surface. Checking that surface first
 keeps rounded root positions at full blur and avoids dividing by a
 zero transition width.
 
-The renderer draws a grayscale focus mask with the same coverage and
-occlusion as the color image. A bud carries its center's blur across
-its disc. WebGL interpolates the physical position along each wire.
-[Canvas 2D](canvas-focus.js) interpolates blur between the ends of a
-short branch and samples each projected subdivision of a long bridge.
-Overlapping translucent wires share a coverage-weighted blur value.
+The [signed recall](#interference-in-memory) $C_b$ modifies this base
+fraction for each bud. For a local contrast $C$ in $[-1,1]$ the result is
 
-For the visible fraction $b$ at each pixel, split the premultiplied
-image $C$ into $(1-b)C$ and $bC$. Only the second image passes through
-the blur filter $K$, giving $(1-b)C+K*(bC)$. A distant bud can therefore
-spread light across the center even if another bud nearby is in focus.
+$$
+b_C(d)=b(d)-C\,b(d)(1-b(d)/0.87).
+$$
+
+Constructive recall sharpens the bud and destructive recall softens it.
+Both preserve the sharp center and the 87% exterior. The renderer
+propagates these coefficients up the tree with weights proportional
+to revealed bud mass. A bridge interpolates between its endpoints
+without feeding values back into the tree.
+
+The [WebGL shader](focus.js) writes color and coverage-weighted blur
+in one geometry pass with a shared depth test. A bud carries its
+center's blur across its disc. WebGL interpolates physical positions
+and signed recall along wires. [Canvas 2D](canvas-focus.js) interpolates
+blur between the ends of a short branch and samples each projected
+subdivision of a long bridge. Overlapping translucent wires share a
+coverage-weighted blur value.
+
+For the visible blur fraction $f$ at each pixel, split the premultiplied
+image $L$ into $(1-f)L$ and $fL$. Only the second image passes through
+the blur filter $K$, giving $(1-f)L+K*(fL)$. In WebGL the first
+full-screen shader weights the image before reducing it to about one
+texel per four CSS pixels along each axis. A second shader filters
+the smaller image with a binomial kernel. The last shader combines it
+with the full-resolution sharp image. The depth attachment can be
+discarded after the geometry pass, saving bandwidth on tile-based
+GPUs such as Apple silicon. The pipeline requires no pixel readback.
 
 The footer and logo stay sharp. The physics and light calculations use
 the original scene. Contact between the apparent disc and the circle
@@ -1741,8 +1805,9 @@ $$
 \mathbf U(x,y,z)=J(-\omega y,\omega x,1).
 $$
 
-The [stage](../components/canvas-stage.js) caps each animation step
-at 0.1 seconds and discards time spent in a hidden tab. The full fluid
+The [clock](drive.js) caps each animation step at 0.1 model seconds.
+The [stage](../components/canvas-stage.js) discards time spent in a
+hidden tab. The full fluid
 velocity $\mathbf u$ combines the background $\mathbf U$ with the
 Navier–Stokes response to drag, sound and manual orbit. Tethered buds
 respond to all three velocity components.
@@ -1777,25 +1842,80 @@ while retaining each direction. The updated branch starts drive the
 same junction solve as moving tips. Replaying growth leaves the flow
 running. A pause stops both the metric history and the surface solve.
 
+#### Frame pacing
+
+The [canvas stage](../components/canvas-stage.js) measures the browser's
+animation callbacks, including skipped ones. The [controller](cadence.js)
+estimates the refresh period $P$ from the faster cluster of recent
+intervals. It measures CPU work $W$ for submitted frames and the delay
+$L$ to the first callback with a clear [GPU fence](pipeline.js).
+WebGL polls the fence without waiting. Canvas uses callback timing.
+These are estimates of rendering opportunities and throughput. Browser
+timers cannot establish the panel's native refresh rate or the
+processor's peak capacity.
+
+An embedded WebAssembly module budgets whole refresh intervals,
+
+$$
+B=P\max(1,\lceil W/P\rceil,\operatorname{round}(L/P)).
+$$
+
+The controller uses upper-quartile work and delay over recent frames,
+and requires the 95th percentile to fit before increasing the rate.
+The gate skips ordinary callbacks while the GPU is busy or the elapsed
+time since submission is less than $B-P/2$. This decision precedes
+simulation, geometry updates and GPU submission. Forced redraws can
+bypass the gate. A JavaScript fallback uses the same rule when the
+host disables WebAssembly. After a stall the stage draws once and
+discards excess elapsed time. Hiding the page resets the estimates.
+
+The [frame graph](pipeline.js) resolves dependencies recursively from
+the requested output. Each pass runs at most once per accepted frame.
+For example, orbit and growth are shared across the motion and rendering
+passes. The audio path requests optical data only for active or changing
+contacts. A prediction made during projection feeds the *next* motion
+step. This one-frame delay prevents a circular dependency.
+
+The [clock](drive.js) takes the target frame rate $f=1/B$ for $B$ in
+seconds. At that rate one frame advances one reference fluid interval
+$\delta=1/60$ model second. Thus $\lambda=f\delta$ converts wall seconds
+to model seconds. Each step uses $\min(0.1,\lambda\Delta t)$ model
+seconds. In model units light crosses one scene unit per reference
+relaxation time $\tau_0=0.08$ second. In wall time the effective speed is
+
+$$
+c_\ast=1/\tau_0=12.5,\qquad c_{\rm wall}=\lambda c_\ast .
+$$
+
+For example, a display delivering a sustainable 30 frames per second
+gives $6.25$ scene units per wall second. At 120 frames per second
+the value is $25$. The conversion leaves dimensionless quantities
+such as $\Phi/c_\ast^2$ unchanged. Exposure in memory uses wall seconds,
+so viscosity and slip are multiplied by $\lambda$ and the release time
+is divided by $\lambda$. The [audio delay](#spatial-audio) uses the
+same conversion. Gesture timing and oscillator frequencies remain
+in wall time.
+
 #### Manual orbit
 
-The model's [light speed](dynamics.js) is $c=12.5$ scene units per
-second. At orbit radius $r=5.8$ the common rate limit is
-$\Omega_{\max}=c/r\approx2.155$ radians per second.
+At orbit radius $r=5.8$ the common angular limit is
+$\Omega_{\max}=c_\ast/r\approx2.155$ radians per model second.
+The [drive](drive.js) measures delivered cadence over recent
+submissions. With estimated refresh rate $h=1/P$ and delivered rate
+$f_d$, the number of slots per delivered frame is
+$n=\max(1,\operatorname{round}(h/f_d))$. The available fraction is
+$\eta=\min(1,h/(nf))$. During calibration the controller limits
+this fraction to the share of the first six timing samples collected
+so far. Once the six samples arrive the measured throughput sets the limit.
 
-On the first arrow press or first movement of a drag, the
-[browser clock](day.js) resolves the local midnights bracketing that
-instant. Their difference $T$ is fixed for the hold. For instance,
-a hold starting at noon on a 23-hour day takes 23 elapsed hours,
-even though it crosses midnight. Starting the page, crossing midnight
-and receiving repeated key events do not advance or restart the hold.
+For acceleration sign $s=\pm1$, the signed drive fraction $v$
+moves toward $s\eta$ by at most $\Delta t/\tau_0$ per step of
+$\Delta t$ model seconds. At steady full throughput the ramp from
+rest takes one reference crossing time. The sphere and disk use
+$\beta=|v|$. The camera integrates the linear ramp and its saturated
+part separately. The fluid receives the mean angular velocity over
+each displayed interval.
 
-For acceleration sign $s=\pm1$, the signed drive speed as a fraction
-of $c$ follows $b(t)=\mathrm{clip}(b_0+s(t-t_0)/T,-1,1)$.
-The sphere and disk use $\beta=|b|$. The camera integrates the linear
-ramp and its saturated part separately. The fluid receives the mean
-angular velocity over each displayed interval. A delayed paint reads
-the current speed without advancing the fluid through the missed time.
 Opposite arrows cancel. Perpendicular arrows share one unit heading.
 A held drag keeps its latest direction until lift. Shift reverses
 the acceleration, so the drive brakes through zero before reversing.
@@ -1804,10 +1924,9 @@ and loss of keyboard focus clear the drive.
 
 Direct pointing and paused camera inspection retain their own
 response $\dot{\mathbf v}=(\mathbf u-\mathbf v)/\tau$ with
-$\tau=0.32$ seconds. These camera adjustments leave the hold clock
-unchanged. A tap between frames still gives a small turn. For a pointer moving
-by $(\Delta x,\Delta y)$ CSS pixels over $\Delta t$ seconds, the
-uncapped target is
+$\tau=0.32$ model seconds. A tap between frames still gives a small
+turn. For a pointer moving by $(\Delta x,\Delta y)$ CSS pixels over
+$\Delta t$ model seconds, the uncapped target is
 
 $$
 \mathbf u=\frac{\pi}{\min(W,H)\Delta t}(-\Delta x,\Delta y).

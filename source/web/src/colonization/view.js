@@ -8,7 +8,12 @@ import { focusBounds } from './focus.js';
 import { rotationFlow } from './flow.js';
 import { createGalaxy } from './galaxy.js';
 import { budPiano } from './piano.js';
-import { circleContacts } from './circular-contact.js';
+import { createCadence } from './cadence.js';
+import { mediumClock } from './drive.js';
+import { gestureReader } from './gestures.js';
+import { frameGraph, gpuFence } from './pipeline.js';
+import { createRecall } from './recall.js';
+import { circleContacts, circleRadius } from './circular-contact.js';
 import { orbit } from './camera.js';
 import { createRenderer } from './render.js';
 
@@ -34,12 +39,14 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
     const input = field(state, settings);
     const history = growthTrace(input);
     const trace = field === bankField && state.ordinates ? spatialTrace(history) : history;
+    const cadence = createCadence();
     return canvasStage({
+      cadence,
       label: 'Space colonization in three dimensions',
       signal,
       setup(canvas, invalidate) {
         keepCanvasFocus(canvas, signal);
-        canvas.setAttribute('aria-description', 'The local vortex carries the zero phases along an invisible sphere. Bud masses bend light and change the local pace of motion. Each bud’s own zero phases and spacings shape local curvature, changing the vortex, brightness and timing of its sound. Nearer buds appear larger. Focus follows distance from the center in three dimensions. Blur rises from zero to 13 percent at the inner sphere and 87 percent at the sphere of zeros, including in front and behind. Buds touching the invisible central circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Pitches span 27.5 to 220 Hz. Spatial audio fades logarithmically to silence at full blur. Notes grow louder toward the center and softer toward the edge. Hold an arrow or drag and hold to accelerate. From rest, light speed takes the length of the local day when the hold began. The sphere of zeros contracts onto the inner focus sphere at that speed. The phases and spacings of shared zeros, the bud masses and the local vortex shape the arms of the rotating disk. Hold Shift to reverse acceleration. Space stops all motion and sound. Press Space again to resume from rest. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'The local vortex carries the zero phases along an invisible sphere. Bud masses bend light and change the local pace of motion. Each bud’s own zero phases and spacings shape local curvature, changing the vortex, brightness and timing of its sound. Nearer buds appear larger. Focus follows distance from the center in three dimensions. Blur rises from zero to 13 percent at the inner sphere and 87 percent at the sphere of zeros, including in front and behind. Buds touching the invisible central circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Pitches span 27.5 to 220 Hz. Spatial audio fades logarithmically with blur. Pointer strokes and arrow presses teach local memory. Constructive recall sharpens buds and destructive recall softens them. Prediction shapes notes and motion while all circle crossings remain active. Notes grow louder toward the center and softer toward the edge. Hold an arrow or drag and hold to accelerate. The simulated speed of light follows the sustainable frame rate measured in this browser. The sphere of zeros contracts onto the inner focus sphere at that speed. The phases and spacings of shared zeros, the bud masses and the local vortex shape the arms of the rotating disk. Hold Shift to reverse acceleration. Space stops all motion and sound. Press Space again to resume from rest. Double-click or press R to replay growth.');
         const { spin, axialSpeed } = input;
         const marks = input.circular && state.vortex.roots;
         const galaxy = marks && createGalaxy(trace, state.responses);
@@ -47,14 +54,30 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         let flow = startFlow(), reduced = false;
         const win = canvas.ownerDocument.defaultView;
         const contacts = circleContacts();
-        const piano = budPiano(canvas.ownerDocument, signal, invalidate, { zeroSpectrum });
-        let paused = false;
-        function unlock(event) {
-          if (!paused && (event.type !== 'keydown' || event.key.startsWith('Arrow'))) piano.unlock();
-        }
-        for (const type of ['pointerdown', 'pointerup', 'keydown'])
-          canvas.addEventListener(type, unlock, { signal });
         const renderer = createRenderer(canvas, trace, focusPrime);
+        const fence = gpuFence(renderer.gl);
+        let paused = false, rate = 1, projection;
+        const now = () => win.performance.now() / 1000;
+        // Evidence is timestamped in wall seconds. Transform rates into
+        // those units too, including away-time decay in a saved snapshot.
+        const recall = createRecall(trace, state.responses, {
+          win, medium: () => ({
+            rate, viscosity: flow.viscosity * rate, slip: flow.slip * rate,
+            releaseTime: () => flow.releaseTime() / rate,
+          }),
+        });
+        const piano = budPiano(canvas.ownerDocument, signal, invalidate, { zeroSpectrum, onStop: recall.stop });
+        const gesture = gestureReader(renderer, node => {
+          if (recall.observe(node, now())) invalidate();
+        });
+        function inputEvent(event) {
+          if (paused) return;
+          if (event.type === 'pointerdown' || event.type === 'pointerup' ||
+              (event.type === 'keydown' && event.key.startsWith('Arrow'))) piano.unlock();
+          if (projection) gesture(event, projection.width, projection.height, circleRadius(projection));
+        }
+        for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'keydown'])
+          canvas.addEventListener(type, inputEvent, { signal });
         const advance = orbit(canvas, signal, invalidate, trace.duration, {
           focus: trace.positions?.get(focusPrime),
           releaseTime: time => flow.releaseTime(visibleAt(trace, time)),
@@ -62,14 +85,24 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
             paused = value;
             if (paused) flow.stop();
             piano.stop();
+            invalidate(true);
           },
         });
-        return {
-          draw(frame) {
-            const { camera, time, moving, scale, angularVelocity, orbitFraction, running } = advance(frame);
+        const draw = frameGraph({
+          orbit(frame) {
+            if (!paused && !frame.reduced) {
+              frame.medium = mediumClock(cadence, frame.elapsed);
+              frame.delta = frame.medium.delta;
+            }
+            rate = frame.medium?.rate ?? 1;
+            frame.modeChanged = reduced !== frame.reduced;
+            if (frame.modeChanged) recall.stop();
             if (frame.reduced && !reduced) flow = startFlow();
-            const modeChanged = reduced !== frame.reduced;
             reduced = frame.reduced;
+            return advance(frame);
+          },
+          growth(frame, read) {
+            const { time, camera, scale, orbitFraction } = read('orbit');
             const cut = visibleAt(trace, time);
             if (marks) {
               const viewport = { width: win.innerWidth || frame.width, height: win.innerHeight || frame.height };
@@ -80,17 +113,50 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
               frame.diskThickness = disk.thickness;
               flow.setDisk(disk.map);
             }
-            const spectrum = piano.sample(reduced);
-            const settling = !paused && !reduced &&
-              flow.advance(frame.delta, angularVelocity, cut, spectrum, undefined, running);
+            return cut;
+          },
+          spectrum: frame => piano.sample(frame.reduced),
+          motion(frame, read) {
+            const { angularVelocity, running } = read('orbit');
+            // The last projected declaration drives the next integration.
+            // The render pass will evaluate its successor exactly once.
+            return !paused && !reduced && flow.advance(frame.delta, angularVelocity,
+              read('growth'), read('spectrum'), recall.pressure, running);
+          },
+          optics(frame, read) {
+            const { camera, scale } = read('orbit');
+            return { field: flow.opticalField(read('growth')), bounds: focusBounds(frame, camera, scale) };
+          },
+          submit(frame, read) {
+            const { camera, scale, moving } = read('orbit');
+            const cut = read('growth'), settling = read('motion'), spectrum = read('spectrum');
+            if (recall.running) frame.recall = recall;
             const tweening = renderer.draw(frame, camera, cut, scale, flow, piano.active, dots => {
-              piano.spatialize(camera, renderer.position, flow.opticalField(cut), focusBounds(frame, camera, scale));
-              const changes = contacts(frame, dots, paused || modeChanged);
-              if (changes.levels.size || changes.exited.length) piano.updateContacts(changes, trace.votes);
+              const changes = contacts(frame, dots, paused || frame.modeChanged);
+              const clock = now();
+              const forecast = recall.running
+                ? recall.advance(clock, dots.filter(dot => changes.levels.has(dot.node)), flow.activity)
+                : undefined;
+              if (changes.levels.size || changes.exited.length || piano.active.size) {
+                const { field, bounds } = read('optics');
+                piano.spatialize(camera, renderer.position, field, bounds, { c: frame.medium?.c, recall, forecast });
+                piano.updateContacts(changes, trace.votes);
+              }
+              if (forecast?.due) recall.acknowledge(clock);
+              return forecast;
             }, paused);
+            projection = frame;
+            if (paused || reduced) fence.clear();
+            else fence.submit();
             return moving || settling || !!spectrum || tweening;
           },
-          dispose: renderer.dispose,
+        }, 'submit');
+        return {
+          draw, busy: fence.busy,
+          dispose() {
+            fence.clear();
+            renderer.dispose();
+          },
         };
       },
     });

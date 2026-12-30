@@ -288,6 +288,16 @@ test('one prime mix feeds independent metric gains and propagation phases', asyn
     near(gate.offset.events[0][0], time);
     near(gate.offset.events.at(-1)[1], Math.SQRT1_2);
   }
+  // No extra carrier or attack. One declaration shapes the selected
+  // path and both contacts retain their signed memory response.
+  const bounds = { inner: 0.2, outer: 0.4 };
+  const playback = { c: 0.5 * lightSpeed, recall: { at: i => i === 1 ? -0.5 : 0.5 }, forecast: { node: 1, strength: 0.6 } };
+  piano.spatialize(camera, read, field, bounds, playback);
+  near(a.delayTime.value, quantum + 0.005 * 1.3 ** 2 / playback.c);
+  const bias = 0.25 * (1 - 0.5 / 0.87);
+  near(a.to.gain.value, Math.sqrt(0.7) * field.lapse(0, 0, -0.3) * (1 - Math.log2(1.5 + bias)));
+  near(b.to.gain.value, field.lapse(0, 0, 0.3) * (1 - Math.log2(1.5 - bias)));
+  assert.equal(ctx.gates.length, 2);
   // With the camera on the other side the ray stops at z = -1.
   ctx.currentTime = 2;
   frameCamera(camera, 800, 600, Math.PI, 0);
@@ -338,14 +348,15 @@ test('blur fades the local gain logarithmically on both sides of focus without e
   const [ctx] = contexts, [gate] = ctx.gates;
   const sources = ctx.sources.slice(), gain = sources[0].to.to.to.to.gain;
   assert.equal(sources.length, 176);
-  assert.equal(gain.value, 0, 'a fully blurred contact starts silent');
+  near(gain.value, field.lapse() * (1 - Math.log2(1.87)));
+  assert.ok(gain.value > 0, 'a fully blurred contact remains audible');
   const envelope = gate.offset.events.slice();
   near(envelope.at(-1)[1], 1);
   async function check(z, focus, blur) {
     ctx.currentTime += 0.05;
     spatialize(z, focus);
     await piano.updateContacts(track(frame, [dot]), bank);
-    near(gain.value, field.lapse() * (1 - Math.log1p(blur / 0.87) / Math.LN2));
+    near(gain.value, field.lapse() * (1 - Math.log1p(blur) / Math.LN2));
     assert.ok(gain.smoothing > 0, 'smooth changes on the audio clock');
     assert.equal(piano.active.get(1), 1);
     assert.equal(gate.end, undefined);
@@ -365,7 +376,7 @@ test('blur fades the local gain logarithmically on both sides of focus without e
       previous = value;
     }
   }
-  // Reframing can bring a stationary, silent tip back into focus.
+  // Reframing can bring a stationary, distant tip back into focus.
   await check(-0.9, { inner: 0.9, outer: 1.2 }, 0.13);
   await check(-0.9, undefined, 0);
   await check(0, bounds, 0);

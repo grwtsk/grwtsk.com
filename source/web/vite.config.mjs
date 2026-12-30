@@ -100,8 +100,11 @@ export default defineConfig(({ mode }) => {
           banner: chunk => chunk.isEntry ? notices(view.licenses) : '',
           manualChunks: {
             curvature: [join(root, 'bud-responses.js'), join(src, 'colonization/bud-spectrum.js'),
-              join(src, 'colonization/spacetime.js'), join(src, 'colonization/galaxy.js')],
-            memory: [join(src, 'colonization/memory.js'), join(src, 'colonization/collective.js'),
+              join(src, 'colonization/spacetime.js'), join(src, 'colonization/galaxy.js'),
+              join(src, 'colonization/drive.js'),
+              join(src, 'colonization/pipeline.js'), join(src, 'colonization/cadence.js'),
+              join(src, 'colonization/gestures.js'), join(src, 'colonization/circle.js')],
+            memory: [join(src, 'colonization/memory.js'), join(src, 'colonization/recall.js'), join(src, 'colonization/collective.js'),
               join(root, 'zero-piano.js')],
           },
         } : {},

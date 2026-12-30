@@ -65,7 +65,7 @@ function* components(notes, keepPair = false) {
 // Sonify the excess travel time along the same straight ray as the lens.
 // Measure relative to a flat path so ordinary camera distance adds no
 // latency. Integrate only to the boundary, without periodic repetitions.
-function excessTime(metric, { x, y, z }, eye) {
+function excessTime(metric, { x, y, z }, eye, speed) {
   const radius = metric.width / 2, h = metric.spacing;
   const dx = eye.x - x, dy = eye.y - y, dz = eye.z - z;
   const d = Math.hypot(dx, dy, dz);
@@ -78,13 +78,13 @@ function excessTime(metric, { x, y, z }, eye) {
     const width = Math.min(h, limit - s), mid = s + width / 2;
     extra += width * (1 / metric.rate(x + mid * nx, y + mid * ny, z + mid * nz) - 1);
   }
-  return extra / lightSpeed;
+  return extra / speed;
 }
 
 export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectrum } = {}) {
   const active = new Map(), chords = new Set();
   const point = new Vector3();
-  let session, listener, locate, metric, focus;
+  let session, listener, locate, metric, focus, playback;
 
   // The listener faces down camera -Z. Fit the visible frustum to
   // the sound stage, preserving depth even for a bud moving offscreen.
@@ -99,17 +99,20 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     if (chord.delay) {
       // A common render quantum leaves room for negative excess
       // without advancing an audio sample.
-      const extra = metric ? excessTime(metric, point, listener.position) : 0;
-      const delay = Math.max(0, quantum + extra);
+      const extra = metric ? excessTime(metric, point, listener.position, playback?.c ?? lightSpeed) : 0;
+      const delay = Math.min(1, Math.max(0, quantum + extra));
       if (initial) chord.latency = delay;
       move(chord.delay.delayTime, delay);
     }
     if (chord.pressure) {
       // Evaluate the same physical tip as the blur mask, before projection.
-      // A fully blurred bud stays in phase while silent until it refocuses.
+      // Use the actual blur fraction so even the outer rim retains sound.
       const lapse = metric?.lapse(point.x, point.y, point.z) ?? 1;
-      const blur = focus ? focusAmount(point.length(), focus) / focusAmount(focus.outer, focus) : 0;
-      move(chord.pressure.gain, lapse * (1 - Math.log2(1 + blur)));
+      const memory = playback?.recall.at(chord.node) ?? 0;
+      const blur = focus ? focusAmount(point.length(), focus, memory) : 0;
+      const pulse = playback?.forecast;
+      const power = pulse?.node === chord.node ? 1 + memory * pulse.strength : 1;
+      move(chord.pressure.gain, Math.sqrt(Math.max(0, power)) * lapse * (1 - Math.log2(1 + blur)));
     }
     if (!panner) return;
     point.applyMatrix4(listener.matrixWorldInverse).divideScalar(listener.position.length());
@@ -121,7 +124,8 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     move(panner.positionZ, point.z);
   }
 
-  function spatialize(camera, readPosition, field, bounds) {
+  function spatialize(camera, readPosition, field, bounds, declaration) {
+    playback = declaration;
     listener = camera;
     locate = readPosition;
     focus = bounds;

@@ -534,20 +534,11 @@ test('real orbit velocity follows the mean drag, elevation, held drive and coast
   });
   const controller = new AbortController();
   const { releaseTime } = rotationFlow(pair());
-  const start = new Date(2026, 0, 15, 12).getTime();
-  let elapsed = 0, now = start;
-  const draw = orbit(canvas, controller.signal, () => {}, 24, {
-    releaseTime: () => releaseTime(), now: () => now,
-  });
-  const tick = delta => {
-    elapsed += delta * 1000;
-    now = start + elapsed;
-    return draw({ delta, width: 800, height: 600, reduced: false });
-  };
+  const draw = orbit(canvas, controller.signal, () => {}, 24, { releaseTime: () => releaseTime() });
+  const tick = delta => draw({ delta, width: 800, height: 600, reduced: false });
   const event = (name, props, timeStamp) => {
     const e = Object.assign(new Event(name), props);
     if (timeStamp !== undefined) {
-      now = start + timeStamp;
       Object.defineProperty(e, 'timeStamp', { value: timeStamp });
     }
     canvas.dispatchEvent(e);
@@ -556,15 +547,14 @@ test('real orbit velocity follows the mean drag, elevation, held drive and coast
   near(Math.hypot(...tick(0.1).angularVelocity), 0);
   event('pointerdown', { isPrimary: true, button: 0, pointerId: 1, clientX: 400, clientY: 300 }, 100);
   event('pointermove', { pointerId: 1, clientX: 325, clientY: 380 }, 200);
-  const drag = tick(0.1);
-  assert.equal(drag.orbitFraction, 0, 'first drag sample steers immediately and starts the day clock');
+  const drag = tick(0);
+  assert.equal(drag.orbitFraction, 0, 'a redraw at the same time cannot move the drive');
   near(Math.hypot(...drag.angularVelocity), 0);
-  const [x, y, z] = tick(2).angularVelocity;
+  const [x, y, z] = tick(referenceTime).angularVelocity;
   assert.ok(x < 0 && y > 0 && z > 0);
-  const target = lightSpeed / radius * 75 / Math.hypot(75, 80);
-  const speed = target * 2 / 86400;
+  const speed = lightSpeed / radius * 75 / Math.hypot(75, 80);
   near(y, speed / 2); // Average over a linear ramp from rest.
-  event('pointerup', { pointerId: 1, clientX: 325, clientY: 380 }, 2200);
+  event('pointerup', { pointerId: 1, clientX: 325, clientY: 380 }, 200 + 1000 * referenceTime);
   const tau = releaseTime();
   near(tick(0.05).angularVelocity[1], tau * speed * (1 - Math.exp(-0.05 / tau)) / 0.05);
   event('keydown', { key: ' ' });

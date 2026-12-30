@@ -104,3 +104,58 @@ test('the canvas coalesces frames, sleeps when hidden or idle and releases on ab
   assert.equal(pending.size, 0);
   assert.deepEqual([canvas.width, canvas.height], [0, 0]);
 });
+
+test('the stage skips busy frames before layout and integrates time since the last accepted frame', t => {
+  let paint, layouts = 0, resets = 0, finished = 0, request, busy = false;
+  const frames = [], decisions = [];
+  const canvas = {
+    setAttribute() {},
+    getBoundingClientRect() { layouts++; return { width: 640, height: 360 }; },
+  };
+  const document = Object.assign(new EventTarget(), { createElement: () => canvas });
+  const env = {
+    document, matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
+    requestAnimationFrame(fn) { paint = fn; return 1; }, cancelAnimationFrame() {},
+    ResizeObserver: class { observe() {} disconnect() {} },
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, key, original);
+      else delete globalThis[key];
+    });
+  }
+  const lifetime = new AbortController();
+  canvasStage({
+    signal: lifetime.signal, label: 'Paced',
+    cadence: {
+      accept(time, force, blocked) {
+        decisions.push([time, force, blocked]);
+        return force || !blocked;
+      },
+      finish(cost) { assert.ok(cost >= 0); finished++; },
+      reset() { resets++; },
+    },
+    setup(_, invalidate) {
+      request = invalidate;
+      return { busy: () => busy, draw(frame) { frames.push(frame); return true; }, dispose() {} };
+    },
+  });
+  paint(0);
+  busy = true;
+  request();
+  paint(16);
+  assert.equal(layouts, 1);
+  assert.equal(finished, 1);
+  busy = false;
+  paint(32);
+  busy = true;
+  request(true);
+  paint(162);
+  assert.deepEqual(decisions, [[0, true, false], [16, false, true], [32, false, false], [162, true, true]]);
+  assert.deepEqual(frames.map(f => [f.elapsed, f.delta]), [[0, 0], [0.032, 0.032], [0.13, 0.1]]);
+  assert.equal(finished, 3);
+  lifetime.abort();
+  assert.equal(resets, 1);
+});

@@ -65,12 +65,12 @@ or use the arrow keys to steer the tree. If the browser blocks audio, the
 first interaction enables sound for subsequent crossings.
 
 [Focus follows distance from the center in 3D](source/web/src/colonization/README.md#spherical-focus).
-The center is sharp. Blur rises to 13% at the inner sphere, then eases
-to 87% at the sphere of zeros. At light speed the two surfaces meet
+The center is sharp. Base blur rises to 13% at the inner sphere, then
+eases to 87% at the sphere of zeros. At light speed the two surfaces meet
 and the shared boundary has 87% blur. The sound fades logarithmically
-with blur. A bud at 87% blur is silent even at screen center.
-If it comes back into focus
-while touching the circle, its held note fades back in without restarting.
+with blur. At 87% blur the spatial fade retains about 9.7% of the
+note's amplitude. As a bud comes back into focus while touching the
+circle, its held note grows louder without restarting.
 
 The browser [constructs each note](source/web/src/colonization/README.md#one-note-per-bud)
 from 88 pure tones spanning three octaves, 27.5–220 Hz. The zeros
@@ -82,9 +82,14 @@ Overlapping notes can reinforce or cancel each other at shared pitches.
 Buds with the same source prime share a mix of tones. Each keeps its
 own volume, delay and spatial position. The sound drives the fluid.
 Larger buds resonate at lower frequencies. Only circle crossings
-trigger notes. The drawing leaves the
-[predictor](source/web/src/colonization/README.md#predict-the-next-prime)
-and its stored patterns untouched.
+trigger notes.
+
+Direct pointer hits on buds and arrow presses teach the
+[local predictor](source/web/src/colonization/README.md#predict-the-next-prime).
+The phases and spacings of shared zeros let a gesture bring some buds
+into sharper focus and soften others. A prediction modulates the gain
+and motion of one bud touching the circle. Neither crossings nor
+predictions teach the model. Learned patterns stay in the browser.
 
 The vortex supplies the helical background flow. Manual orbit and
 bud reactions perturb it through an incompressible Navier–Stokes solver.
@@ -100,9 +105,12 @@ The resulting audio signal drives the fluid through the buds.
 
 The camera stays at 3.6× magnification. Drag with a mouse or finger
 to orbit. A faster flick carries the view farther after release.
-Hold an arrow or drag and hold to accelerate. From rest, reaching the
-medium's light speed takes the length of the local day when the hold
-began. The browser measures that day between consecutive local midnights.
+Hold an arrow or drag and hold to accelerate. The
+[frame controller](source/web/src/colonization/README.md#frame-pacing)
+estimates the medium's light speed from browser refresh intervals and
+sustainable rendering throughput. An embedded WebAssembly module skips
+early frames before drawing. The drive can reach its limit when the
+browser delivers the target frame rate.
 Shift reverses acceleration. The roots and outer focus boundary contract
 together until the zero sphere meets the inner sphere.
 As the buds settle into a [spiral disk](source/web/src/colonization/README.md#spiral-disk),

@@ -327,9 +327,9 @@ test('production serves only the homepage and its assets', async t => {
     assert.equal(oldLink.headers.get('cache-control'), 'no-store');
     assert.equal(await oldLink.text(), html);
   }
-  assert.match(policy, /script-src 'self';/);
+  assert.match(policy, /script-src 'self' 'wasm-unsafe-eval';/);
   assert.match(policy, /connect-src 'self';/);
-  assert.doesNotMatch(policy, /unsafe-|https:|blob:/);
+  assert.doesNotMatch(policy.replace("'wasm-unsafe-eval'", ''), /unsafe-|https:|blob:/);
   const styles = elements(home, 'link').filter(link => attr(link, 'rel') === 'stylesheet');
   assert.equal(styles.length, 1, 'only shell styles apply globally');
   const shell = attr(styles[0], 'href');

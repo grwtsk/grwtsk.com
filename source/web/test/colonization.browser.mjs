@@ -51,6 +51,27 @@ assert.equal(rootCount, trace.roots);
 // Record browser resources without coupling the test to the renderer or model.
 // Test waits use the original frame scheduler and never enter the pending set.
 function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius }) {
+  const wallNow = performance.now.bind(performance);
+  // Only the deterministic motion tests drive time. Keep CPU durations in
+  // the same virtual clock as rAF, independent of software rendering cost.
+  performance.now = () => window.probe?.motionTime ?? wallNow();
+  // The synthetic 60 Hz sequence must also advance by one completed
+  // presentation per tick. Drain the software GPU here in the test only.
+  const insert = WebGL2RenderingContext.prototype.fenceSync;
+  WebGL2RenderingContext.prototype.fenceSync = function (...args) {
+    const fence = insert.apply(this, args);
+    if (window.probe.motionTime !== undefined)
+      this.readPixels(0, 0, 1, 1, this.RGBA, this.UNSIGNED_BYTE, new Uint8Array(4));
+    return fence;
+  };
+  let paced = false;
+  WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
+    construct(target, args) {
+      const instance = Reflect.construct(target, args);
+      paced ||= !!(instance.exports.due && instance.exports.budget);
+      return instance;
+    },
+  });
   const tones = { notes: [], contexts: new Set(), starts: 0, heard: false, tinted: false };
   // Trace each shared prime mix into every bud's independent acoustic path.
   const edges = new WeakMap(), controls = new Map(), outputs = new Set();
@@ -161,12 +182,12 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
   const half = Math.ceil(squareRadius), side = 2 * half, margin = 400 - half;
   const outside = (x, y) => (x + 0.5 - half) ** 2 + (y + 0.5 - half) ** 2 > squareRadius ** 2;
   let centerBlur, clearCenter;
-  function sampleFocus(data, width, start) {
+  function sampleFocus(data, width, start, ink = data) {
     let sharp = 0, soft = 0;
     for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
       if (outside(x, y)) continue;
       const i = 4 * ((y + start) * width + x + start);
-      if (data[i + 3] !== 255) continue;
+      if (ink[i + 3] !== 255) continue;
       if (data[i] / 255 <= 0.13) sharp++;
       if (Math.abs(data[i] / 255 - 0.87) <= 1 / 255) soft++;
     }
@@ -249,7 +270,9 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       ));
     }
     return { width, height, angle, error, radialError, positions: [...xyz], view: [...modelView], radius, focus,
-      focusRadius: uniform('focusRadius'), rim: uniform('sphereRadius'), mask: uniform('focusPass') };
+      focusRadius: uniform('focusRadius'), rim: uniform('sphereRadius'),
+      maskDrawn: gl.getFragDataLocation(program, 'focusCoverage') === 1 &&
+        gl.getParameter(gl.DRAW_BUFFER1) === gl.COLOR_ATTACHMENT1 };
   }
   // Only the spherical focus pass may draw a full-screen triangle. Keep
   // rejecting other geometry, even during a moving frame.
@@ -260,20 +283,14 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       const program = gl.getParameter(gl.CURRENT_PROGRAM);
       const uniform = name => gl.getUniformLocation(program, name);
       if (uniform('focusImage') && uniform('focusMask') && uniform('reducedSize') && gl.getParameter(gl.FRAMEBUFFER_BINDING)) return;
+      if (uniform('reducedImage') && gl.getParameter(gl.FRAMEBUFFER_BINDING)) {
+        const draw = draws.get(gl.canvas);
+        if (draw && reduced.matches) draw.filtered = gl.getParameter(gl.VIEWPORT)[2] < gl.drawingBufferWidth;
+        return;
+      }
       if (uniform('focusImage') && uniform('softImage') && uniform('focusMask')) {
         const draw = draws.get(gl.canvas);
-        if (draw && reduced.matches) {
-          draw.focused = true;
-          // A white core can be outside the sharp area. Read the scene
-          // before the focus pass mixes that pixel with its neighbors.
-          if (draw.width === 800 && draw.height === 800) {
-            const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
-            const pixels = new Uint8Array(4 * w * h);
-            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-            clearCenter = clearInCircle(pixels, w, margin);
-            draw.whiteCore = new Uint32Array(pixels.buffer).includes(0xffffffff);
-          }
-        }
+        if (draw && reduced.matches) draw.focused = true;
         return;
       }
     }
@@ -305,7 +322,6 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       const xyz = floats(this, 'position', 3 * rootCount);
       const draw = { first, count, ...sphereRoots(this, xyz), ...wires.get(this.canvas) };
       wires.delete(this.canvas);
-      if (!draw.mask) draw.maskDrawn = draws.get(this.canvas)?.mask;
       if (reduced.matches) {
         const ambient = floats(this, 'ambient', 3 * (first + count));
         draw.budLight = range(ambient.subarray(3 * first));
@@ -326,10 +342,21 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     } else checkTriangles(this, mode, count);
     const result = drawArrays.apply(this, arguments);
     if (mode === this.POINTS && reduced.matches && this.drawingBufferWidth === 800 &&
-        this.drawingBufferHeight === 800 && draws.get(this.canvas)?.mask) {
-      const rgba = new Uint8Array(4 * side * side);
-      this.readPixels(margin, margin, side, side, this.RGBA, this.UNSIGNED_BYTE, rgba);
-      sampleFocus(rgba, side, 0);
+        this.drawingBufferHeight === 800 && draws.get(this.canvas)?.maskDrawn) {
+      // Inspect both outputs before reduction. The scalar blur target
+      // uses the coverage of the matching pixel in the color target.
+      const w = this.drawingBufferWidth, h = this.drawingBufferHeight;
+      const ink = new Uint8Array(4 * w * h), mask = new Uint8Array(ink.length);
+      this.readPixels(0, 0, w, h, this.RGBA, this.UNSIGNED_BYTE, ink);
+      clearCenter = clearInCircle(ink, w, margin);
+      draws.get(this.canvas).whiteCore = new Uint32Array(ink.buffer).includes(0xffffffff);
+      this.readBuffer(this.COLOR_ATTACHMENT1);
+      try {
+        this.readPixels(0, 0, w, h, this.RGBA, this.UNSIGNED_BYTE, mask);
+      } finally {
+        this.readBuffer(this.COLOR_ATTACHMENT0);
+      }
+      sampleFocus(mask, w, margin, ink);
     }
     return result;
   };
@@ -500,7 +527,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
   }
 
   window.probe = {
-    tones, captureRequests: () => captureRequests,
+    paced: () => paced, tones, captureRequests: () => captureRequests,
     points: canvas => ({ ...draws.get(canvas), centerBlur, clearCenter, overlaid: overlays.has(canvas) }),
     context(canvas) {
       const ctx = contexts.get(canvas);
@@ -653,7 +680,8 @@ function projectedBuds(yaw, width = 800, height = 520, dark = false) {
   for (const dot of dots) {
     geometry.position(dot.node, point);
     const blur = focusAmount(point.length(), bounds);
-    dot.acousticGain = field.lapse(point.x, point.y, point.z) * (1 - Math.log2(1 + blur / 0.87));
+    dot.blur = blur;
+    dot.acousticGain = field.lapse(point.x, point.y, point.z) * (1 - Math.log2(1 + blur));
     // Compare ambient-lit Canvas fills with the same unlit body colors.
     dot.uncast = '#' + color.fromBufferAttribute(geometry.points.attributes.color, dot.i).getHexString();
   }
@@ -732,7 +760,9 @@ async function verifyTones(page, canvas, touch) {
   const inside = d => distance(d) <= trigger + d.radius;
   const weight = d => 2 ** (-2 * (distance(d) / trigger) ** 2);
   let dots = projectedBuds(0.22);
-  const target = dots.find(d => d.x > 100 && d.x < 700 && d.y > 100 && d.y < 420 && !inside(d));
+  // Unlock on empty background for an independent no-memory gain reference.
+  const target = { x: 4, y: 4 };
+  assert.ok(!dots.some(d => Math.hypot(d.x - target.x, d.y - target.y) <= d.radius));
   await page.mouse.move(target.x, target.y);
   if (touch) await page.touchscreen.tap(Math.round(target.x), Math.round(target.y));
   else await page.mouse.click(target.x, target.y);
@@ -799,8 +829,9 @@ async function verifyTones(page, canvas, touch) {
       'simultaneous buds sharing a prime must reuse its mix');
     const weights = new Map(sustained.map(d => [held.get(d.node), weight(d)]));
     const gains = new Map(sustained.map(d => [held.get(d.node), d.acousticGain]));
-    assert.ok(sustained.some(d => d.acousticGain === 0) && sustained.some(d => d.acousticGain > 0),
-      'exercise a silent exterior contact alongside an audible interior one');
+    assert.ok(sustained.every(d => d.acousticGain > 0) &&
+      sustained.some(d => d.blur === 0.87) && sustained.some(d => d.blur < 0.87),
+    'exercise audible exterior and interior contacts together');
     const scale = Math.max(1, Math.hypot(...weights.values()));
     for (const { envelope, ended, share, travel } of notes) {
       assert.equal(ended, !weights.has(envelope), 'only the buds that left the circle must end');
@@ -858,10 +889,17 @@ async function verifyTones(page, canvas, touch) {
   assert.equal(await starts(), count);
   await canvas.press('Space');
   await page.evaluate(() => { delete window.probe.motionTime; });
+  const learned = () => page.evaluate(() => JSON.parse(localStorage.getItem('colonization.memory.v4')));
+  assert.equal(await learned(), null, 'automatic contacts and synthetic events supply no training pairs');
   // A normal orbit should also drive the circle, with no direct bud selection.
   await page.keyboard.down('ArrowRight');
+  await page.keyboard.press('ArrowUp');
+  await page.waitForFunction(() => !!localStorage.getItem('colonization.memory.v4'));
+  const evidence = await learned();
+  assert.ok(evidence.tempo[0] > 0 && evidence.edges.length, 'two trusted gestures teach a transition');
   await page.waitForFunction(n => window.probe.tones.notes.length > n, count, { timeout: 30000 });
   await page.keyboard.up('ArrowRight');
+  assert.deepEqual(await learned(), evidence, 'playback cannot record another observation');
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));
@@ -970,25 +1008,20 @@ async function verifyReplacement(page, baseline) {
 // Advance the browser's local wall clock independently of the short
 // animation steps. The two US transition dates span 23 and 25 hours.
 async function verifyShiftOrbit(page, canvas) {
-  const dt = 1 / 30;
-  await page.evaluate(() => {
-    window.probe.systemNow = Date.now;
-    Date.now = () => window.probe.wallTime ?? window.probe.systemNow();
-  });
-  const step = (elapsed = 0) => canvas.evaluate(async (el, { dt, elapsed }) => {
+  const dt = 1 / 60;
+  const step = () => canvas.evaluate(async (el, dt) => {
     const probe = window.probe;
-    if (elapsed) probe.wallTime += elapsed;
     probe.motionTime += 1000 * dt;
     probe.measureRoot = true;
-    await probe.frames(2);
+    for (let n = 0; n < 30 && probe.measureRoot; n++) await probe.frames(1);
     if (probe.measureRoot) throw new Error('Missing orbit frame');
     return probe.points(el);
-  }, { dt, elapsed });
+  }, dt);
   const yaw = ({ view }) => Math.atan2(-view[8], view[0]);
   function checkSphere({ positions, rim, radius, focusRadius }, beta) {
     assert.ok(Math.abs(focusRadius - radius / Math.SQRT2) < 1e-6, 'the locus remains fixed at the light-speed radius');
     assert.ok(Math.abs(rim - radius / Math.hypot(1, beta)) < 1e-6,
-      'the focus rim follows the orbital speed and recovers the viewport radius at rest');
+      `the focus rim at beta=${beta} must be ${radius / Math.hypot(1, beta)}, got ${rim}`);
     if (beta === 1) assert.equal(rim, focusRadius, 'the spheres coincide at light speed');
     assert.equal(positions.length, 3 * rootCount);
     for (let i = 0; i < positions.length; i += 3) {
@@ -999,20 +1032,18 @@ async function verifyShiftOrbit(page, canvas) {
   let rest = await step();
   checkSphere(rest, 0);
   for (const shifted of [false, true]) {
-    const day = await page.evaluate(([month, date]) => {
-      window.probe.wallTime = +new Date(2026, month, date);
-      return +new Date(2026, month, date + 1) - window.probe.wallTime;
-    }, shifted ? [10, 1] : [2, 8]);
-    assert.equal(day, (shifted ? 25 : 23) * 3600_000);
+    // Six completed submissions establish the sustainable slot budget.
+    for (let i = 0; i < 7; i++) await step();
     if (shifted) await page.keyboard.down('Shift');
     await page.keyboard.down('ArrowRight');
-    const moving = await step(day / 2);
+    const moving = await step();
     const turn = yaw(moving) - yaw(rest);
     assert.ok(shifted ? turn < -1e-6 : turn > 1e-6,
       'Shift must reverse the direction of ArrowRight from rest');
     assert.ok(moving.rim < rest.rim, 'either direction of acceleration contracts the zero sphere');
-    checkSphere(moving, 0.5);
-    const limit = await step(day / 2);
+    checkSphere(moving, dt / 0.08);
+    let limit;
+    for (let i = 0; i < 4; i++) limit = await step();
     checkSphere(limit, 1);
 
     // Pause while the key is still down. A missed release or leftover
@@ -1037,11 +1068,6 @@ async function verifyShiftOrbit(page, canvas) {
     checkSphere(rest, 0);
     assert.deepEqual(rest.view, limit.view, 'Space must clear keyboard momentum before resuming');
   }
-  await page.evaluate(() => {
-    Date.now = window.probe.systemNow;
-    delete window.probe.systemNow;
-    delete window.probe.wallTime;
-  });
 }
 
 // Hold the vortex and growth still while measuring the manual camera orbit.
@@ -1062,8 +1088,7 @@ async function verifyTouchCoast(page, canvas) {
         if (mode === gl.POINTS) {
           const program = gl.getParameter(gl.CURRENT_PROGRAM);
           const view = gl.getUniform(program, gl.getUniformLocation(program, 'modelViewMatrix'));
-          if (!gl.getUniform(program, gl.getUniformLocation(program, 'focusPass')))
-            angles.push(Math.atan2(-view[8], view[0]));
+          angles.push(Math.atan2(-view[8], view[0]));
         }
         return draw.call(this, mode, ...args);
       };
@@ -1150,17 +1175,19 @@ async function verifyPresentation(browser, force2D) {
   await verifyKeyboardFocus(canvas);
   const context = await canvas.evaluate(el => window.probe.context(el));
   assert.equal(context, force2D ? '2d' : 'webgl2');
+  assert.ok(await page.evaluate(() => window.probe.paced()), 'WASM pacing active under the site policy');
   // Compare the same 100 ms of physical motion on both renderers.
   // Compositing and decoding screenshots can cost several extra frames
   // on a software GPU. Do not count that time as motion of the tree.
   await page.evaluate(async () => {
-    window.probe.motionTime = performance.now();
+    window.probe.motionTime = 0;
     await window.probe.frames(2);
   });
   const sample = () => canvas.evaluate(async el => {
     const probe = window.probe;
     probe.measureRoot = true;
-    await probe.frames(2);
+    for (let n = 0; n < 30 && probe.measureRoot; n++) await probe.frames(1);
+    if (probe.measureRoot) throw new Error('Missing geometry');
     return probe.points(el);
   });
   let prior = force2D ? undefined : await sample();
@@ -1230,7 +1257,7 @@ async function verifyPresentation(browser, force2D) {
         const affected = draw.cores.filter((rgb, i) => rgb !== uncast[i].uncast);
         assert.ok(affected.length > dots.length / 2, 'ambient illumination must reach even isolated Canvas buds');
       } else {
-        assert.ok(draw.maskDrawn && !draw.mask && draw.focused, 'combine the 3D focus mask with the color pass');
+        assert.ok(draw.maskDrawn && draw.filtered && draw.focused, 'render focus with color, filter at reduced size and combine');
         assert.ok(Math.abs(draw.focusRadius - draw.focus) < 1e-6, 'inner sphere must project to the note circle');
         assert.ok(Math.abs(draw.rim - draw.radius) < 1e-6, 'full blur must start on the physical zero sphere');
         assert.equal(draw.first, rootCount, 'WebGL must skip every root in the point pass');
