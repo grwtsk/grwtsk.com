@@ -77,8 +77,9 @@ independent delays, gains and positions. Shared pitches can reinforce
 or cancel each other. Distance from the center of the circle
 sets the screen gain independently of the 3D fade.
 Sound follows each playing bud in [three dimensions](src/colonization/README.md#spatial-audio)
-and drives the fluid. Space clears momentum and stops sound. Press
-Space again to resume from rest.
+and drives the fluid. Tap with four fingers or press Space to clear
+momentum and stop sound. Lift all fingers before tapping with four
+again. Either control resumes playback from rest.
 Direct pointer hits on buds and arrow presses teach the
 [local predictor](src/colonization/README.md#predict-the-next-prime).
 Constructive recall sharpens the image and destructive recall softens
@@ -362,6 +363,10 @@ does not display or request this report.
    slows through rest and reverses while playback continues. Lift any
    one finger to restore forward acceleration without a jump. Return
    to one finger to pause and orbit, then lift it to resume playback.
+   Accelerate again, then add a fourth finger. Check that sound stops
+   and the sphere returns to its resting radius. Lift all fingers in
+   any order. Check that the scene stays paused. Tap with four fingers
+   again and check that playback resumes without a turn.
    Try slow and fast drags with a mouse and with one finger. The faster flick should
    coast farther. Let the view settle before lifting to check that it
    stays still. Hold Up through both

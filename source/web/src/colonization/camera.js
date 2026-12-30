@@ -100,6 +100,7 @@ export function orbit(canvas, signal, invalidate, duration, {
   const acceleration = createDrive(decay);
   const heading = new Vector2();
   const pointers = new Map();
+  let fourFingerHold = false;
   let pair = null, paused = false, manualPause = false, clockRate = 1;
   // A third touch is a held Shift key. Its position never steers.
   const direction = () => shifts.size || shifted || (pair && pointers.size === 3) ? -1 : 1;
@@ -142,6 +143,7 @@ export function orbit(canvas, signal, invalidate, duration, {
     if (pointers.size) {
       const captured = [...pointers.keys()];
       pointers.clear();
+      fourFingerHold = false;
       pair = null;
       syncPointerPause();
       for (const id of captured)
@@ -155,10 +157,9 @@ export function orbit(canvas, signal, invalidate, duration, {
   canvas.ownerDocument?.addEventListener('visibilitychange', () => {
     if (canvas.ownerDocument.hidden) loseFocus();
   }, options);
-  // Mouse, pen and a single touch inspect the scene. Space stays
-  // independent of the number of fingers on the drawing.
+  // A four-finger toggle consumes the gesture through the final lift.
   function inspecting() {
-    return pointers.size > 0 && !pair;
+    return pointers.size > 0 && !pair && !fourFingerHold;
   }
   function syncPointerPause() {
     if (manualPause || paused === inspecting()) return;
@@ -169,6 +170,11 @@ export function orbit(canvas, signal, invalidate, duration, {
     manualPause = value;
     paused = value || inspecting();
     onPause(paused, paused && !manualPause);
+  }
+  function togglePause() {
+    stopInput();
+    setManualPause(!manualPause);
+    invalidate();
   }
 
   function changePointers(at) {
@@ -200,7 +206,13 @@ export function orbit(canvas, signal, invalidate, duration, {
     pointers.set(e.pointerId, {
       id: e.pointerId, touch: e.pointerType === 'touch', x: e.clientX, y: e.clientY,
     });
+    if (fourFingerHold) return;
     shifted = e.shiftKey ?? shifted;
+    if (pointers.size === 4 && [...pointers.values()].every(point => point.touch)) {
+      fourFingerHold = true;
+      pair = null;
+      return togglePause();
+    }
     changePointers(e.timeStamp);
   }, options);
 
@@ -239,6 +251,10 @@ export function orbit(canvas, signal, invalidate, duration, {
   }, options);
   function release(e) {
     if (!pointers.delete(e.pointerId)) return;
+    if (fourFingerHold) {
+      if (!pointers.size) fourFingerHold = false;
+      return;
+    }
     if (drag?.id === e.pointerId) {
       if (e.type === 'pointerup') sample(e);
       else pointer.hold(pointer.coasting(drag.quiet));
@@ -282,18 +298,15 @@ export function orbit(canvas, signal, invalidate, duration, {
     }
     switch (event.key) {
       case ' ':
-        if (event.repeat) return event.preventDefault();
-        stopInput();
-        setManualPause(!manualPause);
-        break;
+        event.preventDefault();
+        if (!event.repeat) togglePause();
+        return;
       case 'r': case 'R':
         event.preventDefault();
         if (!event.repeat) replay();
         return;
       default: return;
     }
-    event.preventDefault();
-    invalidate();
   }, options);
 
   canvas.addEventListener('keyup', event => {

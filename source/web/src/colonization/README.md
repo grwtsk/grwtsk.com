@@ -60,7 +60,7 @@ to the page restores canvas focus.
 | Orbit | Drag with a mouse, one finger or pen, then release to coast | Use the arrows |
 | Accelerate | Slide two fingers in the desired direction and hold | Hold an arrow key |
 | Reverse acceleration | Hold a third finger down while steering with two | Hold Shift with the arrows |
-| Pause and resume | Press to pause, release to resume | Space stops motion and sound, then resumes from rest on the next press |
+| Pause and resume from rest | Tap with four fingers to stop, then tap with four again to resume | Press Space to stop, then press it again to resume |
 | Play a bud | Drag a sharp bud to the center of the drawing | Orbit a sharp bud to the center with the arrows |
 | Teach a pattern | Press on a bud or drag over successive buds | Press arrows in sequence to select buds near the corresponding edges of the circle |
 | Replay from the roots | Double-click the drawing | R |
@@ -82,8 +82,8 @@ direction of an arrow key and hold them there to keep accelerating.
 Add a third finger to brake through rest and turn in reverse. Its
 position does not affect steering. Lift any one of the three fingers
 to restore forward acceleration. Return to one finger to pause and orbit.
-Releasing the last pointer resumes playback from the new view.
-A pause set with Space stays in effect.
+Releasing the last pointer resumes playback from the new view
+unless you paused with four fingers or Space.
 
 Both the arrows and two-finger gestures control acceleration. The [drive](#manual-orbit) approaches light speed as
 the browser sustains its [target frame rate](#frame-pacing). Sustained acceleration winds
@@ -92,11 +92,11 @@ disk thins. Release to unwind the cloud. Both axes allow full turns,
 and the screen basis follows the camera through either pole. A faster
 drag carries the view farther on release. The arrows or two fingers steer the drive,
 which stirs the fluid and turns the roots.
-Space clears the camera and fluid velocities, stops the buds and silences
-the notes. The zero sphere returns to its resting radius. Growth,
+Tap with four fingers or press Space to clear the camera and fluid
+velocities, stop the buds and silence the notes. The zero sphere returns to its resting radius. Growth,
 root directions, bud displacements and the curvature history stay
-in place. You can still orbit the paused scene. Pressing
-Space again clears any inspection motion before the current restarts.
+in place. Lift all fingers. You can still orbit the paused scene.
+Tap with four fingers again or press Space to resume from rest.
 With reduced motion enabled the drawing opens
 fully grown, the fluid stays at rest and manual movement stops on release.
 The resting buds still bend the view as you orbit.
@@ -1947,6 +1947,11 @@ in midpoint between the old and new pairs. This preserves the steering
 vector and the current speed as the sign returns to positive.
 Returning to one finger freezes the current speed and sets a fresh
 orbit origin at the remaining finger.
+
+The fourth touch triggers the same pause or resume as Space. The
+controller ignores movement and changes in finger count until all
+fingers lift. Lifting them one at a time cannot start a turn or
+pause the scene again.
 
 Direct pointing and paused camera inspection retain their own
 response $\dot{\mathbf v}=(\mathbf u-\mathbf v)/\tau$ with

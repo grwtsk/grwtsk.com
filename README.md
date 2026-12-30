@@ -110,7 +110,8 @@ Drag to orbit. To accelerate, hold an arrow key or slide two fingers
 in the direction you want to turn and hold them there.
 Hold a third finger down to reverse acceleration, just like Shift.
 Return to two fingers to accelerate forward, one to pause and orbit,
-or none to resume playback. A pause set with Space stays in effect. The
+or none to resume playback. Tap with four fingers or press Space to
+pause until you repeat either action. The
 [frame controller](source/web/src/colonization/README.md#frame-pacing)
 estimates the medium's light speed from browser refresh intervals and
 sustainable rendering throughput. An embedded WebAssembly module skips
@@ -123,9 +124,9 @@ their shared zero phases, spacings, masses and local flow determine
 how many arms appear and how tightly they wind.
 An orbit shows the same points face-on and edge-on. The visible buds' inertia and
 viscous drag determine how quickly the turn slows on release. Both
-axes allow full turns. Space stops motion and sound, restores the sphere's
-resting radius and preserves the camera angle. Press Space again
-to resume from rest. Double-click the
+axes allow full turns. A four-finger tap or Space stops motion and sound,
+restores the sphere's resting radius and preserves the camera angle.
+Playback resumes from rest. Double-click the
 drawing or press R to replay growth.
 
 Only the original logo and its fixed footer persist across presentations.

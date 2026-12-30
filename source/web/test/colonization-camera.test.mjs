@@ -715,6 +715,99 @@ test('the third finger alone cannot steer, override Space or leave inversion lat
   assert.ok(t.tick(referenceTime).angularVelocity[1] > 0);
 });
 
+test('four fingers and Space share the same stop and resume from rest', () => {
+  const changes = [];
+  const t = controls('touch', undefined, (...args) => changes.push(args)), k = controls();
+  function down() {
+    t.pointer('pointerdown', 0, 100);
+    t.second('pointerdown', 0, 200);
+    t.third('pointerdown', 0, 300);
+  }
+  function fourth() {
+    t.pointer('pointerdown', 0.2, 400, 210, undefined, 10);
+  }
+  function lift() {
+    for (const id of [7, 10, 4, 9]) {
+      t.pointer('pointerup', 0.25, 380, 265, undefined, id);
+      t.pointer('lostpointercapture', 0.25, 380, 265, undefined, id);
+      assert.deepEqual(t.tick(0.01), k.tick(0.01));
+    }
+  }
+  down();
+  t.second('pointermove', 0.1, 280);
+  k.press('ArrowRight');
+  k.press('Shift');
+  const driving = t.tick(1);
+  assert.equal(driving.orbitFraction, 1);
+  assert.deepEqual(driving, k.tick(1));
+  fourth();
+  k.press(' ');
+  const stopped = t.tick(1);
+  assert.deepEqual(stopped, k.tick(1));
+  assert.deepEqual(stopped.position, driving.position);
+  assert.equal(stopped.orbitFraction, 0);
+  assert.equal(stopped.moving, false);
+  lift();
+  assert.deepEqual(t.tick(1), k.tick(1));
+  down();
+  fourth();
+  k.press(' ');
+  assert.deepEqual(t.tick(0.01), k.tick(0.01));
+  lift();
+  assert.deepEqual(changes, [[true, true], [false, true], [true, false], [false, false]]);
+  const resumed = t.tick(0.1);
+  assert.ok(resumed.running && resumed.time > stopped.time);
+  assert.equal(resumed.orbitFraction, 0);
+  assert.deepEqual(resumed.position, driving.position);
+});
+
+test('a four-finger tap toggles only once through extra contacts, cancellation and focus loss', () => {
+  for (const reset of ['pointercancel', 'lostpointercapture', 'blur']) {
+    const t = controls('touch');
+    const send = (type, id) => t.pointer(type, 0, 50 * id, 210, undefined, id);
+    const down = () => [4, 7, 9, 10].forEach(id => send('pointerdown', id));
+    t.press(' ');
+    down();
+    const resumed = t.tick(0.1);
+    assert.ok(resumed.running);
+    send('pointerdown', 11);
+    send('pointerup', 11);
+    send('pointerup', 9);
+    send('pointerdown', 12);
+    for (const id of [10, 4, 7]) {
+      send('pointercancel', id);
+      t.pointer('pointermove', 0.1, 90, 100, undefined, 12);
+      const frame = t.tick(0.1);
+      assert.ok(frame.running);
+      assert.deepEqual(frame.position, resumed.position);
+      assert.equal(frame.orbitFraction, 0);
+    }
+    if (reset === 'blur') t.event('blur');
+    else send(reset, 12);
+    down();
+    for (const id of [10, 9, 7, 4]) send('pointerup', id);
+    assert.equal(t.tick(0.1).running, false);
+    t.press(' ');
+    assert.ok(t.tick(0.1).running);
+  }
+});
+
+test('three touches and a pen cannot toggle a Space pause', () => {
+  const t = controls('touch');
+  for (const paused of [false, true]) {
+    if (paused) t.press(' ');
+    t.pointer('pointerdown', 0, 100);
+    t.second('pointerdown', 0, 200);
+    t.third('pointerdown', 0, 300);
+    t.event('pointerdown', { pointerId: 10, pointerType: 'pen', isPrimary: true, button: 0 });
+    t.event('pointerup', { pointerId: 10 });
+    t.third('pointerup', 0.1, 300);
+    t.second('pointerup', 0.1, 200);
+    t.pointer('pointerup', 0.1, 100);
+    assert.equal(t.tick(0.1).running, !paused);
+  }
+});
+
 test('the midpoint steers without a jump on placement or a drive impulse during a pinch', () => {
   const { pointer, second, tick } = controls('touch');
   pointer('pointerdown', 0, 400);
