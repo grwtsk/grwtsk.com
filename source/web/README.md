@@ -26,8 +26,12 @@ white or charcoal according to the system color scheme.
 The original logo stays centered in the fixed footer. The drawing owns
 all interaction. Every bud glows, even when silent. A bud brightens
 and holds a note while its silhouette touches the
-[invisible center square](src/colonization/README.md#play-a-bud).
-Its color travels toward the root and across collision connections.
+[invisible center circle](src/colonization/README.md#play-a-bud).
+The drawing stays [in focus](src/colonization/README.md#radial-focus)
+inside the circle and keeps most of its detail until it approaches the
+sphere's projected rim. From that rim outward, the blend holds at 87%
+blurred and 13% sharp. The footer and logo remain sharp. A touching bud's
+color travels toward the root and across collision connections.
 The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
 Point lights at the buds and at peaks reached by the color illuminate
@@ -317,10 +321,13 @@ does not display or request this report.
    individual prime pages send `microphone=()` in `Permissions-Policy`.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
-   embedded. Check that the sphere, grid and square stay invisible
-   through orbit and resize. Drag buds through the center. The invisible
-   square spans 13% of the shorter canvas dimension. Move one bud toward
-   the center and back. Listen for the note to swell and soften without
+   embedded. Check that the sphere, grid and circle stay invisible
+   through orbit and resize. The circle's diameter spans 13% of the
+   shorter canvas dimension. Check that the center stays sharp and
+   the drawing softens most near the projected rim of the sphere.
+   The blur should level off beyond that rim. The logo should stay
+   sharp. Drag a bud toward the center and back.
+   Listen for the note to swell and soften without
    restarting. Watch the bud's color spread along its connections.
    Check that bright spots vary in number, spacing, width and intensity
    across connections and cast a glow on nearby buds.

@@ -6,13 +6,14 @@ import {
 import { bridgeCurves } from './bridge-geometry.js';
 import { connectionLight } from './connection-light.js';
 import { lightSpeed } from './dynamics.js';
+import { canvasFocus, webGLFocus } from './focus.js';
 import { createLens } from './lensing.js';
 import { lensMaterial, lensVertex } from './lens-material.js';
 import { pointLights } from './point-lights.js';
 import { exposure } from './interference.js';
 import { mappedCurves, writeCurve } from './curves.js';
 import { branchSignals, charcoal, displayColor, stretchChannels, white } from './signals.js';
-import { squareSide, touches } from './square.js';
+import { circleRadius, touches } from './circular-contact.js';
 import { ambientTint, luminance, referenceDiameter, sourceAt, volumeColor, volumeFragment, whitePoint } from './transfer.js';
 
 // Gate the original pigment. Scattered light may reach any receiver.
@@ -620,7 +621,7 @@ function unitSize(scale, camera, height) {
 function budProjection(points, indices) {
   const matrix = new Matrix4(), point = new Vector4();
   const dots = [], pool = [];
-  let width, height, unit, half, contacts, changed = false;
+  let width, height, unit, triggerRadius, contacts, changed = false;
   let field, lens;
   const shift = [0, 0, 0];
   function frame(w, h, camera, scale, gravity) {
@@ -631,7 +632,7 @@ function budProjection(points, indices) {
     lens?.update(camera);
     width = w;
     height = h;
-    half = squareSide({ width, height }) / 2;
+    triggerRadius = circleRadius({ width, height });
     contacts ??= new Set();
     unit = unitSize(scale, camera, height);
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -654,8 +655,8 @@ function budProjection(points, indices) {
   // Both renderers consume the same masked buffers.
   function maskWire(xyz, j, rgba, k) {
     project(point, xyz, j);
-    if (!half || point.w <= 0 || Math.abs(point.z) > point.w ||
-        !touches(point.x - width / 2, point.y - height / 2, 0.5, half)) neutral(rgba, k);
+    if (!triggerRadius || point.w <= 0 || Math.abs(point.z) > point.w ||
+        !touches(point.x - width / 2, point.y - height / 2, 0.5, triggerRadius)) neutral(rgba, k);
   }
   function visible() {
     if (!changed) return dots;
@@ -681,7 +682,7 @@ function budProjection(points, indices) {
       dot.radius = radius;
       dot.depth = z / w;
       dots.push(dot);
-      if (half && touches(x - width / 2, y - height / 2, radius, half)) contacts.add(i);
+      if (triggerRadius && touches(x - width / 2, y - height / 2, radius, triggerRadius)) contacts.add(i);
     }
     return dots;
   }
@@ -708,6 +709,7 @@ function budProjection(points, indices) {
 
 function wireRenderer(canvas, context, trace, focusPrime) {
   const renderer = new WebGLRenderer({ canvas, context, antialias: true });
+  const focus = webGLFocus(renderer);
   // Both renderers leave the paper visible between branches.
   renderer.setClearColor(0, 0);
   const scene = new Scene();
@@ -756,6 +758,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       buds.material.uniforms.whitePoint.value = whitePoint(drawing.points.attributes, drawing.projection.visible());
       optics.update(drawing.projection.lens);
       renderer.render(scene, camera);
+      focus.apply(frame);
       return animating;
     },
     dispose() {
@@ -763,6 +766,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       drawing.dispose();
       edges.material.dispose();
       optics.dispose();
+      focus.dispose();
       links?.material.dispose();
       spans?.material.dispose();
       buds.material.dispose();
@@ -789,6 +793,7 @@ function paintGroups({ light }) {
 export function projectedRenderer(canvas, trace, focusPrime) {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('A canvas rendering context is required');
+  const focus = canvasFocus(ctx);
   const drawing = drawingGeometry(trace, focusPrime);
   const { edges, points, quads, links } = drawing;
   const emitters = pointLights();
@@ -957,9 +962,10 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         ctx.arc(x, y, radius, 0, 2 * Math.PI);
         ctx.fill();
       }
+      focus.apply(frame);
       return animating;
     },
-    dispose() { emitters.dispose(); drawing.dispose(); },
+    dispose() { focus.dispose(); emitters.dispose(); drawing.dispose(); },
   };
 }
 

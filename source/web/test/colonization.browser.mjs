@@ -201,13 +201,35 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
     }
     return { width, height, angle, error, view: [...modelView] };
   }
-  // The scene needs only point silhouettes and instanced wire strips.
-  // Track any extra pass over the lifetime of the canvas, including one
-  // drawn before the points or while the camera is moving.
+  // Only the radial focus pass may draw a full-screen triangle. Keep
+  // rejecting other geometry, even during a moving frame.
   const overlays = new WeakSet();
-  function checkTriangles(gl, mode) {
-    if (mode === gl.TRIANGLES || mode === gl.TRIANGLE_STRIP || mode === gl.TRIANGLE_FAN)
-      overlays.add(gl.canvas);
+  function checkTriangles(gl, mode, count) {
+    if (mode !== gl.TRIANGLES && mode !== gl.TRIANGLE_STRIP && mode !== gl.TRIANGLE_FAN) return;
+    if (mode === gl.TRIANGLES && count === 3) {
+      const program = gl.getParameter(gl.CURRENT_PROGRAM);
+      const uniform = name => gl.getUniformLocation(program, name);
+      if (uniform('focusImage') && uniform('focusStep') && gl.getParameter(gl.FRAMEBUFFER_BINDING)) return;
+      if (uniform('focusImage') && uniform('softImage') && uniform('focusRadius') && uniform('sphereRadius')) {
+        const draw = draws.get(gl.canvas);
+        if (draw && reduced.matches) {
+          const ratio = gl.drawingBufferWidth / draw.width;
+          draw.focusRadius = gl.getUniform(program, uniform('focusRadius')) / ratio;
+          draw.rim = gl.getUniform(program, uniform('sphereRadius')) / ratio;
+          draw.silhouette = silhouette();
+          // A white core can be outside the sharp area. Read the scene
+          // before the focus pass mixes that pixel with its neighbors.
+          if (draw.width === 800 && draw.height === 800) {
+            const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+            const pixels = new Uint8Array(4 * w * h);
+            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            draw.whiteCore = new Uint32Array(pixels.buffer).includes(0xffffffff);
+          }
+        }
+        return;
+      }
+    }
+    overlays.add(gl.canvas);
   }
   for (const name of ['drawElements', 'drawArraysInstanced']) {
     const draw = WebGL2RenderingContext.prototype[name];
@@ -252,7 +274,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
         }
       }
       draws.set(this.canvas, draw);
-    } else checkTriangles(this, mode);
+    } else checkTriangles(this, mode, count);
     return drawArrays.apply(this, arguments);
   };
   const instanced = WebGL2RenderingContext.prototype.drawElementsInstanced;
@@ -314,11 +336,10 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
       const rgb = sphere.core;
       draw.cores.push(rgb);
       draw.radii.push(radius);
-      const half = 0.065 * Math.min(draw.width, draw.height);
-      const dx = Math.max(0, Math.abs(x - draw.width / 2) - half);
-      const dy = Math.max(0, Math.abs(y - draw.height / 2) - half);
+      const trigger = 0.065 * Math.min(draw.width, draw.height);
+      const distance = Math.hypot(x - draw.width / 2, y - draw.height / 2);
       const colored = rgb.slice(1, 3) !== rgb.slice(3, 5) || rgb.slice(3, 5) !== rgb.slice(5, 7);
-      if (colored && Math.hypot(dx, dy) > radius) draw.receivedColor++;
+      if (colored && distance > trigger + radius) draw.receivedColor++;
     }
     return arc.apply(this, arguments);
   };
@@ -341,8 +362,12 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
   };
   for (const name of ['drawImage', 'putImageData']) {
     const blit = CanvasRenderingContext2D.prototype[name];
-    CanvasRenderingContext2D.prototype[name] = function () {
-      overlays.add(this.canvas);
+    CanvasRenderingContext2D.prototype[name] = function (layer, x, y) {
+      const focus = name === 'drawImage' && this.globalCompositeOperation === 'lighter' &&
+        (layer instanceof HTMLCanvasElement || layer instanceof OffscreenCanvas) &&
+        layer.width === this.canvas.width && layer.height === this.canvas.height && x === 0 && y === 0;
+      if (!focus) overlays.add(this.canvas);
+      else if (draws.has(this.canvas)) draws.get(this.canvas).focused = true;
       return blit.apply(this, arguments);
     };
   }
@@ -355,7 +380,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
   };
 
   // Read inside the rendering callback, while the WebGL buffer is valid.
-  // A sounding bud must appear in color where it meets the square.
+  // A sounding bud must appear in color where it meets the circle.
   function inspectBud(canvas) {
     const ctx = contexts.get(canvas);
     function pixels(x, y, width, height) {
@@ -457,7 +482,7 @@ async function capture(page, dark, moving = false) {
   }
   const clip = await canvas.boundingBox();
   assert.equal(await canvas.evaluate(el => window.probe.points(el).overlaid), false,
-    'ambient light must illuminate the geometry without a full-screen pass');
+    'only the radial focus pass may composite the scene');
   assert.equal(await canvas.evaluate(el => getComputedStyle(el.getRootNode().host).backgroundColor),
     dark ? 'rgb(30, 30, 30)' : 'rgb(255, 255, 255)');
   // A software WebGL driver may still have queued frames after pause.
@@ -479,19 +504,18 @@ async function capture(page, dark, moving = false) {
     const tiles = new Float64Array(columns * Math.ceil(height / 32));
     const shades = new Set();
     const quadrants = [0, 0, 0, 0];
-    const half = 0.065 * Math.min(width, height);
-    let whites = 0, colored = 0, distantColor = 0, neutral = 0, background = 0, foreground = 0, changed = 0, center = 0;
+    const radius = 0.065 * Math.min(width, height);
+    let colored = 0, distantColor = 0, neutral = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = 4 * (y * width + x);
         const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
-        const distance = Math.max(Math.abs(x + 0.5 - width / 2), Math.abs(y + 0.5 - height / 2));
-        if (r === 255 && g === 255 && b === 255) whites++;
+        const distance = Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2);
         if (r === paper && g === paper && b === paper) background++;
         else if (r !== g || g !== b) {
-          if (distance <= half) colored++;
-          if (distance > 2 * half && Math.max(r, g, b) - Math.min(r, g, b) >= 3) distantColor++;
-        } else if (distance > 2 * half) neutral++;
+          if (distance <= radius) colored++;
+          if (distance > 2 * radius && Math.max(r, g, b) - Math.min(r, g, b) >= 3) distantColor++;
+        } else if (distance > 2 * radius) neutral++;
         if (Math.abs(r - paper) > 12) shades.add(r);
         if (x < width / 4 || x >= 3 * width / 4 || y < height / 6 || y >= 5 * height / 6) continue;
         center++;
@@ -510,14 +534,13 @@ async function capture(page, dark, moving = false) {
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { whites, colored, distantColor, neutral, shades: shades.size, background, foreground, quadrants, changed, center, drift };
+    return { colored, distantColor, neutral, shades: shades.size, background, foreground, quadrants, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
-  assert.ok(stats.colored > 0, 'the square contacts must be visibly colored even when sound is off');
+  assert.ok(stats.colored > 0, 'the circle contacts must be visibly colored even when sound is off');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
   assert.ok(stats.background > 0, 'bare paper must retain its original color');
   assert.ok(stats.neutral > 0, 'distant geometry must remain visible');
-  assert.ok(stats.distantColor > 0, 'diffuse color must reach geometry beyond the square');
-  if (!moving && dark && clip.width === 800) assert.ok(stats.whites > 0, 'a bud core must reach #fff');
+  assert.ok(stats.distantColor > 0, 'diffuse color must reach geometry beyond the circle');
   // One-pixel curves cover a smaller fraction on larger displays.
   assert.ok(stats.quadrants.every(n => n > stats.center / 80), 'expected growth in each quadrant');
   return { png, ...stats };
@@ -563,10 +586,9 @@ function projectedBuds(yaw, width = 800, height = 520, dark = false) {
 
 function verifyContactColors(draw, dots) {
   if (draw.coloredSlots) {
-    const half = 0.065 * Math.min(draw.width, draw.height);
+    const trigger = 0.065 * Math.min(draw.width, draw.height);
     const contacts = dots.filter(({ x, y, radius }) =>
-      Math.hypot(Math.max(0, Math.abs(x - draw.width / 2) - half),
-        Math.max(0, Math.abs(y - draw.height / 2) - half)) <= radius);
+      Math.hypot(x - draw.width / 2, y - draw.height / 2) <= trigger + radius);
     assert.deepEqual(draw.coloredSlots, contacts.map(dot => dot.i), 'only touching buds emit colored light');
     assert.ok(draw.white > 0 && draw.budLight.low >= 0 && draw.budLight.high > draw.budLight.low);
   }
@@ -622,9 +644,10 @@ async function verifyTones(page, canvas, touch) {
   await verifyLayout(page, false);
   const starts = () => page.evaluate(() => window.probe.tones.notes.length);
   const frames = () => page.evaluate(() => window.probe.frames(3));
-  const inside = d => Math.hypot(Math.max(0, Math.abs(d.x - 400) - 33.8),
-    Math.max(0, Math.abs(d.y - 260) - 33.8)) <= d.radius;
-  const weight = d => 2 ** (-2 * (Math.hypot(d.x - 400, d.y - 260) / 33.8) ** 2);
+  const trigger = 0.065 * 520;
+  const distance = d => Math.hypot(d.x - 400, d.y - 260);
+  const inside = d => distance(d) <= trigger + d.radius;
+  const weight = d => 2 ** (-2 * (distance(d) / trigger) ** 2);
   let dots = projectedBuds(0.22);
   const target = dots.find(d => d.x > 100 && d.x < 700 && d.y > 100 && d.y < 420 && !inside(d));
   await page.mouse.move(target.x, target.y);
@@ -640,7 +663,9 @@ async function verifyTones(page, canvas, touch) {
     const contacts = dots.filter(d => inside(d) && !occupied.has(d.node));
     const touching = new Set(dots.filter(inside).map(d => d.node));
     for (const node of held.keys()) if (!touching.has(node)) held.delete(node);
-    assert.ok(contacts.length);
+    // The second turn moves both sustained notes without a fresh attack.
+    const target = contacts[0] ?? dots.find(d => held.has(d.node));
+    assert.ok(target);
     await canvas.evaluate((el, { x, y }) => {
       const { tones } = window.probe;
       tones.canvas = el;
@@ -649,7 +674,7 @@ async function verifyTones(page, canvas, touch) {
       // One keyboard tap between animation frames turns exactly 0.05 radians.
       for (const type of ['keydown', 'keyup'])
         el.dispatchEvent(new KeyboardEvent(type, { key: 'ArrowRight', cancelable: true }));
-    }, contacts[0]);
+    }, target);
     await page.waitForFunction(n => window.probe.tones.notes.length >= n,
       count + contacts.length * routesPerBud, { timeout: 30000 });
     // Hold the first contact beyond the old four-second cutoff. For each
@@ -669,12 +694,12 @@ async function verifyTones(page, canvas, touch) {
       return { notes: tones.snapshot(), audible: tones.audible(), tinted: tones.tinted, sources: tones.starts };
     });
     assert.ok(audible, 'the held notes must reach the output');
-    assert.ok(tinted, 'the entering bud must light up at its projected position');
+    assert.ok(tinted, 'the sounding bud must light up at its projected position');
     assert.equal(notes.length, count + contacts.length * routesPerBud);
     const attack = notes.slice(count);
-    assert.equal(new Set(attack.map(n => n.when)).size, 1, 'simultaneous contact time');
+    assert.equal(new Set(attack.map(n => n.when)).size, contacts.length ? 1 : 0, 'simultaneous contact time');
     assert.ok(notes.every(n => n.started === notes[0].when), 'the entire bank must share a phase origin');
-    assert.equal(new Set(attack.map(n => n.source)).size, routesPerBud, 'shared oscillator pairs');
+    assert.equal(new Set(attack.map(n => n.source)).size, contacts.length ? routesPerBud : 0, 'shared oscillator pairs');
     assert.equal(sources, routesPerBud, 'overlapping entries must reuse the same oscillators');
     for (const { node } of contacts) {
       verifyZeroNote(notes.slice(count, count + routesPerBud), node, carriers);
@@ -686,7 +711,7 @@ async function verifyTones(page, canvas, touch) {
     const weights = new Map(dots.filter(d => held.has(d.node)).map(d => [held.get(d.node), weight(d)]));
     const scale = Math.max(1, Math.hypot(...weights.values()));
     for (const { envelope, ended, share } of notes) {
-      assert.equal(ended, !weights.has(envelope), 'only the buds that left the square must end');
+      assert.equal(ended, !weights.has(envelope), 'only the buds that left the circle must end');
       if (ended) continue;
       assert.ok(Math.abs(share - weights.get(envelope) / scale) < 1e-6, 'gain must track projected distance');
     }
@@ -695,7 +720,7 @@ async function verifyTones(page, canvas, touch) {
   }
   await turn(1);
   // A two-pixel drag brings the first bud closer, then back, without
-  // changing which discs touch the square. No attack can drive this update.
+  // changing which discs touch the circle. No attack can drive this update.
   const [first] = held.keys();
   const original = weight(dots.find(d => d.node === first));
   const closer = weight(projectedBuds(0.27 + 2 * Math.PI / 520).find(d => d.node === first));
@@ -708,7 +733,7 @@ async function verifyTones(page, canvas, touch) {
       const note = window.probe.tones.snapshot()[0];
       return !note.ended && Math.abs(note.share - value) < 1e-6;
     }, expected, { timeout: 10000 });
-    assert.equal(await starts(), count, 'moving inside the square must preserve the running tones');
+    assert.equal(await starts(), count, 'moving inside the circle must preserve the running tones');
   }
   await page.mouse.up();
   await turn(2);
@@ -734,7 +759,7 @@ async function verifyTones(page, canvas, touch) {
   assert.equal(await starts(), count);
   await canvas.press('Space');
   await page.evaluate(() => { delete window.probe.motionTime; });
-  // A normal orbit should also drive the square, with no direct bud selection.
+  // A normal orbit should also drive the circle, with no direct bud selection.
   await page.keyboard.down('ArrowRight');
   await page.waitForFunction(n => window.probe.tones.notes.length > n, count, { timeout: 30000 });
   await page.keyboard.up('ArrowRight');
@@ -779,7 +804,7 @@ async function verifyLayout(page, dark) {
   assert.deepEqual(await canvas.boundingBox(), { x: 0, y: 0, width, height: height - bar });
   const overlays = await canvas.evaluate(el => ['::before', '::after'].map(pseudo =>
     getComputedStyle(el.getRootNode().host, pseudo).content));
-  assert.deepEqual(overlays, ['none', 'none'], 'the center square has no visible overlay');
+  assert.deepEqual(overlays, ['none', 'none'], 'the center circle has no visible overlay');
   const footer = page.locator('body > footer');
   const mark = footer.locator('span.footer-logo');
   assert.deepEqual(await footer.boundingBox(), { x: 0, y: height - bar, width, height: bar });
@@ -995,6 +1020,7 @@ async function verifyPresentation(browser, force2D) {
           let count = 0;
           for (let y = height / 2 - 52; y < height / 2 + 52; y++)
             for (let x = width / 2 - 52; x < width / 2 + 52; x++) {
+              if (Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2) > 52) continue;
               const i = 4 * (y * width + x);
               if (pixels[i] === paper && pixels[i + 1] === paper && pixels[i + 2] === paper) count++;
             }
@@ -1006,10 +1032,13 @@ async function verifyPresentation(browser, force2D) {
       const clip = await canvas.boundingBox();
       assert.deepEqual([draw.width, draw.height], [clip.width, clip.height], 'expected a draw after resizing');
       assert.equal(await page.evaluate(() => window.probe.tones.starts), 0, 'idle light must not start a tone');
-      assert.ok(draw.tintedWires, 'the silent square contacts must cast color on nearby wires');
+      assert.ok(draw.tintedWires, 'the silent circle contacts must cast color on nearby wires');
+      if (name === 'square' && dark)
+        assert.ok(force2D ? draw.cores.includes('#ffffff') : draw.whiteCore, 'a bud core must reach #fff before focus');
       const dots = projectedBuds(0.22, clip.width, clip.height, dark);
       verifyContactColors(draw, dots);
       if (force2D) {
+        assert.ok(draw.focused, 'Canvas composites the blurred layer');
         assert.equal(draw.dots, dots.length, 'Canvas draws only the visible terminal buds as dots');
         const uncast = dots.toSorted((a, b) => b.depth - a.depth);
         for (let i = 0; i < uncast.length; i++)
@@ -1017,6 +1046,9 @@ async function verifyPresentation(browser, force2D) {
         const affected = draw.cores.filter((rgb, i) => rgb !== uncast[i].uncast);
         assert.ok(affected.length > dots.length / 2, 'ambient illumination must reach even isolated Canvas buds');
       } else {
+        assert.ok(Math.abs(draw.focusRadius - 0.065 * Math.min(draw.width, draw.height)) < 1e-4,
+          'the WebGL focus radius must match the contact circle');
+        assert.ok(Math.abs(draw.rim - draw.silhouette) < 1e-4, 'full blur must start at the sphere of zeros');
         assert.equal(draw.first, rootCount, 'WebGL must skip every root in the point pass');
         assert.equal(draw.count, trace.buds.size, 'WebGL must draw all mature terminal buds');
         assert.ok(draw.illuminated, 'other buds must illuminate WebGL cores');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BufferAttribute, BufferGeometry, Color, OrthographicCamera, Vector3 } from 'three';
 import { pointLights } from '../src/colonization/point-lights.js';
-import { squareSide, touches } from '../src/colonization/square.js';
+import { circleRadius, touches } from '../src/colonization/circular-contact.js';
 import {
   absorbed, ambientTint, luminance, referenceDiameter, sourceAt, volumeColor, whitePoint,
 } from '../src/colonization/transfer.js';
@@ -21,11 +21,11 @@ function scene(t, buds) {
   const drawing = { points, contacts: new Set(),
     light: { emitters, restingVolume: buds.length * (2 * radius) ** 3 } };
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
-  const half = squareSide({ width: 512, height: 512 }) / 2;
+  const triggerRadius = circleRadius({ width: 512, height: 512 });
   const projected = p => new Vector3(...p).project(camera);
-  const touchesSquare = (p, r) => {
+  const touchesCircle = (p, r) => {
     const { x, y } = projected(p);
-    return touches(256 * x, 256 * y, 256 * r, half);
+    return touches(256 * x, 256 * y, 256 * r, triggerRadius);
   };
   function draw(cameraX = 0, count = buds.length) {
     camera.position.set(cameraX, 0, 3);
@@ -33,7 +33,7 @@ function scene(t, buds) {
     points.setDrawRange(0, count);
     drawing.contacts.clear();
     for (let i = 0; i < count; i++)
-      if (touchesSquare(buds[i].position, radius)) drawing.contacts.add(i);
+      if (touchesCircle(buds[i].position, radius)) drawing.contacts.add(i);
     lamps.update(drawing, true, 512, 512, camera);
   }
   function read(p) {
@@ -48,21 +48,21 @@ function scene(t, buds) {
     return [r, g, b];
   }
   t.after(() => { lamps.dispose(); points.dispose(); });
-  return { draw, read, drawing, emitters, touchesSquare, lamps };
+  return { draw, read, drawing, emitters, touchesCircle, lamps };
 }
 
-test('the square selects the source while its diffuse color reaches outside the square', t => {
+test('the circle selects the source while its diffuse color reaches beyond it', t => {
   const origin = [0, 0, 0], receiver = [0.25, 0, 0];
-  const { draw, read, touchesSquare } = scene(t, [{ position: origin, rgb: [1, 0.25, 0] }]);
+  const { draw, read, touchesCircle } = scene(t, [{ position: origin, rgb: [1, 0.25, 0] }]);
   draw();
-  assert.ok(touchesSquare(origin, radius) && !touchesSquare(receiver, radius));
+  assert.ok(touchesCircle(origin, radius) && !touchesCircle(receiver, radius));
   assert.ok(receiver[0] > 2 * radius, 'beyond the direct wave');
   const [r, g, b] = read(receiver);
   assert.ok(r > 0 && r < read(origin)[0]);
   near(g, r / 4);
   near(b, 0);
   draw(0.25);
-  assert.ok(!touchesSquare(origin, radius) && touchesSquare(receiver, radius));
+  assert.ok(!touchesCircle(origin, radius) && touchesCircle(receiver, radius));
   for (const channel of read(receiver)) near(channel, 0.2126 * r + 0.7152 * g);
   draw();
   assert.deepEqual(read(receiver), [r, g, b]);

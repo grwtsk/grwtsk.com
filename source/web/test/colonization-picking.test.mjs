@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Color, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { drawingGeometry, projectedRenderer } from '../src/colonization/render.js';
 import { frameCamera } from '../src/colonization/camera.js';
-import { squareContacts, squareSide } from '../src/colonization/square.js';
+import { circleContacts, circleRadius } from '../src/colonization/circular-contact.js';
 import { visibleAt } from '../src/colonization/trace.js';
 
 function tree(tips = [[-0.5, 0, 0], [0.5, 0, 0]]) {
@@ -116,10 +116,11 @@ test('perspective sizing controls grazing contacts and audio without reviving cl
   const bounds = { width: 400, height: 400 }, camera = new PerspectiveCamera(24, 1, 0.1, 16);
   const scale = frameCamera(camera, bounds.width, bounds.height, 0, 0);
   const focal = camera.projectionMatrix.elements[5] * bounds.height / 2;
-  const offset = squareSide(bounds) / 2 + 3;
-  // Project six identical tips to the same screen position. The last
-  // three lie before the near plane, beyond the far plane, and behind us.
-  const trace = tree([3.8, 5.8, 7.8, 0.05, 17, -1].map(d => [offset * d / focal, 0, camera.position.z - d]));
+  const offset = circleRadius(bounds) + 3;
+  // Project all tips along a 3-4-5 diagonal just beyond the circle.
+  // The last three lie before the near plane, beyond the far plane, and behind us.
+  const trace = tree([3.8, 5.8, 7.8, 0.05, 17, -1].map(d =>
+    [0.6 * offset * d / focal, 0.8 * offset * d / focal, camera.position.z - d]));
   trace.votes[2] = trace.votes[3];
   const drawing = drawingGeometry(trace);
   t.after(drawing.dispose);
@@ -127,10 +128,11 @@ test('perspective sizing controls grazing contacts and audio without reviving cl
   drawing.update(visibleAt(trace, 2), true);
   const dots = drawing.projection.visible();
   assert.deepEqual(dots.map(dot => dot.node), [2, 3, 4]);
-  assert.ok(dots.every(dot => Math.abs(dot.x - bounds.width / 2 - offset) < 1e-5));
+  assert.ok(dots.every(dot =>
+    Math.abs(Math.hypot(dot.x - bounds.width / 2, dot.y - bounds.height / 2) - offset) < 1e-5));
   assert.ok(dots[0].radius > 3 && dots.slice(1).every(dot => dot.radius < 3));
   assert.deepEqual(drawing.contacts, new Set([dots[0].i]));
-  const contacts = squareContacts();
+  const contacts = circleContacts();
   assert.deepEqual([...contacts(bounds, dots).levels.keys()], [2]);
   drawing.update(visibleAt(trace, 1), true);
   assert.deepEqual(contacts(bounds, drawing.projection.visible()).exited, [2]);
@@ -208,7 +210,7 @@ test('Canvas uses silhouette contact for color even while silent, paused, fading
     frame.dark = dark;
     frame.reduced = false;
     assert.ok(paint(0, { node: 2, phase: 1 }).every(grey));
-    // The left bud's radius is 3px and the square extends 13px from center.
+    // The left bud's radius is 3px and the circle extends 13px from center.
     const silent = paint(-0.341, undefined, true);
     assert.ok(silent[0].r > silent[0].g && silent[0].g > silent[0].b);
     assert.ok(grey(silent[1]));
@@ -226,7 +228,7 @@ test('Canvas uses silhouette contact for color even while silent, paused, fading
   }
 });
 
-test('contact selects bud pigment while red light reaches both sides of the square', t => {
+test('contact selects bud pigment while red light reaches both sides of the circle', t => {
   const trace = tree(), drawing = drawingGeometry(trace);
   t.after(drawing.dispose);
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);

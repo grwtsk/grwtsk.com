@@ -2,7 +2,7 @@ import { AmbientLight, Group, PointLight, Vector3 } from 'three';
 import { diffuseField } from './diffuse-field.js';
 import { receivers } from './light-field.js';
 import { channelPower, lightVolume, unitEnergy } from './light-volume.js';
-import { squareSide, touches } from './square.js';
+import { circleRadius, touches } from './circular-contact.js';
 
 // Keep phase separate from intensity. A bud has a single signed phase.
 // An interior peak can have three different phases after the two fronts
@@ -92,7 +92,7 @@ export function pointLights() {
     // Re-evaluate the world-space cubic as its handles move.
     if (links?.emission) {
       const { positions, handles, emission, phases } = links;
-      const half = squareSide({ width, height }) / 2;
+      const triggerRadius = circleRadius({ width, height });
       for (let i = 0; i < links.quads.instanceCount; i++) {
         const peaks = emission[i];
         if (!peaks) continue;
@@ -122,7 +122,7 @@ export function pointLights() {
           projected.applyMatrix4(camera.projectionMatrix);
           const colored = !contacts || (depth > 0 && Math.abs(projected.z) <= 1 &&
             touches(projected.x * width / 2, projected.y * height / 2,
-              radius * camera.projectionMatrix.elements[5] * height / (2 * depth), half));
+              radius * camera.projectionMatrix.elements[5] * height / (2 * depth), triggerRadius));
           setWave(lamp, power, colored, phases?.[i], j);
         }
       }

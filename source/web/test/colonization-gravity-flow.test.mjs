@@ -116,14 +116,14 @@ test('the mass distribution follows the growing and moving cubic tip and clears 
   near(flow.gravityAt().mass, 2 * referenceMass);
 });
 
-test('bent positions control picking and square contact while physical tips stay in place', t => {
+test('bent positions control picking and circle contact while physical tips stay in place', t => {
   const trace = pair(), cut = visibleAt(trace, 1);
   // Scale the pair to a field comparable to the full forest.
   const flow = rotationFlow(trace, { gravityStrength: 100 });
   const drawing = drawingGeometry(trace);
   t.after(drawing.dispose);
   const { projection } = drawing, camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
-  // Put the left bud exactly on the left edge of the square.
+  // Put the left bud exactly on the left edge of the circle.
   camera.position.set(-0.07, 0, 3);
   camera.updateMatrixWorld();
   function project(field) {

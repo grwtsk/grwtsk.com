@@ -34,8 +34,9 @@ from the current data. It parses the resulting DOM with parse5.
 | [Connections between trees](colonization-bridges.test.mjs) | Reconstruct both first captures for every prime pair, unpack shared counts and check order independence, ties, replay, flow, highlighting and Canvas output. |
 | [Point lights](colonization-point-lights.test.mjs) | Check 3D falloff at buds and branch endpoints, moving peaks, source color selection, replay and resource cleanup. Require the light group to remain free of halo geometry. |
 | [Volume integral](colonization-light-volume.test.mjs) and [spatial illumination](colonization-spatial-light.test.mjs) | Compare the phase-dependent overlap integral with direct integration. Swap reinforcing and opposing phases at fixed total energy and distinguish coincident projections at different depths. |
-| [RGB diffusion and bud transfer](colonization-rgb-diffusion.test.mjs) | Check color beyond the square, independent channel interference, emission, extinction along sphere chords, the visible white point and display gamut. |
-| [Perspective sizing](colonization-picking.test.mjs) | Verify inverse-depth scaling, reversed near and far sizes after orbit, grazing square contacts and exclusion of clipped buds. |
+| [RGB diffusion and bud transfer](colonization-rgb-diffusion.test.mjs) | Check color beyond the circle, independent channel interference, emission, extinction along sphere chords, the visible white point and display gamut. |
+| [Perspective sizing](colonization-picking.test.mjs) | Verify inverse-depth scaling, reversed near and far sizes after orbit, grazing circle contacts and exclusion of clipped buds. |
+| [Radial focus](colonization-focus.test.mjs) | Check a sharp contact circle, a smooth increase to 87% blur at the sphere's projected rim and 13% retained detail beyond it. Verify both radii across resizing, pixel densities and viewport cropping. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Gravity from the buds](colonization-gravity.test.mjs) | Check deposited mass, the periodic Poisson residual, analytic modes on each axis, zero self-force, equal and opposite pair forces, mass scaling, translation across seams and clearing on rewind. |
 | [Gravity and flow](colonization-gravity-flow.test.mjs) | Verify hydrostatic pressure at rest, attraction corrected for buoyancy, drag reactions, mass at growing Bézier tips, divergence after projection and agreement at 30 and 60 frames per second. |
@@ -55,7 +56,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Optional projection](primitive.test.mjs) | Check full-rank contributions, overlapping windows, threshold crossings and incomplete replies. |
 | [Trace](trace.test.mjs) and [convolution](convolution.test.mjs) | Compare spectral bands and folded contributions with direct calculations. |
 | [Piano](piano.test.mjs) and [meter](meter.test.mjs) | Check sample selection, playback offsets, expression, gain and silence using source fixtures. |
-| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, square entry and re-entry, distance-based gain, phase interference, sustain, independent releases, simultaneous arrivals, audio activation, visibility, chord color, shared sine and cosine oscillators, acoustic forcing and cleanup. |
+| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, circle entry and re-entry, distance-based gain, phase interference, sustain, independent releases, simultaneous arrivals, audio activation, visibility, chord color, shared sine and cosine oscillators, acoustic forcing and cleanup. |
 | [Predictions](colonization-predictor.test.mjs) | Check prime identity, retention over 500 intervening gestures, viscosity, measured slip, timing, player overrides, independent mounts and the feedback from forecast pressure to onset. |
 | [Saved memory](colonization-storage.test.mjs) | Check the integrated decay at rest, recall after a day, timing across sessions, clock changes, blocked storage, invalid records and cleanup across tabs. |
 | [Collective model](collective-model.test.mjs) | Check two independent predictors, single-player parity, overlapping exposure, delayed responses, contextual timing, duplicates and SQLite restart. |
@@ -103,15 +104,19 @@ Chromium exercises two builds through the same HTTP server.
   WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
   color before compositing, exposed paper in landscape, illumination
   on buds and branches, spherical root positions, motion and a fixed
-  reduced-motion image. The gaps must retain the original paper color,
-  free of halos and overlay passes. Space pauses playback for each
+  reduced-motion image. Exposed paper away from the drawing must
+  retain its original color. Space pauses playback for each
   screenshot and resumes it between motion samples. The root sphere,
-  grid and center square stay invisible in both themes. Buds touching
-  the square emit color that can reach geometry beyond the contact
+  grid and center circle stay invisible in both themes. Buds touching
+  the circle emit color that can reach geometry beyond the contact
   region. The projected bud silhouette after gravitational deflection
   determines note contact. The reduced-motion fixture calculates this
   deflection from the masses of the resting buds at each camera angle.
-  The square's side measures 13% of the shorter canvas dimension.
+  The circle's diameter measures 13% of the shorter canvas dimension.
+  The [focus blend](../src/colonization/README.md#radial-focus) stays
+  sharp inside the circle and preserves most interior detail. It reaches
+  87% blurred and 13% sharp at the projected rim of the sphere and holds
+  that ratio beyond it. The static footer and logo stay sharp.
   Hover, click and tap stay silent. At known camera angles the test
   compares the frequencies and signed sine and cosine gains of all 88
   pitches with the entering buds' calculated spectra. It checks

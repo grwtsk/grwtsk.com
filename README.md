@@ -57,11 +57,15 @@ the weight of the targets that drove its final step. The additive RGB
 mixture sets the grey base of the drawing and the hue of each bud.
 
 **Buds brighten and sound as they cross the center.** An invisible
-square at the center has sides measuring 13% of the shorter canvas
-dimension. Each bud sustains its note until it leaves the square.
-The extra light then fades back to the steady glow. Drag or use the arrow keys
-to steer the tree. If the browser blocks audio, the first interaction
-enables sound for subsequent crossings.
+circle at the center has a diameter of 13% of the shorter canvas
+dimension. Each bud sustains its note while its silhouette touches the circle.
+When the bud leaves, the extra light fades back to its steady glow. Drag
+or use the arrow keys to steer the tree. If the browser blocks audio, the
+first interaction enables sound for subsequent crossings.
+
+The drawing stays sharp inside the circle and
+[softens near the sphere's projected rim](source/web/src/colonization/README.md#radial-focus).
+At the rim and beyond, the image is 87% blurred and 13% sharp.
 
 The browser [constructs each note](source/web/src/colonization/README.md#one-note-per-bud)
 from pure sine tones. The zeros associated with each source prime set the
@@ -70,7 +74,7 @@ primes while preserving cancellation between zeros.
 Each note grows louder toward the center and softer toward the edges.
 Overlapping notes can reinforce or cancel each other at shared pitches.
 The buds keep their own colors and spatial positions. The sound drives the fluid.
-Larger buds resonate at lower frequencies. Only square crossings
+Larger buds resonate at lower frequencies. Only circle crossings
 trigger notes. The drawing leaves the
 [predictor](source/web/src/colonization/README.md#predict-the-next-prime)
 and its stored patterns untouched.

@@ -4,7 +4,7 @@ import { PerspectiveCamera } from 'three';
 import { hertz } from '../src/chamber/voices.js';
 import { zeroRank, projectPiano, pianoRows } from '../src/colonization/zero-piano.js';
 import { frameCamera } from '../src/colonization/camera.js';
-import { squareContacts, squareSide } from '../src/colonization/square.js';
+import { circleContacts, circleRadius } from '../src/colonization/circular-contact.js';
 import { budPiano, budVoices } from '../src/colonization/piano.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 
@@ -27,7 +27,7 @@ test('source primes retain the 88-key pitches and shared keys combine collision 
 });
 
 function edgesOnly() {
-  const track = squareContacts();
+  const track = circleContacts();
   return (...args) => {
     const { entered, exited, levels } = track(...args);
     for (const node of entered) assert.ok(levels.get(node) > 0);
@@ -39,14 +39,14 @@ function edgesOnly() {
 test('contact follows visible discs through tangency, clipping and re-entry', () => {
   const frame = { width: 400, height: 200 };
   const contacts = edgesOnly();
-  const a = { node: 0, x: 218, y: 101, radius: 4 };
-  const b = { node: 5, x: 216, y: 117, radius: 4.9 };
+  const a = { node: 0, x: 218, y: 100, radius: 4 };
+  const b = { node: 5, x: 209, y: 112, radius: 1.9 };
   const still = { entered: [], exited: [] };
-  assert.equal(squareSide(frame), 26);
+  assert.equal(circleRadius(frame), 13);
   assert.deepEqual(contacts(frame, [a, b]), still);
-  assert.deepEqual(contacts(frame, [a, b]), still, 'outside the side and rounded corner');
+  assert.deepEqual(contacts(frame, [a, b]), still, 'just outside along the axis and a diagonal');
   a.x--;
-  b.radius = 5;
+  b.radius = 2;
   assert.deepEqual(contacts(frame, [b, a]), { entered: [0, 5], exited: [] });
   a.x = 200;
   assert.deepEqual(contacts(frame, [a, b]), still);
@@ -79,7 +79,7 @@ test('only rendered contacts attack, and resizing can release a held note', () =
 });
 
 test('gain follows radial distance in CSS pixels while the disc controls contact', () => {
-  const track = squareContacts();
+  const track = circleContacts();
   const frame = { width: 400, height: 200 };
   const weight = (x, y, radius = 2) => track(frame, [{ node: 2, x: 200 + x, y: 100 + y, radius }]).levels.get(2);
   near(weight(0, 0), 1);
@@ -87,7 +87,10 @@ test('gain follows radial distance in CSS pixels while the disc controls contact
   near(weight(3, 4), weight(-5, 0, 6));
   near(weight(-13, 0), 0.25);
   near(weight(0, 13), 0.25);
-  near(weight(13, 13), 1 / 16);
+  near(weight(5, 12), 0.25);
+  near(weight(9, 12), weight(15, 0));
+  assert.equal(weight(13, 13), undefined);
+  assert.equal(weight(9.01, 12), undefined);
   assert.ok(weight(15, 0) > 0);
   assert.equal(weight(15.01, 0), undefined);
   const resized = track({ width: 400, height: 800 }, [{ node: 2, x: 226, y: 400, radius: 2 }]);
@@ -303,7 +306,7 @@ test('each contact sustains independently and shares the pitch bank until the la
 
 test('motion adjusts the same running envelope without retriggering or changing phase', async t => {
   const { contexts, piano } = instrument(t);
-  const track = squareContacts(), frame = { width: 200, height: 400 };
+  const track = circleContacts(), frame = { width: 200, height: 400 };
   const move = x => piano.updateContacts(track(frame, [{ node: 1, x, y: 200, radius: 2 }]), { 1: votes });
   await move(80);
   assert.equal(contexts.length, 0);

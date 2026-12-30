@@ -21,8 +21,10 @@ they capture the two directions of a shared collision.
 volumes reflect the weights of the prime targets that drove each
 final step. Each fork adds the raw RGB counts of its children.
 The luminance of the mixture sets the grey base beneath the colored
-light. Buds touching the invisible square tint the surrounding tree.
+light. Buds touching the invisible circle tint the surrounding tree.
 The phases of shared zeros determine where each color intensifies or fades.
+The drawing stays sharp inside the circle and [softens most near the
+sphere's projected rim](#radial-focus).
 
 Each target votes for the nearest node descended from its source
 prime, including that prime's root. The targets themselves remain
@@ -73,19 +75,21 @@ The resting buds still bend the view as you orbit.
 
 ### Play a bud
 
-The [invisible square](square.js) stays at the center of the drawing
-above the fixed footer. Its side is 13% of the shorter canvas dimension.
-It defines the contact area without changing the appearance of the paper
-or inverting any colors.
+An [invisible circle](circular-contact.js) stays at the center of the
+drawing above the fixed footer. For canvas width $W$ and height $H$ in
+CSS pixels, its radius is $R=0.065\min(W,H)$. Its diameter spans 13%
+of the shorter dimension.
 
 The [renderer](render.js) tests each bud's apparent disc after light
-deflection and projection. First contact with the square, including a tangent
-at a corner, brightens the bud and starts a note. The note grows louder
-as the bud approaches the center and softer as it moves away. The bud
-stays brighter and sustains the note until its disc leaves the square,
-is clipped or disappears during rewind. A crossing wholly between two
-displayed frames stays silent. Initial layout, resizing and paused
-movements cannot trigger notes. A resize still releases departing buds.
+deflection and projection. A bud of projected radius $r_b$ touches the
+circle whenever the distance $d_b$ between their centers satisfies
+$d_b\le R+r_b$. First contact, including a tangent, brightens the bud
+and starts a note. The note grows louder as the bud approaches the
+center and softer as it moves away. The bud stays brighter and sustains
+the note until its disc leaves the circle, is clipped or disappears
+during rewind. A crossing wholly between two displayed frames stays
+silent. Initial layout, resizing and paused movements cannot trigger
+notes. A resize still releases departing buds.
 
 Pointer movement, clicks and taps never select a note. A browser that
 blocks automatic sound can use a gesture to enable future crossings.
@@ -135,19 +139,19 @@ $$
 
 #### Distance and volume
 
-Each frame measures the distance $d_b$ from the projected center of bud
-$b$ to the center of the square in CSS pixels. Let $h$ be half the side
-length and $B$ the set of held buds. The distance weight and target
-amplitude are
+Each frame measures $d_b$ from the projected center of bud $b$ to the
+center of the circle in CSS pixels. For circle radius $R$ and set of
+held buds $B$, the distance weight and target amplitude are
 
 $$
-w_b=2^{-2(d_b/h)^2},
+w_b=2^{-2(d_b/R)^2},
 \qquad
 a_b^*=\frac{w_b}{\max\left(1,\sqrt{\sum_{i\in B}w_i^2}\right)}.
 $$
 
-For a single bud, the target is 1 at the center, 1/4 at the midpoint of
-a side and 1/16 at a corner. With several buds, the common divisor keeps
+For a single bud, the target is 1 at the center and 1/4 when its center
+reaches the rim. The gain keeps falling while the bud's edge still
+overlaps the circle. With several buds, the common divisor keeps
 the sum of squared targets at or below 1 while preserving their ratios.
 The envelope $a_b(t)$ ramps linearly from its current value to each new
 target over 12 ms. Moving a held bud never restarts its note.
@@ -184,8 +188,8 @@ page also stops playback.
 
 ### Predict the next prime
 
-The square plays only the buds it touches. It leaves the predictor
-inactive, so motion cannot train local or shared memory. The following
+Only buds touching the circle play. The predictor stays inactive,
+so motion cannot train local or shared memory. The following
 sections describe the separate [predictor](predictor.js) and its
 storage and timing model.
 
@@ -410,9 +414,9 @@ positions outside the viewport. Transform the tip into camera coordinates, scale
 the horizontal and vertical coordinates by the corresponding perspective
 projection coefficients and divide all three by the camera's distance
 from the origin. The frame edges correspond to 45 degrees on each axis.
-Depth remains continuous through an orbit. For square contacts the panner
+Depth remains continuous through an orbit. During contact the panner
 applies directional filtering with distance attenuation disabled. The
-projected distance to the square's center controls the envelope. Each
+projected distance to the circle's center controls the envelope. Each
 position update smooths over one 128-sample audio quantum.
 
 Both renderers share this path. The compressor and spectrum analyser
@@ -1109,9 +1113,42 @@ apparent center's depth after [light deflection](#how-gravity-changes-the-view).
 It neglects lensing shear across an individual bud. Equal buds at twice
 the depth appear half as wide.
 An orthographic view uses $d_v=D_v u$ at every depth. WebGL and Canvas
-use the same radius $d_v/2$ for drawing, picking and square contact.
+use the same radius $d_v/2$ for drawing, picking and contact with the circle.
 Drawing a sounding bud in front leaves this radius and its optical
 depth unchanged.
+
+### Radial focus
+
+The drawing stays sharp inside the [contact circle](#play-a-bud).
+Most of the detail remains visible across the interior of the invisible
+[sphere](#from-the-shadow-to-the-tree). Near its projected rim the image
+softens rapidly. At the rim and everywhere beyond it, the blend holds
+at **87% blurred and 13% sharp**.
+
+Let $R$ be the contact radius and $S$ the [projected radius](circle.js)
+of the sphere before clipping. The contact radius uses the shorter
+canvas dimension. The sphere uses the full viewport area. For a pixel
+at distance $d$ from the canvas center, all in CSS pixels, the blurred
+fraction $b$ is
+
+$$
+t=\operatorname{clamp}\left(\frac{d-R}{S-R},0,1\right),\qquad
+u=t^4,\qquad b=0.87\,u^2(3-2u).
+$$
+
+The fourth power delays most of the change until the outer part of
+the sphere. Halfway between the two radii, the blurred image contributes
+less than 1%. The smoothstep gives zero slope at both boundaries.
+
+The [focus pass](focus.js) combines one sharp image $C$ and one filtered
+image $F$ as $(1-b)C+bF$ using premultiplied RGBA. WebGL downsamples the
+drawing and applies a binomial filter. Canvas 2D blurs a reduced copy
+and uses a radial gradient to approximate the same blend.
+
+The blend affects only the drawing. The footer and logo stay sharp.
+The physics and light calculations use the original scene. Contact
+uses the projected silhouette before blur, so a soft edge alone cannot
+start or prolong a note.
 
 ### Branch width and opacity
 
@@ -1155,7 +1192,7 @@ For a bud's hue, subtract the smallest stretched channel from all three
 and divide by the channel span. Keep luminance at least 0.18 on charcoal
 and at most 0.24 on white. A flat mixture takes the contrasting ink.
 All buds illuminate the scene, including silent ones. The [renderer](render.js)
-uses the [invisible square](square.js) to select which sources emit
+uses the [invisible circle](#play-a-bud) to select which sources emit
 color on each frame. A bud uses its projected disc, exactly as for
 audio. A connection peak uses its projected half-power radius.
 Other sources emit grey at their original linear luminance. When a
@@ -1341,8 +1378,9 @@ joints. Longer connections sample the moving cubic at its existing
 vertices, including each interval of a traveling wave. Wire opacity
 scales by $\sqrt{(0.18+Y(A))/(1+Y(A))}$ and ink in channel $c$ by
 $(0.18+A_c)/\max_k(0.18+A_k)$. The neutral floor keeps early growth
-visible. Both renderers apply the light only to the drawing. The paper
-between branches stays clear, with no halo or glow pass.
+visible. Both renderers apply the light only to the drawing. Lighting
+adds no halos to the paper between branches. [Radial focus](#radial-focus)
+softens the resulting image outside the circle.
 
 At buds and short branch endpoints the direct diffuse term is
 $I_c/(4\pi)$. This averages the positive incidence cosine over a sphere,
@@ -1610,7 +1648,7 @@ zero lets callers run the fluid alone. Each bud contributes the same
 [mass](#two-way-momentum-exchange) $m_b$
 that sets its inertia. Its source follows the moving Bézier tip during
 growth and the displaced endpoint thereafter. Rewinding removes the
-unrevealed mass. A bud outside the frame or the square still gravitates.
+unrevealed mass. A bud outside the frame or the circle still gravitates.
 
 The [particle-mesh solver](gravity.js) distributes each mass to the
 eight surrounding cell centers with trilinear weights $W_{ib}$.
@@ -1674,8 +1712,8 @@ corners gives a continuous displacement as buds move. The view uses
 the field after the latest motion step. Pausing or enabling reduced
 motion holds the sources still while a manual orbit changes the rays.
 WebGL and Canvas apply the displacement to buds, branches and connections
-before projection. The square tests the same apparent buds and connection
-peaks. The fluid, mass deposition, tethers and [spatial audio](#spatial-audio)
+before projection. Contact with the circle uses these apparent positions
+for buds and connection peaks. The fluid, mass deposition, tethers and [spatial audio](#spatial-audio)
 continue to use physical positions.
 
 #### Flow around the prescribed vortex

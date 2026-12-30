@@ -56,6 +56,6 @@ export function sphereAnchors(marks) {
       positions[3 * i + 1] = radius * (x * sin + y * cos);
       positions[3 * i + 2] = radius * z;
     }
-    return { positions, radius, phase };
+    return { positions, radius, phase, silhouette: r };
   };
 }

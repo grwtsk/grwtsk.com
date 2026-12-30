@@ -215,7 +215,7 @@ test('1,890 pooled point lights share one ambient light without a halo plane or 
   assert.equal(lamps.group.children.length, 0);
 });
 
-test('buds illuminate outside the square and regain neutral light immediately on exit', t => {
+test('buds illuminate outside the circle and regain neutral light immediately on exit', t => {
   const { drawing, emitters, ambient, draw, active, rgb } = fixture(t, [
     [0, 0, 0], [-0.75, 0.5, 0], [0, 0, 0], [-0.75, 0.5, 0], [0, 0, 0],
   ]);
@@ -237,7 +237,7 @@ test('buds illuminate outside the square and regain neutral light immediately on
   assert.deepEqual(emitters[2].color.toArray(), [1, 0, 0]);
 });
 
-test('a moving bridge peak takes its hue only while projected into the square', t => {
+test('a moving bridge peak takes its hue only while projected into the circle', t => {
   const { drawing, camera, ambient, draw, active } = fixture(t, [[0, 0, 0]]);
   drawing.links = { quads: { instanceCount: 1 },
     positions: [-0.75, 0, 0, 0.75, 0, 0], handles: [-0.25, 0, 0, 0.25, 0, 0],
@@ -249,11 +249,12 @@ test('a moving bridge peak takes its hue only while projected into the square', 
   assert.ok(lamp.color.b > lamp.color.r);
   checkAmbient(ambient);
   // Center 19.2px from the middle. Its 4px half-power radius still
-  // intersects the square, which extends 16.64px in each direction.
+  // intersects the circle of radius 16.64px.
   camera.position.x = 0.3;
   draw();
   assert.ok(lamp.color.b > lamp.color.r);
-  camera.position.x = 0.75;
+  // A shift of 16px on both axes puts the whole disc beyond the circle.
+  camera.position.set(0.25, 0.25, 2);
   draw();
   assert.equal(active()[0], lamp);
   assert.ok(lamp.intensity > 0 && neutral(lamp.color));
