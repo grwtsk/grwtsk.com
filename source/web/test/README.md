@@ -38,12 +38,12 @@ from the current data. It parses the resulting DOM with parse5.
 | [Volume integral](colonization-light-volume.test.mjs) and [spatial illumination](colonization-spatial-light.test.mjs) | Compare the phase-dependent overlap integral with direct integration. Swap reinforcing and opposing phases at fixed total energy and distinguish coincident projections at different depths. |
 | [RGB diffusion and bud transfer](colonization-rgb-diffusion.test.mjs) | Check color beyond the circle, independent channel interference, emission, extinction along sphere chords, the visible white point and display gamut. |
 | [Perspective sizing](colonization-picking.test.mjs) | Verify inverse-depth scaling, reversed near and far sizes after orbit, grazing circle contacts and exclusion of clipped buds. |
-| [Spherical focus](colonization-focus.test.mjs) | Check the sharp origin, 13% blur on the inner sphere and 87% at and beyond the sphere of zeros. Compare buds aligned in projection at different depths. Check both radii through orbit, resize and changes in pixel density. |
+| [Spherical focus](colonization-focus.test.mjs) | Check the sharp origin, the projected note circle and the transition from 13% to 87% blur. Verify full blur on the shared boundary at light speed, including rounded root positions. Compare buds at different depths through orbit, resize and changes in pixel density. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Local responses](colonization-bud-spectrum.test.mjs) | Verify shared-zero unions, independent changes in phase and spacing, and separate mass histories when buds overlap and separate. Resolve all 1,890 buds by contact. |
 | [Fluid feedback](colonization-fluid-metric.test.mjs) | Check metric-dependent backtracing and transverse acceleration against analytic fields. Verify the pressure projection and the flat and stationary limits. |
 | [Light feedback](colonization-light-metric.test.mjs) | Check the local lapse at each source, intensity before diffusion, interference and the white point. |
-| [Acoustic feedback](colonization-piano.test.mjs) | Verify travel time, local lapse and logarithmic attenuation by the physical tip's blur. Check silence at 87% blur, recovery on the same carriers, independent contact gates and cleanup. |
+| [Acoustic feedback](colonization-piano.test.mjs) | Verify travel time, local lapse and logarithmic attenuation by the physical tip's blur. Check silence at 87% blur, recovery on the same carriers, shared mixes for buds with the same source prime, independent contact gates and cleanup. |
 | [Gravity from the buds](colonization-gravity.test.mjs) | Check deposited mass, the periodic Poisson residual, analytic modes on each axis, zero self-force, equal and opposite pair forces, mass scaling, translation across seams and clearing on rewind. |
 | [Gravity and flow](colonization-gravity-flow.test.mjs) | Verify hydrostatic pressure at rest, attraction corrected for buoyancy, drag reactions, mass at growing Bézier tips, divergence after projection and agreement at 30 and 60 frames per second. |
 | [Weak-field spacetime](colonization-spacetime.test.mjs) | Check the flat metric, null rays, local clock rate and curvature symmetries in all six coordinate planes. Use synthetic gaps to verify the delayed response of the potential and lens acceleration. Test reset, clearing and a mass pulse at 30 and 60 Hz. |
@@ -52,7 +52,8 @@ from the current data. It parses the resulting DOM with parse5.
 | [Resonance](colonization-resonance.test.mjs) | Check every positive output FFT bin at 44.1 and 96 kHz, attack and release, volume-dependent peaks, viscosity, phase during growth and the full power sum against an independent calculation. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
-| [Spiral disk](colonization-galaxy.test.mjs) | Check the mass quadrupole, angular order, two arms, finite core, vertical compression, handedness and reversible motion at multiple frame rates. |
+| [Spiral disk](colonization-galaxy.test.mjs) | Recover known arm counts and pitches. Vary the revealed masses, phases, gap delays, grid spacing and local shear. Check angular order, finite height, cancellation and signed rotation at multiple frame rates. |
+| [Local day](colonization-day.test.mjs) | Check the elapsed length of a hold across clock changes, midnight, repeated inputs, reversals and coasting. |
 | [Camera](colonization-camera.test.mjs) | Check full turns through both poles, the shared orbital speed limit, Shift reversal, pause and restart from rest, batched pointer samples, cancellation, fixed zoom and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
 | [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Reconstruct the pitch coefficients and check the complex source of every connection against all six million ordinates. Verify bandwidth, [light peaks](../src/colonization/README.md#light-from-shared-zeros) and half-prominence crossings against analytic examples and direct summation for primes 2 and 3. Check each bud’s frequencies and coefficients. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
@@ -137,18 +138,22 @@ Chromium exercises two builds through the same HTTP server.
   region. The projected bud silhouette after gravitational deflection
   determines note contact. The reduced-motion fixture calculates this
   deflection from the masses of the resting buds at each camera angle.
-  The circle's diameter measures 13% of the shorter canvas dimension.
+  The circle matches the perspective projection of the zero sphere
+  at light speed. It stays centered on the canvas even though the
+  sphere's radius uses the full viewport, including the footer.
   [Spherical focus](../src/colonization/README.md#spherical-focus)
   depends on physical distance from the origin. Blur reaches 13% at
-  the inner sphere and 87% at the sphere of zeros. Foreground and
+  the inner sphere and 87% at the sphere of zeros. When they coincide,
+  the shared surface has 87% blur. Foreground and
   background buds beyond that surface stay 87% blurred even when they
   overlap the center circle. The static footer and logo stay sharp.
   Keyboard focus starts on the canvas without a visible outline and
   returns after a blur, a click or a tap on the logo.
   Hover, click and tap stay silent. At known camera angles the test
   compares all 88 logarithmically spaced frequencies from 27.5 to 220 Hz
-  and the signed sine and cosine gains with the entering buds' calculated
-  spectra. It checks
+  and the signed sine and cosine gains with the calculated spectra of
+  the entering buds' source primes. Buds with the same source prime
+  share one mix of 176 components. The test checks
   synchronization across overlapping buds, gain changes as held
   buds move, sustain beyond four seconds, independent releases, shared
   oscillators, color, HRTF position, output analysis, pause and visibility

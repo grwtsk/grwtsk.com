@@ -1,20 +1,23 @@
 import { FramebufferTexture, NoBlending, ShaderMaterial, Vector2, WebGLRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { worldRadius, zeroSphereRadius } from './circle.js';
-import { circleRadius } from './circular-contact.js';
+import { zeroSphereRadius } from './circle.js';
 
 // The zero sphere has the same physical radius used to pin the roots.
 // Projected contact and defocus are independent even on the optical axis.
 export function focusBounds(frame, camera, scale) {
   return {
-    inner: worldRadius(circleRadius(frame), camera, scale),
+    inner: frame.focusCircle?.radius ?? zeroSphereRadius(frame, camera, scale, 1),
     outer: frame.sphereRadius ?? zeroSphereRadius(frame, camera, scale, frame.orbitFraction),
   };
 }
 
 const smooth = t => t * t * (3 - 2 * t);
+// Positions and uniforms round independently to float32. At c the two
+// boundaries coincide. Give the zero surface precedence within the
+// rounding error of the length calculation, including in Canvas/audio.
+const rimScale = 1 - 4 * 2 ** -23;
 export function focusAmount(distance, { inner, outer }) {
-  if (distance >= outer) return 0.87;
+  if (distance >= outer * rimScale) return 0.87;
   if (distance <= inner) return 0.13 * smooth((distance / inner) ** 4);
   return 0.13 + 0.74 * smooth((distance - inner) / (outer - inner));
 }
@@ -27,8 +30,12 @@ export const focusFragment = `
   varying vec3 physical;
   float blurAmount() {
     float r = length(physical);
-    float u = min(r / focusRadius, 1.);
-    return .13 * smoothstep(0., 1., u*u*u*u) + .74 * smoothstep(focusRadius, sphereRadius, r);
+    if (r >= sphereRadius * ${rimScale}) return .87;
+    if (r <= focusRadius) {
+      float u = r / focusRadius;
+      return .13 * smoothstep(0., 1., u*u*u*u);
+    }
+    return .13 + .74 * smoothstep(focusRadius, sphereRadius, r);
   }
 `;
 

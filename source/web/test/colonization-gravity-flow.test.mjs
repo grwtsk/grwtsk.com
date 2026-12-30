@@ -183,7 +183,7 @@ test('bent positions control picking and circle contact while physical tips stay
   camera.position.set(-0.07, 0, 3);
   camera.updateMatrixWorld();
   function project(field) {
-    projection.frame(8192, 8192, camera, 4096, field);
+    projection.frame(8192, 8192, camera, 4096, field, 0.13 * 4096);
     drawing.update(cut, true, flow);
     return { ...projection.visible().find(d => d.node === 1) };
   }

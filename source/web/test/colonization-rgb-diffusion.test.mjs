@@ -21,7 +21,8 @@ function scene(t, buds) {
   const drawing = { points, contacts: new Set(),
     light: { emitters, restingVolume: buds.length * (2 * radius) ** 3 } };
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
-  const triggerRadius = circleRadius({ width: 512, height: 512 });
+  const triggerRadius = circleRadius({ width: 512, height: 512, focusCircle: { pixels: 32 } });
+  drawing.projection = { triggerRadius };
   const projected = p => new Vector3(...p).project(camera);
   const touchesCircle = (p, r) => {
     const { x, y } = projected(p);

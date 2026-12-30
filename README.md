@@ -56,18 +56,20 @@ with accumulated collision weight. A bud's volume is proportional to
 the weight of the targets that drove its final step. The additive RGB
 mixture sets the grey base of the drawing and the hue of each bud.
 
-**Buds brighten and hold notes as they cross the center.** An invisible
-circle at the center has a diameter of 13% of the shorter canvas
-dimension. Each bud sustains its note while its silhouette touches the circle.
+**Buds brighten and hold notes as they cross the center.** The invisible
+note circle is the silhouette of a sphere centered on the canvas. Its
+radius in 3D equals the zero sphere's radius at the simulated speed of
+light. Each bud sustains its note while its silhouette touches the circle.
 When the bud leaves, the extra light fades back to its steady glow. Drag
 or use the arrow keys to steer the tree. If the browser blocks audio, the
 first interaction enables sound for subsequent crossings.
 
 [Focus follows distance from the center in 3D](source/web/src/colonization/README.md#spherical-focus).
-The center is sharp. Blur reaches 13% at the surface of the small
-sphere whose outline matches the note circle, then eases to 87% at the
-sphere of zeros. The sound fades logarithmically with blur. A bud at
-87% blur is silent even at screen center. If it comes back into focus
+The center is sharp. Blur rises to 13% at the inner sphere, then eases
+to 87% at the sphere of zeros. At light speed the two surfaces meet
+and the shared boundary has 87% blur. The sound fades logarithmically
+with blur. A bud at 87% blur is silent even at screen center.
+If it comes back into focus
 while touching the circle, its held note fades back in without restarting.
 
 The browser [constructs each note](source/web/src/colonization/README.md#one-note-per-bud)
@@ -77,7 +79,8 @@ pitch. Collision weights mix the primes while preserving cancellation
 between zeros. At equal blur, a note gets louder toward the center of
 the circle.
 Overlapping notes can reinforce or cancel each other at shared pitches.
-The buds keep their own colors and spatial positions. The sound drives the fluid.
+Buds with the same source prime share a mix of tones. Each keeps its
+own volume, delay and spatial position. The sound drives the fluid.
 Larger buds resonate at lower frequencies. Only circle crossings
 trigger notes. The drawing leaves the
 [predictor](source/web/src/colonization/README.md#predict-the-next-prime)
@@ -96,12 +99,15 @@ brightens light, and changes the travel time and amplitude of sound.
 The resulting audio signal drives the fluid through the buds.
 
 The camera stays at 3.6× magnification. Drag with a mouse or finger
-to orbit. A faster flick carries the view farther after release. The
-arrow keys use the same acceleration and braking. Hold Shift to reverse
-the drive. The speed limit at the camera radius is the medium's light
-speed, 12.5 scene units per second. The zero sphere contracts as the
-orbit speeds up. Its roots and outer focus boundary move together.
-Hold an arrow to see the buds settle into a [two-armed spiral disk](source/web/src/colonization/README.md#spiral-disk).
+to orbit. A faster flick carries the view farther after release.
+Hold an arrow or drag and hold to accelerate. From rest, reaching the
+medium's light speed takes the length of the local day when the hold
+began. The browser measures that day between consecutive local midnights.
+Shift reverses acceleration. The roots and outer focus boundary contract
+together until the zero sphere meets the inner sphere.
+As the buds settle into a [spiral disk](source/web/src/colonization/README.md#spiral-disk),
+their shared zero phases, spacings, masses and local flow determine
+how many arms appear and how tightly they wind.
 An orbit shows the same points face-on and edge-on. The visible buds' inertia and
 viscous drag determine how quickly the turn slows on release. Both
 axes allow full turns. Space stops motion and sound, restores the sphere's

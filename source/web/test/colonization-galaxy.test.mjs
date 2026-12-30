@@ -1,15 +1,52 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createGalaxy } from '../src/colonization/galaxy.js';
+import { budResponse } from '../src/colonization/bud-spectrum.js';
+import { fluidStep, referenceDiameter } from '../src/colonization/dynamics.js';
 
-const near = (a, b, tol = 1e-12) => assert.ok(Math.abs(a - b) < tol, `${a} vs ${b}`);
-const still = [0, 0, 0], radius = 0.4;
-const trace = (tips = [[0.5, 0, 1]]) => ({
-  roots: 1,
-  nodes: [{ parent: -1 }, { parent: 0, position: [0, 1, 0] },
-    ...tips.map(([x, y]) => ({ parent: 1, position: [x, y, 0] }))],
-  votes: [[], [{ weight: 1000 }], ...tips.map(([, , weight]) => [{ weight }])],
-});
+const near = (a, b, tol = 1e-10) => assert.ok(Math.abs(a - b) < tol, `${a} vs ${b}`);
+const radius = 0.4, core = referenceDiameter / radius;
+const turn = 2 * Math.PI, span = Math.log1p(1 / core ** 2) / 2;
+const spacing = turn / span;
+const polar = (r, angle) => [r * Math.cos(angle), r * Math.sin(angle), 0];
+
+// A complete log-polar sampling of a known input wave, with no
+// direction, multiplicity or winding passed to the disk solver.
+function ring(m, p = 0, mass = 1, delay = 1) {
+  const samples = [];
+  for (let j = 0; j < 12; j++) {
+    const u = -span * (j + 0.5) / 12;
+    const r = Math.sqrt((1 + core * core) * Math.exp(2 * u) - core * core);
+    for (let k = 0; k < 24; k++) {
+      const theta = turn * k / 24;
+      const phase = m * theta + p * u;
+      samples.push({ position: polar(r, theta), u, mass, delay, phase });
+    }
+  }
+  return samples;
+}
+
+function fixture(samples, omega = () => 0, maxOrder = 8.5) {
+  const nodes = [{ parent: -1 }, ...samples.map(({ position }) => ({ position, parent: 0 }))];
+  const votes = [[], ...samples.map(({ phase, delay }) => {
+    const curve = new Float64Array(delay + 1);
+    curve[delay] = 1;
+    return { curve, phase: polar(1, phase) };
+  })];
+  const trace = { nodes, roots: 1, votes };
+  const phases = new Map(votes.slice(1).map(v => [v.curve, v.phase]));
+  const galaxy = createGalaxy(trace, v => v.curve, curve => phases.get(curve));
+  const flow = {
+    gridSpacing: Math.PI * radius / maxOrder,
+    readOrbit(i, out, cut) {
+      const sample = samples[i - 1], [x, y] = sample.position;
+      const rate = omega(sample) * (1 + referenceDiameter ** 2 / (x * x + y * y));
+      out.set([x, y, 0, -y * rate, x * rate, 0]);
+      return i > cut ? 0 : sample.mass;
+    },
+  };
+  return (beta = 1, dt = 0, cut = samples.length) => galaxy.update(beta, radius, flow, cut, dt);
+}
 
 function point(disk, r, angle = 0, z = 0) {
   const out = [];
@@ -17,100 +54,105 @@ function point(disk, r, angle = 0, z = 0) {
   return out;
 }
 const length = ([x, y]) => Math.hypot(x, y);
-const turn = ([x, y], [u, v]) => Math.atan2(x * v - y * u, x * u + y * v);
+const angle = ([x, y], [u, v]) => Math.atan2(x * v - y * u, x * u + y * v);
 
-test('the speed ramp compresses height smoothly and unwinds to the original 3D trace at rest', () => {
-  const galaxy = createGalaxy(trace(), 1);
-  const sample = speed => galaxy.update(speed, radius, still, 0);
-  const rest = sample(0);
-  assert.equal(rest.map, undefined);
-  assert.equal(rest.thickness, 1);
-  const nearRest = point(sample(1e-8), 0.5, 0, 0.5);
-  near(nearRest[0], 0.5);
-  near(nearRest[1], 0);
-  near(nearRest[2], 0.5);
-  const speeds = [0.25, 0.5, 0.75, 1];
-  let previous = 1;
-  const positions = speeds.map(speed => {
-    const disk = sample(speed), p = point(disk, 0.5, 0, 0.5);
-    assert.ok(disk.thickness > 0 && disk.thickness < previous);
-    near(p[2] / length(p), disk.thickness);
-    near(point(disk, 0.5, 0, -0.5)[2], -p[2]);
-    previous = disk.thickness;
-    return p;
-  });
-  for (let i = speeds.length - 1; i >= 0; i--)
-    assert.deepEqual(point(sample(speeds[i]), 0.5, 0, 0.5), positions[i]);
-  assert.deepEqual(sample(0), rest);
-});
-
-test('the core has finite height and a smooth isotropic limit on the rotation axis', () => {
-  const disk = createGalaxy(trace(), 1).update(1, radius, still, 0);
-  const center = point(disk, 0, 0, 1);
-  near(length(center), 0);
-  assert.ok(center[2] > 0 && center[2] < length(point(disk, 1)));
-  const r = 1e-9, x = point(disk, r), y = point(disk, r, Math.PI / 2);
-  near(length(x) / r, length(point(disk, 1)));
-  near(length(x) / length(y), 1);
-  near(turn(x, y), Math.PI / 2);
-  near(turn(x, point(disk, r / 2)), 0);
-});
-
-test('inner rings lead the rim with opposite handedness for opposite vortex spins', () => {
-  const disks = [1, -1].map(spin => createGalaxy(trace(), spin).update(1, radius, still, 0));
-  let previous = disks.map(d => point(d, 1)), winding = 0;
-  for (let i = 1; i <= 64; i++) {
-    const next = disks.map(d => point(d, 2 ** (-i / 4)));
-    const delta = turn(previous[0], next[0]);
-    assert.ok(delta > 0 && length(next[0]) < length(previous[0]));
-    near(turn(previous[1], next[1]), -delta);
-    winding += delta;
-    previous = next;
-  }
-  near(winding, 2 * Math.PI, 1e-6);
-});
-
-test('the mass quadrupole sets two opposite concentrations without folding an annulus', () => {
-  // The two tip moments are 1 and 1.5i. The heavy interior joint must be ignored.
-  const tips = [[0.5, 0, 4], [0.5, 0.5, 3]];
-  const axis = Math.atan2(1.5, 1) / 2;
-  for (const order of [tips, tips.toReversed()]) {
-    const disk = createGalaxy(trace(order), 1).update(1, radius, still, 0);
-    const ring = a => point(disk, 0.75, axis + a);
-    const angle = Math.PI / 6;
-    for (const half of [0, Math.PI]) {
-      const spread = turn(ring(half), ring(half + angle));
-      assert.ok(spread > 0 && spread < angle);
-      near(turn(ring(half - angle), ring(half)), spread);
-      assert.ok(turn(ring(half + Math.PI / 2), ring(half + Math.PI / 2 + angle)) > angle);
+test('recover one, three and five arms with either sign of logarithmic winding', () => {
+  for (const m of [1, 3, 5]) for (const p of [-spacing, 0, spacing]) {
+    const disk = fixture(ring(m, p))();
+    assert.equal(disk.arms, m);
+    near(disk.winding, -p / m);
+    // Count actual concentrations on a ring, including near the wrap.
+    let total = 0, peaks = 0;
+    const at = a => point(disk, 1, a);
+    for (let j = 0; j < 360; j++) {
+      const a = turn * j / 360, da = turn / 360;
+      const spread = angle(at(a), at(a + da));
+      assert.ok(spread > 0);
+      near(length(at(a)), radius);
+      total += spread;
+      if (angle(at(a), at(a - da)) > -da && angle(at(a), at(a - 2 * da)) - angle(at(a), at(a - da)) <= -da) peaks++;
     }
-    let total = 0;
-    for (let i = 0; i < 32; i++) {
-      const a = i * Math.PI / 16, delta = turn(ring(a), ring(a + Math.PI / 16));
-      assert.ok(delta > 0);
-      near(length(ring(a)), length(ring(0)));
-      near(Math.abs(turn(ring(a), ring(a + Math.PI))), Math.PI);
-      total += delta;
-    }
-    near(total, 2 * Math.PI);
+    assert.equal(peaks, m);
+    near(total, turn);
   }
 });
 
-test('phase follows signed travel on the steering axis at every frame rate and resets at rest', () => {
-  const omega = [3, 4, 0], time = 1.5, phase = 5 * time;
-  for (const steps of [1, 45, 90, 180]) {
-    const galaxy = createGalaxy(trace(), 1);
-    const read = () => galaxy.update(1, radius, still, 0);
-    const start = point(read(), 1, 0.4);
-    for (let i = 0; i < steps; i++) galaxy.update(1, radius, omega, time / steps);
-    const end = point(read(), 1, 0.4 + phase);
-    near(turn(start, end), phase - 2 * Math.PI);
-    galaxy.update(1, radius, [4, -3, 0], 1);
-    near(turn(end, point(read(), 1, 0.4 + phase)), 0);
-    galaxy.update(1, radius, [-3, -4, 0], time);
-    near(turn(start, point(read(), 1, 0.4)), 0);
-    galaxy.update(1, radius, omega, 0.1);
-    galaxy.update(0, radius, still, 0);
-    near(turn(start, point(read(), 1, 0.4)), 0);
+test('revealed mass selects the coherent order independently of birth order or interior joints', () => {
+  const a = ring(3, spacing), b = ring(5, -spacing, 2);
+  const run = fixture([...a, ...b]);
+  assert.equal(run(1, 0, a.length).arms, 3);
+  assert.equal(run(1, 1).arms, 5);
+  assert.equal(fixture([...b, ...a].reverse())().arms, 5);
+  for (const sample of b) sample.mass = 0.5;
+  assert.equal(run(1, 1).arms, 3);
+  for (const sample of a) sample.mass = 0;
+  assert.equal(run(1, 1).arms, 5);
+  assert.equal(run(1, 1, 0).arms, 0);
+  assert.equal(fixture(a)().arms, 0);
+});
+
+test('local shear and the actual spacing delays determine pitch and handedness', () => {
+  const shear = spacing / (3 * 8 * fluidStep);
+  for (const sign of [-1, 1]) {
+    for (const delay of [0, 8, 16]) {
+      const run = fixture(ring(3, 0, 1, delay || 1), s => sign * shear * s.u * Number(delay > 0));
+      const disk = run();
+      assert.equal(disk.arms, 3);
+      near(disk.winding, sign * delay * spacing / (8 * 3));
+    }
+  }
+  // A sub-bin shear must move the peak continuously too.
+  const small = fixture(ring(3, 0, 1, 8), s => 0.1 * shear * s.u)();
+  assert.ok(small.winding > 0 && small.winding < spacing / 6);
+});
+
+test('spacing and vortex phase cancellation can change which order wins at fixed resolution', () => {
+  const a = ring(3, 0, 1.2);
+  const b = ring(4);
+  const samples = [...a, ...b];
+  const omega = Math.PI / (3 * 8 * fluidStep);
+  assert.equal(fixture(samples, () => omega)().arms, 3);
+  for (let i = 0; i < a.length; i += 2) a[i].delay += 8;
+  assert.equal(fixture(samples)().arms, 3);
+  assert.equal(fixture(samples, () => omega)().arms, 4);
+});
+
+test('no unresolved order, absent spectrum or canceled signal imposes a default pattern', () => {
+  const samples = [...ring(3), ...ring(6, 0, 2)];
+  assert.equal(fixture(samples)().arms, 6);
+  assert.equal(fixture(samples, () => 0, 5.99)().arms, 3);
+  const nodes = [{ parent: -1 }, { parent: 0, position: [0.5, 0, 0] }];
+  const flow = { gridSpacing: 0.2, readOrbit: () => 1 };
+  for (const response of [undefined, () => budResponse([20, 20 + Math.PI])]) {
+    const disk = createGalaxy({ nodes, roots: 1, votes: [[], []] }, response).update(1, radius, flow, 1, 0);
+    assert.equal(disk.arms, 0);
+    near(angle(point(disk, 1), point(disk, 1, 0.3)), 0.3);
+  }
+});
+
+test('rest, compression, finite axial core and signed fluid rotation survive frame subdivision', () => {
+  const samples = ring(3, spacing);
+  for (const steps of [1, 60, 120]) {
+    const run = fixture(samples, () => 0.3);
+    const start = run(0);
+    assert.equal(start.map, undefined);
+    let previous = 1;
+    for (const beta of [1e-8, 0.25, 0.5, 0.75, 1]) {
+      const disk = run(beta);
+      assert.ok(disk.thickness > 0 && disk.thickness <= previous);
+      const p = point(disk, 0.5, 0, 0.5);
+      near(p[2] / length(p), disk.thickness);
+      near(point(disk, 0.5, 0, -0.5)[2], -p[2]);
+      previous = disk.thickness;
+    }
+    const disk = run(), startPoint = point(disk, 1, 0.5);
+    near(length(point(disk, 0, 0, 1)), 0);
+    near(angle(point(disk, 1e-10), point(disk, 1e-10, Math.PI / 2)), Math.PI / 2);
+    const r2 = samples.map(({ position: [x,y] }) => x * x + y * y);
+    const rotation = 0.3 * (1 + r2.length * referenceDiameter ** 2 / r2.reduce((s, v) => s + v, 0));
+    for (let i = 0; i < steps; i++) run(1, 1 / steps);
+    near(angle(startPoint, point(run(), 1, 0.5 + rotation)), rotation);
+    assert.deepEqual(run(0), start);
+    near(angle(startPoint, point(run(), 1, 0.5)), 0);
   }
 });

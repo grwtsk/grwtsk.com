@@ -14,7 +14,7 @@ function fixture(t, xyz) {
   const emitters = [];
   const camera = new PerspectiveCamera(90, width / height);
   camera.position.z = 2;
-  const drawing = { light: { emitters }, points, contacts: new Set() };
+  const drawing = { light: { emitters }, points, contacts: new Set(), projection: { triggerRadius: 16.64 } };
   const draw = (dark = true) => {
     camera.updateMatrixWorld();
     camera.updateProjectionMatrix();

@@ -65,7 +65,8 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   const centers = gravity && new Float64Array(3 * buds.length);
   let fieldVersion = -1, fieldComplete, fieldEdges, fieldGrowth;
   const tip = new Float64Array(6), handles = new Float64Array(6);
-  let version = 0, solved = 0, moving = false, partial, resonance;
+  let version = 0, solved = 0, moving = false, partial, partialVersion = -1, resonance;
+  let latestCut;
   let disk, mapped, mappedVersion = -1;
   let dissipated = 0, dragTime = 0, stopped = false;
 
@@ -147,13 +148,17 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     return out;
   }
 
+  function revealedFraction(i, cut) {
+    const edge = i - roots;
+    return !cut || edge < cut.complete ? 1 : edge < cut.edges ? cut.growth : 0;
+  }
+
   // The birth order makes the visible buds a prefix. Set their masses
   // from the same revealed volume as the drawn silhouettes.
   function reveal(cut) {
     let count = 0, cleared = false;
     for (const i of buds) {
-      const edge = i - roots;
-      const fraction = !cut || edge < cut.complete ? 1 : edge < cut.edges ? cut.growth : 0;
+      const fraction = revealedFraction(i, cut);
       if (!fraction) {
         const j = 3 * i;
         if (offsets[j] || offsets[j + 1] || offsets[j + 2]) cleared = true;
@@ -171,25 +176,49 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     return count;
   }
 
+  // Both renderers use this same subdivision of the displaced Bézier.
+  // Only its controls depend on geometry. A new cut can reuse them.
+  function tipPosition(i, cut, world) {
+    const edge = i - roots;
+    if (cut && edge >= cut.complete) {
+      if (partialVersion !== version) {
+        (partial ??= mappedCurves(trace)).refresh({ offsets: world });
+        partialVersion = version;
+      }
+      writeCurve(partial.read(edge), cut.growth, tip, handles, 0);
+      for (let k = 0; k < 3; k++) point[k] = tip[k + 3];
+    } else {
+      for (let k = 0; k < 3; k++) point[k] = nodes[i].position[k] + world[3 * i + k];
+    }
+  }
+
+  // Write world xyz and the local projected fluid velocity (including
+  // the background vortex). Exchange centers predate the last impulse,
+  // so read the current geometry even before the next gravity solve.
+  // A caller can supply a new reveal cut before stepping or on replay.
+  function readOrbit(i, out, cut = latestCut) {
+    const fraction = slot[i] >= 0 ? revealedFraction(i, cut) : 0;
+    if (!fraction) {
+      out.fill(0);
+      return 0;
+    }
+    tipPosition(i, cut, worldOffsets(cut && i - roots >= cut.complete));
+    fluid.sample(point, u);
+    for (let k = 0; k < 3; k++) {
+      out[k] = point[k];
+      out[k + 3] = u[k];
+    }
+    return referenceMass * (fraction * signals[i].weight / weightUnit);
+  }
+
   // The same moving positions supply mass, sample gravity, and
   // transfer momentum. A cut may also change while motion is paused.
   function locate(count, cut) {
     source?.begin();
     const growing = count && cut && buds[count - 1] - roots >= cut.complete;
     const world = count && worldOffsets(growing);
-    if (growing) {
-      // Sample and return momentum at the actual moving Bézier tip.
-      // Both renderers use this same subdivision of the displaced curve.
-      (partial ??= mappedCurves(trace)).refresh({ offsets: world });
-    }
     for (let b = 0; b < count; b++) {
-      const i = buds[b], edge = i - roots;
-      if (growing && edge >= cut.complete) {
-        writeCurve(partial.read(edge), cut.growth, tip, handles, 0);
-        for (let k = 0; k < 3; k++) point[k] = tip[k + 3];
-      } else {
-        for (let k = 0; k < 3; k++) point[k] = nodes[i].position[k] + world[3 * i + k];
-      }
+      tipPosition(buds[b], cut, world);
       if (gravity) {
         centers.set(point, 3 * b);
         source.deposit(point[0], point[1], point[2], referenceMass * diameter[b] ** 3);
@@ -216,6 +245,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   // The camera needs the field at the end of a time step, including
   // on the first frame, when replaying and with reduced motion enabled.
   function gravityAt(cut) {
+    latestCut = cut;
     if (gravity && !current(cut)) locate(reveal(cut), cut);
     return gravity;
   }
@@ -266,7 +296,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       exchange.react(b, impulse);
     }
     // Exchange can subdivide one frame several times before publication.
-    solved = mappedVersion = -1;
+    solved = mappedVersion = partialVersion = -1;
     exchange.commit(h);
     return h;
   }
@@ -274,6 +304,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   function advance(dt, angularVelocity, cut, spectrum, forecast, running = true) {
     if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid rotation step');
+    latestCut = cut;
     dissipated = dragTime = 0;
     if (!dt) return false;
     stopped = false;
@@ -327,6 +358,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
 
   return {
     advance, stop, activity, pin, setSphere, setDisk, viscosity, gravityAt, opticalField,
+    readOrbit, gridSpacing: fluid.spacing,
     releaseTime: rotationalDecay(trace, signals, viscosity),
     get slip() { return dragTime ? Math.sqrt(dissipated / dragTime) : 0; },
     get version() { return version; },

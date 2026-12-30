@@ -635,7 +635,7 @@ function budProjection(points, indices) {
   let width, height, unit, triggerRadius, contacts, changed = false;
   let field, lens;
   const shift = [0, 0, 0];
-  function frame(w, h, camera, scale, gravity) {
+  function frame(w, h, camera, scale, gravity, radius) {
     if (field !== gravity) {
       field = gravity;
       lens = field && createLens(field, lightSpeed);
@@ -643,7 +643,7 @@ function budProjection(points, indices) {
     lens?.update(camera);
     width = w;
     height = h;
-    triggerRadius = circleRadius({ width, height });
+    triggerRadius = radius ?? circleRadius({ width, height }, camera, scale);
     contacts ??= new Set();
     unit = unitSize(scale, camera, height);
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -715,7 +715,8 @@ function budProjection(points, indices) {
     }
     if (nearest) return indices[nearest.i];
   }
-  return { frame, project, visible, pick, depth, invalidate, maskWire, get lens() { return lens; }, get contacts() { return contacts; } };
+  return { frame, project, visible, pick, depth, invalidate, maskWire,
+    get triggerRadius() { return triggerRadius; }, get lens() { return lens; }, get contacts() { return contacts; } };
 }
 
 function wireRenderer(canvas, context, trace, focusPrime) {
@@ -763,7 +764,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       optics.uniforms.diskThickness.value = frame.diskThickness ?? 1;
       buds.material.uniforms.unit.value = unitSize(scale, camera, height) * ratio;
       const metric = flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut);
-      drawing.projection.frame(width, height, camera, scale, metric);
+      drawing.projection.frame(width, height, camera, scale, metric, frame.focusCircle?.pixels);
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
       if (spans) {
         spans.visible = spans.geometry.instanceCount > 0;
@@ -829,7 +830,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       ctx.clearRect(0, 0, width, height);
       const matte = focus.begin(frame, camera, scale);
       const metric = flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut);
-      drawing.projection.frame(width, height, camera, scale, metric);
+      drawing.projection.frame(width, height, camera, scale, metric, frame.focusCircle?.pixels);
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       emitters.update(drawing, dark, width, height, camera, metric);
       const spatial = drawing.light.restingVolume > 0;

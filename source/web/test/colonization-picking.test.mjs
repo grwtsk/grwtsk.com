@@ -3,6 +3,7 @@ import test from 'node:test';
 import { Color, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { drawingGeometry, projectedRenderer } from '../src/colonization/render.js';
 import { frameCamera } from '../src/colonization/camera.js';
+import { focusCircle } from '../src/colonization/circle.js';
 import { circleContacts, circleRadius } from '../src/colonization/circular-contact.js';
 import { visibleAt } from '../src/colonization/trace.js';
 
@@ -115,6 +116,7 @@ test('equal-volume buds scale with inverse view depth and reverse sizes across a
 test('perspective sizing controls grazing contacts and audio without reviving clipped buds', t => {
   const bounds = { width: 400, height: 400 }, camera = new PerspectiveCamera(24, 1, 0.1, 16);
   const scale = frameCamera(camera, bounds.width, bounds.height, 0, 0);
+  bounds.focusCircle = focusCircle(bounds, camera, scale);
   const focal = camera.projectionMatrix.elements[5] * bounds.height / 2;
   const offset = circleRadius(bounds) + 3;
   // Project all tips along a 3-4-5 diagonal just beyond the circle.
@@ -194,6 +196,7 @@ test('unprojected collision colors and branch waves retain their amplitudes on t
 
 test('Canvas uses silhouette contact for color even while silent, paused, fading or predicting', t => {
   const { renderer, draw, dots, frame, camera } = fixture();
+  frame.focusCircle = { pixels: 13 };
   t.after(renderer.dispose);
   const levels = new Map();
   const paint = (x, next, paused = false) => {

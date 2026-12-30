@@ -73,12 +73,14 @@ trace over 12 seconds. The vortex continues forward through the rewind.
 A link to an individual bud opens the mature tree facing that tip.
 Its silhouette stays in front of overlapping resting buds.
 
-The camera stays still until you orbit. Sustained acceleration winds
+The camera stays still until you orbit. Hold an arrow or drag and hold
+to accelerate. From rest it takes one [local day](#manual-orbit) of
+continuous drive to reach the speed limit. Sustained acceleration winds
 the cloud into a [spiral disk](#spiral-disk). The branches fade as the
 disk thins. Release to unwind the cloud. Both axes allow full turns,
 and the screen basis follows the camera through either pole. A faster
 drag carries the view farther on release. A drag holds the background current and growth clock.
-Your hand stirs the fluid, so the roots still follow local eddies. Arrow keys and coasting allow the vortex to keep turning.
+The sustained drive stirs the fluid, so the roots still follow local eddies. Arrow keys and coasting allow the vortex to keep turning.
 Space clears the camera and fluid velocities, stops the buds and silences
 the notes. The zero sphere returns to its resting radius. Growth,
 root directions, bud displacements and the curvature history stay
@@ -91,9 +93,12 @@ The resting buds still bend the view as you orbit.
 ### Play a bud
 
 An [invisible circle](circular-contact.js) stays at the center of the
-drawing above the fixed footer. For canvas width $W$ and height $H$ in
-CSS pixels, its radius is $R=0.065\min(W,H)$. Its diameter spans 13%
-of the shorter dimension.
+drawing above the fixed footer. Its radius $R$ in CSS pixels comes from
+the projected silhouette of the [inner focus sphere](#spherical-focus).
+Its physical radius equals the zero sphere's radius at light speed.
+Resizing the viewport changes the circle. Accelerating the camera
+leaves it fixed. Both renderers use the same circle for notes, bud
+color, wire color and the color of light sources on connections.
 
 The [renderer](render.js) tests each bud's apparent disc after light
 deflection and projection. A bud of projected radius $r_b$ touches the
@@ -205,12 +210,16 @@ Different travel times can shift their relative phase at the listener.
 
 The public drawing and standalone file share this synthesis. The six
 million ordinates produce 58 prime spectra covering 88 frequencies.
-A full spectrum uses 176 shared oscillators. Each bud has its own 176
-component gains, a common delay for those components, a pressure gain,
-a volume envelope and a spatial position.
+A full spectrum uses 176 shared oscillators. Each distinct source
+prime in use has a mix bus with 176 signed sine and cosine gains.
+All buds with that single source tap the same bus. A bud with votes
+from several source primes receives its own weighted mix. Each bud
+has its own gate, delay, pressure gain, volume envelope and spatial
+position.
 
 Each departing bud fades to zero in 12 ms and releases its connections.
-The last user of a pitch stops both oscillators. A stationary contact has
+The bus stays connected through its last bud's release. The last
+user of a pitch stops both oscillators. A stationary contact has
 no time limit. Space stops playback and freezes the physics. Hiding the
 page also stops playback.
 
@@ -861,8 +870,8 @@ in pixels, its resting world radius is $R_0=dr/\sqrt{r^2+f^2}$. At
 rest, before light deflection and clipping, the projected silhouette
 covers 61.18% of the viewport.
 
-The [orbit controls](#manual-orbit) supply the instantaneous fraction
-$\beta=\min(1, d\lVert\mathbf v\rVert/c)$ of the angular speed limit.
+The [orbit controls](#manual-orbit) supply the magnitude $\beta$
+of the signed drive speed as a fraction of the angular speed limit.
 The drawing scales the sphere's physical area by $1/(1+\beta^2)$, so
 
 $$
@@ -875,7 +884,8 @@ During a reversal the sphere expands as the camera brakes, then
 contracts as it speeds up again. A coast uses the remaining speed.
 Pause and reduced motion use $R_0$. Rescaling preserves each root's
 direction and moves the attached branches and outer focus boundary
-together. The central note circle retains its size.
+together. The [inner focus sphere](#spherical-focus) stays at
+$R_0/\sqrt{2}$ throughout, keeping the central note circle fixed.
 
 The [field](field.js) assigns a directed target $p\to q$ exclusively
 to the tree rooted at $p$. Each tree checks occupancy among its own
@@ -1222,37 +1232,50 @@ directly in front of the [sphere of zeros](#from-the-shadow-to-the-tree)
 and one directly behind it can both appear at the center of the screen.
 Both have **87% blur** even while a bud at the origin stays sharp.
 
-The two focus spheres share the origin. Let $r$ be the radius of the
-[contact circle](#play-a-bud) in CSS pixels, $D$ the camera's distance
-from the origin and $F$ its focal length in CSS pixels. The ray through
-the edge of that circle is tangent to the inner sphere. Its radius in
-world units is
+The two focus spheres share the origin. Let $R_0$ be the
+[zero sphere's resting radius](#from-the-shadow-to-the-tree) for the full browser
+viewport, including the footer. The [root anchors](circle.js) follow
+the outer radius $S$ at speed fraction $\beta$. The inner radius $R$
+stays at the value $S$ reaches at light speed.
 
 $$
-R=\frac{D r}{\sqrt{F^2+r^2}}.
+S=\frac{R_0}{\sqrt{1+\beta^2}},\qquad R=\frac{R_0}{\sqrt{2}}.
 $$
 
-The [root anchors](circle.js) supply the outer radius $S$ of the sphere
-of zeros. Both radii track resizing. Only the outer radius responds
-to the [orbit speed](#from-the-shadow-to-the-tree). A camera orbit can move a stationary
-bud across the screen while preserving its distance $d$.
+The ray through the edge of the [contact circle](#play-a-bud) is tangent
+to the inner sphere. With camera distance $D$ and focal length $F$ in
+CSS pixels, the projected radius in CSS pixels is
+
+$$
+r=\frac{F R}{\sqrt{D^2-R^2}}.
+$$
+
+The renderer centers that projection on the canvas. A camera orbit
+can move a stationary bud across the circle while preserving its
+distance $d$ from the origin.
 
 For $h(t)=t^2(3-2t)$ on $[0,1]$, the blurred fraction is
 
 $$
 b(d)=
 \begin{cases}
-0.13\,h((d/R)^4) & 0\le d\le R,\\
+0.13\,h((d/R)^4) & 0\le d\le R\text{ and } d<S,\\
 0.13+0.74\,h((d-R)/(S-R)) & R<d<S,\\
 0.87 & d\ge S.
 \end{cases}
 $$
 
 The fourth power keeps the interior nearly sharp. Blur stays below
-0.15% at half the inner radius and reaches 13% at the inner surface.
-Halfway between the two spheres the blend is 50% blurred. It reaches
-87% at the outer sphere and retains 13% sharp detail from there outward.
-Both transitions have zero slope at their endpoints.
+0.15% at half the inner radius. While the surfaces are separate, blur
+reaches 13% at the inner surface, 50% halfway between them and 87% at
+the outer surface. Both transitions have zero slope at their endpoints.
+
+At light speed $R=S$. The transition between the spheres disappears.
+The shared surface has 87% blur and the interior stays nearly sharp.
+WebGL, Canvas and the audio fade use a relative tolerance of
+$4\times 2^{-23}$ at the outer surface. Checking that surface first
+keeps rounded root positions at full blur and avoids dividing by a
+zero transition width.
 
 The renderer draws a grayscale focus mask with the same coverage and
 occlusion as the color image. A bud carries its center's blur across
@@ -1756,17 +1779,33 @@ running. A pause stops both the metric history and the surface solve.
 
 #### Manual orbit
 
-Mouse, touch and arrow input share a two-component angular velocity
-$\mathbf v$ for yaw and elevation. Under input,
-$\dot{\mathbf v}=(\mathbf u-\mathbf v)/\tau$ with $\tau=0.32$ seconds.
 The model's [light speed](dynamics.js) is $c=12.5$ scene units per
-second. At orbit radius $r=5.8$, the common rate limit is
-$\Omega_{\max}=c/r\approx2.155$ radians per second. This bounds
-the camera's path speed by $c$ even on a diagonal.
+second. At orbit radius $r=5.8$ the common rate limit is
+$\Omega_{\max}=c/r\approx2.155$ radians per second.
 
-A held arrow selects a target $\mathbf u$ at the rate limit.
-Two perpendicular arrows share that limit. Opposing arrows cancel.
-A tap between frames still gives a small turn. For a pointer moving
+On the first arrow press or first movement of a drag, the
+[browser clock](day.js) resolves the local midnights bracketing that
+instant. Their difference $T$ is fixed for the hold. For instance,
+a hold starting at noon on a 23-hour day takes 23 elapsed hours,
+even though it crosses midnight. Starting the page, crossing midnight
+and receiving repeated key events do not advance or restart the hold.
+
+For acceleration sign $s=\pm1$, the signed drive speed as a fraction
+of $c$ follows $b(t)=\mathrm{clip}(b_0+s(t-t_0)/T,-1,1)$.
+The sphere and disk use $\beta=|b|$. The camera integrates the linear
+ramp and its saturated part separately. The fluid receives the mean
+angular velocity over each displayed interval. A delayed paint reads
+the current speed without advancing the fluid through the missed time.
+Opposite arrows cancel. Perpendicular arrows share one unit heading.
+A held drag keeps its latest direction until lift. Shift reverses
+the acceleration, so the drive brakes through zero before reversing.
+Releasing the control starts a viscous coast. Pause, visibility loss
+and loss of keyboard focus clear the drive.
+
+Direct pointing and paused camera inspection retain their own
+response $\dot{\mathbf v}=(\mathbf u-\mathbf v)/\tau$ with
+$\tau=0.32$ seconds. These camera adjustments leave the hold clock
+unchanged. A tap between frames still gives a small turn. For a pointer moving
 by $(\Delta x,\Delta y)$ CSS pixels over $\Delta t$ seconds, the
 uncapped target is
 
@@ -1775,15 +1814,15 @@ $$
 $$
 
 The camera limits the vector length while keeping its direction.
-Holding Shift negates the target. A sustained turn brakes through
-zero and reverses. Shift alone leaves a coast unchanged.
+Holding Shift negates the pointing target. Shift alone leaves a coast unchanged.
 
 The camera integrates the timestamped segments, including samples
 batched by the browser. For constant $\mathbf u$, the velocity change
 is $\Delta\mathbf v=(\mathbf u-\mathbf v)(1-e^{-\Delta t/\tau})$ and
 the angle changes by $\mathbf u\Delta t-\tau\Delta\mathbf v$.
 The same speed limit applies to combined frame travel when input
-methods overlap. The actual turn drives the fluid. Reduced motion
+methods overlap. Direct aiming changes the view while the integrated
+hold drives the fluid. Reduced motion
 keeps direct positioning with no inertial travel on release.
 Releasing the controls sets $\mathbf u=0$. Cancelling the gesture
 or losing focus clears the remaining motion.
@@ -1810,18 +1849,14 @@ Doubling the viscosity halves this distance.
 
 #### Spiral disk
 
-The [disk model](galaxy.js) uses a rotating two-arm density pattern
-around the vortex axis. The points are the original tips with their
-original masses, phases and identities. The shape is a kinematic model
-of a disk. The speed limit controls the transition. The calculation
-does not imply that relativistic motion forms galaxies.
+The [disk model](galaxy.js) fits a rotating density wave to the
+existing buds. This is a kinematic visualization of their spectrum.
+The velocity ceiling belongs to the simulated medium. The model
+makes no claim that a relativistic speed limit causes galaxy formation.
 
-Let $q=\beta^2$ be the squared fraction of the [orbit speed limit](#manual-orbit).
-Measure positions in units of the original observation radius. Let $R$
-be the current [zero sphere radius](#from-the-shadow-to-the-tree),
-$D_0$ the reference bud diameter and $a=D_0/R$. The radial scale
-$s$ tends to $R$. The relative thickness $h$ follows a split between
-rotation and vertical velocity dispersion,
+Let $q=\beta^2$, $R$ be the current [zero sphere radius](#from-the-shadow-to-the-tree),
+$D_0$ the reference bud diameter and $a=D_0/R$. In units of the
+resting observation radius, the radial scale $s$ and thickness $h$ obey
 
 $$
 s=1-q+qR,\qquad
@@ -1836,34 +1871,52 @@ with dispersion. The chosen split leaves a finite core scale at
 full speed. The actual height distribution comes from the tips.
 See [vertical disk structure](https://jupiter.astr.tohoku.ac.jp/~hidekazu/lecture/astrophys_fluid_dyn_en.pdf#page=60).
 
-The starting angle is half the phase of the in-plane mass quadrupole
-$Q=\sum_b m_b(x_b+i y_b)^2$ of the resting buds. The pattern angle
-$\Phi$ then integrates $\dot\Phi=\boldsymbol\Omega\cdot\hat{\mathbf n}_0$,
-using the measured camera turn and the initial steering axis. Shift
-brakes and reverses that turn. The vortex spin sets the handedness
-$\epsilon$. For a displaced tip with cylindrical coordinates
-$(r,\theta,z)$ write $\psi=\theta-\Phi$. The angular flow
-$d\psi/d\lambda=-\sin(2\psi)/2$ concentrates points about two
-opposite directions. Integrating gives
-$\tan\psi'=e^{-\lambda}\tan\psi$. Preserve the quadrant and soften the
-torque near the axis with
+For each terminal bud $b$, the [spectrum builder](bud-spectrum.js)
+unites all its contact rows and counts each shared ordinate once.
+The absolute phasor $Z_b=N_b^{-1/2}\sum_\gamma e^{i\gamma}$ supplies
+the source. Each difference $P_{bk}=C_b[k]-C_b[k-1]$ of its cumulative
+curvature response gives the adjacent-pair power at delay $k\Delta t$.
+The same [flow solver](flow.js) that transports the zeros supplies
+the revealed mass $M_b$, current tip $(x_b,y_b,z_b)$ and fluid velocity
+$\mathbf v_b$. Write $J_b=x_bv_{by}-y_bv_{bx}$ and
+$\omega_b=J_b/(x_b^2+y_b^2+D_0^2)$.
+
+Use [log-polar Fourier analysis](https://doi.org/10.1088/0004-6256/148/6/133)
+with material coordinates $(r_b,\theta_b)$ taken before disk deformation.
+This prevents the last frame's arm pattern from seeding its own fit.
+With $u_b=\tfrac12\log[(r_b^2+a^2)/(1+a^2)]$, the complex amplitude is
 
 $$
-k=e^{-\lambda}=\frac{a^2+h r^2}{a^2+r^2},
-\qquad \psi'=\operatorname{atan2}(k\sin\psi,\cos\psi).
+A(m,p)=\sum_b M_b Z_b e^{-i(m\theta_b+p u_b)}
+    \sum_{k\ge1}P_{bk} e^{-im\omega_b k\Delta t}.
 $$
 
-Add a [logarithmic spiral phase](https://galaxiesbook.org/chapters/IV-04.-Internal-Evolution-in-Galaxies_3-Spiral-structure.html)
-with one turn from the unit rim to the center at full speed,
+Every positive integer order $m$ competes on the same basis. The
+radial frequencies $p=2\pi j/L$ span both signs and zero, with
+$L=\tfrac12\log(1+a^{-2})$. A wavelength at the rim must span two
+grid cells, giving $m^2+p^2\le(\pi R/\Delta x)^2$. The largest
+$|A|^2$ selects the order. A Newton step using the first two radial
+frequency derivatives refines the pitch inside that Fourier cell and
+the grid limit. The phase follows its first derivative. When there is
+no response, the cloud flattens without any imposed arms.
+
+The rotation angle $\Phi$ integrates
+$\dot\Phi=\sum_b M_bJ_b/\sum_b M_b(x_b^2+y_b^2)$. A crest satisfies
+$m(\theta-\Phi)+pu+\arg A=0$ modulo $2\pi$. Thus the angular slope
+in softened log radius is $-p/m$. The pitch can change continuously
+and can reverse sign. For a displaced tip use this same phase $\psi$,
+and concentrate its azimuth by the exact angular flow
 
 $$
-r'=sr,\quad z'=shz,\quad
-\theta'=\Phi+\psi'+\epsilon\,2\pi q
-\frac{\log[(1+a^2)/(r^2+a^2)]}{\log(1+1/a^2)}.
+K=\frac{a^2+h r^2}{a^2+r^2},\qquad
+\tan(\psi'/2)=K\tan(\psi/2),\qquad
+(r',\theta',z')=(sr,\theta+(\psi'-\psi)/m,shz).
 $$
 
-The soft core keeps the phase finite. Since $k>0$, angular order on
-each ring is preserved. At rest $s=h=k=1$ and the twist vanishes.
+The implementation uses the continuous angle difference. Because
+$K>0$, points keep their order around each ring. When the strongest
+mode changes, the previous map relaxes into the next over the reference
+Stokes time. At rest the original geometry returns exactly.
 The material spring offsets remain separate from this deformation.
 The [flow solver](flow.js) samples the grid and deposits mass at the
 mapped tips. It solves the junctions against the unchanged spherical

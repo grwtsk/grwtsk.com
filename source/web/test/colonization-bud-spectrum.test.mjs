@@ -6,7 +6,7 @@ import { bankField } from '../src/colonization/field.js';
 import { growthTrace } from '../src/colonization/trace.js';
 import { branchSignals } from '../src/colonization/signals.js';
 import { sharedHeights } from '../src/colonization/zero-light.js';
-import { budResponse, budResponses, projectResponses } from '../src/colonization/bud-spectrum.js';
+import { budResponse, budResponses, projectResponses, responsePhase } from '../src/colonization/bud-spectrum.js';
 import { createGravity } from '../src/colonization/gravity.js';
 import { createSpacetime } from '../src/colonization/spacetime.js';
 import { fluidStep, referenceTime } from '../src/colonization/dynamics.js';
@@ -33,9 +33,26 @@ test('only the union of shared terminal zeros enters each local spacing sequence
   const one = read(0), changed = read(Math.PI);
   assert.equal(one([a, b]), one([b, a, a]));
   assert.deepEqual(one([a, b]), budResponse([18, 20, 25, 33]));
+  // Both contacts contain 20. It contributes exactly once to the source.
+  const source = [Math.cos, Math.sin].map(f => Math.fround((f(18) + f(20) + f(25) + f(33)) / 2));
+  assert.deepEqual(responsePhase(one([a, b])), source);
+  assert.deepEqual(responsePhase(changed([b, a, a])), source);
+  assert.notDeepEqual(responsePhase(one([c])), responsePhase(changed([c])));
   assert.deepEqual(one([a, b]), changed([a, b]));
   assert.notDeepEqual(one([c]), changed([c]));
   assert.throws(() => one([a]), /Missing/);
+});
+
+test('absolute phase rotates independently of adjacent-pair interference', () => {
+  const t = 20, turn = Math.PI * 2;
+  const a = budResponse([t, t + turn]), b = budResponse([t + Math.PI / 2, t + Math.PI / 2 + turn]);
+  assert.deepEqual(a, b);
+  const [re, im] = responsePhase(a), [x, y] = responsePhase(b);
+  near(Math.hypot(re, im), Math.SQRT2);
+  near(x, -im);
+  near(y, re);
+  near(Math.hypot(...responsePhase(budResponse([t, t + Math.PI]))), 0);
+  assert.equal(responsePhase(new Float32Array([0, 1])), undefined);
 });
 
 test('phase controls coherent power while the local unfolded spacing controls arrival', () => {
@@ -100,6 +117,7 @@ test('production resolves every bud by contact, with no global response in the l
   const rows = branchSignals(trace).flatMap(({ leaf }, i) => leaf ? [resolve(trace.votes[i])] : []);
   assert.equal(rows.length, 1890);
   assert.equal(new Set(rows).size, 1464);
+  assert.ok(rows.every(row => responsePhase(row).every(Number.isFinite)));
   assert.ok(rows.every(row => row.at(-1) > 0 && row.at(-1) <= 2));
   assert.ok(rows.some(row => row.at(-1) > 1) && rows.some(row => row.at(-1) < 1));
 });

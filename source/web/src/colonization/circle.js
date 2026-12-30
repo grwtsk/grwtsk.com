@@ -16,7 +16,7 @@ export const shadowRadius = (width, height) => referenceRadius * Math.sqrt(width
 // A perspective ray through the silhouette is tangent to the sphere.
 // At the origin the focal length is the camera distance times the scale.
 export function worldRadius(pixels, camera, scale) {
-  if (!camera.isPerspectiveCamera) return pixels / scale;
+  if (!camera?.isPerspectiveCamera) return pixels / scale;
   const d = camera.position.length();
   return d * pixels / Math.hypot(pixels, d * scale);
 }
@@ -26,6 +26,15 @@ export function worldRadius(pixels, camera, scale) {
 export function zeroSphereRadius({ width, height }, camera, scale, orbitFraction = 0) {
   const rest = worldRadius(shadowRadius(width, height), camera, scale);
   return rest / Math.hypot(1, orbitFraction);
+}
+
+// The focus sphere stays at the contracted radius even at rest. Project
+// its tangent cone back to CSS pixels for sound and color. Scaling the
+// apparent rest radius directly would miss perspective foreshortening.
+export function focusCircle(viewport, camera, scale = 1) {
+  const radius = zeroSphereRadius(viewport, camera, scale, 1);
+  const ratio = camera?.isPerspectiveCamera ? radius / camera.position.length() : 0;
+  return { radius, pixels: scale * radius / Math.sqrt(1 - ratio * ratio) };
 }
 
 // Keep each spectral longitude. Equal steps in z cut equal areas from

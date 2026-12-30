@@ -30,6 +30,13 @@ const unfold = t => {
   return x * (Math.log(x) - 1);
 };
 
+// Keep the absolute complex source alongside the delay curve. Only
+// differences of phases survive in the adjacent-pair power below.
+const phases = new WeakMap();
+export function responsePhase(curve) {
+  return phases.get(curve);
+}
+
 // An adjacent pair contributes |exp(iγ) + exp(iγ′)|²/2 in units
 // of incoherent power. Measure each gap against this bud's own mean.
 // Integrate the power in time cells of the flow solver, including the
@@ -38,6 +45,7 @@ export function budResponse(heights) {
   const n = heights.length - 1;
   if (n < 1) throw new RangeError('Expected at least two shared zeros');
   let previous = unfold(heights[0]);
+  let re = Math.cos(heights[0]), im = Math.sin(heights[0]);
   const mean = (unfold(heights[n]) - previous) / n;
   const bins = [0];
   for (let i = 1; i <= n; i++) {
@@ -47,10 +55,16 @@ export function budResponse(heights) {
     const cell = Math.ceil(delay);
     while (bins.length <= cell) bins.push(0);
     bins[cell] += 1 + Math.cos(heights[i] - heights[i - 1]);
+    re += Math.cos(heights[i]);
+    im += Math.sin(heights[i]);
     previous = current;
   }
   let sum = 0;
-  return Float32Array.from(bins, value => (sum += value) / n);
+  const curve = Float32Array.from(bins, value => (sum += value) / n);
+  // Use the same unit incoherent power as the light at its source.
+  const norm = Math.sqrt(heights.length);
+  phases.set(curve, [re / norm, im / norm]);
+  return curve;
 }
 
 // Build side. Reciprocal contacts with exactly the same zero set can
@@ -75,6 +89,7 @@ export function projectResponses(primes, rows, trace) {
     max = Math.max(max, curve.at(-1));
     data.push(pairs.length, ...pairs, curve.length);
     for (const value of curve) data.push(value);
+    data.push(...responsePhase(curve));
   }
   const bytes = new Uint8Array(data.length * 4), view = new DataView(bytes.buffer);
   data.forEach((value, i) => view.setFloat32(i * 4, value, true));
@@ -101,9 +116,11 @@ export function budResponses(primes, packed) {
   while (pos < bytes.length) {
     const key = Array.from({ length: count() }, read).join();
     const values = Float32Array.from({ length: count() }, read);
-    if (curves.has(key) || values.length < 2 || values[0] !== 0 ||
+    const phase = [read(), read()];
+    if (!phase.every(Number.isFinite) || curves.has(key) || values.length < 2 || values[0] !== 0 ||
         !values.every((v, i) => v <= 2 && (!i || v >= values[i - 1])))
       throw new RangeError('Invalid spectral response');
+    phases.set(values, phase);
     curves.set(key, values);
   }
   return votes => {

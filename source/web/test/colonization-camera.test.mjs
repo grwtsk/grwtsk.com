@@ -5,13 +5,18 @@ import { lightSpeed } from '../src/colonization/dynamics.js';
 import { frameCamera, orbit } from '../src/colonization/camera.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} differs from ${b}`);
+const day = 24 * 60 * 60;
 
 function controls(pointerType = 'mouse', releaseTime) {
+  const epoch = new Date(2026, 0, 15, 12).getTime();
+  let elapsed = 0;
+  const now = () => epoch + elapsed * 1000;
+  const doc = Object.assign(new EventTarget(), { defaultView: new EventTarget() });
   const canvas = Object.assign(new EventTarget(), {
-    clientWidth: 800, clientHeight: 600, setPointerCapture() {},
+    clientWidth: 800, clientHeight: 600, ownerDocument: doc, setPointerCapture() {},
   });
   const life = new AbortController();
-  const advance = orbit(canvas, life.signal, () => {}, 100, { releaseTime });
+  const advance = orbit(canvas, life.signal, () => {}, 100, { releaseTime, now });
   const event = (type, props) => canvas.dispatchEvent(Object.assign(new Event(type), props));
   function pointer(type, seconds, clientX, clientY = 210, coalesced) {
     const sample = Object.assign(new Event(type), {
@@ -22,11 +27,13 @@ function controls(pointerType = 'mouse', releaseTime) {
     canvas.dispatchEvent(sample);
   }
   function tick(delta, reduced = false) {
+    elapsed += delta;
     const { camera, scale, time, moving, angularVelocity, orbitFraction, running } = advance({ width: 800, height: 600, delta, reduced });
     const position = camera.position.clone();
     return { position, yaw: Math.atan2(position.x, position.z), scale, time, moving, angularVelocity, orbitFraction, running };
   }
-  return { event, tick, pointer, press: key => event('keydown', { key }), release: key => event('keyup', { key }) };
+  return { event, tick, pointer, doc, skip: seconds => { elapsed += seconds; },
+    press: key => event('keydown', { key }), release: key => event('keyup', { key }) };
 }
 
 test('growth advances without an idle orbit and holds the vortex during drag, pause and reduced motion', () => {
@@ -132,9 +139,36 @@ test('drag, release and keyboard orbit integrate equally at 30 and 120 Hz', () =
   const slow = run(30), fast = run(120);
   slow.forEach((a, i) => {
     near(a.position.distanceTo(fast[i].position), 0);
+    near(a.orbitFraction, fast[i].orbitFraction);
     near(a.scale, fast[i].scale);
     near(a.time, fast[i].time);
   });
+});
+
+test('the integrated turn through saturation and release is independent of paint rate', () => {
+  const tau = 0.24;
+  for (const hz of [2, 30, 120]) {
+    const { tick, press, release, skip } = controls('mouse', () => tau);
+    const start = tick(0), rate = lightSpeed / start.position.length();
+    press('ArrowRight');
+    skip(day - 0.25);
+    const almost = tick(0);
+    near(almost.yaw, start.yaw);
+    near(almost.orbitFraction, 1 - 0.25 / day);
+    function halfSecond() {
+      let frame;
+      for (let i = 0; i < hz / 2; i++) frame = tick(1 / hz);
+      return frame;
+    }
+    // The missing area under the cap is a triangle over the first 250 ms.
+    const saturated = halfSecond();
+    assert.equal(saturated.orbitFraction, 1);
+    near(saturated.yaw - start.yaw, rate * (0.5 - 0.25 ** 2 / (2 * day)));
+    release('ArrowRight');
+    const coast = halfSecond();
+    near(coast.orbitFraction, Math.exp(-0.5 / tau));
+    near(coast.yaw - saturated.yaw, rate * tau * (1 - Math.exp(-0.5 / tau)));
+  }
 });
 
 test('mouse and touch match the arrow acceleration and release curve at the same speed', () => {
@@ -375,9 +409,9 @@ test('rewind pauses in place, crosses its turning point continuously and never l
   near(tick(1.5 + 6).time, 50);
 });
 
-test('arrows and rapid diagonal drags share the medium light speed at the orbit radius', () => {
+test('arrows and rapid drags are bounded during aiming and reach full drive only after one local day', () => {
   for (const hz of [30, 120]) for (const mode of ['vertical', 'diagonal', 'drag']) {
-    const { tick, press, pointer } = controls();
+    const { tick, press, pointer, skip } = controls();
     const dt = 1 / hz;
     let frame = tick(0), speed;
     const radius = frame.position.length();
@@ -391,10 +425,20 @@ test('arrows and rapid diagonal drags share the medium light speed at the orbit 
       const last = frame.position;
       frame = tick(dt);
       speed = radius * Math.hypot(...frame.angularVelocity);
+      near(frame.orbitFraction, i * dt / day);
       assert.ok(speed <= lightSpeed + 1e-10);
       assert.ok(last.distanceTo(frame.position) <= lightSpeed * dt + 1e-10);
     }
-    near(speed, lightSpeed);
+    near(speed, lightSpeed * (8 - dt / 2) / day);
+    // Skip paints, as with a throttled tab. Only the wall clock advances.
+    skip(day - 8 - 0.001);
+    const almost = tick(0).orbitFraction;
+    assert.equal(almost, (day * 1000 - 1) / (day * 1000));
+    assert.equal(tick(0.001).orbitFraction, 1);
+    assert.equal(tick(0).orbitFraction, 1);
+    const saturated = tick(dt);
+    near(radius * Math.hypot(...saturated.angularVelocity), lightSpeed);
+    assert.equal(saturated.orbitFraction, 1);
   }
 });
 
@@ -407,9 +451,13 @@ test('a long event batch, equal timestamps and overlapping controls cannot excee
   pointer('pointerup', 0.5, -3200, 3210);
   press('ArrowRight');
   press('ArrowUp');
-  near(radius * Math.hypot(...tick(dt).angularVelocity), lightSpeed);
+  const flick = tick(dt);
+  near(radius * Math.hypot(...flick.angularVelocity), lightSpeed * dt / (2 * day));
+  near(flick.orbitFraction, dt / day);
   for (let i = 0; i < 80; i++) {
-    assert.ok(radius * Math.hypot(...tick(dt).angularVelocity) <= lightSpeed + 1e-10);
+    const frame = tick(dt);
+    assert.ok(radius * Math.hypot(...frame.angularVelocity) <= lightSpeed + 1e-10);
+    near(frame.orbitFraction, (i + 2) * dt / day);
   }
 });
 
@@ -420,6 +468,7 @@ test('Shift reverses the drive through rest and releasing it restores forward ac
   tick(2);
   const before = speed();
   event('keydown', { key: 'Shift', code: 'ShiftLeft' });
+  speed(); // The first braking frame retraces the previous speed interval.
   const braking = speed();
   assert.ok(before > braking && braking > 0);
   event('keydown', { key: 'Shift', code: 'ShiftRight' });
@@ -428,6 +477,7 @@ test('Shift reverses the drive through rest and releasing it restores forward ac
   const reverse = speed();
   assert.ok(reverse < 0);
   event('keyup', { key: 'Shift', code: 'ShiftRight' });
+  speed();
   const restoring = speed();
   assert.ok(reverse < restoring && restoring < 0);
   tick(2);
@@ -467,6 +517,7 @@ test('Space discards unpainted drag samples, held keys and coast without changin
   pointer('pointerdown', 0, 400);
   pointer('pointermove', 0.1, 320);
   const last = tick(0.1);
+  near(last.orbitFraction, 0.1 / day);
   pointer('pointermove', 0.2, 160);
   press('ArrowUp');
   press(' ');
@@ -475,6 +526,7 @@ test('Space discards unpainted drag samples, held keys and coast without changin
   release('ArrowUp');
   const paused = tick(2);
   assert.equal(paused.time, last.time);
+  assert.equal(paused.orbitFraction, 0);
   assert.deepEqual(paused.position, last.position);
   assert.equal(paused.moving, false);
   near(Math.hypot(...paused.angularVelocity), 0);
@@ -485,29 +537,37 @@ test('Space discards unpainted drag samples, held keys and coast without changin
   event('keydown', { key: 'ArrowLeft', repeat: true });
   const resumed = tick(0.1);
   assert.ok(resumed.running && resumed.time > last.time);
+  assert.equal(resumed.orbitFraction, 0);
   assert.deepEqual(resumed.position, inspected.position);
   near(Math.hypot(...resumed.angularVelocity), 0);
 });
 
 test('sphere motion follows the speed at the end of the frame, including reversal and coast', () => {
   for (const hz of [30, 120]) {
-    const { tick, press, release } = controls('mouse', () => 0.08);
+    let tau = 0.08;
+    const { tick, press, release, skip } = controls('mouse', () => tau);
     const dt = 1 / hz;
     const sample = () => tick(dt).orbitFraction;
     assert.equal(tick(0).orbitFraction, 0);
     press('ArrowUp');
     press('ArrowLeft');
-    for (let i = 1; i <= hz; i++) near(sample(), 1 - Math.exp(-i * dt / 0.32));
-    const speed = 1 - Math.exp(-1 / 0.32);
-    near(tick(0).orbitFraction, speed);
+    for (let i = 1; i <= hz; i++) near(sample(), i * dt / day);
+    skip(day / 4 - 1);
+    assert.equal(tick(0).orbitFraction, 0.25);
     press('Shift');
     // The drive reverses immediately but the sphere first expands to rest.
-    near(tick(0.32 * Math.log1p(speed)).orbitFraction, 0);
-    near(sample(), 1 - Math.exp(-dt / 0.32));
+    near(sample(), 0.25 - dt / day);
+    skip(day / 4 - dt);
+    assert.equal(tick(0).orbitFraction, 0);
+    near(sample(), dt / day);
+    skip(day / 2 - dt);
+    assert.equal(tick(0).orbitFraction, 0.5);
     release('ArrowUp');
     release('ArrowLeft');
     release('Shift');
-    near(sample(), (1 - Math.exp(-dt / 0.32)) * Math.exp(-dt / 0.08));
+    near(tick(0.08).orbitFraction, 0.5 * Math.exp(-1));
+    tau *= 2;
+    near(tick(0.08).orbitFraction, 0.5 * Math.exp(-1.5));
     press(' ');
     assert.equal(sample(), 0);
     press('ArrowRight');
@@ -519,15 +579,57 @@ test('sphere motion follows the speed at the end of the frame, including reversa
   }
 });
 
-test('the radius driver follows pointer acceleration and decays during a stationary hold', () => {
-  const { tick, pointer } = controls('touch', () => 0.08);
-  tick(0);
-  pointer('pointerdown', 0, 400);
-  pointer('pointermove', 0.1, 100);
-  const driven = tick(0.1).orbitFraction;
-  near(driven, 1 - Math.exp(-0.1 / 0.32));
-  near(tick(0).orbitFraction, driven);
-  near(tick(0.08).orbitFraction, driven * Math.exp(-1));
-  near(tick(0.08).orbitFraction, driven * Math.exp(-2));
-  assert.equal(tick(2).orbitFraction, 0);
+test('a drag starts the day clock on first movement and holds its latest heading until lift', () => {
+  for (const type of ['mouse', 'touch']) {
+    const { tick, pointer } = controls(type, () => 0.08);
+    const start = tick(0);
+    pointer('pointerdown', 0, 400);
+    assert.equal(tick(1).orbitFraction, 0);
+    pointer('pointermove', 1, 100);
+    const swipe = tick(0.1);
+    assert.ok(swipe.yaw > start.yaw);
+    near(swipe.orbitFraction, 0.1 / day);
+    const still = tick(3.9);
+    assert.ok(still.moving);
+    near(still.orbitFraction, 4 / day);
+    assert.ok(tick(0.1).angularVelocity[1] > 0);
+    pointer('pointermove', 5.1, 100, 240);
+    tick(0.1);
+    tick(3.7);
+    const up = tick(0.1);
+    near(up.orbitFraction, 8 / day);
+    near(up.angularVelocity[1], 0);
+    const axis = new Vector3(-Math.cos(up.yaw), 0, Math.sin(up.yaw));
+    near(new Vector3(...up.angularVelocity).dot(axis), lightSpeed / up.position.length() * 7.95 / day);
+    pointer('pointerup', 9, 100, 240);
+    near(tick(0.08).orbitFraction, 8 / day * Math.exp(-1));
+    near(tick(0.08).orbitFraction, 8 / day * Math.exp(-2));
+    assert.equal(tick(2).orbitFraction, 0);
+  }
+});
+
+test('losing focus, hiding the page and Space discard a saturated drive and its momentum', () => {
+  for (const stop of ['blur', 'window', 'hidden', 'Space']) {
+    const { tick, press, event, doc, skip } = controls();
+    press('ArrowRight');
+    skip(day);
+    const atLimit = tick(0.05);
+    assert.equal(atLimit.orbitFraction, 1);
+    if (stop === 'blur') event('blur');
+    if (stop === 'window') doc.defaultView.dispatchEvent(new Event('blur'));
+    if (stop === 'hidden') {
+      doc.hidden = true;
+      doc.dispatchEvent(new Event('visibilitychange'));
+      doc.hidden = false;
+    }
+    if (stop === 'Space') press(' ');
+    const stopped = tick(0.05);
+    assert.equal(stopped.orbitFraction, 0);
+    assert.deepEqual(stopped.position, atLimit.position);
+    near(Math.hypot(...stopped.angularVelocity), 0);
+    if (stop === 'Space') press(' ');
+    assert.equal(tick(1).orbitFraction, 0);
+    press('ArrowLeft');
+    near(tick(1).orbitFraction, 1 / day);
+  }
 });

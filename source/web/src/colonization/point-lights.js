@@ -98,7 +98,7 @@ export function pointLights() {
     // Re-evaluate the world-space cubic as its handles move.
     if (links?.emission) {
       const { positions, handles, emission, phases } = links;
-      const triggerRadius = circleRadius({ width, height });
+      const triggerRadius = drawing.projection?.triggerRadius ?? circleRadius({ width, height });
       for (let i = 0; i < links.quads.instanceCount; i++) {
         const peaks = emission[i];
         if (!peaks) continue;

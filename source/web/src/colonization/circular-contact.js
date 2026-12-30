@@ -1,5 +1,9 @@
-// The invisible trigger is centered on the canvas, in CSS pixels.
-export const circleRadius = ({ width, height }) => 0.065 * Math.min(width, height);
+import { focusCircle } from './circle.js';
+
+// Center on the canvas, even when the viewport includes a footer.
+// Without a camera the projection is orthographic.
+export const circleRadius = (frame, camera, scale) =>
+  (frame.focusCircle ?? focusCircle(frame, camera, scale)).pixels;
 
 // A projected disc is in contact up to and including external tangency.
 export function touches(x, y, r, radius) {

@@ -15,7 +15,9 @@ on an invisible 3D sphere centered at $(0)$. [Local vorticity](src/colonization/
 carries the roots over its surface. With the camera at rest the sphere’s
 projection covers 61.18% of the CSS viewport area before clipping at
 the canvas edges. As the camera accelerates, the roots and the 87%
-blur boundary contract together. The central note circle stays fixed.
+blur boundary contract together. The invisible note circle matches the
+projected silhouette of a fixed inner sphere. Its radius in 3D equals
+the zero sphere's radius at the simulated speed of light.
 Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
 Each fork sums its children's raw RGB counts to set the base shade of grey.
@@ -35,9 +37,10 @@ all interaction. Every bud glows, even when silent. A bud brightens
 and holds a note while its silhouette touches the
 [invisible center circle](src/colonization/README.md#play-a-bud).
 [Focus](src/colonization/README.md#spherical-focus) depends on distance
-from the origin in three dimensions. The inner sphere projects onto the
-note circle. Its center stays sharp and its surface has 13% blur.
-Blur eases to 87% at the sphere of zeros and stays there beyond it.
+from the origin in three dimensions. The center stays sharp. Blur
+reaches 13% at the inner sphere and eases to 87% at the sphere of zeros.
+At light speed the surfaces coincide. The shared boundary and all
+points beyond it have 87% blur.
 The sound fades logarithmically with that blur. At 87% blur a bud stays
 silent even at screen center, in front of the sphere or behind it.
 The outer radius contracts as orbit speed increases. If focus returns
@@ -49,8 +52,11 @@ The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
 Point lights at the buds and at peaks reached by the color illuminate
 nearby buds and branches without playing extra notes.
-Drag or hold an arrow key to orbit up to the simulated light speed.
-Keep turning to flatten the buds into a [spiral disk](src/colonization/README.md#spiral-disk).
+Hold an arrow key or drag and hold to accelerate. From rest, reaching
+the simulated light speed takes the length of the local calendar day
+when acceleration began, including any clock changes on that day.
+The [spiral disk](src/colonization/README.md#spiral-disk) takes its arm
+count and winding from the shared zero spectra, bud masses and vortex.
 Release to watch the cloud expand. Hold Shift to reverse acceleration.
 Where audio requires activation,
 the first interaction enables future crossings.
@@ -58,8 +64,10 @@ the first interaction enables future crossings.
 The browser [builds each note](src/colonization/README.md#one-note-per-bud)
 from 88 pure tones spaced logarithmically across three octaves,
 27.5–220 Hz. Each zero keeps its original rank and vortex phase, and
-the collision votes weight the resulting spectra. Shared pitches can
-reinforce or cancel each other. Distance from the center of the circle
+the collision votes weight the resulting spectra. Buds with a common
+source prime share the same mix of sine and cosine tones while retaining
+independent delays, gains and positions. Shared pitches can reinforce
+or cancel each other. Distance from the center of the circle
 sets the screen gain independently of the 3D fade.
 Sound follows each playing bud in [three dimensions](src/colonization/README.md#spatial-audio)
 and drives the fluid. Space clears momentum and stops sound. Press
@@ -341,8 +349,9 @@ does not display or request this report.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Check that the sphere, grid and circle stay invisible
-   through orbit and resize. The circle's diameter spans 13% of the
-   shorter canvas dimension. Pause and orbit to compare buds near the
+   through orbit and resize. Check that the color and note boundaries
+   match the projected zero sphere at light speed and stay fixed as
+   the orbit slows. Pause and orbit to compare buds near the
    origin with buds beyond the sphere of zeros. The latter should stay
    blurred as they cross the center of the screen, both in front of the
    sphere and behind it. The logo should stay sharp. Resume playback

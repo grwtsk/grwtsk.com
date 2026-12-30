@@ -39,7 +39,7 @@ function edgesOnly() {
 }
 
 test('contact follows visible discs through tangency, clipping and re-entry', () => {
-  const frame = { width: 400, height: 200 };
+  const frame = { width: 400, height: 200, focusCircle: { pixels: 13 } };
   const contacts = edgesOnly();
   const a = { node: 0, x: 218, y: 100, radius: 4 };
   const b = { node: 5, x: 209, y: 112, radius: 1.9 };
@@ -63,7 +63,7 @@ test('contact follows visible discs through tangency, clipping and re-entry', ()
 
 test('only rendered contacts attack, and resizing can release a held note', () => {
   const contacts = edgesOnly();
-  const frame = { width: 200, height: 400 };
+  const frame = { width: 200, height: 400, focusCircle: { pixels: 13 } };
   const move = (x, silent) => contacts(frame, [{ node: 1, x, y: 200, radius: 2 }], silent);
   const still = { entered: [], exited: [] };
   const exit = { entered: [], exited: [1] };
@@ -82,7 +82,7 @@ test('only rendered contacts attack, and resizing can release a held note', () =
 
 test('gain follows radial distance in CSS pixels while the disc controls contact', () => {
   const track = circleContacts();
-  const frame = { width: 400, height: 200 };
+  const frame = { width: 400, height: 200, focusCircle: { pixels: 13 } };
   const weight = (x, y, radius = 2) => track(frame, [{ node: 2, x: 200 + x, y: 100 + y, radius }]).levels.get(2);
   near(weight(0, 0), 1);
   near(weight(6.5, 0), Math.SQRT1_2);
@@ -95,7 +95,8 @@ test('gain follows radial distance in CSS pixels while the disc controls contact
   assert.equal(weight(9.01, 12), undefined);
   assert.ok(weight(15, 0) > 0);
   assert.equal(weight(15.01, 0), undefined);
-  const resized = track({ width: 400, height: 800 }, [{ node: 2, x: 226, y: 400, radius: 2 }]);
+  const resized = track({ width: 400, height: 800, focusCircle: { pixels: 26 } },
+    [{ node: 2, x: 226, y: 400, radius: 2 }]);
   assert.deepEqual(resized.entered, []);
   near(resized.levels.get(2), 0.25);
 });
@@ -139,7 +140,7 @@ function instrument(t, events, blocked) {
       return this.analyser = { ...node(), frequencyBinCount: 2048,
         getFloatFrequencyData(bins) { bins.fill(-Infinity); bins[90] = -40; } };
     }
-    createGain() { return { ...node(), gain: param() }; }
+    createGain() { return { ...node(), gain: { ...param(), value: 1 } }; }
     createDelay() { return { ...node(), delayTime: param() }; }
     createPanner() { return { ...node(), positionX: param(), positionY: param(), positionZ: param() }; }
     createConstantSource() {
@@ -249,7 +250,7 @@ test('each attack follows its own moving 3D point through orbit with a single sp
   assert.equal(other.to, null);
 });
 
-test('held buds share oscillators but apply independent metric gains and propagation phases', async t => {
+test('one prime mix feeds independent metric gains and propagation phases', async t => {
   const row = realRow(Float64Array.of(0.25, 0.75));
   const { contexts, piano } = instrument(t, { zeroSpectrum: new Map([[13, row]]) });
   const camera = new PerspectiveCamera();
@@ -261,16 +262,18 @@ test('held buds share oscillators but apply independent metric gains and propaga
     lapse: (x, y, z) => 0.995 + 0.005 * z,
   };
   piano.spatialize(camera, read, field);
-  const bank = { 1: [{ label: 13 }], 2: [{ label: 13 }] };
+  const bank = { 1: [{ label: 13 }], 2: [{ label: 13, weight: 2 }, { label: 13, weight: 3 }] };
   await piano.updateContacts({ entered: [1, 2], exited: [] }, bank);
   const [ctx] = contexts, quantum = 128 / ctx.sampleRate;
-  const [a, b] = ctx.sources[0].outputs.map(mix => mix.to);
+  const bus = ctx.sources[0].to.to;
+  assert.equal(bus.gain.value, 1);
+  const [a, b] = bus.outputs;
   assert.notEqual(a, b);
   assert.equal(ctx.sources.length, 4);
   const basis = ctx.sources.map(s => [s.frequency.value, ...s.outputs.map(mix => mix.gain.value)]);
   for (const s of ctx.sources) {
-    assert.equal(s.outputs[0].to, a);
-    assert.equal(s.outputs[1].to, b);
+    assert.equal(s.outputs.length, 1);
+    assert.equal(s.outputs[0].to, bus);
   }
   for (const [i, delay] of [a, b].entries()) {
     const shift = delay.to, gate = ctx.gates[i], z = i ? 0.3 : -0.3;
@@ -309,9 +312,12 @@ test('held buds share oscillators but apply independent metric gains and propaga
   assert.equal(a.to, null);
   assert.equal(gains[0].to, null);
   assert.equal(b.to, gains[1]);
+  assert.deepEqual(bus.outputs, [b]);
   piano.stop();
   assert.equal(b.to, null);
   assert.equal(gains[1].to, null);
+  assert.equal(bus.outputs.length, 0);
+  assert.ok(ctx.sources.every(s => !s.outputs.length && s.end === ctx.currentTime));
 });
 
 test('blur fades the local gain logarithmically on both sides of focus without ending contact', async t => {
@@ -330,7 +336,7 @@ test('blur fades the local gain logarithmically on both sides of focus without e
   spatialize(-0.7, bounds);
   await piano.updateContacts(track(frame, [dot]), bank);
   const [ctx] = contexts, [gate] = ctx.gates;
-  const sources = ctx.sources.slice(), gain = sources[0].to.to.to.gain;
+  const sources = ctx.sources.slice(), gain = sources[0].to.to.to.to.gain;
   assert.equal(sources.length, 176);
   assert.equal(gain.value, 0, 'a fully blurred contact starts silent');
   const envelope = gate.offset.events.slice();
@@ -399,7 +405,8 @@ test('a forecast stays silent until due and uses the current winner', async t =>
 test('each contact sustains independently and shares the pitch bank until the last release', async t => {
   const row = new Float64Array(88).fill(1 / 88);
   const { contexts, piano } = instrument(t, { zeroSpectrum: new Map([[13, realRow(row)]]) });
-  const change = (entered, exited) => piano.updateContacts({ entered, exited }, { 1: votes, 3: votes, 4: votes });
+  const bank = { 1: [{ label: 13 }], 3: [{ label: 13, weight: 7 }], 4: [{ label: 13 }] };
+  const change = (entered, exited) => piano.updateContacts({ entered, exited }, bank);
   await change([1, 3], []);
   const [ctx] = contexts;
   const [a, b] = ctx.gates;
@@ -410,8 +417,10 @@ test('each contact sustains independently and shares the pitch bank until the la
   assert.equal(a.time, b.time);
   assert.deepEqual(a.offset.events, [[0, 0], [0.012, 1 / Math.sqrt(2)]]);
   const mixes = ctx.sources.flatMap(s => s.outputs);
-  assert.equal(mixes.length, 352);
-  assert.equal(new Set(mixes.map(m => m.to)).size, 2);
+  const bus = mixes[0].to;
+  assert.equal(mixes.length, 176);
+  assert.ok(mixes.every(m => m.to === bus));
+  assert.deepEqual(bus.outputs.map(n => n.gain), [a.to, b.to]);
   for (const [i, source] of ctx.sources.entries())
     for (const mix of source.outputs) near(mix.gain.value, i % 2 ? 0 : 0.8 / 88);
   ctx.currentTime = 60;
@@ -420,6 +429,7 @@ test('each contact sustains independently and shares the pitch bank until the la
   await change([4], []);
   assert.equal(ctx.sources.length, 176);
   assert.equal(ctx.gates.length, 3);
+  assert.equal(bus.outputs.length, 3);
   for (const gate of ctx.gates) {
     assert.equal(gate.end, undefined);
     near(gate.offset.events.at(-1)[1], 1 / Math.sqrt(3));
@@ -432,20 +442,63 @@ test('each contact sustains independently and shares the pitch bank until the la
   assert.equal(b.end, undefined);
   ctx.currentTime = a.end;
   a.onended();
-  assert.ok(ctx.sources.every(s => s.outputs.length === 2 && s.end === undefined));
+  assert.equal(bus.outputs.length, 2);
+  assert.ok(ctx.sources.every(s => s.outputs.length === 1 && s.end === undefined));
   assert.deepEqual([...piano.active.keys()], [3, 4]);
   await change([], [3, 4]);
   ctx.currentTime = b.end;
   b.onended();
   ctx.gates[2].onended();
+  assert.equal(bus.outputs.length, 0);
+  assert.ok(mixes.every(m => !m.outputs.length));
   assert.ok(ctx.sources.every(s => !s.outputs.length && s.end === ctx.currentTime));
   assert.equal(piano.active.size, 0);
   assert.equal(ctx.state, 'suspended');
 });
 
+test('mixed votes keep their own signed sums when a shared bus is released and rebuilt', async t => {
+  const zeroSpectrum = new Map([[13, { mass: [1], real: [-0.6], imag: [0.8] }],
+    [17, { mass: [1], real: [0.6], imag: [-0.8] }]]);
+  const { contexts, piano } = instrument(t, { zeroSpectrum });
+  const bank = {
+    1: [{ label: 13 }], 2: [{ label: 13, weight: 2 }, { label: 13 }],
+    3: [{ label: 13, weight: 3 }, { label: 17 }],
+    4: [{ label: 13 }, { label: 17, weight: 3 }],
+    5: [{ label: 13, weight: 0 }],
+  };
+  const change = (entered, exited) => piano.updateContacts({ entered, exited }, bank);
+  await change([1, 2, 3, 4, 5], []);
+  const [ctx] = contexts, [sine, cosine] = ctx.sources;
+  assert.equal(ctx.gates.length, 4, 'zero mass cannot borrow a sounding route');
+  for (const [source, level] of [[sine, -0.48], [cosine, 0.64]]) {
+    assert.equal(source.outputs.length, 3);
+    const [shared, a, b] = source.outputs;
+    near(shared.gain.value, level);
+    near(a.gain.value, level / 2);
+    near(b.gain.value, -level / 2);
+    assert.equal(a.to.gain, ctx.gates[2].to);
+    assert.equal(b.to.gain, ctx.gates[3].to);
+  }
+  const bus = sine.outputs[0].to;
+  await change([], [1, 2]);
+  await change([1], []);
+  ctx.gates[0].onended();
+  ctx.gates[1].onended();
+  assert.equal(bus.outputs.length, 1, 're-entry survives the earlier release');
+  assert.equal(bus.to.gain, ctx.gates[4].to);
+  await change([], [1]);
+  ctx.gates[4].onended();
+  assert.equal(bus.outputs.length, 0);
+  assert.ok(ctx.sources.every(s => s.outputs.length === 2 && s.end === undefined));
+  await change([2], []);
+  assert.notEqual(sine.to.to, bus);
+  assert.equal(sine.to.to, cosine.to.to);
+  assert.equal(ctx.sources.length, 2, 'the two remaining mixed votes kept both carriers in phase');
+});
+
 test('motion adjusts the same running envelope without retriggering or changing phase', async t => {
   const { contexts, piano } = instrument(t);
-  const track = circleContacts(), frame = { width: 200, height: 400 };
+  const track = circleContacts(), frame = { width: 200, height: 400, focusCircle: { pixels: 13 } };
   const move = x => piano.updateContacts(track(frame, [{ node: 1, x, y: 200, radius: 2 }]), { 1: votes });
   await move(80);
   assert.equal(contexts.length, 0);
@@ -491,12 +544,14 @@ test('actual phase sums can reinforce every key, cancel every key or sit in quad
     const [s, c] = ctx.sources.slice(2 * i, 2 * i + 2);
     assert.equal(c.time, 0, 'the imaginary component has the same origin even when it enters later');
     assert.equal(c.frequency.value, s.frequency.value);
-    const [a, b, inverse, quarter] = s.outputs.map(m => m.gain.value);
-    near(a + b, 1.6 / 88);
+    const [a, inverse, quarter] = s.outputs.map(m => m.gain.value);
+    assert.equal(s.outputs.length, 3);
+    assert.equal(s.outputs[0].to.outputs.length, 2);
+    near(a * s.outputs[0].to.outputs.length, 1.6 / 88);
     near(a + inverse, 0);
     near(quarter, 0);
-    near(c.outputs[3].gain.value, a);
-    near(Math.hypot(a + quarter, c.outputs[3].gain.value), a * Math.SQRT2);
+    near(c.outputs[2].gain.value, a);
+    near(Math.hypot(a + quarter, c.outputs[2].gain.value), a * Math.SQRT2);
   }
   const nulls = budVoices([...bank[1], ...bank[3]], spectrum);
   assert.equal(nulls.length, 88);

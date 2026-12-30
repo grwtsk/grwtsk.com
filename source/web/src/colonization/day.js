@@ -1,0 +1,69 @@
+import { referenceTime } from './dynamics.js';
+
+// Resolve each midnight in the browser's current zone. Advancing the
+// calendar rather than adding 24 hours includes skipped and repeated
+// hours, even when a local clock change occurs at midnight itself.
+export function localDay(now = Date.now()) {
+  const date = new Date(now);
+  const start = date.setHours(0, 0, 0, 0);
+  const end = date.setHours(24, 0, 0, 0);
+  const duration = end - start;
+  if (!(duration > 0)) throw new RangeError('Invalid local day');
+  return { start, end, duration, fraction: (now - start) / duration };
+}
+
+// Hold duration is fixed at the initial press, even through midnight.
+// Measure from the last direction change so frame frequency, repeats
+// and throttled rendering cannot shift the exact light-speed endpoint.
+export function createDrive(decay = () => referenceTime) {
+  let held = 0, beta = 0, duration, since, last;
+
+  function read(now = Date.now()) {
+    if (!held && !beta) return 0;
+    last = Math.max(last, now); // A clock rewind cannot count a segment twice.
+    if (held) return Math.max(-1, Math.min(1, beta + held * (last - since) / duration));
+    // The moving tree may change the drag time on each coast interval.
+    beta *= Math.exp((since - last) / (1000 * decay()));
+    since = last;
+    if (Math.abs(beta) < 1e-5) beta = 0;
+    return beta;
+  }
+
+  // Travel during the displayed interval, in light seconds. Sample
+  // the wall clock for speed even after a suspended or dropped frame,
+  // but never replay hours of camera motion in a single fluid step.
+  function advance(dt, now = Date.now()) {
+    if (!held) {
+      const before = beta, tau = decay();
+      const speed = read(now);
+      return { speed, travel: dt ? tau * (before - speed) : 0 };
+    }
+    const speed = read(now);
+    const ramp = Math.min(dt, (last - since) / 1000);
+    const seconds = duration / 1000;
+    const clipped = Math.max(0, (last - since) / 1000 - seconds * (1 - held * beta));
+    const changing = Math.max(0, ramp - clipped);
+    const travel = speed * ramp - held * changing ** 2 / (2 * seconds);
+    return { speed, travel };
+  }
+
+  function set(direction, now = Date.now()) {
+    if (direction !== 0 && direction !== 1 && direction !== -1)
+      throw new RangeError('Expected a signed drive direction');
+    const speed = read(now);
+    if (direction === held) return speed;
+    if (!held) {
+      duration = localDay(now).duration;
+      if (!speed) last = now;
+    }
+    held = direction;
+    since = last;
+    beta = !held && Math.abs(speed) < 1e-5 ? 0 : speed;
+    return beta;
+  }
+
+  function reset() {
+    held = beta = 0;
+  }
+  return { read, set, reset, advance };
+}

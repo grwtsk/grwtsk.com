@@ -432,7 +432,7 @@ test('orbiting a steady wave masks and restores the branch and bridge without ch
   const draw = (x, y) => {
     camera.position.set(x, y, 2);
     camera.updateMatrixWorld();
-    drawing.projection.frame(200, 200, camera, 236);
+    drawing.projection.frame(200, 200, camera, 236, undefined, 13);
     drawing.update(visibleAt(trace, 2), true, undefined, active);
   };
   const tinted = rgba => rgba.some((r, j) => j % 4 === 0 && (r !== rgba[j + 1] || r !== rgba[j + 2]));

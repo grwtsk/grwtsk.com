@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import { frameCamera } from '../src/colonization/camera.js';
-import { shadowRadius, sphereAnchors } from '../src/colonization/circle.js';
+import { focusCircle, shadowRadius, sphereAnchors } from '../src/colonization/circle.js';
 import { circleContacts, circleRadius } from '../src/colonization/circular-contact.js';
 import { gravityStrength } from '../src/colonization/dynamics.js';
 import { treeField } from '../src/colonization/field.js';
@@ -75,22 +75,27 @@ test('both spheres match perspective tangencies across resize, camera orbit and 
     for (const [yaw, tilt, ratio] of [[0, 0, 1], [1.5, 1.1, 1.5], [4, -0.7, 2]]) {
       const frame = { width, height, ratio };
       const scale = frameCamera(camera, width, height, yaw, tilt);
+      frame.focusCircle = focusCircle(frame, camera, scale);
       const { inner, outer } = focusBounds(frame, camera, scale);
+      near(inner, outer / Math.SQRT2);
       near(inner, tangent(camera, width, circleRadius(frame)));
       near(outer, tangent(camera, width, shadowRadius(width, height)));
     }
   }
 });
 
-test('the outer focus boundary follows the pinned roots even when the footer crops the viewport', () => {
+test('both boundaries use the full viewport when the footer crops the canvas', () => {
   const anchors = sphereAnchors(state.vortex.roots);
   const camera = new PerspectiveCamera(), viewport = { width: 1280, height: 720 };
   const frame = { width: viewport.width, height: 612, ratio: 2 };
   const scale = frameCamera(camera, frame.width, frame.height, 0.22, 0.075);
   const fallback = focusBounds(frame, camera, scale);
   const { radius, positions } = anchors(viewport, camera, scale, 1.2);
+  frame.focusCircle = focusCircle(viewport, camera, scale);
   const bounds = focusBounds({ ...frame, sphereRadius: radius }, camera, scale);
-  near(bounds.inner, fallback.inner);
+  near(bounds.inner, radius / Math.SQRT2);
+  near(bounds.inner, tangent(camera, frame.width, circleRadius(frame)));
+  assert.ok(bounds.inner > fallback.inner);
   near(bounds.outer, radius);
   assert.ok(bounds.outer > fallback.outer);
   for (let i = 0; i < positions.length; i += 3) {
@@ -107,14 +112,17 @@ test('the lensed production circle contains nearly sharp buds and fully blurred 
   // Five right-arrow taps from the initial view.
   const camera = new PerspectiveCamera(), width = 800, height = 520;
   const scale = frameCamera(camera, width, height, 0.47, 0.075);
-  const { radius, positions } = sphereAnchors(state.vortex.roots)({ width, height: 600 }, camera, scale);
+  const viewport = { width, height: 600 };
+  const { radius, positions } = sphereAnchors(state.vortex.roots)(viewport, camera, scale);
+  const frame = { width, height, sphereRadius: radius, ratio: 1, focusCircle: focusCircle(viewport, camera, scale) };
   flow.pin(positions);
   const cut = visibleAt(trace, trace.duration);
-  drawing.projection.frame(width, height, camera, scale, flow.gravityAt(cut));
+  drawing.projection.frame(width, height, camera, scale, flow.gravityAt(cut), circleRadius(frame));
   drawing.update(cut, true, flow);
-  const frame = { width, height, sphereRadius: radius, ratio: 1 };
   const bounds = focusBounds(frame, camera, scale);
-  const { levels } = circleContacts()(frame, drawing.projection.visible());
+  const dots = drawing.projection.visible();
+  const { levels } = circleContacts()(frame, dots);
+  for (const { i, node } of dots) assert.equal(drawing.contacts.has(i), levels.has(node));
   const axis = camera.position.clone().normalize(), p = new Vector3();
   const contacts = [...levels.keys()].map(node => {
     drawing.position(node, p);
@@ -131,17 +139,22 @@ test('accelerating the sphere moves every root and the outer focus boundary toge
     const frame = { width, height };
     const scale = frameCamera(camera, width, height, 0.22, 0.075);
     const rest = focusBounds(frame, camera, scale);
-    for (const orbitFraction of [0.25, 0.75, 1, 0.5, 0]) {
+    for (const orbitFraction of [0.25, 0.75, 1 - 1e-8, 1, 0.5, 0]) {
       const { positions, radius } = anchors(frame, camera, scale, 0.4, orbitFraction);
       const bounds = focusBounds({ ...frame, orbitFraction }, camera, scale);
       near(bounds.inner, rest.inner);
       near(radius, rest.outer / Math.sqrt(1 + orbitFraction ** 2));
       near(bounds.outer, radius);
-      assert.ok(radius > bounds.inner);
+      if (orbitFraction === 1) assert.equal(radius, bounds.inner);
+      else assert.ok(radius > bounds.inner);
+      near(focusAmount(0, bounds), 0);
+      near(focusAmount(bounds.inner / 2, bounds), 0.13 * 23 / 2048);
       for (let i = 0; i < positions.length; i += 3) {
-        const r = Math.hypot(positions[i], positions[i + 1], positions[i + 2]);
+        const x = positions[i], y = positions[i + 1], z = positions[i + 2];
+        const r = Math.hypot(x, y, z);
         near(r, radius);
         near(focusAmount(r, bounds), 0.87);
+        near(focusAmount(Math.hypot(Math.fround(x), Math.fround(y), Math.fround(z)), bounds), 0.87);
       }
     }
   }

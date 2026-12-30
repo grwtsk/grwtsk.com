@@ -3,7 +3,7 @@ import test from 'node:test';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { Vector3 } from 'three';
 import { createFluid } from '../src/colonization/fluid.js';
-import { lightSpeed, referenceRate, referenceTime } from '../src/colonization/dynamics.js';
+import { lightSpeed, referenceMass, referenceRate, referenceTime } from '../src/colonization/dynamics.js';
 import { orbit } from '../src/colonization/camera.js';
 import { drawingGeometry } from '../src/colonization/render.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
@@ -58,6 +58,57 @@ test('orbit decay uses the grid viscosity and only the revealed collision volume
 
 const sound = { binHz: 100, power: Float64Array.from({ length: 200 }, (_, j) => j === 10 ? 0.0001 : 0) };
 const silence = { binHz: 100, power: new Float64Array(200) };
+
+test('orbit samples include the background and projected vortex at the latest world tip', () => {
+  const trace = pair(), fluid = createFluid({ cells: 8, spin: 2, axialSpeed: -0.3, gravityStrength: 1 });
+  const flow = rotationFlow(trace, { fluid }), out = new Float64Array(6);
+  assert.equal(flow.gridSpacing, fluid.spacing);
+  near(flow.readOrbit(3, out), 8 * referenceMass);
+  assert.deepEqual([...out], [0.2, -0.1, 0, 0.2, 0.4, -0.3]);
+  flow.setDisk((x, y, z, dest, j) => {
+    dest[j] = -y;
+    dest[j + 1] = x;
+    dest[j + 2] = z / 2;
+  });
+  flow.gravityAt();
+  flow.advance(dt, [0.3, 0.2, 1]);
+  const version = flow.version;
+  near(flow.readOrbit(3, out), 8 * referenceMass);
+  assert.equal(flow.version, version);
+  const tip = trace.nodes[3].position.map((v, k) => v + flow.offsets[9 + k]);
+  assert.notDeepEqual(tip, [0.1, 0.2, 0]);
+  assert.deepEqual([...out], [...tip, ...fluid.sample(tip, [])]);
+  assert.notDeepEqual([...out.slice(3)], [-2 * tip[1], 2 * tip[0], -0.3]);
+  flow.stop();
+  flow.readOrbit(3, out);
+  assert.deepEqual([...out.slice(3)], still);
+});
+
+test('orbit mass and position follow the revealed Bézier tip, including pause and rewind', t => {
+  const trace = growthTrace({
+    attractors: [{ position: [0.25, 0.75, 0.1], weight: 2 }], step: 0.1, kill: 0.09, weightUnit: 0.5,
+  });
+  const flow = rotationFlow(trace, { cells: 8, spin: 1 }), drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const i = trace.nodes.length - 1, out = Array(6).fill(NaN);
+  const cut = visibleAt(trace, trace.duration - 0.35);
+  const check = cut => {
+    near(flow.readOrbit(i, out), 4 * referenceMass * cut.growth);
+    drawing.update(cut, true, flow);
+    assert.deepEqual(new Float32Array(out.slice(0, 3)), drawing.points.attributes.position.array.slice(3, 6));
+  };
+  assert.equal(flow.readOrbit(i - 1, out), 0);
+  assert.equal(flow.readOrbit(i, out, visibleAt(trace, 0)), 0);
+  assert.deepEqual(out, Array(6).fill(0));
+  flow.advance(2 * dt, still, cut);
+  check(cut);
+  const earlier = visibleAt(trace, trace.duration - 0.6);
+  flow.advance(0, still, earlier);
+  check(earlier);
+  flow.opticalField(visibleAt(trace, 0));
+  assert.equal(flow.readOrbit(i, out), 0);
+  assert.deepEqual(out, Array(6).fill(0));
+});
 
 test('disk transport winds moving tips between exchange steps while preserving the material spring state', () => {
   const trace = pair(), samples = [], speed = [0.3, -0.2, 0.6];
@@ -477,35 +528,49 @@ test('the signed current reverses the first bud impulse and zero current leaves 
   positive.offsets.forEach((x, i) => near(x, -negative.offsets[i]));
 });
 
-test('real orbit velocity includes only manual drag, elevation and coast', () => {
+test('real orbit velocity follows the mean drag, elevation, held drive and coast across a frame', () => {
   const canvas = Object.assign(new EventTarget(), {
     clientWidth: 800, clientHeight: 600, setPointerCapture() {},
   });
   const controller = new AbortController();
   const { releaseTime } = rotationFlow(pair());
-  const draw = orbit(canvas, controller.signal, () => {}, 24, { releaseTime: () => releaseTime() });
-  const tick = delta => draw({ delta, width: 800, height: 600, reduced: false });
+  const start = new Date(2026, 0, 15, 12).getTime();
+  let elapsed = 0, now = start;
+  const draw = orbit(canvas, controller.signal, () => {}, 24, {
+    releaseTime: () => releaseTime(), now: () => now,
+  });
+  const tick = delta => {
+    elapsed += delta * 1000;
+    now = start + elapsed;
+    return draw({ delta, width: 800, height: 600, reduced: false });
+  };
   const event = (name, props, timeStamp) => {
     const e = Object.assign(new Event(name), props);
-    if (timeStamp !== undefined) Object.defineProperty(e, 'timeStamp', { value: timeStamp });
+    if (timeStamp !== undefined) {
+      now = start + timeStamp;
+      Object.defineProperty(e, 'timeStamp', { value: timeStamp });
+    }
     canvas.dispatchEvent(e);
   };
   const radius = tick(0).camera.position.length();
   near(Math.hypot(...tick(0.1).angularVelocity), 0);
   event('pointerdown', { isPrimary: true, button: 0, pointerId: 1, clientX: 400, clientY: 300 }, 100);
   event('pointermove', { pointerId: 1, clientX: 325, clientY: 380 }, 200);
-  const [x, y, z] = tick(0.1).angularVelocity;
+  const drag = tick(0.1);
+  assert.equal(drag.orbitFraction, 0, 'first drag sample steers immediately and starts the day clock');
+  near(Math.hypot(...drag.angularVelocity), 0);
+  const [x, y, z] = tick(2).angularVelocity;
   assert.ok(x < 0 && y > 0 && z > 0);
-  // The fluid receives the mean angular speed actually traced by the camera.
   const target = lightSpeed / radius * 75 / Math.hypot(75, 80);
-  const speed = target * (1 - Math.exp(-0.1 / 0.32));
-  near(y, target - speed * 0.32 / 0.1);
-  event('pointerup', { pointerId: 1, clientX: 325, clientY: 380 }, 200);
+  const speed = target * 2 / 86400;
+  near(y, speed / 2); // Average over a linear ramp from rest.
+  event('pointerup', { pointerId: 1, clientX: 325, clientY: 380 }, 2200);
   const tau = releaseTime();
   near(tick(0.05).angularVelocity[1], tau * speed * (1 - Math.exp(-0.05 / tau)) / 0.05);
   event('keydown', { key: ' ' });
   const still = tick(0.05);
   assert.ok(still.paused);
+  assert.equal(still.orbitFraction, 0);
   near(Math.hypot(...still.angularVelocity), 0);
   controller.abort();
 });

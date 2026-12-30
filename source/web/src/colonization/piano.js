@@ -45,6 +45,14 @@ export function budVoices(votes, zeroSpectrum) {
   return Array.from(keys.values());
 }
 
+// For one prime the sum of the vote weights multiplies both phasors
+// and mass, and cancels in budVoices. Mixed primes need their own sum.
+function singleLabel(votes) {
+  const label = votes[0]?.label;
+  if (Number.isSafeInteger(label) && label >= 2 && votes.every(({ label: key, weight = 1 }) =>
+    key === label && weight > 0 && Number.isFinite(weight))) return label;
+}
+
 // sin(ωt + γ) = cos(γ) sin(ωt) + sin(γ) cos(ωt). The two carriers
 // share a clock across buds. A late arrival taps the running pair.
 function* components(notes, keepPair = false) {
@@ -122,6 +130,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
   }
 
   function disconnect(chord) {
+    chord.release?.();
     chord.delay?.disconnect();
     chord.pressure?.disconnect();
     chord.envelope.disconnect();
@@ -144,7 +153,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
 
   function open() {
     return { context: new AudioContext({ latencyHint: 'interactive' }),
-      held: new Map(), waiting: new Set(), tones: new Map() };
+      held: new Map(), waiting: new Set(), tones: new Map(), buses: new Map() };
   }
 
   function connect(player) {
@@ -160,7 +169,8 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
   function finish(chord) {
     if (!chords.delete(chord)) return;
     disconnect(chord);
-    if (![...chords].some(other => other.node === chord.node)) active.delete(chord.node);
+    if (active.has(chord.node) && ![...chords].some(other => other.node === chord.node))
+      active.delete(chord.node);
     if (!chords.size) {
       session.read = undefined;
       if (!session.armed) session.context.suspend().catch(() => {});
@@ -168,7 +178,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     invalidate();
   }
 
-  // Every bud retains its own spectral weights, envelope and 3D position.
+  // Every bud retains its own acoustic path, envelope and 3D position.
   function voice(player, node, notes) {
     const { context } = player;
     if (!player.output) connect(player);
@@ -192,6 +202,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
       panner.connect(player.output);
     }
     position(chord, context, true);
+    chord.input = chord.delay ?? chord.pressure ?? chord.envelope;
     envelope.connect(chord.panner ?? player.output);
     chords.add(chord);
     active.set(node, 1);
@@ -211,17 +222,37 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     return source;
   }
 
-  function component(context, source, chord, level) {
+  function component(context, source, destination, level) {
     const mix = context.createGain();
     mix.gain.value = level;
     source.connect(mix);
-    mix.connect(chord.delay ?? chord.pressure ?? chord.envelope);
+    mix.connect(destination);
     return mix;
   }
 
-  // The audio clock ends each bud independently, including on a still frame.
-  function hold(player, node, notes) {
+  function partials(player, notes, destination) {
     const { context, tones } = player;
+    // Even when the first bud is purely real, an incoming imaginary
+    // component must join the cosine already aligned with that sine.
+    return Array.from(components(notes, !!zeroSpectrum), ({ carrier, frequency, level }) => {
+      let tone = tones.get(carrier);
+      if (!tone) {
+        tone = { source: oscillator(player, frequency, carrier), users: 0 };
+        tones.set(carrier, tone);
+      }
+      tone.users++;
+      return { carrier, tone, gain: component(context, tone.source, destination, level) };
+    });
+  }
+
+  // Sum identical signed partials once, upstream of each bud's delay.
+  // Keep the bus alive through the last release, including any re-entry.
+  function hold(player, node, votes) {
+    const { context, tones, buses } = player;
+    const label = zeroSpectrum ? singleLabel(votes) : undefined;
+    let mix = buses.get(label);
+    const notes = mix?.notes ?? budVoices(votes, zeroSpectrum);
+    if (!notes.length) return;
     const chord = voice(player, node, notes);
     // Screen distance and the focus sphere control loudness. HRTF
     // supplies direction without an extra camera-distance falloff.
@@ -229,29 +260,29 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     const gate = chord.gate = context.createConstantSource();
     gate.offset.value = chord.envelope.gain.value = 0;
     gate.connect(chord.envelope.gain);
-    // Even when the first bud is purely real, an incoming imaginary
-    // component must join the cosine already aligned with that sine.
-    const routes = Array.from(components(notes, !!zeroSpectrum), ({ carrier, frequency, level }) => {
-      let tone = tones.get(carrier);
-      if (!tone) {
-        tone = { source: oscillator(player, frequency, carrier), users: 0 };
-        tones.set(carrier, tone);
-      }
-      tone.users++;
-      return { carrier, tone, mix: component(context, tone.source, chord, level) };
-    });
-    gate.onended = () => {
-      if (player !== session) return;
+    if (!mix) {
+      const bus = label === undefined ? undefined : context.createGain();
+      mix = { notes, bus, users: 0, routes: partials(player, notes, bus ?? chord.input) };
+      if (bus) buses.set(label, mix);
+    }
+    mix.users++;
+    mix.bus?.connect(chord.input);
+    chord.release = () => {
       gate.disconnect();
-      for (const { carrier, tone, mix } of routes) {
-        tone.source.disconnect(mix);
-        mix.disconnect();
+      mix.bus?.disconnect(chord.input);
+      if (--mix.users) return;
+      if (mix.bus) buses.delete(label);
+      for (const { carrier, tone, gain } of mix.routes) {
+        tone.source.disconnect(gain);
+        gain.disconnect();
         if (!--tone.users) {
-          tone.source.stop();
+          if (tone.started) tone.source.stop();
           tones.delete(carrier);
         }
       }
-      finish(chord);
+    };
+    gate.onended = () => {
+      if (player === session) finish(chord);
     };
     player.held.set(node, chord);
     return chord;
@@ -298,7 +329,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     const chord = voice(player, node, notes);
     const sources = Array.from(components(notes), ({ carrier, frequency, level }) => {
       const source = oscillator(player, frequency, carrier);
-      const mix = component(context, source, chord, level * (reply ? 0.6 : 1));
+      const mix = component(context, source, chord.input, level * (reply ? 0.6 : 1));
       source.onended = () => {
         source.disconnect();
         mix.disconnect();
@@ -393,8 +424,8 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
       }
       const fresh = [];
       for (const id of waiting) {
-        const notes = budVoices(votes[id], zeroSpectrum);
-        if (notes.length) fresh.push(hold(player, id, notes));
+        const chord = hold(player, id, votes[id]);
+        if (chord) fresh.push(chord);
       }
       waiting.clear();
       const at = context.currentTime;

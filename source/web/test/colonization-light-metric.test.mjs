@@ -74,6 +74,7 @@ test('two opposed buds at different depths in the same projection interfere acco
 
 test('a bridge peak samples the physical cubic while its color follows the deflected projection', t => {
   const { draw, drawing, sources } = fixture(t, [[0, 0, 0]], []);
+  drawing.projection = { triggerRadius: 32 };
   drawing.links = { quads: { instanceCount: 1 },
     positions: [0, 0, 0, 1, 0, 0], handles: [1 / 3, 0, 0, 2 / 3, 0, 0],
     emission: [Float32Array.of(0.5, 0, 0, 1, 1, radius)],
@@ -83,7 +84,7 @@ test('a bridge peak samples the physical cubic while its color follows the defle
   const [lamp] = sources();
   near(lamp.intensity, radius ** 2 * 0.99 ** 4);
   near(lamp.color.r, lamp.color.b);
-  drawing.projection = { lens: { offset(x, y, z, shift) { shift[0] = -x; } } };
+  drawing.projection.lens = { offset(x, y, z, shift) { shift[0] = -x; } };
   draw(metric);
   near(lamp.color.r, 0);
   near(lamp.color.b, 1);
