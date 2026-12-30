@@ -36,7 +36,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Volume integral](colonization-light-volume.test.mjs) and [spatial illumination](colonization-spatial-light.test.mjs) | Compare the phase-dependent overlap integral with direct integration. Swap reinforcing and opposing phases at fixed total energy and distinguish coincident projections at different depths. |
 | [RGB diffusion and bud transfer](colonization-rgb-diffusion.test.mjs) | Check color beyond the circle, independent channel interference, emission, extinction along sphere chords, the visible white point and display gamut. |
 | [Perspective sizing](colonization-picking.test.mjs) | Verify inverse-depth scaling, reversed near and far sizes after orbit, grazing circle contacts and exclusion of clipped buds. |
-| [Radial focus](colonization-focus.test.mjs) | Check a sharp contact circle, a smooth increase to 87% blur at the sphere's projected rim and 13% retained detail beyond it. Verify both radii across resizing, pixel densities and viewport cropping. |
+| [Spherical focus](colonization-focus.test.mjs) | Check the sharp origin, 13% blur on the inner sphere and 87% at and beyond the sphere of zeros. Compare buds aligned in projection at different depths. Check both radii through orbit, resize and changes in pixel density. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Gravity from the buds](colonization-gravity.test.mjs) | Check deposited mass, the periodic Poisson residual, analytic modes on each axis, zero self-force, equal and opposite pair forces, mass scaling, translation across seams and clearing on rewind. |
 | [Gravity and flow](colonization-gravity-flow.test.mjs) | Verify hydrostatic pressure at rest, attraction corrected for buoyancy, drag reactions, mass at growing Bézier tips, divergence after projection and agreement at 30 and 60 frames per second. |
@@ -113,10 +113,11 @@ Chromium exercises two builds through the same HTTP server.
   determines note contact. The reduced-motion fixture calculates this
   deflection from the masses of the resting buds at each camera angle.
   The circle's diameter measures 13% of the shorter canvas dimension.
-  The [focus blend](../src/colonization/README.md#radial-focus) stays
-  sharp inside the circle and preserves most interior detail. It reaches
-  87% blurred and 13% sharp at the projected rim of the sphere and holds
-  that ratio beyond it. The static footer and logo stay sharp.
+  [Spherical focus](../src/colonization/README.md#spherical-focus)
+  depends on physical distance from the origin. Blur reaches 13% at
+  the inner sphere and 87% at the sphere of zeros. Foreground and
+  background buds beyond that surface stay 87% blurred even when they
+  overlap the center circle. The static footer and logo stay sharp.
   Hover, click and tap stay silent. At known camera angles the test
   compares the frequencies and signed sine and cosine gains of all 88
   pitches with the entering buds' calculated spectra. It checks

@@ -70,9 +70,10 @@ It [generates the spectrum](web/scripts/prime-ordinates.cpp) and counts
 receives compact growth inputs, pitch weights and [light profiles](web/src/colonization/README.md#light-from-shared-zeros).
 It [synthesizes each note](web/src/colonization/README.md#one-note-per-bud) while a bud touches
 the [invisible circle](web/src/colonization/README.md#play-a-bud) at the
-center of the drawing. [Radial focus](web/src/colonization/README.md#radial-focus)
-keeps the center sharp and softens the image near the sphere's projected
-rim. The blend holds at 87% blurred and 13% sharp from that rim outward.
+center of the drawing. [Spherical focus](web/src/colonization/README.md#spherical-focus)
+uses each bud's physical position before light deflection. Blur rises
+from zero at the origin to 13% on the inner sphere and 87% on the sphere
+of zeros. Beyond it, even a bud aligned with the screen center stays 87% blurred.
 Raw heights, the reference bank, WebAssembly and workers stay separate.
 The [Docker build](../Dockerfile) skips the offline parser and local monitor.
 The [verification suite](web/test/README.md) exercises those boundaries.

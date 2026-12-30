@@ -1,3 +1,5 @@
+import { focusFragment } from './focus.js';
+
 // Linear RGB throughout transport. Albedo multiplies the illumination
 // received from the field. Emission has already been detected as |E|².
 export const referenceDiameter = 1.5;
@@ -63,6 +65,7 @@ export function volumeColor(source, diameter, b, white, out) {
 // The same homogeneous transfer solution evaluated per ray in WebGL.
 // The outer discard bounds the volume exactly, even at grazing angles.
 export const volumeFragment = `
+  ${focusFragment}
   varying vec3 source;
   varying float opticalDepth;
   varying float pixelDiameter;
@@ -71,6 +74,10 @@ export const volumeFragment = `
     vec2 p = 2.0 * gl_PointCoord - 1.0;
     float q = dot(p, p);
     if (q > 1.0) discard;
+    if (focusPass) {
+      gl_FragColor = vec4(vec3(blurAmount()), 1.);
+      return;
+    }
     vec3 rgb = source;
     if (whitePoint > 0.0) {
       // Sample the axial ray in the pixel containing the axis.

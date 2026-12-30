@@ -143,6 +143,37 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
   const draws = new WeakMap(), wires = new WeakMap();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const silhouette = () => Math.sqrt(0.6118 * innerWidth * innerHeight / Math.PI);
+  // The 800px square view has both close-to-origin and exterior buds
+  // in the note circle. Inspect fully covered pixels before filtering.
+  let centerBlur, clearCenter;
+  function sampleFocus(data, width, start) {
+    let sharp = 0, soft = 0;
+    for (let y = 0; y < 104; y++) for (let x = 0; x < 104; x++) {
+      if (Math.hypot(x + 0.5 - 52, y + 0.5 - 52) > 52) continue;
+      const i = 4 * ((y + start) * width + x + start);
+      if (data[i + 3] !== 255) continue;
+      if (data[i] / 255 <= 0.13) sharp++;
+      if (Math.abs(data[i] / 255 - 0.87) <= 1 / 255) soft++;
+    }
+    centerBlur = { sharp, soft };
+  }
+  // Out-of-focus geometry can spread onto bare paper. Verify transparency
+  // before convolution, at the same time as the white point check.
+  function clearInCircle(data, width, start) {
+    for (let y = 0; y < 104; y++) for (let x = 0; x < 104; x++) {
+      if (Math.hypot(x - 51.5, y - 51.5) > 52) continue;
+      if (data[4 * ((y + start) * width + x + start) + 3] === 0) return true;
+    }
+    return false;
+  }
+  // Canvas converts the gray matte to alpha. Capture the original gray values.
+  const readCanvas = CanvasRenderingContext2D.prototype.getImageData;
+  CanvasRenderingContext2D.prototype.getImageData = function (...args) {
+    const result = readCanvas.apply(this, args);
+    if (!this.canvas.isConnected && reduced.matches && result.width === 800 && result.height === 800)
+      sampleFocus(result.data, result.width, 348);
+    return result;
+  };
   function floats(gl, name, length) {
     const program = gl.getParameter(gl.CURRENT_PROGRAM);
     const location = gl.getAttribLocation(program, name);
@@ -188,6 +219,8 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
     // A perspective ray tangent to the sphere determines the apparent radius.
     const d = 5.8, r = silhouette(), scale = projection[5] * height / (2 * d);
     const radius = d * r / Math.hypot(r, d * scale);
+    const inner = 0.065 * Math.min(width, height);
+    const focus = d * inner / Math.hypot(inner, d * scale);
     const angle = Math.atan2(xyz[1], xyz[0]) - Math.atan2(unitRoots[0][1], unitRoots[0][0]);
     const cos = Math.cos(angle), sin = Math.sin(angle);
     let error = 0;
@@ -199,9 +232,10 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
         xyz[3 * i + 2] - radius * z,
       ));
     }
-    return { width, height, angle, error, view: [...modelView] };
+    return { width, height, angle, error, view: [...modelView], radius, focus,
+      focusRadius: uniform('focusRadius'), rim: uniform('sphereRadius'), mask: uniform('focusPass') };
   }
-  // Only the radial focus pass may draw a full-screen triangle. Keep
+  // Only the spherical focus pass may draw a full-screen triangle. Keep
   // rejecting other geometry, even during a moving frame.
   const overlays = new WeakSet();
   function checkTriangles(gl, mode, count) {
@@ -209,20 +243,18 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
     if (mode === gl.TRIANGLES && count === 3) {
       const program = gl.getParameter(gl.CURRENT_PROGRAM);
       const uniform = name => gl.getUniformLocation(program, name);
-      if (uniform('focusImage') && uniform('focusStep') && gl.getParameter(gl.FRAMEBUFFER_BINDING)) return;
-      if (uniform('focusImage') && uniform('softImage') && uniform('focusRadius') && uniform('sphereRadius')) {
+      if (uniform('focusImage') && uniform('focusMask') && uniform('reducedSize') && gl.getParameter(gl.FRAMEBUFFER_BINDING)) return;
+      if (uniform('focusImage') && uniform('softImage') && uniform('focusMask')) {
         const draw = draws.get(gl.canvas);
         if (draw && reduced.matches) {
-          const ratio = gl.drawingBufferWidth / draw.width;
-          draw.focusRadius = gl.getUniform(program, uniform('focusRadius')) / ratio;
-          draw.rim = gl.getUniform(program, uniform('sphereRadius')) / ratio;
-          draw.silhouette = silhouette();
+          draw.focused = true;
           // A white core can be outside the sharp area. Read the scene
           // before the focus pass mixes that pixel with its neighbors.
           if (draw.width === 800 && draw.height === 800) {
             const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
             const pixels = new Uint8Array(4 * w * h);
             gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            clearCenter = clearInCircle(pixels, w, 348);
             draw.whiteCore = new Uint32Array(pixels.buffer).includes(0xffffffff);
           }
         }
@@ -257,6 +289,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
       const xyz = floats(this, 'position', 3 * rootCount);
       const draw = { first, count, ...sphereRoots(this, xyz), ...wires.get(this.canvas) };
       wires.delete(this.canvas);
+      if (!draw.mask) draw.maskDrawn = draws.get(this.canvas)?.mask;
       if (reduced.matches) {
         const ambient = floats(this, 'ambient', 3 * (first + count));
         draw.budLight = range(ambient.subarray(3 * first));
@@ -275,7 +308,14 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
       }
       draws.set(this.canvas, draw);
     } else checkTriangles(this, mode, count);
-    return drawArrays.apply(this, arguments);
+    const result = drawArrays.apply(this, arguments);
+    if (mode === this.POINTS && reduced.matches && this.drawingBufferWidth === 800 &&
+        this.drawingBufferHeight === 800 && draws.get(this.canvas)?.mask) {
+      const rgba = new Uint8Array(4 * 104 * 104);
+      this.readPixels(348, 348, 104, 104, this.RGBA, this.UNSIGNED_BYTE, rgba);
+      sampleFocus(rgba, 104, 0);
+    }
+    return result;
   };
   const instanced = WebGL2RenderingContext.prototype.drawElementsInstanced;
   WebGL2RenderingContext.prototype.drawElementsInstanced = function (mode, count, type, offset, instances) {
@@ -363,6 +403,11 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
   for (const name of ['drawImage', 'putImageData']) {
     const blit = CanvasRenderingContext2D.prototype[name];
     CanvasRenderingContext2D.prototype[name] = function (layer, x, y) {
+      if (name === 'drawImage' && reduced.matches && layer instanceof HTMLCanvasElement &&
+          layer.isConnected && layer.width === 800 && layer.height === 800) {
+        const pixels = readCanvas.call(contexts.get(layer), 348, 348, 104, 104).data;
+        clearCenter = clearInCircle(pixels, 104, 0);
+      }
       const focus = name === 'drawImage' && this.globalCompositeOperation === 'lighter' &&
         (layer instanceof HTMLCanvasElement || layer instanceof OffscreenCanvas) &&
         layer.width === this.canvas.width && layer.height === this.canvas.height && x === 0 && y === 0;
@@ -441,7 +486,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
 
   window.probe = {
     tones, captureRequests: () => captureRequests,
-    points: canvas => ({ ...draws.get(canvas), overlaid: overlays.has(canvas) }),
+    points: canvas => ({ ...draws.get(canvas), centerBlur, clearCenter, overlaid: overlays.has(canvas) }),
     context(canvas) {
       const ctx = contexts.get(canvas);
       if (ctx instanceof CanvasRenderingContext2D) return '2d';
@@ -482,7 +527,7 @@ async function capture(page, dark, moving = false) {
   }
   const clip = await canvas.boundingBox();
   assert.equal(await canvas.evaluate(el => window.probe.points(el).overlaid), false,
-    'only the radial focus pass may composite the scene');
+    'only the spherical focus pass may composite the scene');
   assert.equal(await canvas.evaluate(el => getComputedStyle(el.getRootNode().host).backgroundColor),
     dark ? 'rgb(30, 30, 30)' : 'rgb(255, 255, 255)');
   // A software WebGL driver may still have queued frames after pause.
@@ -875,7 +920,8 @@ async function verifyTouchCoast(page, canvas) {
         if (mode === gl.POINTS) {
           const program = gl.getParameter(gl.CURRENT_PROGRAM);
           const view = gl.getUniform(program, gl.getUniformLocation(program, 'modelViewMatrix'));
-          angles.push(Math.atan2(-view[8], view[0]));
+          if (!gl.getUniform(program, gl.getUniformLocation(program, 'focusPass')))
+            angles.push(Math.atan2(-view[8], view[0]));
         }
         return draw.call(this, mode, ...args);
       };
@@ -1012,27 +1058,16 @@ async function verifyPresentation(browser, force2D) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await verifyLayout(page, dark);
       const still = await capture(page, dark);
-      // On the square fixture, both the projected sphere and the entire
-      // 104px contact region overlap the center. Bare paper stays untinted.
-      if (name === 'square') {
-        const clear = await page.evaluate(() => {
-          const { pixels, width, height, paper } = window.probe.pixels;
-          let count = 0;
-          for (let y = height / 2 - 52; y < height / 2 + 52; y++)
-            for (let x = width / 2 - 52; x < width / 2 + 52; x++) {
-              if (Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2) > 52) continue;
-              const i = 4 * (y * width + x);
-              if (pixels[i] === paper && pixels[i + 1] === paper && pixels[i + 2] === paper) count++;
-            }
-          return count;
-        });
-        assert.ok(clear > 0, 'expect unshaded paper through the sphere and central contact area');
-      }
       const draw = await canvas.evaluate(el => window.probe.points(el));
       const clip = await canvas.boundingBox();
       assert.deepEqual([draw.width, draw.height], [clip.width, clip.height], 'expected a draw after resizing');
       assert.equal(await page.evaluate(() => window.probe.tones.starts), 0, 'idle light must not start a tone');
       assert.ok(draw.tintedWires, 'the silent circle contacts must cast color on nearby wires');
+      if (name === 'square') {
+        assert.ok(draw.clearCenter, 'expect transparency through the sphere and contact area before focus');
+        assert.ok(draw.centerBlur.sharp && draw.centerBlur.soft,
+          'the same note circle must contain sharp and 87% blurred geometry');
+      }
       if (name === 'square' && dark)
         assert.ok(force2D ? draw.cores.includes('#ffffff') : draw.whiteCore, 'a bud core must reach #fff before focus');
       const dots = projectedBuds(0.22, clip.width, clip.height, dark);
@@ -1046,9 +1081,9 @@ async function verifyPresentation(browser, force2D) {
         const affected = draw.cores.filter((rgb, i) => rgb !== uncast[i].uncast);
         assert.ok(affected.length > dots.length / 2, 'ambient illumination must reach even isolated Canvas buds');
       } else {
-        assert.ok(Math.abs(draw.focusRadius - 0.065 * Math.min(draw.width, draw.height)) < 1e-4,
-          'the WebGL focus radius must match the contact circle');
-        assert.ok(Math.abs(draw.rim - draw.silhouette) < 1e-4, 'full blur must start at the sphere of zeros');
+        assert.ok(draw.maskDrawn && !draw.mask && draw.focused, 'combine the 3D focus mask with the color pass');
+        assert.ok(Math.abs(draw.focusRadius - draw.focus) < 1e-6, 'inner sphere must project to the note circle');
+        assert.ok(Math.abs(draw.rim - draw.radius) < 1e-6, 'full blur must start on the physical zero sphere');
         assert.equal(draw.first, rootCount, 'WebGL must skip every root in the point pass');
         assert.equal(draw.count, trace.buds.size, 'WebGL must draw all mature terminal buds');
         assert.ok(draw.illuminated, 'other buds must illuminate WebGL cores');

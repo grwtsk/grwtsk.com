@@ -23,8 +23,9 @@ final step. Each fork adds the raw RGB counts of its children.
 The luminance of the mixture sets the grey base beneath the colored
 light. Buds touching the invisible circle tint the surrounding tree.
 The phases of shared zeros determine where each color intensifies or fades.
-The drawing stays sharp inside the circle and [softens most near the
-sphere's projected rim](#radial-focus).
+[Focus follows distance from the origin in three dimensions](#spherical-focus).
+A bud in the foreground or background can sound at the screen center
+while remaining blurred.
 
 Each target votes for the nearest node descended from its source
 prime, including that prime's root. The targets themselves remain
@@ -1117,38 +1118,63 @@ use the same radius $d_v/2$ for drawing, picking and contact with the circle.
 Drawing a sounding bud in front leaves this radius and its optical
 depth unchanged.
 
-### Radial focus
+### Spherical focus
 
-The drawing stays sharp inside the [contact circle](#play-a-bud).
-Most of the detail remains visible across the interior of the invisible
-[sphere](#from-the-shadow-to-the-tree). Near its projected rim the image
-softens rapidly. At the rim and everywhere beyond it, the blend holds
-at **87% blurred and 13% sharp**.
+The [camera](focus.js) keeps the origin sharp. For each bud, use the
+distance $d=\sqrt{x^2+y^2+z^2}$ of its moving center from the origin
+before [light deflection](#how-gravity-changes-the-view) and projection.
+The same distance rule applies along branches and connections. A bud
+directly in front of the [sphere of zeros](#from-the-shadow-to-the-tree)
+and one directly behind it can both appear at the center of the screen.
+Both have **87% blur** even while a bud at the origin stays sharp.
 
-Let $R$ be the contact radius and $S$ the [projected radius](circle.js)
-of the sphere before clipping. The contact radius uses the shorter
-canvas dimension. The sphere uses the full viewport area. For a pixel
-at distance $d$ from the canvas center, all in CSS pixels, the blurred
-fraction $b$ is
+The two focus spheres share the origin. Let $r$ be the radius of the
+[contact circle](#play-a-bud) in CSS pixels, $D$ the camera's distance
+from the origin and $F$ its focal length in CSS pixels. The ray through
+the edge of that circle is tangent to the inner sphere. Its radius in
+world units is
 
 $$
-t=\operatorname{clamp}\left(\frac{d-R}{S-R},0,1\right),\qquad
-u=t^4,\qquad b=0.87\,u^2(3-2u).
+R=\frac{D r}{\sqrt{F^2+r^2}}.
 $$
 
-The fourth power delays most of the change until the outer part of
-the sphere. Halfway between the two radii, the blurred image contributes
-less than 1%. The smoothstep gives zero slope at both boundaries.
+The [root anchors](circle.js) supply the outer radius $S$ of the sphere
+of zeros. Both radii track resizing. A camera orbit can move a stationary
+bud across the screen while preserving its distance $d$.
 
-The [focus pass](focus.js) combines one sharp image $C$ and one filtered
-image $F$ as $(1-b)C+bF$ using premultiplied RGBA. WebGL downsamples the
-drawing and applies a binomial filter. Canvas 2D blurs a reduced copy
-and uses a radial gradient to approximate the same blend.
+For $h(t)=t^2(3-2t)$ on $[0,1]$, the blurred fraction is
 
-The blend affects only the drawing. The footer and logo stay sharp.
-The physics and light calculations use the original scene. Contact
-uses the projected silhouette before blur, so a soft edge alone cannot
-start or prolong a note.
+$$
+b(d)=
+\begin{cases}
+0.13\,h((d/R)^4) & 0\le d\le R,\\
+0.13+0.74\,h((d-R)/(S-R)) & R<d<S,\\
+0.87 & d\ge S.
+\end{cases}
+$$
+
+The fourth power keeps the interior nearly sharp. Blur stays below
+0.15% at half the inner radius and reaches 13% at the inner surface.
+Halfway between the two spheres the blend is 50% blurred. It reaches
+87% at the outer sphere and retains 13% sharp detail from there outward.
+Both transitions have zero slope at their endpoints.
+
+The renderer draws a grayscale focus mask with the same coverage and
+occlusion as the color image. A bud carries its center's blur across
+its disc. WebGL interpolates the physical position along each wire.
+[Canvas 2D](canvas-focus.js) interpolates blur between the ends of a
+short branch and samples each projected subdivision of a long bridge.
+Overlapping translucent wires share a coverage-weighted blur value.
+
+For the visible fraction $b$ at each pixel, split the premultiplied
+image $C$ into $(1-b)C$ and $bC$. Only the second image passes through
+the blur filter $K$, giving $(1-b)C+K*(bC)$. A distant bud can therefore
+spread light across the center even if another bud nearby is in focus.
+
+The footer and logo stay sharp. The physics and light calculations use
+the original scene. Contact between the apparent disc and the circle
+after light deflection controls when a bud sounds and emits color.
+Blur alone cannot start or prolong a note.
 
 ### Branch width and opacity
 
@@ -1379,8 +1405,8 @@ vertices, including each interval of a traveling wave. Wire opacity
 scales by $\sqrt{(0.18+Y(A))/(1+Y(A))}$ and ink in channel $c$ by
 $(0.18+A_c)/\max_k(0.18+A_k)$. The neutral floor keeps early growth
 visible. Both renderers apply the light only to the drawing. Lighting
-adds no halos to the paper between branches. [Radial focus](#radial-focus)
-softens the resulting image outside the circle.
+adds no halos to the paper between branches. [Spherical focus](#spherical-focus)
+softens geometry according to its distance from the origin.
 
 At buds and short branch endpoints the direct diffuse term is
 $I_c/(4\pi)$. This averages the positive incidence cosine over a sphere,
@@ -1429,7 +1455,7 @@ T(y)=\min\left(1,\frac{y+(y/W)^2}{1+y}\right).
 $$
 
 The mapped color retains its hue and reduces chroma just enough to fit
-the display gamut. Since $T(W)=1$, the brightest core reaches logo white
+the display gamut. Since $T(W)=1$, the brightest core before blur reaches logo white
 (`#fff`). The shorter chords around it retain color and fade toward the
 rim. The white point affects display only. The ambient field keeps
 its fixed normalization.
@@ -1713,8 +1739,9 @@ the field after the latest motion step. Pausing or enabling reduced
 motion holds the sources still while a manual orbit changes the rays.
 WebGL and Canvas apply the displacement to buds, branches and connections
 before projection. Contact with the circle uses these apparent positions
-for buds and connection peaks. The fluid, mass deposition, tethers and [spatial audio](#spatial-audio)
-continue to use physical positions.
+for buds and connection peaks. [Spherical focus](#spherical-focus), the
+fluid, mass deposition, tethers and [spatial audio](#spatial-audio)
+use physical positions.
 
 #### Flow around the prescribed vortex
 

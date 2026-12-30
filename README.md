@@ -63,9 +63,11 @@ When the bud leaves, the extra light fades back to its steady glow. Drag
 or use the arrow keys to steer the tree. If the browser blocks audio, the
 first interaction enables sound for subsequent crossings.
 
-The drawing stays sharp inside the circle and
-[softens near the sphere's projected rim](source/web/src/colonization/README.md#radial-focus).
-At the rim and beyond, the image is 87% blurred and 13% sharp.
+[Focus follows distance from the center in 3D](source/web/src/colonization/README.md#spherical-focus).
+The center is sharp. Blur reaches 13% at the surface of the small
+sphere whose outline matches the note circle, then eases to 87% at the
+sphere of zeros. A bud beyond that sphere, in front or behind, stays
+87% blurred even when it plays a note at the center of the screen.
 
 The browser [constructs each note](source/web/src/colonization/README.md#one-note-per-bud)
 from pure sine tones. The zeros associated with each source prime set the

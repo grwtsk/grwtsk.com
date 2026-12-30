@@ -20,7 +20,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
       signal,
       setup(canvas, invalidate) {
         canvas.tabIndex = 0;
-        canvas.setAttribute('aria-description', 'Branches start on an invisible sphere. The mass of each bud draws other buds toward it and bends the light reaching the camera. Nearer buds appear larger. The center stays sharp inside an invisible circle. Blur reaches 87 percent at the sphere’s rim and stays there beyond it. Buds touching the circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edge. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'Branches start on an invisible sphere. The mass of each bud draws other buds toward it and bends the light reaching the camera. Nearer buds appear larger. Focus follows distance from the center in three dimensions. Blur rises from zero to 13 percent at the inner sphere and 87 percent at the sphere of zeros, including in front and behind. Buds touching the invisible central circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edge. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
         const { spin, axialSpeed } = input;
         const startFlow = () => rotationFlow(trace, { spin, axialSpeed, gravityStrength });
         let phase = 0, flow = startFlow(), reduced = false;
@@ -49,10 +49,10 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
             // Advance the sphere and the fluid on the same signed zero clock.
             if (running && spin) phase = (phase + spin * frame.delta) % (2 * Math.PI);
             if (anchors) {
-              const { positions, silhouette } = anchors({
+              const { positions, radius } = anchors({
                 width: win.innerWidth || frame.width, height: win.innerHeight || frame.height,
               }, camera, scale, phase);
-              frame.silhouette = silhouette;
+              frame.sphereRadius = radius;
               flow.pin(positions);
             }
             const cut = visibleAt(trace, time);

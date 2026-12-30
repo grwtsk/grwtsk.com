@@ -1,20 +1,36 @@
-import { FramebufferTexture, LinearFilter, NoBlending, ShaderMaterial, WebGLRenderTarget } from 'three';
+import { FramebufferTexture, NoBlending, ShaderMaterial, Vector2, WebGLRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { shadowRadius } from './circle.js';
+import { shadowRadius, worldRadius } from './circle.js';
 import { circleRadius } from './circular-contact.js';
 
-// Distances are measured on the final image. The small note circle and
-// the much larger projected silhouette of (0) are distinct boundaries.
-const maximumBlur = 0.87;
-export function focusBounds(frame) {
-  const { width, height, ratio, silhouette = shadowRadius(width, height) } = frame;
-  return { inner: circleRadius(frame) * ratio, outer: silhouette * ratio };
+// The zero sphere has the same physical radius used to pin the roots.
+// Projected contact and defocus are independent even on the optical axis.
+export function focusBounds(frame, camera, scale) {
+  return {
+    inner: worldRadius(circleRadius(frame), camera, scale),
+    outer: frame.sphereRadius ?? worldRadius(shadowRadius(frame.width, frame.height), camera, scale),
+  };
 }
 
-export function focusAmount(t) {
-  const u = Math.min(1, Math.max(0, t)) ** 4;
-  return maximumBlur * u * u * (3 - 2 * u);
+const smooth = t => t * t * (3 - 2 * t);
+export function focusAmount(distance, { inner, outer }) {
+  if (distance >= outer) return 0.87;
+  if (distance <= inner) return 0.13 * smooth((distance / inner) ** 4);
+  return 0.13 + 0.74 * smooth((distance - inner) / (outer - inner));
 }
+
+// Evaluate on physical vertices before gravitational deflection, camera
+// projection or any depth override for a sounding note.
+export const focusFragment = `
+  uniform bool focusPass;
+  uniform float focusRadius, sphereRadius;
+  varying vec3 physical;
+  float blurAmount() {
+    float r = length(physical);
+    float u = min(r / focusRadius, 1.);
+    return .13 * smoothstep(0., 1., u*u*u*u) + .74 * smoothstep(focusRadius, sphereRadius, r);
+  }
+`;
 
 // Build the soft image in a separate buffer. Averaging the premultiplied
 // image keeps empty parts of the scene transparent and preserves brightness
@@ -22,9 +38,12 @@ export function focusAmount(t) {
 export function webGLFocus(renderer) {
   const { domElement: canvas } = renderer;
   const reduced = new WebGLRenderTarget(1, 1, { depthBuffer: false });
+  const geometry = {
+    focusRadius: { value: 0 }, sphereRadius: { value: 0 }, focusPass: { value: false },
+  };
   const uniforms = {
-    focusImage: { value: null }, softImage: { value: reduced.texture },
-    focusRadius: { value: 0 }, sphereRadius: { value: 0 }, focusStep: { value: 0 },
+    focusImage: { value: null }, focusMask: { value: null },
+    softImage: { value: reduced.texture }, reducedSize: { value: new Vector2() },
   };
   const vertexShader = `
     varying vec2 coord;
@@ -35,30 +54,39 @@ export function webGLFocus(renderer) {
   const pass = fragmentShader => new FullScreenQuad(new ShaderMaterial({
     uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false, blending: NoBlending,
   }));
-  // Each bilinear lookup averages a 2x2 footprint. Integrate roughly
-  // four CSS pixels in each dimension, also at high pixel densities.
+  // Weight the incoming light before reduction. A sharp bud never
+  // acquires the blur of another bud that happens to be nearby.
+  const source = `
+    uniform sampler2D focusImage, focusMask;
+    float amount(vec4 mask) {
+      return mask.a > 0. ? min(.87, mask.r / mask.a) : 0.;
+    }`;
   const reduce = pass(`
     varying vec2 coord;
-    uniform sampler2D focusImage;
-    uniform float focusStep;
+    ${source}
+    uniform vec2 reducedSize;
     void main() {
-      vec2 pixel = 1.0 / vec2(textureSize(focusImage, 0));
+      // Cover every input pixel once, including odd viewport dimensions.
+      ivec2 cell = ivec2(gl_FragCoord.xy), size = textureSize(focusImage, 0);
+      ivec2 start = cell * size / ivec2(reducedSize);
+      ivec2 end = (cell + 1) * size / ivec2(reducedSize);
       vec4 total = vec4(0.);
-      for (float y = 0.; y < focusStep; y++)
-        for (float x = 0.; x < focusStep; x++)
-          total += texture2D(focusImage, coord + (2. * vec2(x,y) + 1. - focusStep) * pixel);
-      gl_FragColor = total / (focusStep * focusStep);
+      for (int y = start.y; y < end.y; y++) {
+        for (int x = start.x; x < end.x; x++) {
+          ivec2 p = ivec2(x, y);
+          total += texelFetch(focusImage, p, 0) * amount(texelFetch(focusMask, p, 0));
+        }
+      }
+      gl_FragColor = total / float((end.x - start.x) * (end.y - start.y));
     }`);
   const combine = pass(`
     varying vec2 coord;
-    uniform sampler2D focusImage, softImage;
-    uniform float focusRadius, sphereRadius;
+    ${source}
+    uniform sampler2D softImage;
     void main() {
-      vec2 size = vec2(textureSize(focusImage, 0));
-      float radius = length(gl_FragCoord.xy - .5 * size);
-      float t = clamp((radius - focusRadius) / (sphereRadius - focusRadius), 0., 1.);
-      float amount = ${maximumBlur} * smoothstep(0., 1., t*t*t*t);
-      vec4 sharp = texelFetch(focusImage, ivec2(gl_FragCoord.xy), 0);
+      ivec2 p = ivec2(gl_FragCoord.xy);
+      float blur = amount(texelFetch(focusMask, p, 0));
+      vec4 sharp = texelFetch(focusImage, p, 0) * (1. - blur);
       // Separable [1 4 6 4 1]/16 with adjacent taps paired by bilinear sampling.
       vec2 stepUV = 1.2 / vec2(textureSize(softImage, 0));
       vec4 soft = vec4(0.);
@@ -67,23 +95,28 @@ export function webGLFocus(renderer) {
           float weight = (i == 0 ? 6. : 5.) * (j == 0 ? 6. : 5.);
           soft += weight * texture2D(softImage, coord + vec2(i,j) * stepUV);
         }
-      gl_FragColor = mix(sharp, soft / 256., amount);
+      gl_FragColor = sharp + soft / 256.;
     }`);
-  function apply(frame) {
+  function render(frame, scene, camera, scale) {
     const { width, height } = canvas;
-    const step = Math.max(1, Math.round(2 * frame.ratio));
-    const { inner, outer } = focusBounds(frame);
-    const image = uniforms.focusImage;
-    if (image.value?.image.width !== width || image.value.image.height !== height) {
-      image.value?.dispose();
-      image.value = new FramebufferTexture(width, height);
-      image.value.minFilter = image.value.magFilter = LinearFilter;
+    const step = Math.max(1, Math.round(4 * frame.ratio));
+    const { inner, outer } = focusBounds(frame, camera, scale);
+    reduced.setSize(Math.max(1, Math.round(width / step)), Math.max(1, Math.round(height / step)));
+    uniforms.reducedSize.value.set(reduced.width, reduced.height);
+    geometry.focusRadius.value = inner;
+    geometry.sphereRadius.value = outer;
+    // Reuse identical clipping, antialiasing, alpha, and depth for both
+    // images. Even a foreground bud drawn with note priority records its
+    // own physical distance. The mask stores (coverage * blur, coverage).
+    for (const image of [uniforms.focusMask, uniforms.focusImage]) {
+      if (image.value?.image.width !== width || image.value.image.height !== height) {
+        image.value?.dispose();
+        image.value = new FramebufferTexture(width, height);
+      }
+      geometry.focusPass.value = image === uniforms.focusMask;
+      renderer.render(scene, camera);
+      renderer.copyFramebufferToTexture(image.value);
     }
-    reduced.setSize(Math.max(1, Math.round(width / (2 * step))), Math.max(1, Math.round(height / (2 * step))));
-    uniforms.focusStep.value = step;
-    uniforms.focusRadius.value = inner;
-    uniforms.sphereRadius.value = outer;
-    renderer.copyFramebufferToTexture(image.value);
     // Both passes overwrite their entire target, including transparent pixels.
     const clear = renderer.autoClear;
     renderer.autoClear = false;
@@ -95,58 +128,12 @@ export function webGLFocus(renderer) {
   }
   function dispose() {
     uniforms.focusImage.value?.dispose();
+    uniforms.focusMask.value?.dispose();
     reduced.dispose();
     for (const quad of [reduce, combine]) {
       quad.material.dispose();
       quad.dispose();
     }
   }
-  return { apply, dispose };
-}
-
-export function canvasFocus(ctx) {
-  let layer, small, mask, lastInner, lastOuter;
-  function apply(frame) {
-    if (!ctx.drawImage) return;
-    const { canvas } = ctx, { width, height, ownerDocument } = canvas;
-    const { inner, outer } = focusBounds(frame);
-    if (!layer || width !== layer.canvas.width || height !== layer.canvas.height ||
-        lastInner !== inner || lastOuter !== outer) {
-      lastInner = inner;
-      lastOuter = outer;
-      const create = () => ownerDocument.createElement('canvas').getContext('2d');
-      layer ??= create();
-      small ??= create();
-      layer.canvas.width = width;
-      layer.canvas.height = height;
-      small.canvas.width = Math.max(1, Math.round(width / (4 * frame.ratio)));
-      small.canvas.height = Math.max(1, Math.round(height / (4 * frame.ratio)));
-      const x = width / 2, y = height / 2;
-      mask = ctx.createRadialGradient(x, y, inner, x, y, outer);
-      // Match the shader to within an 8-bit alpha step.
-      for (let i = 0; i <= 64; i++) mask.addColorStop(i / 64, 'rgba(0,0,0,' + focusAmount(i / 64) + ')');
-    }
-    small.globalCompositeOperation = 'copy';
-    small.imageSmoothingQuality = 'medium';
-    small.drawImage(canvas, 0, 0, small.canvas.width, small.canvas.height);
-    layer.globalCompositeOperation = 'copy';
-    layer.filter = 'blur(' + 4 * frame.ratio + 'px)';
-    layer.drawImage(small.canvas, 0, 0, width, height);
-    layer.filter = 'none';
-    layer.globalCompositeOperation = 'destination-in';
-    layer.fillStyle = mask;
-    layer.fillRect(0, 0, width, height);
-    ctx.save();
-    ctx.resetTransform();
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = mask;
-    ctx.fillRect(0, 0, width, height);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.drawImage(layer.canvas, 0, 0);
-    ctx.restore();
-  }
-  function dispose() {
-    for (const context of [small, layer]) if (context) context.canvas.width = context.canvas.height = 0;
-  }
-  return { apply, dispose };
+  return { geometry, render, dispose };
 }

@@ -27,11 +27,13 @@ The original logo stays centered in the fixed footer. The drawing owns
 all interaction. Every bud glows, even when silent. A bud brightens
 and holds a note while its silhouette touches the
 [invisible center circle](src/colonization/README.md#play-a-bud).
-The drawing stays [in focus](src/colonization/README.md#radial-focus)
-inside the circle and keeps most of its detail until it approaches the
-sphere's projected rim. From that rim outward, the blend holds at 87%
-blurred and 13% sharp. The footer and logo remain sharp. A touching bud's
-color travels toward the root and across collision connections.
+[Focus](src/colonization/README.md#spherical-focus) depends on distance
+from the origin in three dimensions. The inner sphere projects onto the
+note circle. Its center stays sharp and its surface has 13% blur.
+Blur eases to 87% at the sphere of zeros and stays there beyond it.
+A bud can therefore sound at screen center while remaining blurred in
+the foreground or background. The footer and logo remain sharp. A touching
+bud's color travels toward the root and across collision connections.
 The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
 Point lights at the buds and at peaks reached by the color illuminate
@@ -323,10 +325,11 @@ does not display or request this report.
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Check that the sphere, grid and circle stay invisible
    through orbit and resize. The circle's diameter spans 13% of the
-   shorter canvas dimension. Check that the center stays sharp and
-   the drawing softens most near the projected rim of the sphere.
-   The blur should level off beyond that rim. The logo should stay
-   sharp. Drag a bud toward the center and back.
+   shorter canvas dimension. Pause and orbit to compare buds near the
+   origin with buds beyond the sphere of zeros. The latter should stay
+   blurred as they cross the center of the screen, both in front of the
+   sphere and behind it. The logo should stay sharp. Resume playback
+   and drag a bud toward the center and back.
    Listen for the note to swell and soften without
    restarting. Watch the bud's color spread along its connections.
    Check that bright spots vary in number, spacing, width and intensity

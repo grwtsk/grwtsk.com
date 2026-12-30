@@ -6,7 +6,8 @@ import {
 import { bridgeCurves } from './bridge-geometry.js';
 import { connectionLight } from './connection-light.js';
 import { lightSpeed } from './dynamics.js';
-import { canvasFocus, webGLFocus } from './focus.js';
+import { focusFragment, webGLFocus } from './focus.js';
+import { canvasFocus } from './canvas-focus.js';
 import { createLens } from './lensing.js';
 import { lensMaterial, lensVertex } from './lens-material.js';
 import { pointLights } from './point-lights.js';
@@ -532,6 +533,7 @@ function branchMaterial(viewportCss, optics, bridge = false) {
     uniforms: { ...optics.uniforms, viewportCss: { value: viewportCss }, profile: { value: null } },
     vertexShader: `
       ${lensVertex}
+      varying vec3 physical;
       uniform vec2 viewportCss;
       attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
@@ -548,7 +550,8 @@ function branchMaterial(viewportCss, optics, bridge = false) {
         vec3 b = mix(middle, mix(control2, branchEnd, t), t);
         vec3 tangent = b - a;
         if (dot(tangent, tangent) < 1e-16) tangent = branchEnd - branchStart;
-        vec3 vertex = apparent(mix(a, b, t), tangent);
+        physical = mix(a, b, t);
+        vec3 vertex = apparent(physical, tangent);
         vec4 clip = projectionMatrix * modelViewMatrix * vec4(vertex, 1.0);
         vec4 delta = projectionMatrix * modelViewMatrix * vec4(tangent, 0.0);
         // Differentiate the perspective divide. Its positive denominator
@@ -570,8 +573,13 @@ function branchMaterial(viewportCss, optics, bridge = false) {
         ink.a *= ambient.x;
       }`,
     fragmentShader: `
+      ${focusFragment}
       varying vec4 ink;
       void main() {
+        if (focusPass) {
+          gl_FragColor = vec4(vec3(blurAmount()), ink.a);
+          return;
+        }
         gl_FragColor = ink;
         #include <colorspace_fragment>
       }`,
@@ -586,6 +594,7 @@ function budMaterial(optics) {
     uniforms: { ...optics.uniforms, unit: { value: 1 }, whitePoint: { value: 0 } },
     vertexShader: `
       ${lensVertex}
+      varying vec3 physical;
       uniform float unit, whitePoint;
       attribute float diameter, priority;
       attribute vec3 emission, radiance, ambient;
@@ -594,6 +603,7 @@ function budMaterial(optics) {
       varying float pixelDiameter;
       void main() {
         source = whitePoint > 0.0 ? emission + color * (ambient + radiance) : color;
+        physical = position;
         opticalDepth = diameter / ${referenceDiameter};
         vec3 tangent = vec3(0.0);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(apparent(position, tangent), 1.0);
@@ -717,6 +727,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   // Use straight vertex alpha. A translucent wire must not occlude
   // the other wires passing behind it.
   const viewportCss = new Vector2(), optics = lensMaterial();
+  Object.assign(optics.uniforms, focus.geometry);
   const edges = new Mesh(drawing.quads, branchMaterial(viewportCss, optics));
   const buds = new Points(drawing.points, budMaterial(optics));
   // Composite the transparent filaments before the luminous volumes,
@@ -757,8 +768,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       emitters.update(drawing, frame.dark, width, height, camera);
       buds.material.uniforms.whitePoint.value = whitePoint(drawing.points.attributes, drawing.projection.visible());
       optics.update(drawing.projection.lens);
-      renderer.render(scene, camera);
-      focus.apply(frame);
+      focus.render(frame, scene, camera, scale);
       return animating;
     },
     dispose() {
@@ -812,6 +822,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
+      const matte = focus.begin(frame, camera, scale);
       drawing.projection.frame(width, height, camera, scale, flow?.gravityAt?.(cut));
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       emitters.update(drawing, dark, width, height, camera);
@@ -825,7 +836,8 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       const pad = 0.5 + 1 / ratio;
       function curve(xyz, handles, offset, bridge = false) {
         project(a, xyz, offset);
-        if (bridge && drawing.projection.lens) {
+        if (bridge && (drawing.projection.lens || matte)) {
+          matte?.start(a, xyz, offset);
           ctx.moveTo(a.x, a.y);
           for (let k = 1; k <= bridgeDivisions; k++) {
             const t = k / bridgeDivisions, u = 1 - t;
@@ -836,6 +848,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
             }
             project(d, vertex, 0);
             ctx.lineTo(d.x, d.y);
+            matte?.line(d, vertex);
           }
           return true;
         }
@@ -850,6 +863,8 @@ export function projectedRenderer(canvas, trace, focusPrime) {
             Math.max(a.y, by, cy, d.y) < -pad || Math.min(a.y, by, cy, d.y) > height + pad) return false;
         ctx.moveTo(a.x, a.y);
         ctx.bezierCurveTo(bx, by, cx, cy, d.x, d.y);
+        matte?.start(a, xyz, offset);
+        matte?.cubic(bx, by, cx, cy, d, xyz, offset);
         return true;
       }
       function paintLight(i, rgba, mesh) {
@@ -875,6 +890,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
           ctx.strokeStyle = ramp;
         }
         ctx.stroke();
+        matte?.stroke(rgba[j + 3], rgba[j + 7], light.array, at, steps);
       }
       if (links) {
         for (let i = 0; i < links.quads.instanceCount; i++) {
@@ -885,6 +901,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
           else {
             ctx.strokeStyle = dark ? '#fff' : '#1e1e1e';
             ctx.globalAlpha = links.rgba[8 * i + 3];
+            matte?.stroke(ctx.globalAlpha);
             ctx.stroke();
           }
         }
@@ -916,6 +933,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
               ctx.strokeStyle = ink;
             } else {
               ctx.globalAlpha = (lo + hi) / 2;
+              matte?.stroke(ctx.globalAlpha);
               ctx.stroke();
             }
           }
@@ -933,7 +951,10 @@ export function projectedRenderer(canvas, trace, focusPrime) {
             ctx.beginPath();
             dirty = false;
           }
-          if (curve(xyz, handles, i * 3)) dirty = true;
+          if (curve(xyz, handles, i * 3)) {
+            matte?.stroke(alpha);
+            dirty = true;
+          }
         }
         if (dirty) ctx.stroke();
       }
@@ -961,6 +982,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, 2 * Math.PI);
         ctx.fill();
+        matte?.bud(x, y, radius, points.attributes.position.array, i * 3);
       }
       focus.apply(frame);
       return animating;

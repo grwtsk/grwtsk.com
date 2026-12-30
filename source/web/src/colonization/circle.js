@@ -13,6 +13,14 @@ export const referenceRadius = Math.sqrt(0.6118 / Math.PI);
 // Size the full disk by viewport area. Clip at the canvas without stretching.
 export const shadowRadius = (width, height) => referenceRadius * Math.sqrt(width * height);
 
+// A perspective ray through the silhouette is tangent to the sphere.
+// At the origin the focal length is the camera distance times the scale.
+export function worldRadius(pixels, camera, scale) {
+  if (!camera.isPerspectiveCamera) return pixels / scale;
+  const d = camera.position.length();
+  return d * pixels / Math.hypot(pixels, d * scale);
+}
+
 // Keep each spectral longitude. Equal steps in z cut equal areas from
 // the unit sphere. Place each mark at the midpoint of its band, sharing
 // the combined band midpoint when phase concentrations tie.
@@ -45,10 +53,7 @@ export function sphereAnchors(marks) {
   const axes = sphereDirections(marks);
   const positions = new Float64Array(3 * axes.length);
   return ({ width, height }, camera, scale, phase = 0) => {
-    const d = camera.position.length(), r = shadowRadius(width, height);
-    // The ray through the silhouette is tangent to the sphere. With
-    // focal length d * scale, its half-angle has tangent r / (d * scale).
-    const radius = d * r / Math.hypot(r, d * scale);
+    const radius = worldRadius(shadowRadius(width, height), camera, scale);
     const cos = Math.cos(phase), sin = Math.sin(phase);
     for (let i = 0; i < axes.length; i++) {
       const [x, y, z] = axes[i];
@@ -56,6 +61,6 @@ export function sphereAnchors(marks) {
       positions[3 * i + 1] = radius * (x * sin + y * cos);
       positions[3 * i + 2] = radius * z;
     }
-    return { positions, radius, phase, silhouette: r };
+    return { positions, radius, phase };
   };
 }
