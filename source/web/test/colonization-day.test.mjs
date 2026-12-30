@@ -97,3 +97,18 @@ test('release coasts with live drag, the next press captures its own day and res
   drive.set(1, release);
   assert.equal(drive.set(0, release + 1), 0);
 });
+
+test('a delayed paint transfers only its own part of a coast to the fluid', t => {
+  zone(t, 'America/Los_Angeles');
+  const time = Date.parse('2026-01-15T08:00Z');
+  for (const direction of [-1, 1]) {
+    const drive = createDrive(() => 0.08);
+    drive.set(direction, time - 24 * hour);
+    assert.equal(drive.set(0, time), direction);
+    const frame = drive.advance(0.01, time + 160);
+    assert.equal(frame.speed, direction * Math.exp(-2));
+    assert.ok(Math.abs(frame.travel) < 0.01);
+    assert.ok(Math.abs(frame.travel - direction * 0.08 * (Math.exp(-1.875) - Math.exp(-2))) < 1e-14);
+    assert.deepEqual(drive.advance(0.1, time + 5000), { speed: 0, travel: 0 });
+  }
+});
