@@ -4,7 +4,7 @@
 | --- | --- |
 | [generate.mjs](generate.mjs) | Compile the native tools and Wasm. Stage a fresh public document. |
 | [prime-ordinates.cpp](prime-ordinates.cpp) | Generate the positive ordinates numerically from multiplicative prime terms. Emit packed differences to standard output. |
-| [compile-colony.mjs](compile-colony.mjs) | Read `prime-ordinates.bin` and write the current, phase distribution, [unfolded gap distribution](../src/colonization/zero-gaps.js), initial marks, loop bounds and contact data to `colony.json`, the weights and complex sums for 88 pitches per prime and [light profiles](../src/colonization/README.md#light-from-shared-zeros) for each prime pair to `zero-piano.js` and the bud index to `bud-primes.json`. |
+| [compile-colony.mjs](compile-colony.mjs) | Read `prime-ordinates.bin` and write the current, phase distribution, initial marks, loop bounds and contact data to `colony.json`, the weights and complex sums for 88 pitches per prime and [light profiles](../src/colonization/README.md#light-from-shared-zeros) for each prime pair to `zero-piano.js`, the [per-bud spectral responses](../src/colonization/bud-spectrum.js) to `bud-responses.js` and the bud index to `bud-primes.json`. |
 | [export-colonization.mjs](export-colonization.mjs) | Inline the portable build, logo, styles and licenses into `.colonization/Space-Colonization.html`. |
 | [mcp.mjs](mcp.mjs) | Provide headless state inspection, MIDI export and the isolated [local monitor](../monitor/README.md). |
 | [generate-clock.mjs](generate-clock.mjs) | Regenerate the optional instrument's block timing from the offline reference. |
@@ -67,7 +67,7 @@ separate fixtures. The C++ solver runs with no input files and writes
 six million heights to `prime-ordinates.bin` using 24-bit differences.
 The [rank test](../test/prime-ordinates.test.mjs) compares these heights
 with the reference bank after generation. The wrapper stages the document,
-binary stream, `colony.json`, `zero-piano.js` and `bud-primes.json` in
+binary stream, `colony.json`, `zero-piano.js`, `bud-responses.js` and `bud-primes.json` in
 `.generation-*` and promotes them together to `.generated/` after success.
 The [Docker build](../../../Dockerfile) also runs the colony compiler
 before Vite. If promotion fails,

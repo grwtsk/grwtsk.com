@@ -37,11 +37,10 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
       signal,
       setup(canvas, invalidate) {
         keepCanvasFocus(canvas, signal);
-        canvas.setAttribute('aria-description', 'The local vortex carries the zero phases along an invisible sphere. Bud masses bend light and change the local pace of motion. The spacings of the zeros shape how the curvature changes. Nearer buds appear larger. Focus follows distance from the center in three dimensions. Blur rises from zero to 13 percent at the inner sphere and 87 percent at the sphere of zeros, including in front and behind. Buds touching the invisible central circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edge. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'The local vortex carries the zero phases along an invisible sphere. Bud masses bend light and change the local pace of motion. Each bud’s own zero phases and spacings shape local curvature, changing the vortex, brightness and timing of its sound. Nearer buds appear larger. Focus follows distance from the center in three dimensions. Blur rises from zero to 13 percent at the inner sphere and 87 percent at the sphere of zeros, including in front and behind. Buds touching the invisible central circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edge. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
         const { spin, axialSpeed } = input;
         const marks = input.circular && state.vortex.roots;
-        const gaps = state.vortex?.zeros?.gaps;
-        const startFlow = () => rotationFlow(trace, { spin, axialSpeed, gravityStrength, marks, gaps });
+        const startFlow = () => rotationFlow(trace, { spin, axialSpeed, gravityStrength, marks, responses: state.responses });
         let flow = startFlow(), reduced = false;
         const win = canvas.ownerDocument.defaultView;
         const contacts = circleContacts();
@@ -74,7 +73,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
             const settling = !paused && !reduced &&
               flow.advance(frame.delta, angularVelocity, cut, spectrum, undefined, running);
             const tweening = renderer.draw(frame, camera, cut, scale, flow, piano.active, dots => {
-              piano.spatialize(camera, renderer.position);
+              piano.spatialize(camera, renderer.position, flow.opticalField(cut));
               const changes = contacts(frame, dots, paused || modeChanged);
               if (changes.levels.size || changes.exited.length) piano.updateContacts(changes, trace.votes);
             }, paused);

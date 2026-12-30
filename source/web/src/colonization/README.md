@@ -30,9 +30,11 @@ while remaining blurred.
 Each target votes for the nearest node descended from its source
 prime, including that prime's root. The targets themselves remain
 invisible. As the branches flex, the buds exchange momentum with a
-rotating fluid. Each bud's mass contributes to a [shared gravitational
-field](#gravity-from-the-buds). The field pulls the other buds and
-[bends the light](#how-gravity-changes-the-view) reaching the camera.
+rotating fluid. Each bud's mass [pulls the other buds](#gravity-from-the-buds).
+The phases and spacings of the [zeros shared at its tip](#a-local-response-for-each-bud)
+control how its mass contributes to curvature over time. The combined
+field steers the vortex, bends and dims or brightens light, and changes
+the timing and level of the sound from each tip.
 
 The drawing has no visible labels or controls. Its background matches
 the [logo](../../../generator/assets/mark.webp) in light mode
@@ -44,8 +46,9 @@ From the repository root, after [setup](../../README.md#first-time-setup),
 run `npm --prefix source/web run dev` and open the address Vite prints.
 For a portable copy, run `npm --prefix source/web run export:colonization`
 and open `source/web/.colonization/Space-Colonization.html` directly in
-a browser. The file embeds the renderer, growth inputs, pitch and light
-tables, styles, logo and dependency licenses. It synthesizes the sound offline.
+a browser. The file embeds the renderer, growth inputs, pitch, light
+and curvature tables, styles, logo and dependency licenses. It synthesizes
+the sound offline.
 
 The canvas takes keyboard focus as the page opens and keeps it when
 you click the footer. The keys work without a preliminary click or
@@ -146,7 +149,7 @@ $$
 
 Each frame measures $d_b$ from the projected center of bud $b$ to the
 center of the circle in CSS pixels. For circle radius $R$ and set of
-held buds $B$, the distance weight and target amplitude are
+held buds $B$, the distance weight and envelope target are
 
 $$
 w_b=2^{-2(d_b/R)^2},
@@ -159,32 +162,35 @@ reaches the rim. The gain keeps falling while the bud's edge still
 overlaps the circle. With several buds, the common divisor keeps
 the sum of squared targets at or below 1 while preserving their ratios.
 The envelope $a_b(t)$ ramps linearly from its current value to each new
-target over 12 ms. Moving a held bud never restarts its note.
+target over 12 ms. The [local clock](#spatial-audio) also scales the
+pressure reaching the listener. Moving a held bud never restarts its note.
 
 #### Interference between buds
 
 Each key has a shared pair of sine and cosine oscillators at the same
 frequency. Both start at $t_k$ and stay synchronized as buds enter and
-leave. With $\theta_k=2\pi f_k(t-t_k)$, the signal from bud $b$ before
-[spatialization](#spatial-audio) is
+leave. Let $\theta_k(t)=2\pi f_k(t-t_k)$. The [metric](#spatial-audio)
+sets a delay $D_b$ and a pressure gain $g_b$ for each bud. With
+$\theta_{b,k}=\theta_k(t-D_b)$ the signal before directional filtering is
 
 $$
-x_b(t)=a_b(t)\sum_{k=21}^{108}\left[
-  \Re(G_{b,k})\sin\theta_k + \Im(G_{b,k})\cos\theta_k
+x_b(t)=a_b(t)g_b\sum_{k=21}^{108}\left[
+  \Re(G_{b,k})\sin\theta_{b,k} + \Im(G_{b,k})\cos\theta_{b,k}
 \right].
 $$
 
 A zero at height $\gamma$ thus contributes a weighted
-$\sin(\theta_k+\gamma)$. At a shared pitch, equal phases reinforce
+$\sin(\theta_{b,k}+\gamma)$. At a shared pitch, equal arriving phases reinforce
 each other. Opposite phases of equal strength cancel. Intermediate
 phase differences give partial interference. Two buds with the same
-source spectrum have the same phases regardless of entry order.
-The sound at each ear also depends on the buds' gains and positions.
+source spectrum keep the same initial phases regardless of entry order.
+Different travel times can shift their relative phase at the listener.
 
 The public drawing and standalone file share this synthesis. The six
 million ordinates produce 58 prime spectra covering 88 frequencies.
 A full spectrum uses 176 shared oscillators. Each bud has its own 176
-component gains, volume envelope and spatial position.
+component gains, a common delay for those components, a pressure gain,
+a volume envelope and a spatial position.
 
 Each departing bud fades to zero in 12 ms and releases its connections.
 The last user of a pitch stops both oscillators. A stationary contact has
@@ -412,6 +418,28 @@ influence again.
 
 ### Spatial audio
 
+The [synthesizer](piano.js) sonifies the [weak-field metric](#how-gravity-changes-the-view).
+Use the physical tip $\mathbf x_b$ and the direction $\mathbf n$ toward
+the camera. Stop at the nearer of the eye and the box boundary, distance
+$L$. With $a$ the coordinate speed factor, the excess travel time over
+the flat path is
+
+$$
+\delta t_b=\frac{1}{c_\ast}\int_0^L
+\left(\frac{1}{a(\mathbf x_b+\ell\mathbf n)}-1\right)d\ell .
+$$
+
+The integrator uses the midpoint of each mesh-length segment, including
+the shorter last segment. The listener has unit lapse outside the box.
+For sample rate $S$ the delay line targets $D_b=\max(0,128/S+\delta t_b)$
+seconds. The shared buffer accommodates small negative excess times.
+One delay shifts all partials of a bud while preserving the shared carrier
+frequencies. The pressure gain targets the tip's lapse $g_b=\alpha(\mathbf x_b)$.
+Both updates smooth over one 128-sample quantum. The volume envelope
+opens when the first delayed sample arrives and cuts off the delayed
+signal on release. This mapping uses the scene's light travel time for
+sound design. It omits acoustic propagation through the fluid.
+
 Each sounding bud has its own Web Audio panner using
 a head-related transfer function (HRTF). The renderer supplies the
 physical tip before light deflection, including partial growth and
@@ -477,7 +505,8 @@ differences in $N$ by their mean. The resulting spacings have variance
 0.16749. A monotone cubic interpolant through 146 spacing and rank pairs
 approximates their empirical cumulative distribution $F$. Checking both
 sides of every jump gives a maximum absolute error below 0.000050.
-Only this measured curve drives the [metric response](#how-gravity-changes-the-view).
+This whole-bank curve serves as a benchmark only. Each bud uses
+[its own shared zeros](#a-local-response-for-each-bud) during playback.
 
 The [spacing test](../../test/colonization-zero-gaps.test.mjs) compares
 the empirical distribution to the bulk Gaussian unitary ensemble (GUE)
@@ -1341,12 +1370,22 @@ its combined wave. A neutral peak uses their luminance-weighted
 circular mean, falling back to its strongest luminance contribution
 when that mean vanishes.
 
+The [point lights](point-lights.js) sample the [lapse](#how-gravity-changes-the-view)
+$g_j=\alpha(\mathbf x_j)$ at each physical tip and cubic peak. For a
+stationary source and a unit-lapse observer, invariance of $I_\nu/\nu^3$
+gives a factor $g_j^4$ in frequency-integrated intensity. See
+[Gralla, Holz and Wald, equations 10–11](https://arxiv.org/pdf/1906.00873#page=6).
+The renderer treats each channel as integrated light and scales its
+complex amplitude by $g_j^2$ once, before waves meet. This preserves
+the source phase, contact color and radius. The approximation omits
+Doppler shifts and redistribution between spectral bands.
+
 For source $j$ with half-power radius $r_j$ let
 $t_j=|\mathbf x-\mathbf x_j|/(2r_j)$. With linear source power $P_j$,
 channel weight $C_{jc}$ and phase $\phi_{jc}$, the field at a receiver is
 
 $$
-E_c(\mathbf x)=\sum_{j:t_j<1}\sqrt{P_j C_{jc}}\,
+E_c(\mathbf x)=\sum_{j:t_j<1}g_j^2\sqrt{P_j C_{jc}}\,
 \frac{1-t_j^4}{\sqrt{1+(97/32)t_j^2}}\,
 e^{i(\phi_{jc}+2t_j)},\qquad I_c=|E_c|^2.
 $$
@@ -1389,7 +1428,8 @@ red. Their relative phase can cancel the red or reinforce it while the
 green and blue components pass through independently.
 
 The resting tree sets a fixed diffusion width. Each bud has weight
-$w_i=P_i(2r_i)^3$ at steady white power. Let $s$ be the root mean
+$w_i=P_i(2r_i)^3$ at steady white power before the lapse correction.
+Let $s$ be the root mean
 square of the three weighted coordinate standard deviations and
 $N_{\rm eff}=(\sum_i w_i)^2/\sum_i w_i^2$. We use Scott's bandwidth
 in three dimensions with the largest bud support radius as a lower bound,
@@ -1432,7 +1472,7 @@ moving front keep their own wave calculation.
 #### Light through a bud
 
 The [transfer model](transfer.js) treats each bud as a homogeneous sphere.
-Let $M_c$ be the squared magnitude of its own complex source amplitude,
+Let $M_c$ be the squared magnitude of its own lapse-corrected source amplitude,
 $\rho_c$ its material color, and $I_c^{\rm other}$ the direct intensity
 of the other emitters at its center. The constant source function in
 normalized linear RGB is
@@ -1733,44 +1773,96 @@ with an antisymmetric derivative gives zero self-force and opposite pair
 forces to roundoff. The grid smooths encounters below a cell width.
 See [Teyssier on particle-mesh gravity](https://www.physics.unlv.edu/~rthompson/summerschools/HIPACC10/rteyssier/lecture_gravity.pdf#page=11).
 
+#### A local response for each bud
+
+The [build](bud-spectrum.js) reads the final votes that grew bud $b$.
+For every vote connecting $p$ and $q$, it takes the same shared zeros
+$S_p\cap S_q$ as the [light calculation](#light-from-shared-zeros).
+Merge these sets into a single increasing sequence
+$\gamma_0,\ldots,\gamma_n$, counting a height once even if it appears
+in multiple votes. Two buds with the same set of undirected contacts
+share a response table. Each retains its own position and mass history.
+
+Unfold the heights with $N(t)=x(\log x-1)$, $x=t/(2\pi)$. Use the
+mean spacing $\mu_b=[N(\gamma_n)-N(\gamma_0)]/n$ of this bud alone.
+One local mean spacing corresponds to the reference bud relaxation
+time $\tau_0=0.08$ seconds. The delay and power of each adjacent pair are
+
+$$
+d_j=\tau_0\frac{N(\gamma_j)-N(\gamma_{j-1})}{\mu_b},\qquad
+P_j=\frac{|e^{i\gamma_j}+e^{i\gamma_{j-1}}|^2}{2}
+   =1+\cos(\gamma_j-\gamma_{j-1}).
+$$
+
+Spacings determine when a pair contributes. The original phases determine
+how strongly it contributes. Equal phases give power two and opposite
+phases give zero. The build stores the cumulative response at intervals
+$\delta=1/60$ second through the last occupied interval,
+
+$$
+F_b(k\delta)=\frac1n\sum_{j=1}^n P_j\,\mathbf 1_{\{d_j\le k\delta\}}.
+$$
+
+Between samples the solver interpolates linearly. Beyond the last delay
+the curve stays at the mean coherent power of the pairs. This preserves
+phase differences in the strength of the steady field as well as in its
+onset. In this build 1,890 buds use 1,464 tables spanning 24,506,542
+adjacent gaps across those tables. A height can contribute to several
+buds. The final responses range from 0.92757 to 1.92897 and the longest
+table reaches its final value at 1.4 seconds.
+
+For each stored time interval $r$ with ages $s_r$ to $s_{r+1}$, the
+[solver](metric-sources.js) uses that interval's mass and eight trilinear
+weights to form the effective density at cell $i$,
+
+$$
+\rho_i^{\rm eff}
+=\frac{1}{h^3}\sum_b\sum_r
+m_{br} W_{ibr}\,[F_b(s_{r+1})-F_b(s_r)] .
+$$
+
+Each delayed contribution stays at the bud's earlier position.
+The [metric](spacetime.js) uses a second periodic Poisson solve on
+the combined density,
+
+$$
+\Delta_h\overline\Phi=4\pi G(\rho^{\rm eff}-\langle\rho^{\rm eff}\rangle).
+$$
+
+The instantaneous potential $\Phi$ still governs the direct force on
+each bud and hydrostatic pressure. It retains the zero self-force
+property. A newly opened scene starts with a stationary history. Only
+simulation time ages it. During a rewind the direct force follows the
+revealed mass immediately while the metric retains each bud's earlier
+contributions for its own response duration.
+The conversion of spectral power to effective density and spacings to
+delays is a modeling choice for this scene.
+
 #### How gravity changes the view
 
-The [metric](spacetime.js) uses the same Poisson solution as bud
-gravity. The fluid and bud forces use the instantaneous solution so
-each bud retains zero self-force. A causal average drives both root
-transport and light deflection. Let $F$ be the [unfolded spacing
-distribution](#independent-checks). Map one mean gap to the reference
-bud relaxation time $\tau=0.08$ seconds and define
+Use coordinates $(c_\ast t,x,y,z)$ with $c_\ast=1/\tau_0=12.5$ in
+scene units. Set $\psi=\overline\Phi/c_\ast^2$. For $|\psi|\ll1$, the
+weak-field line element is
 
 $$
-\overline\Phi(\mathbf x,t)=\int_0^\infty \Phi(\mathbf x,t-\tau s)\,dF(s),
-\qquad \psi=\overline\Phi/c_\ast^2 .
+ds^2=-\alpha^2 c_\ast^2\,dt^2+\beta^2 d\mathbf x^2,\qquad
+\alpha=\sqrt{1+2\psi},\quad\beta=\sqrt{1-2\psi},\quad a=\alpha/\beta .
 $$
 
-Each stored field receives the difference in $F$ across its age interval.
-The response to a step in the sampled potential is $F(t/\tau)$ and
-completes after about 269 ms for this bank. Initialization assumes a
-stationary field throughout the history. Only simulation time ages it.
-The response models an artistic mapping from spacings to delays.
-
-For coordinates $(c_\ast t,x,y,z)$ with $c_\ast=1/\tau=12.5$ in scene
-units and $|\psi|\ll1$, the weak-field line element is
-
-$$
-ds^2=-(1+2\psi)c_\ast^2\,dt^2+(1-2\psi)d\mathbf x^2,
-\qquad a=\frac{\sqrt{1+2\psi}}{\sqrt{1-2\psi}} .
-$$
-
-The numerator of $a$ maps coordinate time to a stationary observer's
-proper time. The denominator converts coordinate distances to proper
-lengths along all three spatial axes. Their ratio converts the root's
-local speed to coordinate speed. For diagnostics the model evaluates
+The lapse $\alpha$ maps coordinate time to a stationary observer's
+proper time. The spatial factor $\beta$ converts coordinate distances
+to proper lengths along all three axes. Their ratio converts local
+velocity to coordinate velocity for fluid advection and root motion.
+The same lapse sets [light intensity](#diffuse-3d-interference) and
+[audio gain](#spatial-audio), and $a$ sets the audio delay.
+For diagnostics the model evaluates
 the linearized Riemann tensor from second differences in space and
 backward differences in time, including mixed derivatives. The
 [tests](../../test/colonization-spacetime.test.mjs) check all six
-coordinate planes and tensor symmetries. This is a weak-field
-approximation with Newtonian fluid dynamics. It omits strong lensing,
-light travel time and the nonlinear evolution of Einstein's equations.
+coordinate planes and tensor symmetries. The model takes a sequence of
+weak-field snapshots. It omits strong lensing, changes of the field
+during each ray's flight and the nonlinear evolution of Einstein's
+equations.
 
 For a source at $\mathbf x$, let $\mathbf n$ point toward the camera.
 The [lens](lensing.js) samples $\mathbf g=-\nabla_h^{\rm c}\overline\Phi$ along the straight
@@ -1812,7 +1904,7 @@ $\mathbf u=\mathbf U+\mathbf a$. The perturbation starts at zero.
 Holding a drag sets $\mathbf U=0$ temporarily while the solver keeps
 responding to the camera and the buds. Space suspends the solver.
 
-The free helix solves the steady equations in the unit ball with
+In flat space the free helix solves the steady equations in the unit ball with
 pressure $(\omega J)^2(x^2+y^2)/2$. To fit a periodic cube of side 2.5,
 the solver extends the background outside the ball. In each transverse
 coordinate separately it wraps $r$ into $[-1.25,1.25)$ and replaces it by
@@ -1824,24 +1916,42 @@ $$
 Each transverse component still depends only on the other coordinate.
 This gives a continuously differentiable, divergence-free periodic
 background. The axial component remains constant. The solver maintains
-this extension as a prescribed flow. With perturbation pressure $p$
-and gravitational potential $\Phi$, the incompressible Navier–Stokes
-equation for the remaining motion is
+this extension as a prescribed flow.
+
+The spatial metric $\beta^2 I$ bends the moving fluid. For each snapshot,
+apply the [conformal connection](https://web.williams.edu/Mathematics/it3/texts/conformal.pdf#page=1)
+to the vector $\mathbf u/\beta$ and express the result in the local
+orthonormal frame. Moving the connection term to the right gives
 
 $$
-\partial_t\mathbf a+(\mathbf u\cdot\nabla)\mathbf a
-+(\mathbf a\cdot\nabla)\mathbf U
-=-\nabla(p+\Phi) + \nu\Delta\mathbf a
-+8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf a)
-+\mathbf f_{\rm buds},
-\qquad \nabla\cdot\mathbf a=0.
+\mathbf B(\mathbf u)=|\mathbf u|^2\nabla\log\beta
+-\mathbf u(\mathbf u\cdot\nabla\log\beta),\qquad
+\nabla\log\beta=-\frac{\nabla\psi}{1-2\psi}.
+$$
+
+This acceleration is perpendicular to the local flow, so it changes
+direction without directly doing work. The solver applies it to the
+total velocity, including the background helix. With speed factor
+$a=\alpha/\beta$, perturbation pressure $p$ and instantaneous potential
+$\Phi$, the resulting approximation to the Navier–Stokes equation is
+
+$$
+\begin{aligned}
+\partial_t\mathbf a+a(\mathbf u\cdot\nabla)\mathbf a
++a(\mathbf a\cdot\nabla)\mathbf U
+&=a\mathbf B(\mathbf u)-\nabla(p+\Phi) + \nu\Delta\mathbf a\\
+&\quad+8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf a)
++\mathbf f_{\rm buds},\\
+\nabla\cdot\mathbf a&=0.
+\end{aligned}
 $$
 
 At constant unit density the pressure force and gravity form a single
 gradient. In hydrostatic balance $p=-\Phi$ up to a constant. Even as
 the buds move, the pressure projection absorbs the conservative field.
-Gravity alone therefore creates no fluid circulation. Moving buds
-stir the fluid through drag. See [Raymond on pressure and hydrostatic
+The connection term vanishes at zero velocity. Once fluid is moving,
+spatial variation in the metric can change its vorticity. Moving buds
+also stir the fluid through drag. See [Raymond on pressure and hydrostatic
 balance](https://kestrel.nmt.edu/~raymond/classes/ph536/continuum.pdf#page=116).
 
 The radial weight $\chi$ of the manual drive is one through radius 0.9,
@@ -1851,12 +1961,18 @@ background intact.
 
 On a staggered $16^3$ grid, pressure lives at cell centers and the three
 perturbation components on their corresponding faces. At each face,
-backtrace using the total velocity and interpolate the transported
-perturbation trilinearly. Include the background gradient term, then
-apply six-neighbor diffusion and the manual drive to obtain
+average the potential of the two adjacent cells before computing $a$
+and $\beta$. The normal derivative uses their difference and the two
+transverse derivatives average their centered slopes. Backtrace along
+$a\mathbf u$ and interpolate the transported perturbation trilinearly.
+Include background shear and the connection term, then apply
+six-neighbor diffusion and the manual drive to obtain
 $\mathbf a^*$. For grid spacing $h$ the time
 step is at most $\min(1/60,h^2/(6\nu))$ seconds.
 
+Advection uses the last completed metric. Each [substep](flow.js)
+updates the fluid and bud motion, advances the metric history and
+uses the refreshed metric for [surface motion](#vortex-time-and-spherical-motion).
 First project the fluid without the bud reactions. After the buds
 exchange momentum with the fluid, project again. Each projection solves
 $\Delta_h q=\nabla_h\cdot\mathbf a^*$ for
@@ -1865,14 +1981,18 @@ with zero mean. The pressure diagnostic recovers $p=q/\Delta t-\Phi$.
 Subtract $\nabla_h q$ at the faces. The matched
 divergence and gradient make the projected flux balance hold to
 roundoff. See [Bridson and Müller-Fischer, chapters 3 and 4](https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf)
-for advection and pressure projection. The solver retains nonlinear
-transport and pressure coupling across all three dimensions. The
-coarse grid and first-order time integration limit the scales it resolves.
+for advection and pressure projection. The solver retains the Cartesian
+diffusion, divergence and pressure operators. It approximates curvature
+in the transport step only and omits a fully relativistic fluid stress
+tensor. The coarse grid and first-order time integration limit the
+scales it resolves.
 
 ### Sound-driven vibrations
 
-The [spectrum reader](resonance.js) measures the synthesized output after its
-gain envelopes and compressor.
+The [spectrum reader](resonance.js) measures the synthesized output after
+the per-bud delays, gains, directional filters and compressor. Changes in
+the local metric therefore feed back into the fluid through the measured
+sound as well as through advection.
 
 For a sample rate $S$, the FFT length $N$ is 4,096 up
 to 48 kHz and 8,192 above it. Each positive bin $j=1,\ldots,N/2-1$

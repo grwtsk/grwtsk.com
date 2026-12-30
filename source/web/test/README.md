@@ -40,6 +40,10 @@ from the current data. It parses the resulting DOM with parse5.
 | [Perspective sizing](colonization-picking.test.mjs) | Verify inverse-depth scaling, reversed near and far sizes after orbit, grazing circle contacts and exclusion of clipped buds. |
 | [Spherical focus](colonization-focus.test.mjs) | Check the sharp origin, 13% blur on the inner sphere and 87% at and beyond the sphere of zeros. Compare buds aligned in projection at different depths. Check both radii through orbit, resize and changes in pixel density. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
+| [Local responses](colonization-bud-spectrum.test.mjs) | Verify shared-zero unions, independent changes in phase and spacing, and separate mass histories when buds overlap and separate. Resolve all 1,890 buds by contact. |
+| [Fluid feedback](colonization-fluid-metric.test.mjs) | Check metric-dependent backtracing and transverse acceleration against analytic fields. Verify the pressure projection and the flat and stationary limits. |
+| [Light feedback](colonization-light-metric.test.mjs) | Check the local lapse at each source, intensity before diffusion, interference and the white point. |
+| [Acoustic feedback](colonization-piano.test.mjs) | Verify excess travel time and amplitude on each path, stable shared carriers, independent contact gates and cleanup. |
 | [Gravity from the buds](colonization-gravity.test.mjs) | Check deposited mass, the periodic Poisson residual, analytic modes on each axis, zero self-force, equal and opposite pair forces, mass scaling, translation across seams and clearing on rewind. |
 | [Gravity and flow](colonization-gravity-flow.test.mjs) | Verify hydrostatic pressure at rest, attraction corrected for buoyancy, drag reactions, mass at growing Bézier tips, divergence after projection and agreement at 30 and 60 frames per second. |
 | [Weak-field spacetime](colonization-spacetime.test.mjs) | Check the flat metric, null rays, local clock rate and curvature symmetries in all six coordinate planes. Use synthetic gaps to verify the delayed response of the potential and lens acceleration. Test reset, clearing and a mass pulse at 30 and 60 Hz. |
@@ -81,7 +85,8 @@ from the current data. It parses the resulting DOM with parse5.
 | Visual layout | Verify the fixed footer and static logo across replacement, both color schemes and scriptless fallback. |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
-The measured zero spacings determine the model's delay distribution.
+Each bud uses only the phases and spacings selected by its terminal
+votes. The overall gap distribution remains a check on the generated bank.
 The two random-matrix comparisons are numerical benchmarks. The
 [spacing test](colonization-zero-gaps.test.mjs) computes the
 Kolmogorov–Smirnov distance to the Wigner surmise at every empirical

@@ -43,23 +43,30 @@ export function createGravity(cells = 16, strength = 1, invert) {
     }
   }
 
-  function deposit(x, y, z, m) {
+  function deposit(x, y, z, m, store) {
     if (!Number.isFinite(m) || m < 0 || !Number.isFinite(m * invVolume) ||
         !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z))
       throw new RangeError('Expected a finite position and nonnegative finite mass');
-    if (!m) return;
     stencil(x, y, z);
+    store?.(indices, weights, m);
     mass += m;
     for (let q = 0; q < 8; q++) density[indices[q]] += weights[q] * m * invVolume;
   }
 
-  function solve() {
-    if (!mass || !strength) return;
+  function solvePotential(rho, total, result) {
+    if (!total || !strength) {
+      result.fill(0);
+      return;
+    }
     // A periodic Laplacian has zero mean. Subtract the homogeneous
     // density before inversion and let the pressure solver fix the gauge.
-    const mean = mass / width ** 3, factor = 4 * Math.PI * strength;
-    for (let i = 0; i < size; i++) potential[i] = factor * (density[i] - mean);
-    invert(potential);
+    const mean = total / width ** 3, factor = 4 * Math.PI * strength;
+    for (let i = 0; i < size; i++) result[i] = factor * (rho[i] - mean);
+    invert(result);
+  }
+
+  function solve() {
+    solvePotential(density, mass, potential);
     gradient(potential, acceleration);
   }
 
@@ -102,6 +109,6 @@ export function createGravity(cells = 16, strength = 1, invert) {
     return out;
   }
 
-  return { begin, deposit, solve, sample, value, gradient, density, potential, acceleration, cells, width, spacing, strength,
+  return { begin, deposit, solve, solvePotential, sample, value, gradient, density, potential, acceleration, cells, width, spacing, strength,
     get mass() { return mass; } };
 }

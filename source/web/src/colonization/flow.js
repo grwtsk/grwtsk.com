@@ -39,7 +39,7 @@ function integrate(offsets, velocity, j, u, d, tau, dt, viscosity) {
   return moving;
 }
 
-export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity, spin, axialSpeed, marks, gaps,
+export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity, spin, axialSpeed, marks, responses,
   gravityStrength = 0, fluid = createFluid({ cells, viscosity, spin, axialSpeed, gravityStrength }) } = {}) {
   // An injected grid owns its viscosity, including for the bud reactions.
   viscosity = fluid.viscosity ?? viscosity;
@@ -59,7 +59,9 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   const pressure = [0, 0, 0];
   const gravity = fluid.gravity, acceleration = [0, 0, 0];
   const sphere = marks && createSphereFlow(marks);
-  let metric, surface;
+  const metric = gravity && responses && createSpacetime(gravity, buds.map(i => responses(trace.votes[i])));
+  const source = metric ?? gravity;
+  let initialized = false, surface;
   const centers = gravity && new Float64Array(3 * buds.length);
   let fieldVersion = -1, fieldComplete, fieldEdges, fieldGrowth;
   const tip = new Float64Array(6), handles = new Float64Array(6);
@@ -124,7 +126,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   // The same moving positions supply mass, sample gravity, and
   // transfer momentum. A cut may also change while motion is paused.
   function locate(count, cut) {
-    gravity?.begin();
+    source?.begin();
     const growing = count && cut && buds[count - 1] - roots >= cut.complete;
     if (growing) {
       // Sample and return momentum at the actual moving Bézier tip.
@@ -142,12 +144,15 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       }
       if (gravity) {
         centers.set(point, 3 * b);
-        gravity.deposit(point[0], point[1], point[2], referenceMass * diameter[b] ** 3);
+        source.deposit(point[0], point[1], point[2], referenceMass * diameter[b] ** 3);
       } else exchange.place(b, point, drag[b]);
     }
     if (gravity) {
       gravity.solve();
-      if (gaps && !metric) metric = createSpacetime(gravity, gaps);
+      if (metric && !initialized) {
+        metric.reset();
+        initialized = true;
+      }
       fieldVersion = version;
       fieldComplete = cut?.complete;
       fieldEdges = cut?.edges;
@@ -243,7 +248,10 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       }
     }
     for (let sub = 0; sub < steps; sub++) {
-      const driven = fluid.step(h, angularVelocity, running);
+      // Advect with the last completed metric. Refresh it after the
+      // mass and drag exchange before transporting roots and drawing.
+      if (metric && !initialized) gravityAt(cut);
+      const driven = fluid.step(h, angularVelocity, running, metric);
       if (!gravity && !surface && !driven && !moving && !sounding && target < 0) break;
       count ??= reveal(cut);
       if (!count) {

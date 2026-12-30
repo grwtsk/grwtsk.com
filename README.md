@@ -86,10 +86,12 @@ bud reactions perturb it through an incompressible Navier–Stokes solver.
 A bud's collision-weighted volume determines its mass. The fluid and
 each bud exchange equal and opposite drag impulses. The branches flex
 between the moving buds and the roots on the sphere.
-The bud masses source a [weak-field metric](source/web/src/colonization/README.md#how-gravity-changes-the-view)
-that bends light and changes each root's local speed. The measured
-distribution of 5,999,999 unfolded zero gaps sets how quickly the
-metric responds to changes in mass.
+Each bud has a [local curvature response](source/web/src/colonization/README.md#a-local-response-for-each-bud).
+Its terminal connections select the shared zeros. Their relative phases
+set the strength of the bud's contribution and their spacings set its
+timing. The combined weak field steers the vortex, bends and dims or
+brightens light, and changes the travel time and amplitude of sound.
+The resulting audio signal drives the fluid through the buds.
 
 The camera stays at 3.6× magnification. Drag with a mouse or finger
 to orbit. A faster flick carries the view farther after release. The

@@ -3,7 +3,7 @@ import { lightPeaks } from './light-peaks.js';
 
 // Gather the ordinates of each pair in compact rows. A zero contributes
 // only to pairs in its own selection, in projectBank's compressed order.
-export function projectLight({ primes, heights, counts, offsets, picks }) {
+export function sharedHeights({ primes, heights, counts, offsets, picks }) {
   const selected = primes.flatMap((_, i) => counts[i] ? [i] : []).sort((a, b) => primes[a] - primes[b]);
   const index = new Int32Array(primes.length).fill(-1);
   selected.forEach((column, i) => { index[column] = i; });
@@ -25,7 +25,10 @@ export function projectLight({ primes, heights, counts, offsets, picks }) {
   const rows = Array.from(common, n => new Float64Array(n));
   common.fill(0);
   gather(rows);
+  return rows;
+}
 
+export function projectLight(bank, rows = sharedHeights(bank)) {
   const fields = rows.map(lightPeaks);
   // One common exposure. Incoherent phases have mean power 1. Measure
   // the excess above that background in units of the bank's RMS contrast.

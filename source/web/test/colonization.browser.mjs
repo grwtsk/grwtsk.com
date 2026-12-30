@@ -15,6 +15,8 @@ import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { spatialTrace } from '../src/colonization/spatial.js';
 import { lightRows } from '../src/colonization/zero-light.js';
 import { pianoRows } from '../src/colonization/zero-piano.js';
+import local from '../.generated/bud-responses.js';
+import { budResponses } from '../src/colonization/bud-spectrum.js';
 import packed, { light } from '../.generated/zero-piano.js';
 
 const modulePath = process.env.PLAYWRIGHT_MODULE;
@@ -25,6 +27,7 @@ mkdirSync(output, { recursive: true });
 const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
 state.light = lightRows(state.primes, light);
 const trace = spatialTrace(growthTrace(treeField(state)));
+const responses = budResponses(state.primes, local);
 const spectrum = pianoRows(state.primes, packed);
 const collective = openCollective(':memory:', { trace });
 const server = createStaticServer(fileURLToPath(new URL('../dist/', import.meta.url)),
@@ -100,13 +103,16 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
     return gate.call(this, when);
   };
   tones.snapshot = () => tones.notes.map(({ source, gain }) => {
-    const envelope = edges.get(gain), p = edges.get(envelope);
+    const delay = edges.get(gain), redshift = edges.get(delay), envelope = edges.get(redshift), p = edges.get(envelope);
     const control = controls.get(envelope.gain);
     return {
       source: id(source), type: source.type, hz: source.frequency.value,
       started: onset.get(source), cosine: cosines.has(custom.get(source)),
       detune: source.detune.value, level: gain.gain.value, component: id(gain),
       envelope: id(envelope), when: control.when, ended: control.ended, share: control.node.offset.value,
+      travel: delay instanceof DelayNode && redshift instanceof GainNode && {
+        id: id(delay), time: delay.delayTime.value, gain: redshift.gain.value,
+      },
       spatial: p instanceof PannerNode && p.panningModel === 'HRTF' &&
         edges.get(p) instanceof DynamicsCompressorNode && {
           id: id(p), xyz: [p.positionX.value, p.positionY.value, p.positionZ.value],
@@ -619,7 +625,7 @@ function projectedBuds(yaw, width = 800, height = 520, dark = false) {
   const geometry = drawingGeometry(trace), camera = new PerspectiveCamera();
   const scale = frameCamera(camera, width, height, yaw, 0.075);
   const cut = visibleAt(trace, trace.duration);
-  const field = rotationFlow(trace, { gravityStrength }).gravityAt(cut);
+  const field = rotationFlow(trace, { gravityStrength, responses }).opticalField(cut);
   geometry.projection.frame(width, height, camera, scale, field);
   geometry.update(cut, dark);
   const dots = geometry.projection.visible();
@@ -674,6 +680,9 @@ function verifyZeroNote(parts, node, carriers) {
   }
   assert.equal(routes.size, routesPerBud, 'one sine and one cosine per key');
   assert.equal(gains.size, routesPerBud, 'one independent level per component');
+  const travel = parts.map(p => p.travel);
+  assert.ok(travel.every(p => p && p.id === travel[0].id && p.time >= 0 && p.gain > 0),
+    'all partials follow the same local acoustic path');
   const spatial = parts.map(p => p.spatial);
   assert.ok(spatial.every(p => p && p.id === spatial[0].id),
     'all components must share one HRTF panner');
@@ -755,6 +764,8 @@ async function verifyTones(page, canvas, touch) {
     }
     assert.equal(new Set(notes.map(n => n.envelope)).size, count / routesPerBud);
     assert.equal(new Set(notes.map(n => n.spatial.id)).size, count / routesPerBud);
+    assert.equal(new Set(notes.map(n => n.travel.id)).size, count / routesPerBud);
+    assert.ok(notes.some(n => Math.abs(n.travel.gain - 1) > 1e-6), 'local lapse changes the output');
     const weights = new Map(dots.filter(d => held.has(d.node)).map(d => [held.get(d.node), weight(d)]));
     const scale = Math.max(1, Math.hypot(...weights.values()));
     for (const { envelope, ended, share } of notes) {

@@ -1,4 +1,4 @@
-import { referenceViscosity } from './dynamics.js';
+import { fluidStep, lightSpeed, referenceViscosity } from './dynamics.js';
 import { createGravity } from './gravity.js';
 import { poisson, width } from './poisson.js';
 
@@ -44,7 +44,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   // Project in that combined pressure. No standalone gradient survives
   // the incompressibility constraint, even when the sources move.
   const gravity = gravityStrength === 0 ? undefined : createGravity(n, gravityStrength, solve);
-  const limit = Math.min(1 / 60, h * h / (6 * viscosity));
+  const limit = Math.min(fluidStep, h * h / (6 * viscosity));
   let active = false, before = 0, elapsed = 0;
 
   for (let i = 0; i < size; i++) {
@@ -86,10 +86,19 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     return out;
   }
 
+  // Cell potential -> gradient of ψ=Φ/c² at a face between i and j.
+  // Transverse components average the slopes in the two adjacent cells.
+  const invC2 = 1 / lightSpeed ** 2, invLength = invC2 / h;
+  function gradient(values, i, j, axis, face) {
+    if (axis === face) return (values[i] - values[j]) * invLength;
+    const lo = prev[axis], hi = next[axis];
+    return ((values[hi[i]] - values[lo[i]]) + (values[hi[j]] - values[lo[j]])) * (invLength / 4);
+  }
+
   // Backtrace each face using all three velocity components there. Average
   // the four surrounding faces for each transverse component of velocity.
-  function transport(dt) {
-    const d = dt / h, [u, v, w] = velocity, [xp, yp, zp] = next;
+  function transport(dt, values) {
+    const [u, v, w] = velocity, [xp, yp, zp] = next;
     const gate = enabled ? 1 : 0, axial = gate * axialSpeed;
     for (let k = 0; k < 3; k++) {
       const field = velocity[k], dest = advected[k], low = prev[k];
@@ -98,14 +107,31 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
         const vx = k === 0 ? u[i] : (u[i] + u[j] + u[xp[i]] + u[xp[j]]) / 4;
         const vy = k === 1 ? v[i] : (v[i] + v[j] + v[yp[i]] + v[yp[j]]) / 4;
         const vz = k === 2 ? w[i] : (w[i] + w[j] + w[zp[i]] + w[zp[j]]) / 4;
-        // Backtrace v along U + v and include -(v · ∇)U. Subtracting
-        // the steady background balance keeps the free vortex exact.
+        // Backtrace v along a(U + v) and include -a(v · ∇)U.
+        // The prescribed helix balances its own flat advection.
         const x = i % n, y = Math.floor(i / n) % n;
         const ux = vx - gate * (k === 1 ? edge[y] : mid[y]);
         const uy = vy + gate * (k === 0 ? edge[x] : mid[x]);
+        const uz = vz + axial;
         const shear = k === 0 ? vy * slope[y] : k === 1 ? -vx * slope[x] : 0;
+        let local = dt, bend = 0;
+        if (values) {
+          // W=U+v is local physical velocity, with spatial metric β²I.
+          // Covariant transport of W/β adds |W|²∇logβ − W(W·∇logβ)
+          // to the local acceleration. This is transverse to W.
+          const twice = (values[i] + values[j]) * invC2, beta2 = 1 - twice;
+          if (!(Math.abs(twice) < 1)) throw new RangeError('Invalid fluid metric signature');
+          local *= Math.sqrt((1 + twice) / beta2);
+          const gx = gradient(values, i, j, 0, k), gy = gradient(values, i, j, 1, k);
+          const gz = gradient(values, i, j, 2, k);
+          const along = ux * gx + uy * gy + uz * gz, speed2 = ux * ux + uy * uy + uz * uz;
+          const component = k === 0 ? ux : k === 1 ? uy : uz;
+          const normal = k === 0 ? gx : k === 1 ? gy : gz;
+          bend = (component * along - speed2 * normal) / beta2;
+        }
+        const d = local / h;
         dest[i] = interpolate(field, x - d * ux, y - d * uy,
-          Math.floor(i / plane) - d * (vz + axial)) + dt * gate * shear;
+          Math.floor(i / plane) - d * uz) + local * (gate * shear + bend);
       }
     }
   }
@@ -151,17 +177,19 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     // Sleep without deleting a small, but finite, deposited impulse.
   }
 
-  function step(dt, angularVelocity, running = true) {
+  function step(dt, angularVelocity, running = true, metric) {
     if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid fluid step');
     if (!dt) return false;
     // A drag holds the vortex but still stirs the perturbation.
     enabled = running && driven;
-    if (!active && !angularVelocity.some(Boolean)) return enabled;
+    const values = metric?.potential;
+    if (values && values.length !== size) throw new RangeError('Mismatched fluid and metric grids');
+    if (!active && !angularVelocity.some(Boolean) && !(enabled && values)) return enabled;
     const steps = Math.ceil(dt / limit);
     elapsed = dt / steps;
     for (let s = 0; s < steps; s++) {
-      transport(elapsed);
+      transport(elapsed, values);
       diffuseAndForce(elapsed, angularVelocity);
       project();
     }

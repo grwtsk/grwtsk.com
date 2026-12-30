@@ -20,9 +20,10 @@ Each fork sums its children's raw RGB counts to set the base shade of grey.
 Collision weights set bud volume and line opacity. Every branch is
 one CSS pixel wide. Manual orbit perturbs the [viscous flow](src/colonization/README.md#rotation-and-viscosity)
 in three dimensions. Each bud's volume sets its inertia. The bud returns
-an equal and opposite drag impulse to the fluid. Changes in bud mass
-and position affect [light deflection and local clock rates](src/colonization/README.md#how-gravity-changes-the-view)
-over a time distribution drawn from the generated zero spacings.
+an equal and opposite drag impulse to the fluid. The [shared zeros of each bud](src/colonization/README.md#a-local-response-for-each-bud)
+shape how strongly its mass contributes to the metric and when.
+The combined field affects fluid advection, root motion, light deflection
+and brightness, and the delay and pressure gain of each note.
 The ratio of rotational
 inertia to viscous drag sets the duration of a coast. The background matches the logo's
 white or charcoal according to the system color scheme.
@@ -188,7 +189,7 @@ for local inspection of the Vite build. Use the Node server in production.
 | Command (from repository root) | Result |
 | --- | --- |
 | npm --prefix source/web ci | Install exactly the npm lockfile dependencies |
-| npm --prefix source/web run generate | Build the native tools, homepage shell, prime-ordinates.bin, colony.json, bud-primes.json, zero-piano.js and affine.wasm |
+| npm --prefix source/web run generate | Build the native tools, homepage shell, prime-ordinates.bin, colony.json, bud-primes.json, zero-piano.js, bud-responses.js and affine.wasm |
 | npm --prefix source/web run dev | Generate and start local Vite |
 | npm --prefix source/web test | Build, run native tests for both Rust crates and run Node tests including optional instrument and HTTP checks |
 | npm --prefix source/web run build | Build the public drawing in `dist/` and the separate local monitor |
@@ -218,11 +219,11 @@ the live deployment separately.
 The [Dockerfile](../../Dockerfile) generates the shell with `--homepage`.
 Its generator stage builds the prime spectrum without copying the
 reference bank. The [colony compiler](scripts/compile-colony.mjs) writes
-`.generated/colony.json`, `zero-piano.js` and `bud-primes.json` from the same selections.
+`.generated/colony.json`, `zero-piano.js`, `bud-responses.js` and `bud-primes.json` from the same selections.
 The [bud index](https://grwtsk.com/bud-primes.json) is a separate static
 asset with each address, its history totals and its rest position.
 Ordinary visits derive the addresses and solve the graph locally without fetching it.
-Vite bundles the growth and pitch tables with the active view.
+Vite bundles the growth, pitch, light and curvature tables with the active view.
 The runtime serves the public distribution, the shared predictor and
 the independent traffic snapshot. Only `dist/` is served as static
 files. The server reconstructs the same buds from the private build

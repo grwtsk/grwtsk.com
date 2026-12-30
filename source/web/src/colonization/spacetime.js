@@ -1,41 +1,40 @@
-import { lightSpeed, referenceTime } from './dynamics.js';
-import { gapCDF } from './zero-gaps.js';
+import { lightSpeed } from './dynamics.js';
+import { metricSources } from './metric-sources.js';
 
 // Quasi-static weak field in (ct,x,y,z). Keep the instantaneous Poisson
 // solution for momentum exchange. Only the metric has a response history.
-export function createSpacetime(field, spectrum) {
+export function createSpacetime(field, responses) {
   const { cells, width, spacing, strength } = field;
   const invC2 = 1 / (lightSpeed * lightSpeed);
   const potential = new Float64Array(field.potential.length);
   const acceleration = field.acceleration.map(a => new Float64Array(a.length));
-  const past = [], free = [];
+  const sources = responses && metricSources(field, responses);
   const previous = new Float64Array(potential.length), older = previous.slice();
   let dt0 = 0, dt1 = 0, mass = 0;
 
-  function capture(span) {
-    const frame = free.pop() ?? { values: new Float64Array(potential.length) };
-    frame.span = span;
-    frame.values.set(field.potential);
-    frame.mass = field.mass;
-    past.push(frame);
+  // Feed the instantaneous force solver and the metric the identical
+  // eight-corner stencil. Only the metric sees spectral delays.
+  function begin() {
+    field.begin();
+    sources?.begin();
   }
-
-  // A still scene has existed for the entire response window. There is
-  // no artificial flash at startup or when reducing motion.
-  function reset() {
-    while (past.length) free.push(past.pop());
-    capture(Infinity);
-    mass = field.mass;
-    potential.set(field.potential);
-    previous.set(potential);
-    older.set(potential);
-    dt0 = dt1 = 0;
+  const deposit = (x, y, z, m) => field.deposit(x, y, z, m, sources?.store);
+  function read(dt) {
+    if (sources) mass = sources.solve(dt, potential);
+    else {
+      mass = field.mass;
+      potential.set(field.potential);
+    }
     field.gradient(potential, acceleration);
   }
 
-  // Integrate the delay distribution over each actual simulation interval.
-  // For a step in mass the response is exactly F(t/tau) on this clock,
-  // independent of how the interval is subdivided. All cells share F.
+  function reset() {
+    read(Infinity);
+    previous.set(potential);
+    older.set(potential);
+    dt0 = dt1 = 0;
+  }
+
   function advance(dt) {
     if (!Number.isFinite(dt) || dt < 0) throw new RangeError('Invalid metric time step');
     if (!dt) return;
@@ -43,29 +42,12 @@ export function createSpacetime(field, spectrum) {
     dt0 = dt;
     older.set(previous);
     previous.set(potential);
-    capture(dt / referenceTime);
-    potential.fill(0);
-    mass = 0;
-    let age = 0, cumulative = 0;
-    for (let i = past.length - 1; i >= 0; i--) {
-      const frame = past[i];
-      age += frame.span;
-      const next = age >= spectrum.max ? 1 : gapCDF(spectrum, age);
-      const weight = next - cumulative;
-      mass += weight * frame.mass;
-      if (weight > 0) for (let j = 0; j < potential.length; j++)
-        potential[j] += weight * frame.values[j];
-      cumulative = next;
-      if (age >= spectrum.max) {
-        while (i-- > 0) free.push(past.shift());
-        break;
-      }
-    }
-    field.gradient(potential, acceleration);
+    read(dt);
   }
 
   const sample = (x, y, z, out) => field.sample(x, y, z, out, acceleration);
   const psi = (x, y, z, values = potential) => field.value(x, y, z, values) * invC2;
+  const lapse = (x, y, z) => Math.sqrt(1 + 2 * psi(x, y, z));
   function tensor(x, y, z, out) {
     const p = 2 * psi(x, y, z);
     out[0] = -1 - p;
@@ -114,6 +96,7 @@ export function createSpacetime(field, spectrum) {
   }
 
   reset();
-  return { cells, width, spacing, strength, potential, sample, tensor, curvature, rate, advance, reset,
+  return { cells, width, spacing, strength, potential, sample, tensor, curvature, lapse, rate,
+    begin, deposit, advance, reset,
     get mass() { return mass; } };
 }

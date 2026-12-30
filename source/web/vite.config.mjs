@@ -86,7 +86,7 @@ export default defineConfig(({ mode }) => {
     preview: { host: '127.0.0.1' },
     build: {
       outDir,
-      // Only the single-file export also inlines both phase tables.
+      // Only the single-file export also inlines the pitch, light and curvature tables.
       // The public chunks each retain their 600 KiB limit. Vite uses kB.
       ...(view && { chunkSizeWarningLimit: (base === './' ? 768 : 600) * 1024 / 1000 }),
       modulePreload: false,
@@ -99,6 +99,8 @@ export default defineConfig(({ mode }) => {
         output: view?.licenses && base === '/' ? {
           banner: chunk => chunk.isEntry ? notices(view.licenses) : '',
           manualChunks: {
+            curvature: [join(root, 'bud-responses.js'), join(src, 'colonization/bud-spectrum.js'),
+              join(src, 'colonization/spacetime.js')],
             memory: [join(src, 'colonization/memory.js'), join(src, 'colonization/collective.js'),
               join(root, 'zero-piano.js')],
           },

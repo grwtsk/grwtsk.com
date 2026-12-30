@@ -1,4 +1,4 @@
-// Browser side. Each knot gives a normalized spacing and its cumulative
+// Bank-wide benchmark only. Each knot gives a normalized spacing and its cumulative
 // rank. Monotone cubic Hermite interpolation preserves the ordering of
 // the empirical CDF. Use a weighted harmonic mean of adjacent slopes and
 // flatten both ends where the function joins a constant.
@@ -27,7 +27,7 @@ export function gapCDF({ x, rank, count, min, max }, s) {
   return cubic(rank[lo], rank[hi], h * slope(x, rank, lo), h * slope(x, rank, hi), (s - x[lo]) / h) / count;
 }
 
-// Build side only. With z=4s²/π, integrating the beta=2 Wigner surmise
+// With z=4s²/π, integrating the beta=2 Wigner surmise
 // gives P(3/2,z). Sum its positive series without subtracting two near-
 // equal terms at small s. This benchmark never enters the fitted curve.
 function wignerCDF(s) {

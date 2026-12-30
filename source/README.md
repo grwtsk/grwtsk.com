@@ -15,11 +15,15 @@ flowchart TD
   B["Prime terms and analytic continuation"] --> F["Six million approximate ordinates"]
   F --> D["Balanced phase selections"]
   F --> A1["Initial root positions and background spin"]
-  F --> Gap["Unfolded zero spacings"]
+  Q --> Gap["Phases and spacings per bud"]
+  G --> Gap
   Gap --> Metric["Weak-field spacetime"]
   G --> Mass["Moving bud masses"]
   Mass --> Metric
-  Metric --> Rays["Light deflection"]
+  Metric --> Rays["Light deflection and brightness"]
+  Metric --> Audio["Acoustic delay and gain"]
+  Audio --> Fluid
+  Metric --> Fluid
   Metric --> Roots["Root motion on the sphere"]
   A1 --> Fluid["Fluid vorticity"]
   Mass --> Fluid

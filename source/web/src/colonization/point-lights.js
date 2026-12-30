@@ -7,8 +7,15 @@ import { circleRadius, touches } from './circular-contact.js';
 // Keep phase separate from intensity. A bud has a single signed phase.
 // An interior peak can have three different phases after the two fronts
 // interfere. A neutral peak uses its luminance-weighted circular mean.
-function setWave(lamp, power, colored, phase, offset = 0) {
+function setWave(lamp, metric, power, colored, phase, offset = 0) {
   const { color, userData } = lamp, { wave, slot } = userData;
+  // Stationary emitter to a unit-lapse observer. Invariance of Iν/ν³
+  // gives g⁴ after frequency integration, hence g² for each signed wave.
+  // Sample at the physical source once, before interference and diffusion.
+  const p = lamp.position, radius = lamp.distance / 2;
+  const g = metric?.lapse?.(p.x, p.y, p.z) ?? 1;
+  power *= g ** 4;
+  lamp.intensity = power * radius * radius;
   let x = phase?.[offset] ?? 1, y = phase?.[offset + 1] ?? 0;
   if (!colored) {
     const r = 0.2126 * color.r, g = 0.7152 * color.g, b = 0.0722 * color.b;
@@ -49,7 +56,7 @@ export function pointLights() {
   // even where they coincide with a bud.
   const receive = points => illuminate(points, lamps, count, false);
 
-  function source(power, radius, slot) {
+  function source(radius, slot) {
     if (count === lamps.length) {
       const lamp = new PointLight();
       lamp.userData.wave = new Float64Array(6);
@@ -60,11 +67,10 @@ export function pointLights() {
     lamp.visible = true;
     lamp.userData.slot = slot;
     lamp.distance = 2 * radius;
-    lamp.intensity = power * radius * radius;
     return lamp;
   }
 
-  function update(drawing, _dark, width, height, camera) {
+  function update(drawing, _dark, width, height, camera, metric) {
     const { light, points, links, contacts } = drawing;
     const previous = count;
     count = 0;
@@ -79,10 +85,10 @@ export function pointLights() {
     for (let slot = start; slot < start + visible; slot++) {
       const emitter = light.emitters[slot];
       if (!emitter || !(emitter.power > 0 && emitter.radius > 0)) continue;
-      const lamp = source(emitter.power, emitter.radius, slot);
+      const lamp = source(emitter.radius, slot);
       lamp.position.fromBufferAttribute(points.attributes.position, slot);
       lamp.color.copy(emitter.color);
-      setWave(lamp, emitter.power, !contacts || contacts.has(slot), emitter.phase);
+      setWave(lamp, metric, emitter.power, !contacts || contacts.has(slot), emitter.phase);
       if (emission) {
         const { wave } = lamp.userData;
         for (let c = 0; c < 3; c++) emission.array[3 * slot + c] = channelPower(wave, c);
@@ -99,7 +105,7 @@ export function pointLights() {
         for (let j = 0; j < peaks.length; j += 6) {
           const t = peaks[j], power = peaks[j + 4], radius = peaks[j + 5];
           if (!(power > 0 && radius > 0 && t > 0 && t < 1)) continue;
-          const lamp = source(power, radius, -1);
+          const lamp = source(radius, -1);
           lamp.color.fromArray(peaks, j + 1);
           const u = 1 - t;
           for (let axis = 0; axis < 3; axis++) {
@@ -123,7 +129,7 @@ export function pointLights() {
           const colored = !contacts || (depth > 0 && Math.abs(projected.z) <= 1 &&
             touches(projected.x * width / 2, projected.y * height / 2,
               radius * camera.projectionMatrix.elements[5] * height / (2 * depth), triggerRadius));
-          setWave(lamp, power, colored, phases?.[i], j);
+          setWave(lamp, metric, power, colored, phases?.[i], j);
         }
       }
     }

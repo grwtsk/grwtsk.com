@@ -1,26 +1,32 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { lightSpeed, referenceTime } from '../src/colonization/dynamics.js';
+import { fluidStep, lightSpeed, referenceTime } from '../src/colonization/dynamics.js';
 import { createGravity } from '../src/colonization/gravity.js';
 import { createSpacetime } from '../src/colonization/spacetime.js';
-import { gapCDF, gapSpectrum } from '../src/colonization/zero-gaps.js';
+import { budResponse } from '../src/colonization/bud-spectrum.js';
 
 // Synthetic increasing ordinates with several distinct short and long
 // gaps. This fixture needs neither the production bank nor its histogram.
 const heights = Float64Array.from({ length: 65 }, (_, i) => 200 + 1.6 * i + 0.8 * Math.sin(i * 1.7));
-const spectrum = gapSpectrum(heights);
+const response = budResponse(heights);
+const curve = response.map(p => p / response.at(-1));
+function strength(t) {
+  if (t <= 0) return 0;
+  const u = t / fluidStep, i = Math.floor(u);
+  return i >= curve.length - 1 ? 1 : (1 - (u - i)) * curve[i] + (u - i) * curve[i + 1];
+}
 function near(v, expected) {
   if (!(Math.abs(v - expected) < 1e-11)) assert.fail(v + ' vs ' + expected);
 }
 const probe = [0.34, 0.02, -0.21];
 
-function fixture() {
+function fixture(kernel = curve) {
   const field = createGravity(8);
-  const metric = createSpacetime(field, spectrum);
+  const metric = createSpacetime(field, [kernel]);
   metric.reset();
   function load() {
-    field.begin();
-    field.deposit(0.16, -0.15, 0.10, 0.12);
+    metric.begin();
+    metric.deposit(0.16, -0.15, 0.10, 0.12);
     field.solve();
   }
   return { field, metric, load };
@@ -31,6 +37,7 @@ function checkMetric(metric, position, potential) {
   assert.equal(metric.tensor(...position, diagonal), diagonal);
   const q = 2 * potential / lightSpeed ** 2;
   near(diagonal[0], -1 - q);
+  near(metric.lapse(...position), Math.sqrt(1 + q));
   const rate = metric.rate(...position);
   near(rate, Math.sqrt((1 + q) / (1 - q)));
   for (let k = 1; k <= 3; k++) {
@@ -71,14 +78,14 @@ test('potential and lens acceleration rise and clear according to the same causa
   const peak = steady.indexOf(Math.min(...steady));
   for (const clearing of [false, true]) {
     if (clearing) {
-      field.begin();
+      metric.begin();
       field.solve();
     }
     let previous = clearing ? 1 : 0, partial = false;
-    const steps = Math.ceil(8 * spectrum.max) + 2, dt = referenceTime / 8;
+    const steps = Math.ceil(8 * curve.length * fluidStep / referenceTime) + 2, dt = referenceTime / 8;
     for (let step = 1; step <= steps; step++) {
       metric.advance(dt);
-      const weight = gapCDF(spectrum, step * dt / referenceTime);
+      const weight = strength(step * dt);
       const fraction = clearing ? 1 - weight : weight;
       const value = metric.potential[peak] / steady[peak];
       assert.ok(clearing ? value <= previous + 1e-12 : value >= previous - 1e-12);
@@ -98,8 +105,9 @@ test('potential and lens acceleration rise and clear according to the same causa
 
 test('two spacing distributions on the same source give distinct delays without changing the Poisson field', () => {
   const { field, metric, load } = fixture();
-  const narrow = gapSpectrum(Float64Array.from(heights, (_, i) => 200 + 1.6 * i));
-  const other = createSpacetime(field, narrow);
+  const narrow = budResponse(Float64Array.from(heights, (_, i) => 200 + 1.6 * i));
+  const { metric: other, load: otherLoad } = fixture(narrow);
+  otherLoad();
   load();
   const original = field.potential.slice();
   for (const dt of [0, referenceTime / 8, 3 * referenceTime / 8]) {
@@ -118,7 +126,7 @@ test('reset during a transient discards pending response from the preceding grow
   load();
   metric.advance(referenceTime);
   assert.ok(metric.potential.some(v => v !== 0));
-  field.begin();
+  metric.begin();
   field.solve();
   metric.reset();
   for (let k = 0; k < 32; k++) {
@@ -134,11 +142,10 @@ test('a short mass pulse at 30 and 60 Hz agrees with the difference of two step 
   fine.load();
   const steady = coarse.field.potential.slice(), dt = 1 / 30;
   const duration = 2 * dt;
-  const strength = t => t <= 0 ? 0 : gapCDF(spectrum, t / referenceTime);
   for (let n = 1; n <= 24; n++) {
     if (n === 3) {
-      for (const { field } of [coarse, fine]) {
-        field.begin();
+      for (const { field, metric } of [coarse, fine]) {
+        metric.begin();
         field.solve();
       }
     }
@@ -176,11 +183,10 @@ test('a quadratic potential recovers all six tidal planes and the curvature symm
       field.potential[index] = psi * lightSpeed ** 2;
     }
   }
-  // Each interval exceeds the support of the delay distribution, making
-  // each stored snapshot exactly the prescribed quadratic at that time.
-  const dt = (spectrum.max + 1) * referenceTime;
+  // Feed the metric prescribed snapshots to isolate the time derivatives.
+  const dt = 3 * referenceTime;
   setPotential(-2.5 * dt);
-  const metric = createSpacetime(field, spectrum);
+  const metric = createSpacetime(field);
   setPotential(-dt);
   metric.advance(1.5 * dt);
   setPotential(0);

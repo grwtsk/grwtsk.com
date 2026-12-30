@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import { hertz, primePitch } from '../chamber/voices.js';
+import { lightSpeed } from './dynamics.js';
 import { spectrumReader } from './resonance.js';
 
 // For each key, add the zero phasors before taking a magnitude. Normalize
@@ -48,43 +49,77 @@ function* components(notes, keepPair = false) {
   }
 }
 
+// Sonify the excess travel time along the same straight ray as the lens.
+// Measure relative to a flat path so ordinary camera distance adds no
+// latency. Integrate only to the boundary, without periodic repetitions.
+function excessTime(metric, { x, y, z }, eye) {
+  const radius = metric.width / 2, h = metric.spacing;
+  const dx = eye.x - x, dy = eye.y - y, dz = eye.z - z;
+  const d = Math.hypot(dx, dy, dz);
+  if (!d) return 0;
+  const nx = dx / d, ny = dy / d, nz = dz / d;
+  const exit = (p, n) => n > 0 ? (radius - p) / n : n < 0 ? (-radius - p) / n : Infinity;
+  const limit = Math.min(d, exit(x, nx), exit(y, ny), exit(z, nz));
+  let extra = 0;
+  for (let s = 0; s < limit; s += h) {
+    const width = Math.min(h, limit - s), mid = s + width / 2;
+    extra += width * (1 / metric.rate(x + mid * nx, y + mid * ny, z + mid * nz) - 1);
+  }
+  return extra / lightSpeed;
+}
+
 export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectrum } = {}) {
   const active = new Map(), chords = new Set();
   const point = new Vector3();
-  let session, listener, locate;
+  let session, listener, locate, metric;
 
   // The listener faces down camera -Z. Fit the visible frustum to
   // the sound stage, preserving depth even for a bud moving offscreen.
   function position(chord, context, initial) {
     const panner = chord.panner;
     if (!panner || !locate(chord.node, point)) return;
+    const now = context.currentTime, quantum = 128 / context.sampleRate;
+    function move(param, value) {
+      if (initial) param.setValueAtTime(value, now);
+      else param.setTargetAtTime(value, now, quantum);
+    }
+    if (chord.delay) {
+      // Relative to the listener outside the box, each bud has its own
+      // lapse. Use it as the pressure gain. A common render quantum leaves
+      // room for negative excess without advancing an audio sample.
+      const extra = metric ? excessTime(metric, point, listener.position) : 0;
+      const delay = Math.max(0, quantum + extra);
+      if (initial) chord.latency = delay;
+      move(chord.delay.delayTime, delay);
+      move(chord.redshift.gain, metric?.lapse(point.x, point.y, point.z) ?? 1);
+    }
     point.applyMatrix4(listener.matrixWorldInverse).divideScalar(listener.position.length());
     const projection = listener.projectionMatrix.elements;
     point.x *= projection[0];
     point.y *= projection[5];
-    const now = context.currentTime;
-    function move(param, value) {
-      if (initial) param.setValueAtTime(value, now);
-      else param.setTargetAtTime(value, now, 128 / context.sampleRate);
-    }
     move(panner.positionX, point.x);
     move(panner.positionY, point.y);
     move(panner.positionZ, point.z);
   }
 
-  function spatialize(camera, readPosition) {
+  function spatialize(camera, readPosition, field) {
     listener = camera;
     locate = readPosition;
+    metric = field?.lapse && field.rate ? field : undefined;
     for (const chord of chords) position(chord, session.context, false);
+  }
+
+  function disconnect(chord) {
+    chord.delay?.disconnect();
+    chord.redshift?.disconnect();
+    chord.envelope.disconnect();
+    chord.panner?.disconnect();
   }
 
   function stop() {
     onStop?.();
     if (!session) return;
-    for (const chord of chords) {
-      chord.envelope.disconnect();
-      chord.panner?.disconnect();
-    }
+    for (const chord of chords) disconnect(chord);
     session.context.close().catch(() => {});
     session = undefined;
     chords.clear();
@@ -112,8 +147,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
 
   function finish(chord) {
     if (!chords.delete(chord)) return;
-    chord.envelope.disconnect();
-    chord.panner?.disconnect();
+    disconnect(chord);
     if (![...chords].some(other => other.node === chord.node)) active.delete(chord.node);
     if (!chords.size) {
       session.read = undefined;
@@ -128,8 +162,17 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     if (!player.output) connect(player);
     player.read ??= spectrumReader(context, player.analyser);
     const envelope = context.createGain();
-    const chord = { node, notes, envelope };
+    const chord = { node, notes, envelope, latency: 0 };
     if (listener && context.createPanner) {
+      // One delay before the gate shifts the phase of every partial by
+      // its frequency times the same local travel time. Carriers stay
+      // shared, and releasing a bud also silences its delayed samples.
+      if (metric && context.createDelay) {
+        chord.delay = context.createDelay();
+        chord.redshift = context.createGain();
+        chord.delay.connect(chord.redshift);
+        chord.redshift.connect(envelope);
+      }
       const panner = chord.panner = context.createPanner();
       panner.panningModel = 'HRTF';
       panner.distanceModel = 'inverse';
@@ -155,11 +198,11 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     return source;
   }
 
-  function component(context, source, envelope, level) {
+  function component(context, source, chord, level) {
     const mix = context.createGain();
     mix.gain.value = level;
     source.connect(mix);
-    mix.connect(envelope);
+    mix.connect(chord.delay ?? chord.envelope);
     return mix;
   }
 
@@ -182,7 +225,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
         tones.set(carrier, tone);
       }
       tone.users++;
-      return { carrier, tone, mix: component(context, tone.source, chord.envelope, level) };
+      return { carrier, tone, mix: component(context, tone.source, chord, level) };
     });
     gate.onended = () => {
       if (player !== session) return;
@@ -211,9 +254,12 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
       from = prev.from + t * (prev.to - prev.from);
       offset.cancelScheduledValues(at);
     }
-    const end = at + 0.012;
-    chord.ramp = { at, end, from, to };
-    offset.setValueAtTime(from, at);
+    // Keep the gate closed until the delay line has its first sample.
+    // An early exit still cancels the pending attack immediately.
+    const start = to ? Math.max(at, chord.ready) : at;
+    const end = start + 0.012;
+    chord.ramp = { at: start, end, from, to };
+    offset.setValueAtTime(from, start);
     offset.linearRampToValueAtTime(to, end);
     return end;
   }
@@ -239,7 +285,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     const chord = voice(player, node, notes);
     const sources = Array.from(components(notes), ({ carrier, frequency, level }) => {
       const source = oscillator(player, frequency, carrier);
-      const mix = component(context, source, chord.envelope, level * (reply ? 0.6 : 1));
+      const mix = component(context, source, chord, level * (reply ? 0.6 : 1));
       source.onended = () => {
         source.disconnect();
         mix.disconnect();
@@ -250,8 +296,8 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     let remaining = sources.length;
     const when = context.currentTime + 0.01, end = chord.end = when + duration;
     const gain = chord.envelope.gain;
-    gain.setValueAtTime(0, when);
-    gain.linearRampToValueAtTime(1, when + Math.min(0.012, duration / 3));
+    gain.setValueAtTime(0, when + chord.latency);
+    gain.linearRampToValueAtTime(1, when + chord.latency + Math.min(0.012, duration / 3));
     gain.setValueAtTime(1, end - Math.min(0.14, duration / 3));
     gain.linearRampToValueAtTime(0, end);
     for (const source of sources) {
@@ -344,6 +390,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
         tone.source.start(at);
         tone.started = true;
       }
+      for (const chord of fresh) chord.ready = at + chord.latency;
       balance(player, at);
       for (const chord of fresh) chord.gate.start(at);
       if (fresh.length) invalidate();

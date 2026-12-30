@@ -759,13 +759,14 @@ function wireRenderer(canvas, context, trace, focusPrime) {
         viewportCss.set(width, height);
       }
       buds.material.uniforms.unit.value = unitSize(scale, camera, height) * ratio;
-      drawing.projection.frame(width, height, camera, scale, flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut));
+      const metric = flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut);
+      drawing.projection.frame(width, height, camera, scale, metric);
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
       if (spans) {
         spans.visible = spans.geometry.instanceCount > 0;
         if (spans.visible) spans.material.uniforms.profile.value = spans.geometry.userData.profile;
       }
-      emitters.update(drawing, frame.dark, width, height, camera);
+      emitters.update(drawing, frame.dark, width, height, camera, metric);
       buds.material.uniforms.whitePoint.value = whitePoint(drawing.points.attributes, drawing.projection.visible());
       optics.update(drawing.projection.lens);
       focus.render(frame, scene, camera, scale);
@@ -823,9 +824,10 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
       const matte = focus.begin(frame, camera, scale);
-      drawing.projection.frame(width, height, camera, scale, flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut));
+      const metric = flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut);
+      drawing.projection.frame(width, height, camera, scale, metric);
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
-      emitters.update(drawing, dark, width, height, camera);
+      emitters.update(drawing, dark, width, height, camera, metric);
       const spatial = drawing.light.restingVolume > 0;
       const peak = whitePoint(points.attributes, visible());
       if (theme !== dark) {

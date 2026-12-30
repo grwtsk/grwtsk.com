@@ -2,6 +2,7 @@
 // a diameter of half a growth step and an 80 ms Stokes relaxation time.
 export const referenceViscosity = 0.035;
 export const referenceTime = 0.08;
+export const fluidStep = 1 / 60;
 export const referenceRate = 3.5;
 export const referenceDiameter = 0.025;
 export const dragCoefficient = viscosity => 3 * Math.PI * viscosity * referenceDiameter;

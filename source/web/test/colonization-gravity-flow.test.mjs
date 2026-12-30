@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { OrthographicCamera } from 'three';
-import { dragCoefficient, referenceDiameter, referenceMass, referenceRate, referenceTime } from '../src/colonization/dynamics.js';
+import { dragCoefficient, referenceDiameter, referenceMass, referenceRate } from '../src/colonization/dynamics.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { createSphereFlow } from '../src/colonization/sphere-flow.js';
-import { gapCDF, gapSpectrum } from '../src/colonization/zero-gaps.js';
+import { budResponse } from '../src/colonization/bud-spectrum.js';
 import { createFluid } from '../src/colonization/fluid.js';
 import { drawingGeometry } from '../src/colonization/render.js';
 import { visibleAt } from '../src/colonization/trace.js';
@@ -165,10 +165,10 @@ test('gravity and the projected flow stay bounded and agree at 30 and 60 frames 
 
 test('bud mass eases into the metric used for both the lens and root motion, only on simulation steps', () => {
   const trace = pair(), empty = visibleAt(trace, 0), full = visibleAt(trace, 1);
-  const gaps = gapSpectrum([14, 15, 23, 30, 32, 40, 41, 44]);
+  const curve = budResponse([14, 14.5, 23, 30, 32, 40, 41, 44]);
   const marks = [{ x: 1, y: 0, sumX: 1, sumY: 0, count: 1 }];
   const fluid = createFluid({ cells: 8, gravityStrength: 1, spin: 0.2, axialSpeed: 0 });
-  const flow = rotationFlow(trace, { fluid, gaps, marks });
+  const flow = rotationFlow(trace, { fluid, responses: () => curve, marks });
   const r = 0.35;
   flow.setSphere(r);
   const metric = flow.opticalField(empty);
@@ -178,7 +178,7 @@ test('bud mass eases into the metric used for both the lens and root motion, onl
   const initial = raw.potential.slice();
   const angle = () => Math.atan2(flow.offsets[1] + trace.nodes[0].position[1], flow.offsets[0]);
   flow.advance(dt, still, full);
-  const portion = gapCDF(gaps, dt / referenceTime);
+  const portion = curve[1];
   assert.ok(portion > 0 && portion < 1);
   const snapshot = metric.potential.slice();
   snapshot.forEach((value, i) => near(value, portion * initial[i]));
@@ -196,6 +196,31 @@ test('bud mass eases into the metric used for both the lens and root motion, onl
   near(angle(), paused);
   assert.equal(flow.gravityAt(empty).mass, 0);
   assert.ok(metric.mass > 0);
-  flow.advance(gaps.max * referenceTime + dt, still, empty);
+  flow.advance(curve.length * dt, still, empty);
   assert.equal(metric.mass, 0);
+});
+
+test('swapping local spectra changes the projected vortex without changing the initial force field', () => {
+  const trace = pair(), cut = visibleAt(trace, 1);
+  trace.votes[2][0].weight = 1;
+  const peaks = budResponse([18, 18 + 2 * Math.PI]);
+  const nulls = budResponse([18, 18 + Math.PI]);
+  function run(reverse) {
+    const fluid = createFluid({ gravityStrength: 1, spin: 0.2, axialSpeed: 0.5 });
+    const responses = votes => (votes === trace.votes[1]) !== reverse ? peaks : nulls;
+    const flow = rotationFlow(trace, { fluid, responses });
+    const field = flow.opticalField(cut), left = trace.nodes[1].position;
+    const initial = flow.gravityAt(cut).potential.slice();
+    const lapse = field.lapse(...left);
+    const mass = field.mass;
+    flow.advance(dt, still, cut);
+    const velocity = fluid.sample([0.27, 0.12, 0.08], []);
+    assert.ok(fluid.diagnostics().after < 1e-12);
+    return { initial, lapse, mass, velocity };
+  }
+  const a = run(false), b = run(true);
+  assert.deepEqual(a.initial, b.initial);
+  near(a.mass, b.mass);
+  assert.ok(a.lapse < b.lapse);
+  assert.ok(a.velocity.some((v, k) => Math.abs(v - b.velocity[k]) > 1e-12));
 });

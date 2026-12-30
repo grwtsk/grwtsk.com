@@ -6,8 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { selectBank } from '../src/colonization/bank.js';
 import { certifyBuds } from '../src/colonization/bud-certificate.js';
 import { projectBank } from '../src/colonization/compile.js';
-import { gapSpectrum } from '../src/colonization/zero-gaps.js';
-import { projectLight } from '../src/colonization/zero-light.js';
+import { projectResponses } from '../src/colonization/bud-spectrum.js';
+import { bankField } from '../src/colonization/field.js';
+import { growthTrace } from '../src/colonization/trace.js';
+import { projectLight, sharedHeights } from '../src/colonization/zero-light.js';
 import { projectPiano } from '../src/colonization/zero-piano.js';
 
 const output = process.argv[2] ?? fileURLToPath(new URL('../.generated/', import.meta.url));
@@ -19,10 +21,6 @@ const bank = selectBank([bytes]);
 console.log('Shared crossings cover every zero through prime', bank.range.lastPrime,
   'with critical ordinate', bank.range.critical.rank);
 const state = projectBank(bank);
-const gaps = gapSpectrum(bank.heights);
-state.vortex.zeros.gaps = gaps;
-console.log('Unfolded', gaps.count, 'zero gaps. Maximum CDF error', gaps.maxError,
-  'and distance to the β=2 Wigner surmise', gaps.wignerKS);
 console.log('Balanced phase arcs selected', state.incidences, 'incidences with',
   bank.refined, 'interval refinements and', bank.oneSided, 'one-sided rows.');
 const certificate = certifyBuds(bank, state);
@@ -30,7 +28,11 @@ writeFileSync(join(output, 'bud-primes.json'), JSON.stringify(certificate));
 console.log('Certified', certificate.budCount, 'bud primes. Minimum separation',
   certificate.minSeparation, 'and maximum advance', certificate.maxAdvance);
 const piano = Buffer.from(projectPiano(bank)).toString('base64');
-const light = Buffer.from(projectLight(bank)).toString('base64');
+const rows = sharedHeights(bank);
+const { bytes: curves, ...stats } = projectResponses(state.primes, rows, growthTrace(bankField(state)));
+console.log('Local phase and spacing responses', stats);
+writeFileSync(join(output, 'bud-responses.js'), `export default '${Buffer.from(curves).toString('base64')}';\n`);
+const light = Buffer.from(projectLight(bank, rows)).toString('base64');
 writeFileSync(join(output, 'zero-piano.js'),
   `export default '${piano}';\nexport const light = '${light}';\n`);
 writeFileSync(join(output, 'colony.json'), JSON.stringify(state));

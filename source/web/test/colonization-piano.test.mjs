@@ -7,6 +7,7 @@ import { frameCamera } from '../src/colonization/camera.js';
 import { circleContacts, circleRadius } from '../src/colonization/circular-contact.js';
 import { budPiano, budVoices } from '../src/colonization/piano.js';
 import { rotationFlow } from '../src/colonization/flow.js';
+import { lightSpeed } from '../src/colonization/dynamics.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} differs from ${b}`);
 const realRow = mass => ({ mass, real: mass, imag: new Float64Array(mass.length) });
@@ -138,6 +139,7 @@ function instrument(t, events, blocked) {
         getFloatFrequencyData(bins) { bins.fill(-Infinity); bins[90] = -40; } };
     }
     createGain() { return { ...node(), gain: param() }; }
+    createDelay() { return { ...node(), delayTime: param() }; }
     createPanner() { return { ...node(), positionX: param(), positionY: param(), positionZ: param() }; }
     createConstantSource() {
       const gate = { ...node(), offset: param(),
@@ -244,6 +246,87 @@ test('each attack follows its own moving 3D point through orbit with a single sp
   assert.equal(first.to, null);
   piano.stop();
   assert.equal(other.to, null);
+});
+
+test('held buds share oscillators but apply independent metric gains and propagation phases', async t => {
+  const row = realRow(Float64Array.of(0.25, 0.75));
+  const { contexts, piano } = instrument(t, { zeroSpectrum: new Map([[13, row]]) });
+  const camera = new PerspectiveCamera();
+  frameCamera(camera, 800, 600, 0, 0);
+  const read = (i, out) => out.set(0, 0, i === 1 ? -0.3 : 0.3);
+  const field = {
+    width: 2, spacing: 0.2,
+    rate: (x, y, z) => 1 / (1 + 0.01 * (1 - z)),
+    lapse: (x, y, z) => 0.995 + 0.005 * z,
+  };
+  piano.spatialize(camera, read, field);
+  const bank = { 1: [{ label: 13 }], 2: [{ label: 13 }] };
+  await piano.updateContacts({ entered: [1, 2], exited: [] }, bank);
+  const [ctx] = contexts, quantum = 128 / ctx.sampleRate;
+  const [a, b] = ctx.sources[0].outputs.map(mix => mix.to);
+  assert.notEqual(a, b);
+  assert.equal(ctx.sources.length, 4);
+  const basis = ctx.sources.map(s => [s.frequency.value, ...s.outputs.map(mix => mix.gain.value)]);
+  for (const s of ctx.sources) {
+    assert.equal(s.outputs[0].to, a);
+    assert.equal(s.outputs[1].to, b);
+  }
+  for (const [i, delay] of [a, b].entries()) {
+    const shift = delay.to, gate = ctx.gates[i], z = i ? 0.3 : -0.3;
+    // The midpoint rule integrates this linear excess slowness exactly,
+    // even with a half-cell remainder before leaving the box at z = 1.
+    const time = quantum + 0.005 * (1 - z) ** 2 / lightSpeed;
+    near(delay.delayTime.value, time);
+    near(shift.gain.value, field.lapse(0, 0, z));
+    assert.equal(shift.to.gain, gate.to);
+    assert.equal(shift.to.to.panningModel, 'HRTF');
+    assert.equal(shift.to.to.to, ctx.master);
+    near(gate.offset.events[0][0], time);
+    near(gate.offset.events.at(-1)[1], Math.SQRT1_2);
+  }
+  // With the camera on the other side the ray stops at z = -1.
+  ctx.currentTime = 2;
+  frameCamera(camera, 800, 600, Math.PI, 0);
+  piano.spatialize(camera, read, field);
+  near(a.delayTime.value, quantum + 0.005 * (4 - 1.3 ** 2) / lightSpeed);
+  near(b.delayTime.value, quantum + 0.005 * (4 - 0.7 ** 2) / lightSpeed);
+  near(a.delayTime.smoothing, quantum);
+  near(b.to.gain.smoothing, quantum);
+  piano.spatialize(camera, read, { ...field, rate: () => 1, lapse: () => 1 });
+  near(a.delayTime.value, quantum);
+  near(b.delayTime.value, quantum);
+  near(a.to.gain.value, 1);
+  piano.spatialize(camera, read, { ...field, rate: () => 1.01 });
+  near(a.delayTime.value, quantum + (1 / 1.01 - 1) * 0.7 / lightSpeed);
+  piano.spatialize(camera, read, { ...field, rate: () => 1.1 });
+  assert.equal(a.delayTime.value, 0, 'a time advance must stay causal');
+  assert.deepEqual(ctx.sources.map(s => [s.frequency.value, ...s.outputs.map(mix => mix.gain.value)]), basis);
+  assert.equal(ctx.gates.length, 2);
+  const gains = [a.to, b.to];
+  await piano.updateContacts({ entered: [], exited: [1] }, bank);
+  ctx.gates[0].onended();
+  assert.equal(a.to, null);
+  assert.equal(gains[0].to, null);
+  assert.equal(b.to, gains[1]);
+  piano.stop();
+  assert.equal(b.to, null);
+  assert.equal(gains[1].to, null);
+});
+
+test('an exit before a delay fills cancels the pending attack with no late sound', async t => {
+  const { contexts, piano } = instrument(t);
+  const camera = new PerspectiveCamera();
+  frameCamera(camera, 800, 600, 0, 0);
+  piano.spatialize(camera, (_, out) => out.set(0, 0, 0),
+    { width: 2, spacing: 0.25, rate: () => 0.99, lapse: () => 0.995 });
+  await piano.updateContacts({ entered: [1], exited: [] }, { 1: votes });
+  const [ctx] = contexts, [gate] = ctx.gates;
+  ctx.currentTime = 0.001;
+  assert.ok(gate.offset.events[0][0] > ctx.currentTime);
+  await piano.updateContacts({ entered: [], exited: [1] }, {});
+  assert.ok(gate.offset.events.every(([, value]) => value === 0));
+  near(gate.end, ctx.currentTime + 0.012);
+  assert.equal(piano.active.size, 0);
 });
 
 test('a forecast stays silent until due and uses the current winner', async t => {
