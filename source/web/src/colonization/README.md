@@ -10,8 +10,8 @@ then maps each terminal history into three dimensions.
 
 The [zero phases](#how-the-zeros-drive-the-vortex) place the 58 branch
 starts relative to the [all-prime marks](#angular-distribution-of-the-roots).
-Consecutive phases set the speed of the vortex. The transparent roots
-turn on an invisible [sphere](#from-the-shadow-to-the-tree) centered at $(0)$.
+Consecutive phases set the background spin. [Local rotation](#vortex-time-and-spherical-motion)
+carries the transparent roots over an invisible [sphere](#from-the-shadow-to-the-tree) centered at $(0)$.
 Orbiting reveals the depth of the tree on both sides of its surface.
 
 Short cubic Bézier curves connect each parent to its children.
@@ -47,10 +47,15 @@ and open `source/web/.colonization/Space-Colonization.html` directly in
 a browser. The file embeds the renderer, growth inputs, pitch and light
 tables, styles, logo and dependency licenses. It synthesizes the sound offline.
 
-| Action | Pointer | Keyboard with the drawing focused |
+The canvas takes keyboard focus as the page opens and keeps it when
+you click the footer. The keys work without a preliminary click or
+a visible focus outline. Leaving the window clears held keys. Returning
+to the page restores canvas focus.
+
+| Action | Pointer | Keyboard |
 | --- | --- | --- |
 | Orbit | Drag with a mouse or finger, then release to coast | Hold an arrow to accelerate, release to slow down |
-| Hold growth and the vortex | Hold a drag, then release to resume | Space pauses or resumes the whole simulation |
+| Hold growth and the background current | Hold a drag, then release to resume | Space pauses or resumes the whole simulation |
 | Play a bud | Drag the bud to the center of the drawing | Orbit the bud to the center with the arrows |
 | Replay from the roots | Double-click the drawing | R |
 
@@ -66,10 +71,9 @@ Its silhouette stays in front of overlapping resting buds.
 
 The camera stays still until you orbit. Both axes allow full turns,
 and the screen basis follows the camera through either pole. A faster
-drag carries the view farther on release. While you drag, the vortex
-and growth clocks hold, but the motion of your hand still stirs the
-fluid. Arrow keys and coasting allow the vortex to keep turning.
-Space freezes growth, vortex phase and fluid motion while leaving
+drag carries the view farther on release. A drag holds the background current and growth clock.
+Your hand stirs the fluid, so the roots still follow local eddies. Arrow keys and coasting allow the vortex to keep turning.
+Space freezes growth, surface transport, gravity and fluid motion while leaving
 manual orbit available. With reduced motion enabled the drawing opens
 fully grown, the fluid stays at rest and manual movement stops on release.
 The resting buds still bend the view as you orbit.
@@ -467,13 +471,24 @@ reference gap was 1,551 ticks, so the neighborhoods of radius eight
 ticks around different reference heights are disjoint. This gives a
 unique numerical match at every rank.
 
-For the 5,999,999 consecutive gaps, the test unfolds the generated
-heights with $x(\log x-1)$, where $x=t/(2\pi)$. The observed variance
-was 0.16749. The $2\times2$ Gaussian unitary ensemble (GUE) Wigner
-surmise gives $3\pi/8-1\approx0.17810$. The largest absolute difference
-between the cumulative distributions on the grid $0.01,0.02,\ldots,6$
-was 0.01074. Both comparisons run after generation. Neither the stored
-zero heights nor GUE enter the choice of phases or the flow.
+The [gap calculation](zero-gaps.js) unfolds the generated heights by
+$N(t)=x(\log x-1)$ with $x=t/(2\pi)$. Divide the 5,999,999 consecutive
+differences in $N$ by their mean. The resulting spacings have variance
+0.16749. A monotone cubic interpolant through 146 spacing and rank pairs
+approximates their empirical cumulative distribution $F$. Checking both
+sides of every jump gives a maximum absolute error below 0.000050.
+Only this measured curve drives the [metric response](#how-gravity-changes-the-view).
+
+The [spacing test](../../test/colonization-zero-gaps.test.mjs) compares
+the empirical distribution to the bulk Gaussian unitary ensemble (GUE)
+spacing law. It evaluates $1+E'(s)$ for the sine-kernel gap probability
+$E(s)$ using [Fredholm determinant quadrature](https://arxiv.org/abs/0904.1581).
+On $0,0.001,\ldots,4$ the largest absolute discrepancy is 0.01228 for the
+measured spacings and 0.01229 for the interpolant. A separate comparison
+against the $2\times2$ Wigner surmise gives a distance of 0.01078 across
+all empirical jumps. These benchmarks describe nearest-neighbor gaps.
+They establish neither agreement of all spectral correlations nor a
+physical law for gravity.
 
 ### The prime range
 
@@ -731,8 +746,8 @@ F_p=\sum_{j\in S_p}z_j,\qquad u_p=w_p\frac{F_p}{|F_p|}.
 $$
 
 A vanishing resultant would leave the angle undefined, so the build
-rejects it. All 58 resultants here are nonzero. The widest gap between
-successive branch starts is about 27.51 degrees.
+rejects it. All 58 resultants here are nonzero. The widest initial gap between
+successive longitudes is about 27.51 degrees.
 
 Project the chord $z_{j+1}-z_j$ onto the unit tangent $iz_j$ and give
 each consecutive pair equal weight. The constant that minimizes the
@@ -759,8 +774,7 @@ in this visualization. The reference growth calculation retains the
 planar marks so that a change of view preserves all branch histories,
 prime identities and sound weights.
 
-For the root locations, keep each mark's longitude
-$\theta_p=\arg u_p+\omega Jt$. Rank the primes by phase concentration,
+Initialize each root at longitude $\theta_p=\arg u_p$. Rank the primes by phase concentration,
 the magnitude of the mean unit phasor of their selected zeros. With $n$
 roots and zero-based ascending rank $j_p$, use the midpoints of equal-area
 bands. Tied concentrations share the mean rank. The resulting coordinates are
@@ -771,8 +785,8 @@ P_p=R\left(\sqrt{1-z_p^2}\cos\theta_p,
            \sqrt{1-z_p^2}\sin\theta_p,z_p\right).
 $$
 
-The latitude rule is a display choice. The roots turn in world space
-about the vortex axis. The camera can orbit independently. The sphere
+The latitude rule initializes the display. [Surface transport](#vortex-time-and-spherical-motion)
+then changes both angular coordinates in world space. The camera can orbit independently. The sphere
 constrains the branch starts in three dimensions. Both renderers omit
 the surface, grid and root markers.
 
@@ -1612,18 +1626,40 @@ $$
 $$
 
 The [stage](../components/canvas-stage.js) caps each animation step
-at 0.1 seconds and discards time spent in a hidden tab. The view
-accumulates $\omega\,\Delta s$ modulo $2\pi$ while running. Pausing,
-holding a drag or enabling reduced motion holds the phase. The growth
-cut has its own clock, so rewinding or completing the trace does not
-reset the phase.
+at 0.1 seconds and discards time spent in a hidden tab. The full fluid
+velocity $\mathbf u$ combines the background $\mathbf U$ with the
+Navier–Stokes response to drag, sound and manual orbit. Tethered buds
+respond to all three velocity components.
 
-The [sphere](circle.js) rotates the horizontal component of each
-root by $e^{i\omega s}$ and keeps its axial coordinate fixed during a
-turn. The root positions drive the branch starts through the same
-junction solve as moving tips. The fluid uses the full
-velocity in the model's fixed coordinates, including its axial component.
-Tethered buds respond to that velocity and can deviate from free helices.
+The [surface solver](sphere-flow.js) samples the normal component of
+vorticity with centered differences at the fluid mesh spacing $h$.
+For a unit direction $\mathbf n$ and radius $R$, it uses a
+[stream function on the unit sphere](https://arxiv.org/pdf/2412.08182#page=3)
+with sign chosen to reproduce the background helix,
+
+$$
+-\Delta_{S^2}\chi=\mathbf n\cdot(\nabla\times\mathbf u)(R\mathbf n),\qquad
+\dot{\mathbf n}=a(R\mathbf n)\,\nabla_{S^2}\chi\times\mathbf n .
+$$
+
+The solver drops the constant mode and divides each remaining harmonic
+by $\ell(\ell+1)$. It resolves wavelengths down to two mesh spacings
+along a great circle, retaining at least degree one for rigid rotation.
+For maximum degree $L$ the quadrature uses $L+1$ Gauss–Legendre
+latitudes and $2L+1$ equally spaced longitudes. The derivative of the
+Legendre addition kernel evaluates the rotation at each root. Uniform
+translation contributes zero vorticity. At unit clock rate the surface
+flow preserves area, avoiding artificial sinks where roots collect.
+A spatially varying [metric factor](#how-gravity-changes-the-view) $a$
+changes traversal speed. For a time-independent factor the preserved
+surface measure is $dA/a$.
+
+Each fluid substep turns the root by Rodrigues rotation and samples
+the rotation and local rate again at the midpoint for the full step.
+Renormalization removes radial roundoff. Resizing changes the radius
+while retaining each direction. The updated branch starts drive the
+same junction solve as moving tips. Replaying growth leaves the flow
+running. A pause stops both the metric history and the surface solve.
 
 #### Manual orbit
 
@@ -1699,23 +1735,45 @@ See [Teyssier on particle-mesh gravity](https://www.physics.unlv.edu/~rthompson/
 
 #### How gravity changes the view
 
-The camera uses the weak-field limit of general relativity. In the
-quasi-static approximation, with $|\Phi|/c_\ast^2\ll 1$, the metric is
+The [metric](spacetime.js) uses the same Poisson solution as bud
+gravity. The fluid and bud forces use the instantaneous solution so
+each bud retains zero self-force. A causal average drives both root
+transport and light deflection. Let $F$ be the [unfolded spacing
+distribution](#independent-checks). Map one mean gap to the reference
+bud relaxation time $\tau=0.08$ seconds and define
 
 $$
-ds^2=-\left(1+\frac{2\Phi}{c_\ast^2}\right)c_\ast^2\,dt^2
-     +\left(1-\frac{2\Phi}{c_\ast^2}\right)d\mathbf x^2.
+\overline\Phi(\mathbf x,t)=\int_0^\infty \Phi(\mathbf x,t-\tau s)\,dF(s),
+\qquad \psi=\overline\Phi/c_\ast^2 .
 $$
 
-The model speed of light $c_\ast=1/0.08=12.5$ sets the scale of the
-effect. One unit of distance corresponds to the distance light would
-travel in a reference bud's drag relaxation time. The model uses
-Newtonian motion for matter and first-order light deflection. It treats
-each frame as a snapshot and omits travel-time delays. It does not
-evolve the full Einstein equations or simulate strong lensing.
+Each stored field receives the difference in $F$ across its age interval.
+The response to a step in the sampled potential is $F(t/\tau)$ and
+completes after about 269 ms for this bank. Initialization assumes a
+stationary field throughout the history. Only simulation time ages it.
+The response models an artistic mapping from spacings to delays.
+
+For coordinates $(c_\ast t,x,y,z)$ with $c_\ast=1/\tau=12.5$ in scene
+units and $|\psi|\ll1$, the weak-field line element is
+
+$$
+ds^2=-(1+2\psi)c_\ast^2\,dt^2+(1-2\psi)d\mathbf x^2,
+\qquad a=\frac{\sqrt{1+2\psi}}{\sqrt{1-2\psi}} .
+$$
+
+The numerator of $a$ maps coordinate time to a stationary observer's
+proper time. The denominator converts coordinate distances to proper
+lengths along all three spatial axes. Their ratio converts the root's
+local speed to coordinate speed. For diagnostics the model evaluates
+the linearized Riemann tensor from second differences in space and
+backward differences in time, including mixed derivatives. The
+[tests](../../test/colonization-spacetime.test.mjs) check all six
+coordinate planes and tensor symmetries. This is a weak-field
+approximation with Newtonian fluid dynamics. It omits strong lensing,
+light travel time and the nonlinear evolution of Einstein's equations.
 
 For a source at $\mathbf x$, let $\mathbf n$ point toward the camera.
-The [lens](lensing.js) samples the current field along the straight
+The [lens](lensing.js) samples $\mathbf g=-\nabla_h^{\rm c}\overline\Phi$ along the straight
 ray (the [Born approximation](https://sites.astro.caltech.edu/~george/ay127/readings/Bartelmann_GravLensing.pdf#page=8)).
 Let $\ell$ be distance from the source and $L$ the distance to the
 nearer of the eye and the box boundary. The apparent position is

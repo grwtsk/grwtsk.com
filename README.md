@@ -17,8 +17,8 @@ lists all addresses and rest positions. Opening a point is silent and leaves sha
 The homepage projects this state into a [three-dimensional wire drawing](source/web/src/colonization/README.md).
 The [numerical generator](source/web/src/colonization/README.md#generating-the-ordinates)
 uses multiplicative prime terms and analytic continuation to approximate
-six million positive zeta-zero heights. The stored catalogue and GUE spacing
-benchmark enter only the tests. The generated heights determine a [common prime range](source/web/src/colonization/README.md#the-prime-range).
+six million positive zeta-zero heights. The stored catalogue and the limiting GUE spacing
+law serve as independent checks. The generated heights determine a [common prime range](source/web/src/colonization/README.md#the-prime-range).
 For every height, find two primes whose positive contributions straddle
 the phase peak both here and at another height. The first prime range
 that covers every height has 58 primes through 271. With these primes,
@@ -31,11 +31,11 @@ zeros shares two primes, it links those primes.
 The [zero phases](source/web/src/colonization/README.md#how-the-zeros-drive-the-vortex)
 place the branch starts on an invisible [sphere](source/web/src/colonization/README.md#from-the-shadow-to-the-tree)
 centered at $(0)$ in Spec ℤ. For each prime, phase concentration sets
-the latitude and the mean phase rotates the
+the initial latitude and the mean phase rotates the
 [all-prime mark](source/web/src/colonization/README.md#angular-distribution-of-the-roots).
 The signed motion from each zero to the next sets the speed along the
-helix. The 58 transparent roots turn together once every 282.5
-active seconds. All 3,306 targets resolve in 45 generations.
+helix. The [rotational flow on the sphere](source/web/src/colonization/README.md#vortex-time-and-spherical-motion)
+carries each of the 58 transparent roots in both latitude and longitude. All 3,306 targets resolve in 45 generations.
 
 The 58 trees form one visible network. A [shared-zero connection](source/web/src/colonization/README.md#connections-between-trees)
 joins the two branches that reach the reciprocal targets of a prime pair.
@@ -86,6 +86,10 @@ bud reactions perturb it through an incompressible Navier–Stokes solver.
 A bud's collision-weighted volume determines its mass. The fluid and
 each bud exchange equal and opposite drag impulses. The branches flex
 between the moving buds and the roots on the sphere.
+The bud masses source a [weak-field metric](source/web/src/colonization/README.md#how-gravity-changes-the-view)
+that bends light and changes each root's local speed. The measured
+distribution of 5,999,999 unfolded zero gaps sets how quickly the
+metric responds to changes in mass.
 
 The camera stays at 3.6× magnification. Drag with a mouse or finger
 to orbit. A faster flick carries the view farther after release. The

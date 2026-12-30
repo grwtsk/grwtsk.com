@@ -5,11 +5,11 @@
 }
 canvas {
   cursor: grab;
+  outline: none;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
 canvas:active { cursor: grabbing; }
-canvas:focus-visible { outline: 1px solid var(--ink); outline-offset: -2px; }
 
 :host { background: var(--paper); }

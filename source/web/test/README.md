@@ -20,9 +20,11 @@ from the current data. It parses the resulting DOM with parse5.
 | [K₀ and topology](k-theory.test.mjs) | Add and cancel classes, take closures, restrict and glue sections, compare JS and Wasm, and reduce local coordinates at different depths |
 | [Spatial growth](colonization-model.test.mjs) | Compare incremental assignments with full scans and check target votes, blocked forks, Fibonacci handle lengths, joint continuity, budgets and multiple roots. |
 | [Generated ordinates](prime-ordinates.test.mjs) | Match all six million generated ranks against the reference bank. Report the spacing comparison with the 2×2 GUE Wigner surmise. |
+| [Zero spacings and GUE](colonization-zero-gaps.test.mjs) | Unfold all 5,999,999 consecutive gaps and normalize their mean to one. Check the compact cumulative distribution against both sides of every empirical jump. Compare the measured spacings separately with the 2×2 Wigner surmise and the numerical bulk GUE distribution. |
 | [Bank selection](colonization-bank.test.mjs) | Check the packed stream, shared crossings, the last uncovered frequency, banks with equal maximum height and different ranges, closed phase arcs, integer interval decisions and independent Decimal references. |
 | [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check prime lineages, directed targets and weights. |
-| [Spherical layout](colonization-circle.test.mjs) | Check root depth, spherical attachment and 61.18% projected area through orbit and resize. |
+| [Spherical layout](colonization-circle.test.mjs) | Verify the reference root positions, depth, attachment and 61.18% projected area through orbit and resize. |
+| [Root transport](colonization-sphere-flow.test.mjs) | Check that the spherical projection recovers signed rigid spin and ignores pure translation. Verify tilt, resize, tiny rotations over unequal time steps, second-order convergence on a quadratic shear and local clock rates at the start and midpoint. Confirm that shear stretches surface patches while preserving their area at unit clock rate. |
 | [Root angles](colonization-root-angles.test.mjs) | Check phase shifts, signed and balanced currents, contact rewiring and a full turn through the camera. |
 | [All-prime vortex](colonization-vortex.test.mjs) | Compare to complex Hermitian products, growing prime sections and the angular tail estimate. |
 | [Variable row widths](colonization-ragged.test.mjs) | Verify shared subsets, wide intersections and repeated rows by direct comparison. |
@@ -40,8 +42,9 @@ from the current data. It parses the resulting DOM with parse5.
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Gravity from the buds](colonization-gravity.test.mjs) | Check deposited mass, the periodic Poisson residual, analytic modes on each axis, zero self-force, equal and opposite pair forces, mass scaling, translation across seams and clearing on rewind. |
 | [Gravity and flow](colonization-gravity-flow.test.mjs) | Verify hydrostatic pressure at rest, attraction corrected for buoyancy, drag reactions, mass at growing Bézier tips, divergence after projection and agreement at 30 and 60 frames per second. |
+| [Weak-field spacetime](colonization-spacetime.test.mjs) | Check the flat metric, null rays, local clock rate and curvature symmetries in all six coordinate planes. Use synthetic gaps to verify the delayed response of the potential and lens acceleration. Test reset, clearing and a mass pulse at 30 and 60 Hz. |
 | [Weak gravitational lensing](colonization-lensing.test.mjs) | Check transverse foreground deflection, convergence for a softened point mass, symmetry, source depth, camera motion, clearing and trilinear interpolation of the displacement field. |
-| [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and fixed roots. |
+| [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and root attachment when the fixture holds the anchors fixed. |
 | [Resonance](colonization-resonance.test.mjs) | Check every positive output FFT bin at 44.1 and 96 kHz, attack and release, volume-dependent peaks, viscosity, phase during growth and the full power sum against an independent calculation. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
@@ -78,6 +81,15 @@ from the current data. It parses the resulting DOM with parse5.
 | Visual layout | Verify the fixed footer and static logo across replacement, both color schemes and scriptless fallback. |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
+The measured zero spacings determine the model's delay distribution.
+The two random-matrix comparisons are numerical benchmarks. The
+[spacing test](colonization-zero-gaps.test.mjs) computes the
+Kolmogorov–Smirnov distance to the Wigner surmise at every empirical
+jump. It separately compares the raw and fitted distributions with the
+bulk GUE sine-kernel result on a grid from 0 to 4 in steps of 0.001.
+The test reports the largest discrepancy on this grid and repeats
+the quadrature with 16 and 24 nodes to check numerical convergence.
+
 The actual-data smoke test must remain independent of which letter is
 latest, how many letters exist, and whether sends or responses have
 been recorded. Never freeze today's live content as a test expectation
@@ -103,8 +115,12 @@ Chromium exercises two builds through the same HTTP server.
   It requires a live WebGL2 context under SwiftShader and repeats with
   WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
   color before compositing, exposed paper in landscape, illumination
-  on buds and branches, spherical root positions, motion and a fixed
-  reduced-motion image. Exposed paper away from the drawing must
+  on buds and branches, motion and a fixed reduced-motion image.
+  With the WebGL camera stationary, successive frames must show
+  local changes in latitude while every root stays on the sphere.
+  A single rotation about the vortex axis cannot account for the
+  measured positions. Reduced motion restores the initial root
+  directions. Exposed paper away from the drawing must
   retain its original color. Space pauses playback for each
   screenshot and resumes it between motion samples. The root sphere,
   grid and center circle stay invisible in both themes. Buds touching
@@ -118,6 +134,8 @@ Chromium exercises two builds through the same HTTP server.
   the inner sphere and 87% at the sphere of zeros. Foreground and
   background buds beyond that surface stay 87% blurred even when they
   overlap the center circle. The static footer and logo stay sharp.
+  Keyboard focus starts on the canvas without a visible outline and
+  returns after a blur, a click or a tap on the logo.
   Hover, click and tap stay silent. At known camera angles the test
   compares the frequencies and signed sine and cosine gains of all 88
   pitches with the entering buds' calculated spectra. It checks

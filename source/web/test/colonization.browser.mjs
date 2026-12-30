@@ -223,16 +223,18 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
     const focus = d * inner / Math.hypot(inner, d * scale);
     const angle = Math.atan2(xyz[1], xyz[0]) - Math.atan2(unitRoots[0][1], unitRoots[0][0]);
     const cos = Math.cos(angle), sin = Math.sin(angle);
-    let error = 0;
+    let error = 0, radialError = 0;
     for (let i = 0; i < rootCount; i++) {
       const [x, y, z] = unitRoots[i];
+      const norm = Math.hypot(xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]);
+      radialError = Math.max(radialError, Math.abs(norm - radius));
       error = Math.max(error, Math.hypot(
         xyz[3 * i] - radius * (x * cos - y * sin),
         xyz[3 * i + 1] - radius * (x * sin + y * cos),
         xyz[3 * i + 2] - radius * z,
       ));
     }
-    return { width, height, angle, error, view: [...modelView], radius, focus,
+    return { width, height, angle, error, radialError, positions: [...xyz], view: [...modelView], radius, focus,
       focusRadius: uniform('focusRadius'), rim: uniform('sphereRadius'), mask: uniform('focusPass') };
   }
   // Only the spherical focus pass may draw a full-screen triangle. Keep
@@ -823,13 +825,24 @@ async function verifyTones(page, canvas, touch) {
   console.log('Verified sustained contacts, radial gain, zero-derived phases, independent releases and audio cleanup.');
 }
 
+async function verifyKeyboardFocus(canvas) {
+  const state = await canvas.evaluate(el => ({
+    active: el.getRootNode().activeElement === el,
+    outline: getComputedStyle(el).outlineStyle,
+  }));
+  assert.deepEqual(state, { active: true, outline: 'none' }, 'keyboard control stays on the unoutlined canvas');
+}
+
 async function verifyNoCapture(page, canvas, touch) {
   const logo = page.locator(staticLogo);
   assert.doesNotMatch(await canvas.getAttribute('aria-description'), /microphone|press m\b/i);
-  await canvas.press('m');
+  await verifyKeyboardFocus(canvas);
+  await page.keyboard.press('m');
+  await verifyKeyboardFocus(canvas);
   if (touch) await logo.tap();
   else await logo.click();
   await page.evaluate(() => window.probe.frames(2));
+  await verifyKeyboardFocus(canvas);
   assert.equal(await page.evaluate(() => window.probe.captureRequests()), 0,
     'loading, playing, pressing M and tapping the logo must never request media');
   assert.equal(await logo.count(), 1);
@@ -1001,6 +1014,9 @@ async function verifyPresentation(browser, force2D) {
   await page.reload();
   await verifyLayout(page, false);
   const canvas = page.locator('spec-z-app canvas');
+  await verifyKeyboardFocus(canvas);
+  await canvas.evaluate(el => el.blur());
+  await verifyKeyboardFocus(canvas);
   const context = await canvas.evaluate(el => window.probe.context(el));
   assert.equal(context, force2D ? '2d' : 'webgl2');
   // Compare the same 100 ms of physical motion on both renderers.
@@ -1030,10 +1046,11 @@ async function verifyPresentation(browser, force2D) {
     if (!force2D) {
       const current = await sample();
       assert.deepEqual(current.view, prior.view, 'the idle camera stays fixed');
-      assert.ok(current.error < 1e-6, 'all roots must follow the same spherical rotation');
-      const delta = current.angle - prior.angle;
-      const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
-      assert.ok(Math.abs(turn - state.vortex.spin / 10) < 1e-6, 'root phase follows the vortex clock');
+      assert.ok(current.radialError < 1e-6, 'fluid transport must keep every root on the sphere');
+      assert.ok(current.error > 1e-6, 'local vorticity must break rigid rotation');
+      const travel = current.positions.map((value, i) => value - prior.positions[i]);
+      assert.ok(travel.some((v, i) => i % 3 === 2 && Math.abs(v) > 1e-7),
+        'the local flow must transport roots in latitude as well as longitude');
       prior = current;
     }
     const { changed, center, drift } = await capture(page, false, true);

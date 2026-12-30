@@ -14,7 +14,16 @@ flowchart TD
   P --> I
   B["Prime terms and analytic continuation"] --> F["Six million approximate ordinates"]
   F --> D["Balanced phase selections"]
-  F --> A1["Circular root positions and vortex speed"]
+  F --> A1["Initial root positions and background spin"]
+  F --> Gap["Unfolded zero spacings"]
+  Gap --> Metric["Weak-field spacetime"]
+  G --> Mass["Moving bud masses"]
+  Mass --> Metric
+  Metric --> Rays["Light deflection"]
+  Metric --> Roots["Root motion on the sphere"]
+  A1 --> Fluid["Fluid vorticity"]
+  Mass --> Fluid
+  Fluid --> Roots
   B --> A2["All-prime reference marks"]
   A2 --> A1
   D --> K
@@ -49,7 +58,7 @@ flowchart TD
 | [Local coefficients](web/src/k-theory/prismatic.js) | Finite residues and a capped filtration index | Exact multiplicities stay in the source class |
 | [Affine kernel](affine/README.md) | Rust point validation, membership, spectral decoding and packing | The WebAssembly adapter copies outgoing records from its own instance |
 | [Dependency space](web/src/domain/dependency-space.js) | Reachability and readiness for finite inputs | This graph has its own topology |
-| [Space colonization](web/src/colonization/README.md) | Transparent roots, directed targets, growth and wire drawing | Generated phases govern root positions and motion. Shared selections and their counts drive branching. |
+| [Space colonization](web/src/colonization/README.md) | Transparent roots, directed targets, growth and wire drawing | Generated phases initialize the roots. Shared selections drive branching. Fluid rotation and local clock rates move the roots. |
 | [Presentation host](web/src/presentation.js) | One fresh shadow root and lifetime per mount | Each view owns its own inputs and cleanup |
 | [Piano and optional helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | The drawing shares the pitch scale. Only the helix uses the piano recordings. |
 | [Local monitor](web/monitor/README.md) | MIDI projection, export, loopback transport | Separate build and process |

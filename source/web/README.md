@@ -11,7 +11,8 @@ sets the reference marks and the rotation per unit of axial travel.
 The [zero phases](src/colonization/README.md#how-the-zeros-drive-the-vortex)
 position the roots and set the speed along the helix. Sorting by height
 makes the result independent of row order. The transparent roots lie
-on an invisible, rotating 3D sphere centered at $(0)$. Its projection
+on an invisible 3D sphere centered at $(0)$. [Local vorticity](src/colonization/README.md#vortex-time-and-spherical-motion)
+carries the roots over its surface. The sphere’s projection
 covers 61.18% of the CSS viewport area before clipping at the canvas edges.
 Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
@@ -19,7 +20,10 @@ Each fork sums its children's raw RGB counts to set the base shade of grey.
 Collision weights set bud volume and line opacity. Every branch is
 one CSS pixel wide. Manual orbit perturbs the [viscous flow](src/colonization/README.md#rotation-and-viscosity)
 in three dimensions. Each bud's volume sets its inertia. The bud returns
-an equal and opposite drag impulse to the fluid. The ratio of rotational
+an equal and opposite drag impulse to the fluid. Changes in bud mass
+and position affect [light deflection and local clock rates](src/colonization/README.md#how-gravity-changes-the-view)
+over a time distribution drawn from the generated zero spacings.
+The ratio of rotational
 inertia to viscous drag sets the duration of a coast. The background matches the logo's
 white or charcoal according to the system color scheme.
 

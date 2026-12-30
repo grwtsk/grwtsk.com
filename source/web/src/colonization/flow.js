@@ -1,5 +1,7 @@
 import { junctions, mappedCurves, writeCurve } from './curves.js';
 import { createFluid } from './fluid.js';
+import { createSphereFlow } from './sphere-flow.js';
+import { createSpacetime } from './spacetime.js';
 import { branchSignals } from './signals.js';
 import { budResonance, terminalDirection } from './resonance.js';
 import { displacedMass, dragCoefficient, referenceMass, referenceRate, referenceTime, referenceViscosity, rotationalDecay } from './dynamics.js';
@@ -37,7 +39,7 @@ function integrate(offsets, velocity, j, u, d, tau, dt, viscosity) {
   return moving;
 }
 
-export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity, spin, axialSpeed,
+export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity, spin, axialSpeed, marks, gaps,
   gravityStrength = 0, fluid = createFluid({ cells, viscosity, spin, axialSpeed, gravityStrength }) } = {}) {
   // An injected grid owns its viscosity, including for the bud reactions.
   viscosity = fluid.viscosity ?? viscosity;
@@ -56,6 +58,8 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   const point = [0, 0, 0], u = [0, 0, 0], impulse = [0, 0, 0];
   const pressure = [0, 0, 0];
   const gravity = fluid.gravity, acceleration = [0, 0, 0];
+  const sphere = marks && createSphereFlow(marks);
+  let metric, surface;
   const centers = gravity && new Float64Array(3 * buds.length);
   let fieldVersion = -1, fieldComplete, fieldEdges, fieldGrowth;
   const tip = new Float64Array(6), handles = new Float64Array(6);
@@ -89,6 +93,11 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       }
     }
     if (changed) version++;
+  }
+
+  function setSphere(radius) {
+    surface = sphere.at(radius);
+    pin(surface);
   }
 
   // The birth order makes the visible buds a prefix. Set their masses
@@ -138,6 +147,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     }
     if (gravity) {
       gravity.solve();
+      if (gaps && !metric) metric = createSpacetime(gravity, gaps);
       fieldVersion = version;
       fieldComplete = cut?.complete;
       fieldEdges = cut?.edges;
@@ -155,6 +165,11 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   function gravityAt(cut) {
     if (gravity && !current(cut)) locate(reveal(cut), cut);
     return gravity;
+  }
+
+  function opticalField(cut) {
+    const field = gravityAt(cut);
+    return metric ?? field;
   }
 
   function couple(dt, count, cut, sounding, target) {
@@ -229,7 +244,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     }
     for (let sub = 0; sub < steps; sub++) {
       const driven = fluid.step(h, angularVelocity, running);
-      if (!gravity && !driven && !moving && !sounding && target < 0) break;
+      if (!gravity && !surface && !driven && !moving && !sounding && target < 0) break;
       count ??= reveal(cut);
       if (!count) {
         moving = false;
@@ -238,6 +253,13 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
         let left = h;
         while (left > 0) left -= couple(left, count, cut, sounding, target);
       }
+      // Only a simulation step consumes response time. Camera redraws,
+      // pause and reduced motion leave the metric and root directions alone.
+      metric?.advance(h);
+      if (surface) {
+        sphere.advance(h, fluid, metric?.rate);
+        pin(surface);
+      }
       changed = true;
     }
     if (changed) version++;
@@ -245,7 +267,8 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   }
 
   return {
-    advance, activity, pin, viscosity, gravityAt, releaseTime: rotationalDecay(trace, signals, viscosity),
+    advance, activity, pin, setSphere, viscosity, gravityAt, opticalField,
+    releaseTime: rotationalDecay(trace, signals, viscosity),
     get slip() { return dragTime ? Math.sqrt(dissipated / dragTime) : 0; },
     get version() { return version; },
     get offsets() {

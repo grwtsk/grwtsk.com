@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { OrthographicCamera } from 'three';
-import { dragCoefficient, referenceDiameter, referenceMass, referenceRate } from '../src/colonization/dynamics.js';
+import { dragCoefficient, referenceDiameter, referenceMass, referenceRate, referenceTime } from '../src/colonization/dynamics.js';
 import { rotationFlow } from '../src/colonization/flow.js';
+import { createSphereFlow } from '../src/colonization/sphere-flow.js';
+import { gapCDF, gapSpectrum } from '../src/colonization/zero-gaps.js';
 import { createFluid } from '../src/colonization/fluid.js';
 import { drawingGeometry } from '../src/colonization/render.js';
 import { visibleAt } from '../src/colonization/trace.js';
@@ -159,4 +161,41 @@ test('gravity and the projected flow stay bounded and agree at 30 and 60 frames 
     return [flow.offsets, fluid.gravity.potential, fluid.sample([0, 0, 0], [])];
   }
   assert.deepEqual(simulate(30), simulate(60));
+});
+
+test('bud mass eases into the metric used for both the lens and root motion, only on simulation steps', () => {
+  const trace = pair(), empty = visibleAt(trace, 0), full = visibleAt(trace, 1);
+  const gaps = gapSpectrum([14, 15, 23, 30, 32, 40, 41, 44]);
+  const marks = [{ x: 1, y: 0, sumX: 1, sumY: 0, count: 1 }];
+  const fluid = createFluid({ cells: 8, gravityStrength: 1, spin: 0.2, axialSpeed: 0 });
+  const flow = rotationFlow(trace, { fluid, gaps, marks });
+  const r = 0.35;
+  flow.setSphere(r);
+  const metric = flow.opticalField(empty);
+  const raw = flow.gravityAt(full);
+  assert.equal(metric.mass, 0);
+  near(raw.mass, 9 * referenceMass);
+  const initial = raw.potential.slice();
+  const angle = () => Math.atan2(flow.offsets[1] + trace.nodes[0].position[1], flow.offsets[0]);
+  flow.advance(dt, still, full);
+  const portion = gapCDF(gaps, dt / referenceTime);
+  assert.ok(portion > 0 && portion < 1);
+  const snapshot = metric.potential.slice();
+  snapshot.forEach((value, i) => near(value, portion * initial[i]));
+  const expected = createSphereFlow(marks), plain = createSphereFlow(marks);
+  const bent = expected.at(r), flat = plain.at(r);
+  expected.advance(dt, fluid, metric.rate);
+  plain.advance(dt, fluid);
+  near(angle(), Math.atan2(bent[1], bent[0]));
+  assert.ok(Math.abs(angle() - Math.atan2(flat[1], flat[0])) > 1e-12);
+  const paused = angle();
+  flow.setSphere(r);
+  flow.advance(0, still, full);
+  assert.equal(flow.opticalField(full), metric);
+  assert.deepEqual(metric.potential, snapshot);
+  near(angle(), paused);
+  assert.equal(flow.gravityAt(empty).mass, 0);
+  assert.ok(metric.mass > 0);
+  flow.advance(gaps.max * referenceTime + dt, still, empty);
+  assert.equal(metric.mass, 0);
 });

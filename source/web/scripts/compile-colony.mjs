@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { selectBank } from '../src/colonization/bank.js';
 import { certifyBuds } from '../src/colonization/bud-certificate.js';
 import { projectBank } from '../src/colonization/compile.js';
+import { gapSpectrum } from '../src/colonization/zero-gaps.js';
 import { projectLight } from '../src/colonization/zero-light.js';
 import { projectPiano } from '../src/colonization/zero-piano.js';
 
@@ -18,6 +19,10 @@ const bank = selectBank([bytes]);
 console.log('Shared crossings cover every zero through prime', bank.range.lastPrime,
   'with critical ordinate', bank.range.critical.rank);
 const state = projectBank(bank);
+const gaps = gapSpectrum(bank.heights);
+state.vortex.zeros.gaps = gaps;
+console.log('Unfolded', gaps.count, 'zero gaps. Maximum CDF error', gaps.maxError,
+  'and distance to the β=2 Wigner surmise', gaps.wignerKS);
 console.log('Balanced phase arcs selected', state.incidences, 'incidences with',
   bank.refined, 'interval refinements and', bank.oneSided, 'one-sided rows.');
 const certificate = certifyBuds(bank, state);

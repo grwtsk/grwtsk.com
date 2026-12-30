@@ -60,24 +60,35 @@ export function createGravity(cells = 16, strength = 1, invert) {
     const mean = mass / width ** 3, factor = 4 * Math.PI * strength;
     for (let i = 0; i < size; i++) potential[i] = factor * (density[i] - mean);
     invert(potential);
+    gradient(potential, acceleration);
+  }
+
+  function gradient(values, result) {
     // The centered derivative is skew-adjoint and commutes with this
     // inverse Laplacian. Matched gather/deposit therefore gives equal
     // and opposite pair forces, and zero self-force to roundoff.
     const scale = 0.5 / spacing;
     for (let axis = 0, stride = 1; axis < 3; axis++, stride *= n) {
-      const g = acceleration[axis], span = n * stride;
+      const g = result[axis], span = n * stride;
       for (let i = 0; i < size; i++) {
         const within = i % span;
         const previous = i - stride + (within < stride ? span : 0);
         const next = i + stride - (within >= span - stride ? span : 0);
-        g[i] = (potential[previous] - potential[next]) * scale;
+        g[i] = (values[previous] - values[next]) * scale;
       }
     }
   }
 
-  function sample(x, y, z, out) {
+  function value(x, y, z, values = potential) {
     stencil(x, y, z);
-    const [gx, gy, gz] = acceleration;
+    let at = 0;
+    for (let q = 0; q < 8; q++) at += weights[q] * values[indices[q]];
+    return at;
+  }
+
+  function sample(x, y, z, out, axes = acceleration) {
+    stencil(x, y, z);
+    const [gx, gy, gz] = axes;
     let u = 0, v = 0, w = 0;
     for (let q = 0; q < 8; q++) {
       const i = indices[q], f = weights[q];
@@ -91,6 +102,6 @@ export function createGravity(cells = 16, strength = 1, invert) {
     return out;
   }
 
-  return { begin, deposit, solve, sample, density, potential, acceleration, cells, width, spacing, strength,
+  return { begin, deposit, solve, sample, value, gradient, density, potential, acceleration, cells, width, spacing, strength,
     get mass() { return mass; } };
 }

@@ -255,5 +255,5 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     return { before, after, energy: energy / (2 * size),
       rmsPressure: Math.sqrt(pressure / size), rmsProjectionPressure: Math.sqrt(combined / size) };
   }
-  return { step, sample, exchange, diagnostics, viscosity, gravity, maxStep: limit };
+  return { step, sample, exchange, diagnostics, viscosity, gravity, spacing: h, maxStep: limit };
 }

@@ -759,7 +759,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
         viewportCss.set(width, height);
       }
       buds.material.uniforms.unit.value = unitSize(scale, camera, height) * ratio;
-      drawing.projection.frame(width, height, camera, scale, flow?.gravityAt?.(cut));
+      drawing.projection.frame(width, height, camera, scale, flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut));
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
       if (spans) {
         spans.visible = spans.geometry.instanceCount > 0;
@@ -823,7 +823,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
       const matte = focus.begin(frame, camera, scale);
-      drawing.projection.frame(width, height, camera, scale, flow?.gravityAt?.(cut));
+      drawing.projection.frame(width, height, camera, scale, flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut));
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       emitters.update(drawing, dark, width, height, camera);
       const spatial = drawing.light.restingVolume > 0;
