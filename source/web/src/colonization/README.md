@@ -73,7 +73,9 @@ trace over 12 seconds. The vortex continues forward through the rewind.
 A link to an individual bud opens the mature tree facing that tip.
 Its silhouette stays in front of overlapping resting buds.
 
-The camera stays still until you orbit. Both axes allow full turns,
+The camera stays still until you orbit. Sustained acceleration winds
+the cloud into a [spiral disk](#spiral-disk). The branches fade as the
+disk thins. Release to unwind the cloud. Both axes allow full turns,
 and the screen basis follows the camera through either pole. A faster
 drag carries the view farther on release. A drag holds the background current and growth clock.
 Your hand stirs the fluid, so the roots still follow local eddies. Arrow keys and coasting allow the vortex to keep turning.
@@ -1805,6 +1807,69 @@ the ratio each frame from cumulative sums. With no lever arm it uses
 the mean bud's relaxation time $0.08(0.035/\nu)$ seconds. For a fixed
 tree the remaining turn is $\tau v_0$ radians at release speed $v_0$.
 Doubling the viscosity halves this distance.
+
+#### Spiral disk
+
+The [disk model](galaxy.js) uses a rotating two-arm density pattern
+around the vortex axis. The points are the original tips with their
+original masses, phases and identities. The shape is a kinematic model
+of a disk. The speed limit controls the transition. The calculation
+does not imply that relativistic motion forms galaxies.
+
+Let $q=\beta^2$ be the squared fraction of the [orbit speed limit](#manual-orbit).
+Measure positions in units of the original observation radius. Let $R$
+be the current [zero sphere radius](#from-the-shadow-to-the-tree),
+$D_0$ the reference bud diameter and $a=D_0/R$. The radial scale
+$s$ tends to $R$. The relative thickness $h$ follows a split between
+rotation and vertical velocity dispersion,
+
+$$
+s=1-q+qR,\qquad
+h^2=(1-q)+q\frac{a^2}{1+a^2}.
+$$
+
+For a harmonic vertical acceleration $-\nu_z^2 z$ and constant vertical
+dispersion $\sigma_z$, the balance
+$\sigma_z^2\partial_z\rho=-\rho\nu_z^2z$ gives a Gaussian profile
+with scale height $\sigma_z/\nu_z$. This motivates scaling height
+with dispersion. The chosen split leaves a finite core scale at
+full speed. The actual height distribution comes from the tips.
+See [vertical disk structure](https://jupiter.astr.tohoku.ac.jp/~hidekazu/lecture/astrophys_fluid_dyn_en.pdf#page=60).
+
+The starting angle is half the phase of the in-plane mass quadrupole
+$Q=\sum_b m_b(x_b+i y_b)^2$ of the resting buds. The pattern angle
+$\Phi$ then integrates $\dot\Phi=\boldsymbol\Omega\cdot\hat{\mathbf n}_0$,
+using the measured camera turn and the initial steering axis. Shift
+brakes and reverses that turn. The vortex spin sets the handedness
+$\epsilon$. For a displaced tip with cylindrical coordinates
+$(r,\theta,z)$ write $\psi=\theta-\Phi$. The angular flow
+$d\psi/d\lambda=-\sin(2\psi)/2$ concentrates points about two
+opposite directions. Integrating gives
+$\tan\psi'=e^{-\lambda}\tan\psi$. Preserve the quadrant and soften the
+torque near the axis with
+
+$$
+k=e^{-\lambda}=\frac{a^2+h r^2}{a^2+r^2},
+\qquad \psi'=\operatorname{atan2}(k\sin\psi,\cos\psi).
+$$
+
+Add a [logarithmic spiral phase](https://galaxiesbook.org/chapters/IV-04.-Internal-Evolution-in-Galaxies_3-Spiral-structure.html)
+with one turn from the unit rim to the center at full speed,
+
+$$
+r'=sr,\quad z'=shz,\quad
+\theta'=\Phi+\psi'+\epsilon\,2\pi q
+\frac{\log[(1+a^2)/(r^2+a^2)]}{\log(1+1/a^2)}.
+$$
+
+The soft core keeps the phase finite. Since $k>0$, angular order on
+each ring is preserved. At rest $s=h=k=1$ and the twist vanishes.
+The material spring offsets remain separate from this deformation.
+The [flow solver](flow.js) samples the grid and deposits mass at the
+mapped tips. It solves the junctions against the unchanged spherical
+anchor constraint. The same world positions supply volumetric light,
+projection, contact detection, focus and spatial sound. Wire opacity
+scales with $h$ in the color and blur passes. Tip opacity is unchanged.
 
 #### Gravity from the buds
 

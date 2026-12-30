@@ -232,6 +232,41 @@ test('a colored front travels from each lit tip over its branch and bridge, blen
   }
 });
 
+test('disk thickness fades plain and illuminated connections while buds stay opaque', t => {
+  const strokes = [], fills = [];
+  const ctx = {
+    setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, bezierCurveTo() {}, arc() {},
+    fill() { fills.push(this.globalAlpha); },
+    stroke() {
+      for (const alpha of this.strokeStyle.stops ?? [1]) strokes.push(alpha * this.globalAlpha);
+    },
+    createLinearGradient() {
+      return { stops: [], addColorStop(t, color) { this.stops.push(parseInt(color.slice(-2), 16) / 255); } };
+    },
+  };
+  const pair = linkedPair(), cut = visibleAt(pair, 2);
+  const renderer = projectedRenderer({ getContext: () => ctx }, pair);
+  t.after(renderer.dispose);
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 3;
+  camera.updateMatrixWorld();
+  for (const active of [new Map(), new Map([[4, 1]])]) {
+    const draw = diskThickness => {
+      renderer.draw({ width: 240, height: 240, ratio: 1, dark: true, reduced: true, diskThickness },
+        camera, cut, 150, undefined, active);
+      assert.deepEqual(fills.splice(0), [1, 1]);
+      return strokes.splice(0);
+    };
+    const original = draw();
+    assert.ok(original.length >= 2 && original.some(a => a > 0));
+    const faded = draw(0.25);
+    assert.equal(faded.length, original.length);
+    faded.forEach((a, i) => assert.ok(Math.abs(a - original[i] * 0.25) < 1 / 255));
+    assert.deepEqual(draw(0), original.map(() => 0));
+    assert.deepEqual(draw(1), original);
+  }
+});
+
 test('Canvas tints the matching gradient stops and clears every tint on pause', t => {
   const gradients = [];
   const ctx = {

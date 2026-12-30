@@ -66,12 +66,14 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   let fieldVersion = -1, fieldComplete, fieldEdges, fieldGrowth;
   const tip = new Float64Array(6), handles = new Float64Array(6);
   let version = 0, solved = 0, moving = false, partial, resonance;
+  let disk, mapped, mappedVersion = -1;
   let dissipated = 0, dragTime = 0, stopped = false;
 
   // Remove kinetic energy, leaving the displaced tips, root constraints
   // and metric history intact. A stretched tether can relax on resume.
   function stop() {
     stopped = true;
+    setDisk();
     fluid.stop?.();
     velocity.fill(0);
     pressure.fill(0);
@@ -114,16 +116,49 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     pin(surface);
   }
 
+  // A map can capture the new orbit axis and speed in mutable state.
+  // Reusing it still invalidates the previous geometry and mass field.
+  function setDisk(map) {
+    if (!map && !disk) return;
+    disk = map;
+    version++;
+  }
+
+  // Keep spring extension in material coordinates. The fluid, gravity
+  // and renderer share the transformed tips and the pinned sphere.
+  function worldOffsets(joints) {
+    let out = offsets;
+    if (disk) {
+      out = mapped ??= new Float64Array(offsets.length);
+      if (mappedVersion !== version) {
+        for (let j = 0; j < 3 * roots; j++) out[j] = offsets[j];
+        for (const i of buds) {
+          const p = nodes[i].position, j = 3 * i;
+          disk(p[0] + offsets[j], p[1] + offsets[j + 1], p[2] + offsets[j + 2], out, j);
+          for (let k = 0; k < 3; k++) out[j + k] -= p[k];
+        }
+        mappedVersion = version;
+      }
+    }
+    if (joints && solved !== version) {
+      solve(out);
+      solved = version;
+    }
+    return out;
+  }
+
   // The birth order makes the visible buds a prefix. Set their masses
   // from the same revealed volume as the drawn silhouettes.
   function reveal(cut) {
-    let count = 0;
+    let count = 0, cleared = false;
     for (const i of buds) {
       const edge = i - roots;
       const fraction = !cut || edge < cut.complete ? 1 : edge < cut.edges ? cut.growth : 0;
       if (!fraction) {
-        offsets.fill(0, 3 * i, 3 * i + 3);
-        velocity.fill(0, 3 * i, 3 * i + 3);
+        const j = 3 * i;
+        if (offsets[j] || offsets[j + 1] || offsets[j + 2]) cleared = true;
+        offsets.fill(0, j, j + 3);
+        velocity.fill(0, j, j + 3);
         continue;
       }
       const d = Math.cbrt(fraction * signals[i].weight / weightUnit);
@@ -131,6 +166,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       drag[count] = dragCoefficient(viscosity) * d;
       count++;
     }
+    if (cleared) version++;
     diameter.fill(0, count);
     return count;
   }
@@ -140,11 +176,11 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   function locate(count, cut) {
     source?.begin();
     const growing = count && cut && buds[count - 1] - roots >= cut.complete;
+    const world = count && worldOffsets(growing);
     if (growing) {
       // Sample and return momentum at the actual moving Bézier tip.
       // Both renderers use this same subdivision of the displaced curve.
-      solve(offsets);
-      (partial ??= mappedCurves(trace)).refresh({ offsets });
+      (partial ??= mappedCurves(trace)).refresh({ offsets: world });
     }
     for (let b = 0; b < count; b++) {
       const i = buds[b], edge = i - roots;
@@ -152,7 +188,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
         writeCurve(partial.read(edge), cut.growth, tip, handles, 0);
         for (let k = 0; k < 3; k++) point[k] = tip[k + 3];
       } else {
-        for (let k = 0; k < 3; k++) point[k] = nodes[i].position[k] + offsets[3 * i + k];
+        for (let k = 0; k < 3; k++) point[k] = nodes[i].position[k] + world[3 * i + k];
       }
       if (gravity) {
         centers.set(point, 3 * b);
@@ -229,6 +265,8 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       impulse[2] = h * drag[b] * (uz - velocity[j + 2]);
       exchange.react(b, impulse);
     }
+    // Exchange can subdivide one frame several times before publication.
+    solved = mappedVersion = -1;
     exchange.commit(h);
     return h;
   }
@@ -288,16 +326,10 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   }
 
   return {
-    advance, stop, activity, pin, setSphere, viscosity, gravityAt, opticalField,
+    advance, stop, activity, pin, setSphere, setDisk, viscosity, gravityAt, opticalField,
     releaseTime: rotationalDecay(trace, signals, viscosity),
     get slip() { return dragTime ? Math.sqrt(dissipated / dragTime) : 0; },
     get version() { return version; },
-    get offsets() {
-      if (solved !== version) {
-        solve(offsets);
-        solved = version;
-      }
-      return offsets;
-    },
+    get offsets() { return worldOffsets(true); },
   };
 }

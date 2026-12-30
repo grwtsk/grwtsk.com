@@ -76,6 +76,20 @@ test('unequal buds attract from rest and only their drag impulse enters the flui
   assert.ok(state.after < 1e-12);
 });
 
+// Away from the periodic seam the first moment recovers the deposited
+// center of mass independently of the interpolation code.
+function centerOfMass(field) {
+  const center = [0, 0, 0];
+  for (const [i, density] of field.density.entries()) {
+    for (let k = 0; k < 3; k++) {
+      const cell = Math.floor(i / field.cells ** k) % field.cells;
+      const x = (cell + 0.5) * field.spacing - field.width / 2;
+      center[k] += density * field.spacing ** 3 * x / field.mass;
+    }
+  }
+  return center;
+}
+
 test('the mass distribution follows the growing and moving cubic tip and clears on rewind', t => {
   const trace = pair();
   trace.nodes.pop();
@@ -91,16 +105,7 @@ test('the mass distribution follows the growing and moving cubic tip and clears 
     const field = flow.gravityAt(cut);
     drawing.update(cut, true, flow);
     near(field.mass, 2 * referenceMass * (cut.complete ? 1 : cut.growth));
-    // Away from the periodic seam the first moment recovers the
-    // deposited position independently of the interpolation code.
-    const center = [0, 0, 0];
-    for (const [i, density] of field.density.entries()) {
-      for (let k = 0; k < 3; k++) {
-        const cell = Math.floor(i / field.cells ** k) % field.cells;
-        const x = (cell + 0.5) * field.spacing - field.width / 2;
-        center[k] += density * field.spacing ** 3 * x / field.mass;
-      }
-    }
+    const center = centerOfMass(field);
     const tip = drawing.points.attributes.position.array.slice(3, 6);
     assert.deepEqual(Float32Array.from(center), tip);
     return center;
@@ -116,6 +121,55 @@ test('the mass distribution follows the growing and moving cubic tip and clears 
   // A caller can supply a growth cut without a clock, then ask for the full field.
   assert.equal(flow.gravityAt({ complete: 0, edges: 0, growth: 0 }).mass, 0);
   near(flow.gravityAt().mass, 2 * referenceMass);
+});
+
+test('disk changes update the growing cubic, drag, mass and delayed metric together', t => {
+  const trace = pair();
+  trace.nodes.pop();
+  trace.votes.pop();
+  trace.limbs.pop();
+  Object.assign(trace.limbs[0], { control1: [0.2, -0.3, 0.2], control2: [0.1, 0.1, 0.1] });
+  const cut = visibleAt(trace, 0.6), fluid = createFluid({ cells: 8, gravityStrength: 1 });
+  const exchange = fluid.exchange, samples = [];
+  fluid.exchange = n => {
+    const batch = exchange(n), place = batch.place;
+    batch.place = (i, p, drag) => { samples.push([...p]); place(i, p, drag); };
+    return batch;
+  };
+  const flow = rotationFlow(trace, { fluid, responses: () => Float64Array.of(0, 1) });
+  const drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  const raw = flow.gravityAt(cut), metric = flow.opticalField(cut);
+  const start = raw.potential.slice();
+  function read() {
+    flow.gravityAt(cut);
+    drawing.update(cut, true, flow);
+    const center = centerOfMass(raw);
+    assert.deepEqual(Float32Array.from(center), drawing.points.attributes.position.array.slice(3, 6));
+    return center;
+  }
+  let direction = 1;
+  const disk = (x, y, z, out, j) => {
+    out[j] = -direction * y;
+    out[j + 1] = direction * x;
+    out[j + 2] = 0;
+  };
+  flow.setDisk(disk);
+  const first = read();
+  assert.notDeepEqual(raw.potential, start);
+  direction = -1;
+  flow.setDisk(disk);
+  const second = read(), source = raw.potential.slice();
+  assert.notDeepEqual(second, first);
+  metric.potential.forEach((x, i) => near(x, start[i]));
+  flow.advance(dt, [0.2, 1.2, 0.1], cut);
+  samples[0].forEach((x, k) => near(x, second[k]));
+  metric.potential.forEach((x, i) => near(x, source[i]));
+  const moved = read();
+  assert.notDeepEqual(moved, second);
+  flow.stop();
+  assert.notDeepEqual(read(), moved);
+  metric.potential.forEach((x, i) => near(x, source[i]));
 });
 
 test('bent positions control picking and circle contact while physical tips stay in place', t => {

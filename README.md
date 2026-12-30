@@ -101,7 +101,8 @@ arrow keys use the same acceleration and braking. Hold Shift to reverse
 the drive. The speed limit at the camera radius is the medium's light
 speed, 12.5 scene units per second. The zero sphere contracts as the
 orbit speeds up. Its roots and outer focus boundary move together.
-The visible buds' inertia and
+Hold an arrow to see the buds settle into a [two-armed spiral disk](source/web/src/colonization/README.md#spiral-disk).
+An orbit shows the same points face-on and edge-on. The visible buds' inertia and
 viscous drag determine how quickly the turn slows on release. Both
 axes allow full turns. Space stops motion and sound, restores the sphere's
 resting radius and preserves the camera angle. Press Space again

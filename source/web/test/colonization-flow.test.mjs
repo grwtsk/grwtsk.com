@@ -59,6 +59,50 @@ test('orbit decay uses the grid viscosity and only the revealed collision volume
 const sound = { binHz: 100, power: Float64Array.from({ length: 200 }, (_, j) => j === 10 ? 0.0001 : 0) };
 const silence = { binHz: 100, power: new Float64Array(200) };
 
+test('disk transport winds moving tips between exchange steps while preserving the material spring state', () => {
+  const trace = pair(), samples = [], speed = [0.3, -0.2, 0.6];
+  const flow = rotationFlow(trace, { fluid: uniform(speed, samples) });
+  const control = rotationFlow(trace, { fluid: uniform(speed) });
+  const root = [0, 0.45, 0];
+  for (const f of [flow, control]) f.pin(root);
+  const version = flow.version;
+  flow.setDisk();
+  assert.equal(flow.version, version);
+  let turns = 0;
+  flow.setDisk((x, y, z, out, j) => {
+    turns++;
+    out[j] = -y;
+    out[j + 1] = x;
+    out[j + 2] = 0.1 * z;
+  });
+  function position(i) {
+    const [x, y, z] = trace.nodes[i].position.map((v, k) => v + control.offsets[3 * i + k]);
+    return [-y, x, 0.1 * z];
+  }
+  const expected = [];
+  for (let step = 0; step < 2; step++) {
+    expected.push(position(2), position(3));
+    control.advance(dt, still, undefined, sound);
+  }
+  flow.advance(2 * dt, still, undefined, sound);
+  assert.equal(samples.length, expected.length);
+  samples.forEach((p, i) => p.forEach((x, k) => near(x, expected[i][k])));
+  const world = flow.offsets;
+  assert.equal(flow.offsets, world);
+  assert.equal(turns, 6);
+  assert.deepEqual([...world.slice(0, 3)], root);
+  for (let k = 0; k < 3; k++) {
+    near(3 * world[3 + k], root[k] + world[6 + k] + world[9 + k]);
+    for (const i of [2, 3]) near(trace.nodes[i].position[k] + world[3 * i + k], position(i)[k]);
+  }
+  for (const i of [2, 3]) near(flow.activity(i), control.activity(i));
+  flow.setDisk();
+  assert.deepEqual(flow.offsets, control.offsets);
+  flow.advance(dt, still, undefined, sound);
+  control.advance(dt, still, undefined, sound);
+  assert.deepEqual(flow.offsets, control.offsets);
+});
+
 test('stop keeps the deformed tree and resumes its tethers with zero initial velocity', () => {
   const fluid = createFluid({ cells: 8 }), flow = rotationFlow(pair(), { fluid });
   flow.advance(0.1, [0.6, -0.2, 0.7], undefined, sound, { node: 3, strength: 1 });

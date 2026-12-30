@@ -535,6 +535,7 @@ function branchMaterial(viewportCss, optics, bridge = false) {
       ${lensVertex}
       varying vec3 physical;
       uniform vec2 viewportCss;
+      uniform float diskThickness;
       attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
       #ifdef BRIDGE
@@ -570,7 +571,7 @@ function branchMaterial(viewportCss, optics, bridge = false) {
         #endif
         vec3 irradiance = vec3(0.18) + ambient.yzw;
         ink.rgb *= irradiance / max(max(irradiance.r, irradiance.g), irradiance.b);
-        ink.a *= ambient.x;
+        ink.a *= ambient.x * diskThickness;
       }`,
     fragmentShader: `
       ${focusFragment}
@@ -728,6 +729,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   // the other wires passing behind it.
   const viewportCss = new Vector2(), optics = lensMaterial();
   Object.assign(optics.uniforms, focus.geometry);
+  optics.uniforms.diskThickness = { value: 1 };
   const edges = new Mesh(drawing.quads, branchMaterial(viewportCss, optics));
   const buds = new Points(drawing.points, budMaterial(optics));
   // Composite the transparent filaments before the luminous volumes,
@@ -758,6 +760,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
         renderer.setSize(width, height, false);
         viewportCss.set(width, height);
       }
+      optics.uniforms.diskThickness.value = frame.diskThickness ?? 1;
       buds.material.uniforms.unit.value = unitSize(scale, camera, height) * ratio;
       const metric = flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut);
       drawing.projection.frame(width, height, camera, scale, metric);
@@ -819,6 +822,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
     pick, visible, position: drawing.position,
     draw(frame, camera, cut, scale, flow, active, onProject, paused) {
       const { width, height, ratio, dark, reduced } = frame;
+      const diskThickness = frame.diskThickness ?? 1;
       const w = Math.round(width * ratio), h = Math.round(height * ratio);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -873,10 +877,11 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         const light = mesh.attributes.ambientStart.data;
         const at = i * light.stride, steps = spatial ? light.stride / 4 - 1 : 1;
         const j = 8 * i;
+        const lo = rgba[j + 3] * diskThickness, hi = rgba[j + 7] * diskThickness;
         const ink = k => {
           const t = k / steps, u = 1 - t;
           const m = at + 4 * k, f = light.array;
-          const alpha = (u * rgba[j + 3] + t * rgba[j + 7]) * f[m];
+          const alpha = (u * lo + t * hi) * f[m];
           const r = 0.18 + f[m + 1], g = 0.18 + f[m + 2], b = 0.18 + f[m + 3];
           const peak = Math.max(r, g, b);
           color.setRGB((u * rgba[j] + t * rgba[j + 4]) * r / peak,
@@ -892,7 +897,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
           ctx.strokeStyle = ramp;
         }
         ctx.stroke();
-        matte?.stroke(rgba[j + 3], rgba[j + 7], light.array, at, steps);
+        matte?.stroke(lo, hi, light.array, at, steps);
       }
       if (links) {
         for (let i = 0; i < links.quads.instanceCount; i++) {
@@ -902,7 +907,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
           if (spatial) paintLight(i, links.rgba, links.quads);
           else {
             ctx.strokeStyle = dark ? '#fff' : '#1e1e1e';
-            ctx.globalAlpha = links.rgba[8 * i + 3];
+            ctx.globalAlpha = links.rgba[8 * i + 3] * diskThickness;
             matte?.stroke(ctx.globalAlpha);
             ctx.stroke();
           }
@@ -914,8 +919,9 @@ export function projectedRenderer(canvas, trace, focusPrime) {
             paintLight(i, color.data.array, links.spans);
         }
       }
-      for (const { ink, alpha, indices } of paint.values()) {
+      for (const { ink, alpha: baseAlpha, indices } of paint.values()) {
         if (indices[0] >= edges.drawRange.count) break;
+        const alpha = baseAlpha * diskThickness;
         ctx.strokeStyle = ink;
         ctx.globalAlpha = alpha;
         if (spatial) {

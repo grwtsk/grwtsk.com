@@ -50,7 +50,9 @@ set the position, brightness and width of each peak along a connection.
 Point lights at the buds and at peaks reached by the color illuminate
 nearby buds and branches without playing extra notes.
 Drag or hold an arrow key to orbit up to the simulated light speed.
-Hold Shift to reverse acceleration. Where audio requires activation,
+Keep turning to flatten the buds into a [spiral disk](src/colonization/README.md#spiral-disk).
+Release to watch the cloud expand. Hold Shift to reverse acceleration.
+Where audio requires activation,
 the first interaction enables future crossings.
 
 The browser [builds each note](src/colonization/README.md#one-note-per-bud)
