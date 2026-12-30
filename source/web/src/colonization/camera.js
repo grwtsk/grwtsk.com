@@ -100,11 +100,19 @@ export function orbit(canvas, signal, invalidate, duration, {
   // A diagonal changes heading, never the rate of drive.
   const acceleration = createDrive(decay);
   const heading = new Vector2();
+  const pointers = new Map();
+  let pair = null, paused = false, manualPause = false, clockRate = 1;
   function steer() {
     if (manualPause || reducedMotion) return acceleration.reset();
     if (paused) return acceleration.set(0);
-    const x = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'));
-    const y = Number(held.has('ArrowUp')) - Number(held.has('ArrowDown'));
+    let x = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'));
+    let y = Number(held.has('ArrowUp')) - Number(held.has('ArrowDown'));
+    if (pair && !held.size) {
+      // Twice the midpoint displacement. Normalization removes the factor
+      // of two, and symmetric changes in finger separation cancel.
+      x = pair.a.x + pair.b.x - pair.x;
+      y = pair.y - (pair.a.y + pair.b.y);
+    }
     if (x || y) {
       heading.set(x, y).normalize();
       acceleration.set(direction());
@@ -119,21 +127,24 @@ export function orbit(canvas, signal, invalidate, duration, {
     // stays exactly where it was, even if Space interrupts a stroke.
     keyboard.hold(previous);
     pointer.hold(origin);
-    if (drag) {
-      const { id } = drag;
-      drag = null;
-      if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
-      invalidate();
-    }
+    drag = null;
     sampledTime = 0;
+    if (pair) {
+      pair.x = pair.a.x + pair.b.x;
+      pair.y = pair.a.y + pair.b.y;
+    }
   }
   function loseFocus() {
     shifts.clear();
     shifted = false;
     stopInput();
     if (pointers.size) {
+      const captured = [...pointers.keys()];
       pointers.clear();
+      pair = null;
       syncPointerPause();
+      for (const id of captured)
+        if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
       invalidate();
     }
   }
@@ -143,32 +154,43 @@ export function orbit(canvas, signal, invalidate, duration, {
   canvas.ownerDocument?.addEventListener('visibilitychange', () => {
     if (canvas.ownerDocument.hidden) loseFocus();
   }, options);
-  // Space latches a pause. A drag pauses only until the last pointer
-  // lifts, even when the one controlling the camera leaves first.
-  const pointers = new Set();
-  let paused = false, manualPause = false, clockRate = 1;
+  // Only two touches engage the drive. Mouse, pen and a single touch
+  // inspect the scene, and Space remains independent of pointer count.
+  function inspecting() {
+    return pointers.size > 0 && !pair;
+  }
   function syncPointerPause() {
-    const inspecting = pointers.size > 0;
-    if (manualPause || paused === inspecting) return;
-    paused = inspecting;
+    if (manualPause || paused === inspecting()) return;
+    paused = inspecting();
     onPause(paused, true);
   }
   function setManualPause(value) {
     manualPause = value;
-    paused = value || pointers.size > 0;
+    paused = value || inspecting();
     onPause(paused, paused && !manualPause);
   }
 
+  function changePointers(at) {
+    const [a, b] = pointers.values();
+    pair = pointers.size === 2 && a.touch && b.touch ? { a, b } : null;
+    if (a) {
+      // Start each new gesture at the last displayed pose. Either finger
+      // can remain after a lift, even if it isn't the primary pointer.
+      stopInput(!manualPause);
+      if (!b) drag = Object.assign(a, { at, quiet: 0, fresh: true });
+    }
+    syncPointerPause();
+    steer();
+    invalidate();
+  }
   canvas.addEventListener('pointerdown', e => {
     if (e.button !== 0 || (!e.isPrimary && !pointers.size)) return;
     canvas.setPointerCapture(e.pointerId);
-    pointers.add(e.pointerId);
-    if (pointers.size > 1) return;
-    syncPointerPause();
-    stopInput(!manualPause);
+    pointers.set(e.pointerId, {
+      id: e.pointerId, touch: e.pointerType === 'touch', x: e.clientX, y: e.clientY,
+    });
     shifted = e.shiftKey ?? shifted;
-    drag = { x: e.clientX, y: e.clientY, id: e.pointerId, at: e.timeStamp, quiet: 0, fresh: true };
-    invalidate();
+    changePointers(e.timeStamp);
   }, options);
 
   function sample(e) {
@@ -190,7 +212,15 @@ export function orbit(canvas, signal, invalidate, duration, {
     drag.fresh = true;
   }
   canvas.addEventListener('pointermove', e => {
-    if (!drag || drag.id !== e.pointerId) return;
+    const point = pointers.get(e.pointerId);
+    if (!point) return;
+    if (point !== drag) {
+      point.x = e.clientX;
+      point.y = e.clientY;
+      shifted = e.shiftKey ?? shifted;
+      if (pair) invalidate();
+      return;
+    }
     const events = e.getCoalescedEvents?.();
     if (events?.length) for (const point of events) sample(point);
     else sample(e);
@@ -203,9 +233,7 @@ export function orbit(canvas, signal, invalidate, duration, {
       else pointer.hold(pointer.coasting(drag.quiet));
       drag = null;
     }
-    syncPointerPause();
-    steer();
-    invalidate();
+    changePointers(e.timeStamp);
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     canvas.addEventListener(type, release, options);
@@ -310,8 +338,9 @@ export function orbit(canvas, signal, invalidate, duration, {
     // keyboard orbit and coast. Tilt rotates about the camera's right axis.
     const horizontal = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'));
     const vertical = Number(held.has('ArrowUp')) - Number(held.has('ArrowDown'));
-    // Only arrow keys accelerate the simulation. Preserve the current
-    // drive speed while inspecting and integrate the camera separately.
+    // Read the pair once per paint, after both fingers have reported.
+    // The keyboard and touchscreen share the same ramp and speed limit.
+    if (pair) steer();
     const { speed, travel } = acceleration.advance(paused ? 0 : delta, medium?.capacity);
     const drive = paused || reduced ? direction() * maxRate * delta / Math.max(1, Math.hypot(horizontal, vertical)) : 0;
     keyboard.angle.addScaledVector(heading, maxRate * travel);

@@ -15,9 +15,9 @@ function controls(pointerType = 'mouse', releaseTime, onPause) {
   const life = new AbortController();
   const advance = orbit(canvas, life.signal, () => {}, 100, { releaseTime, onPause });
   const event = (type, props) => canvas.dispatchEvent(Object.assign(new Event(type), props));
-  function pointer(type, seconds, clientX, clientY = 210, coalesced) {
+  function pointer(type, seconds, clientX, clientY = 210, coalesced, pointerId = 4) {
     const sample = Object.assign(new Event(type), {
-      pointerType, pointerId: 4, isPrimary: true, button: 0, clientX, clientY,
+      pointerType, pointerId, isPrimary: pointerId === 4, button: 0, clientX, clientY,
     });
     if (coalesced) sample.getCoalescedEvents = () => coalesced;
     Object.defineProperty(sample, 'timeStamp', { value: 1000 * (1 + seconds) });
@@ -29,6 +29,7 @@ function controls(pointerType = 'mouse', releaseTime, onPause) {
     return { position, yaw: Math.atan2(position.x, position.z), scale, time, moving, angularVelocity, orbitFraction, running };
   }
   return { event, tick, pointer, doc,
+    second: (type, seconds, x, y) => pointer(type, seconds, x, y, undefined, 7),
     press: key => event('keydown', { key }), release: key => event('keyup', { key }) };
 }
 
@@ -612,22 +613,118 @@ for (const type of ['mouse', 'touch', 'pen']) test(type + ' freezes playback and
   assert.deepEqual(changes, [[true, true], [false, true]]);
 });
 
-test('touch resumes only once after the last finger leaves, including cancellation and focus loss', () => {
-  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'hidden']) {
+test('two fingers match the arrow ramp, heading, ceiling and reversal while held', () => {
+  for (const [dx, dy, keys] of [
+    [15, 0, ['ArrowRight']], [-80, 0, ['ArrowLeft']],
+    [0, -30, ['ArrowUp']], [0, 15, ['ArrowDown']], [20, -20, ['ArrowRight', 'ArrowUp']],
+  ]) {
+    const touch = controls('touch'), keyboard = controls();
+    touch.pointer('pointerdown', 0, 240, 340);
+    touch.second('pointerdown', 0, 450, 200);
+    touch.pointer('pointermove', 0.01, 240 + dx, 340 + dy);
+    touch.second('pointermove', 0.01, 450 + dx, 200 + dy);
+    for (const key of keys) keyboard.press(key);
+    for (let i = 0; i < 30; i++) {
+      if (i === 10) for (const input of [touch, keyboard]) input.press('Shift');
+      const medium = { capacity: i < 7 ? 0.5 : 1 };
+      const frame = touch.tick(1 / 60, false, medium);
+      assert.deepEqual(frame, keyboard.tick(1 / 60, false, medium));
+      if (i === 6) near(frame.orbitFraction, 0.5);
+      if (i === 29) near(frame.orbitFraction, 1);
+    }
+  }
+});
+
+test('the midpoint steers without a jump on placement or a drive impulse during a pinch', () => {
+  const { pointer, second, tick } = controls('touch');
+  pointer('pointerdown', 0, 400);
+  pointer('pointermove', 0.1, 320);
+  const viewed = tick(0.1);
+  second('pointerdown', 0.2, 160);
+  const ready = tick(0.1);
+  assert.ok(ready.running);
+  assert.deepEqual(ready.position, viewed.position);
+  pointer('pointermove', 0.3, 370);
+  second('pointermove', 0.3, 110);
+  const pinch = tick(0.1);
+  assert.equal(pinch.orbitFraction, 0);
+  assert.deepEqual(pinch.position, ready.position);
+  second('pointermove', 0.4, 130);
+  const turn = tick(referenceTime);
+  assert.equal(turn.orbitFraction, 1);
+  assert.ok(turn.yaw > ready.yaw);
+});
+
+test('lifting either finger freezes the drive and hands orbit to the remaining finger', () => {
+  for (const primaryFirst of [true, false]) {
     const changes = [];
-    const { tick, pointer, event, doc } = controls('touch', undefined, value => changes.push(value));
+    const { tick, pointer, second } = controls('touch', undefined, value => changes.push(value));
+    const [lift, stay] = primaryFirst ? [pointer, second] : [second, pointer];
+    const x = primaryFirst ? 240 : 440;
     pointer('pointerdown', 0, 400);
-    const second = { pointerType: 'touch', pointerId: 7, button: 0, isPrimary: false };
-    event('pointerdown', second);
-    pointer('pointerup', 0.05, 400);
-    assert.equal(tick(0.1).running, false);
+    second('pointerdown', 0.1, 200);
+    pointer('pointermove', 0.2, 440);
+    second('pointermove', 0.2, 240);
+    const fast = tick(referenceTime);
+    lift('pointerup', 0.3, 680 - x);
+    lift('lostpointercapture', 0.3, 680 - x);
+    const still = tick(0.2);
+    assert.equal(still.running, false);
+    assert.deepEqual(still.position, fast.position);
+    assert.equal(still.orbitFraction, 1);
+    stay('pointermove', 0.5, x, 260);
+    const orbit = tick(0.2);
+    assert.ok(orbit.position.y > still.position.y);
+    near(orbit.yaw, still.yaw);
+    assert.equal(orbit.time, fast.time);
+    stay('pointerup', 0.6, x, 260);
+    const resumed = tick(0.1);
+    assert.ok(resumed.running && resumed.time > still.time);
+    near(resumed.orbitFraction, Math.exp(-0.1 / referenceTime));
+    assert.deepEqual(changes, [true, false, true, false]);
+  }
+});
+
+test('cancellation and focus loss clear the two-finger gesture without a stuck pause', () => {
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'hidden']) {
+    const { tick, pointer, second, event, doc } = controls('touch');
+    pointer('pointerdown', 0, 400);
+    second('pointerdown', 0, 200);
+    assert.ok(tick(0.01).running);
     if (end === 'hidden') {
       doc.hidden = true;
       doc.dispatchEvent(new Event('visibilitychange'));
-    } else event(end, second);
-    event('lostpointercapture', second);
-    assert.equal(tick(0.1).running, true);
-    assert.deepEqual(changes, [true, false]);
+    } else if (end === 'blur') event('blur');
+    else {
+      pointer(end, 0.05, 400);
+      assert.equal(tick(0.1).running, false);
+      second(end, 0.1, 200);
+    }
+    second('lostpointercapture', 0.1, 200);
+    assert.ok(tick(0.1).running);
+    assert.equal(tick(0.1).orbitFraction, 0);
+  }
+});
+
+test('Space, reduced motion and mixed pointers cannot engage the two-finger drive', () => {
+  for (const mode of ['Space', 'reduced', 'mixed']) {
+    const { press, pointer, second, event, tick } = controls('touch');
+    if (mode === 'Space') press(' ');
+    const reduced = mode === 'reduced';
+    const start = tick(0, reduced);
+    pointer('pointerdown', 0, 400);
+    if (mode === 'mixed') event('pointerdown', {
+      pointerType: 'mouse', pointerId: 7, isPrimary: true, button: 0, clientX: 200, clientY: 210,
+    });
+    else second('pointerdown', 0, 200);
+    pointer('pointermove', 0.1, 450);
+    const frame = tick(0.2, reduced);
+    assert.equal(frame.running, false);
+    assert.deepEqual(frame.position, start.position);
+    assert.equal(frame.orbitFraction, 0);
+    second('pointerup', 0.2, 200);
+    pointer('pointerup', 0.2, 450);
+    assert.equal(tick(0.1, reduced).running, mode === 'mixed');
   }
 });
 

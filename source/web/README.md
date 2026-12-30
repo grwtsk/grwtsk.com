@@ -52,9 +52,10 @@ The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
 Point lights at the buds and at peaks reached by the color illuminate
 nearby buds and branches without playing extra notes.
-Press the primary mouse button, touch the drawing or press with a pen
-to pause motion and audio. Drag to orbit and release to resume.
-Hold an arrow key to accelerate. The
+Press with the primary mouse button, one finger or a pen to pause
+motion and audio. Drag to orbit and release to resume. Hold an arrow key
+or slide two fingers in the desired direction and hold to accelerate.
+Return to one finger to pause and orbit again. The
 [frame controller](src/colonization/README.md#frame-pacing) estimates
 the sustainable frame rate from browser callbacks, rendering time and
 GPU readiness. Its embedded WebAssembly module skips frames before
@@ -354,8 +355,11 @@ does not display or request this report.
    Check that the camera turns, growth and roots hold still, and sound
    stops. Release and check that motion and audio resume. Repeat after
    pressing Space and check that the scene stays paused on release.
-   Try the same drag slowly
-   and quickly with a mouse and with one finger. The faster flick should
+   Resume with Space and slide two fingers to the right. Hold them
+   there and compare the turn and sphere contraction with ArrowRight.
+   Lift either finger. Check that motion and audio pause, the remaining
+   finger orbits without a jump, and lifting it resumes playback.
+   Try slow and fast drags with a mouse and with one finger. The faster flick should
    coast farther. Let the view settle before lifting to check that it
    stays still. Hold Up through both
    poles, then release. Check that the camera speeds up, turns without

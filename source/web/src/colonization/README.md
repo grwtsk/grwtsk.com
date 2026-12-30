@@ -57,7 +57,8 @@ to the page restores canvas focus.
 
 | Action | Pointer | Keyboard |
 | --- | --- | --- |
-| Orbit | Drag with a mouse, finger or pen, then release to coast | Hold an arrow to accelerate, release to slow down |
+| Orbit | Drag with a mouse, one finger or pen, then release to coast | Use the arrows |
+| Accelerate | Slide two fingers in the desired direction and hold | Hold an arrow key |
 | Reverse direction | Hold Shift while dragging | Hold Shift with the arrows |
 | Pause and resume | Press to pause, release to resume | Space stops motion and sound, then resumes from rest on the next press |
 | Play a bud | Drag a sharp bud to the center of the drawing | Orbit a sharp bud to the center with the arrows |
@@ -74,17 +75,20 @@ trace over 12 seconds. The vortex continues forward through the rewind.
 A link to an individual bud opens the mature tree facing that tip.
 Its silhouette stays in front of overlapping resting buds.
 
-Press the primary mouse button, touch the drawing or press with a pen
-to pause growth, the fluid and the audio clock. Drag to orbit the frozen
-scene. Releasing the last pointer resumes playback from the new view.
+Press the primary mouse button or use one finger or a pen to pause
+growth, the fluid and the audio clock. Drag to orbit the frozen scene.
+Adding a second finger resumes playback. Slide both fingers in the
+direction of an arrow key and hold them there to keep accelerating.
+Lift either finger to pause and orbit with the remaining one.
+Releasing the last pointer resumes playback from the new view.
 A pause set with Space stays in effect.
 
-Hold an arrow key to accelerate. The [drive](#manual-orbit) approaches light speed as
+Both the arrows and two-finger gestures control acceleration. The [drive](#manual-orbit) approaches light speed as
 the browser sustains its [target frame rate](#frame-pacing). Sustained acceleration winds
 the cloud into a [spiral disk](#spiral-disk). The branches fade as the
 disk thins. Release to unwind the cloud. Both axes allow full turns,
 and the screen basis follows the camera through either pole. A faster
-drag carries the view farther on release. The arrow keys steer the drive,
+drag carries the view farther on release. The arrows or two fingers steer the drive,
 which stirs the fluid and turns the roots.
 Space clears the camera and fluid velocities, stops the buds and silences
 the notes. The zero sphere returns to its resting radius. Growth,
@@ -1923,9 +1927,17 @@ each displayed interval.
 Opposite arrows cancel. Perpendicular arrows share one unit heading.
 The first arrow press ends any remaining camera glide. Shift reverses
 the acceleration, so the drive brakes through zero before reversing.
-Releasing the arrows starts a viscous coast. A pointer press freezes
-the drive at its current speed until release. Space, visibility loss
+Releasing the arrows starts a viscous coast. Space, visibility loss
 and loss of keyboard focus clear the drive.
+
+With two touches, the controller takes the displacement of their
+midpoint from where the second finger landed, with positive axes
+right and up. It normalizes this vector to obtain the same heading
+as the corresponding arrow combination. A stationary midpoint at the
+starting position supplies no drive. Moving the fingers equally in
+opposite directions leaves the midpoint unchanged. The arrow keys
+take precedence while held. Returning to one finger freezes the
+current speed and sets a fresh orbit origin at the remaining finger.
 
 Direct pointing and paused camera inspection retain their own
 response $\dot{\mathbf v}=(\mathbf u-\mathbf v)/\tau$ with
@@ -1945,7 +1957,7 @@ batched by the browser. For constant $\mathbf u$, the velocity change
 is $\Delta\mathbf v=(\mathbf u-\mathbf v)(1-e^{-\Delta t/\tau})$ and
 the angle changes by $\mathbf u\Delta t-\tau\Delta\mathbf v$.
 The same speed limit applies to combined frame travel when input
-methods overlap. Dragging changes the view while the arrow
+methods overlap. A one-finger drag changes the view while the
 drive supplies the fluid impulse during playback. Reduced motion
 keeps direct positioning with no inertial travel on release.
 Releasing the controls sets $\mathbf u=0$. Cancelling the gesture
@@ -2202,12 +2214,12 @@ use physical positions.
 #### Flow around the prescribed vortex
 
 The [camera](camera.js) reports the signed angular velocity
-$\boldsymbol\Omega$ of the arrow drive and its coast during playback. It is
+$\boldsymbol\Omega$ of the drive and its coast during playback. It is
 zero at rest. The [fluid](fluid.js) has unit density and normalized
 kinematic viscosity $\nu=0.035$. It stores a perturbation $\mathbf a$
 to the prescribed background, giving total velocity
 $\mathbf u=\mathbf U+\mathbf a$. The perturbation starts at zero.
-A pointer press suspends the solver and preserves both velocity
+A single pointer suspends the solver and preserves both velocity
 fields while the camera moves. Space zeros the background,
 the perturbation, pending impulses, bud velocities and acoustic drive.
 It preserves the displaced geometry so the tethers can relax when play
