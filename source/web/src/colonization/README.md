@@ -16,12 +16,13 @@ Orbiting reveals the depth of the tree on both sides of its surface.
 
 Short cubic Bézier curves connect each parent to its children.
 [Longer curves](#connections-between-trees) join different trees where
-they capture the two directions of a shared collision. Glowing buds
-mark terminal nodes. Their volumes reflect the weights of
-the prime targets that drove each final step. Each fork adds the raw
-RGB counts of its children. The luminance of the mixture sets the
-grey base beneath the colored light. When a bud plays,
-its [color travels along its connections](#read-a-bud-and-trace-its-color).
+they capture the two directions of a shared collision.
+[Volumetric buds](#light-through-a-bud) mark terminal nodes. Their
+volumes reflect the weights of the prime targets that drove each
+final step. Each fork adds the raw RGB counts of its children.
+The luminance of the mixture sets the grey base beneath the colored
+light. Buds touching the invisible square tint the surrounding tree.
+The phases of shared zeros determine where each color intensifies or fades.
 
 Each target votes for the nearest node descended from its source
 prime, including that prime's root. The targets themselves remain
@@ -1079,14 +1080,33 @@ $$
 
 Thus the volume $\pi D_v^3/6$ grows linearly with collision weight and
 with the revealed fraction. Doubling the weight multiplies the diameter
-by $\sqrt[3]{2}$. The two renderers draw the circular silhouettes of
-these spheres. Both renderers skip the roots in the point pass. They
-write neither color nor depth at those points.
+by $\sqrt[3]{2}$. Both renderers skip the roots in the point pass.
+They write neither color nor depth at those points.
 
 Visit the nodes in reverse birth order. A single child passes its
 counts straight through. At a fork, sum the children's integer vectors
 component by component. Each terminal vote contributes once along its path
 to its root. These sums remain raw integers throughout the tree.
+
+### Perspective sizing
+
+Let $s$ be the [camera scale](camera.js) in CSS pixels per world unit at
+the origin. The [renderer](render.js) sets the size of one point unit
+there to $u=\min(3.4,\max(0.85,s/118))$ CSS pixels. For canvas height
+$h$ and vertical projection coefficient $P_{yy}$, the focal length in
+CSS pixels is $F=hP_{yy}/2$. At positive view depth $z_v$, the projected
+diameter in CSS pixels is
+
+$$
+d_v=D_v\frac{u}{s}\frac{F}{z_v}.
+$$
+
+This small-sphere approximation uses a circular silhouette at the
+center's depth. Equal buds at twice the depth appear half as wide.
+An orthographic view uses $d_v=D_v u$ at every depth. WebGL and Canvas
+use the same radius $d_v/2$ for drawing, picking and square contact.
+Drawing a sounding bud in front leaves this radius and its optical
+depth unchanged.
 
 ### Branch width and opacity
 
@@ -1130,13 +1150,14 @@ For a bud's hue, subtract the smallest stretched channel from all three
 and divide by the channel span. Keep luminance at least 0.18 on charcoal
 and at most 0.24 on white. A flat mixture takes the contrasting ink.
 All buds illuminate the scene, including silent ones. The [renderer](render.js)
-uses the [invisible square](square.js) to select color on every frame.
-A bud uses its projected disc, exactly as for audio. A connection peak
-uses its projected half-power radius. Other sources retain their linear
-luminance as grey. The ambient light stays neutral and never
-triggers a note. When a bud leaves, its light loses
-color immediately even if the wave is still fading along a connection.
-The camera can change the selection during silent or paused frames.
+uses the [invisible square](square.js) to select which sources emit
+color on each frame. A bud uses its projected disc, exactly as for
+audio. A connection peak uses its projected half-power radius.
+Other sources emit grey at their original linear luminance. When a
+bud leaves, its own emission immediately returns to grey. It can still
+receive color from elsewhere in the [3D field](#ambient-illumination-from-the-scene).
+Received light never triggers a note. The camera can change the
+selection during silent or paused frames.
 
 ### Light from shared zeros
 
@@ -1258,9 +1279,9 @@ allows cancellation as well as reinforcement.
 
 #### Ambient illumination from the scene
 
-Each branch, bud and connection samples the ambient light at its own
-world position. The Three.js ambient light records the total energy
-for comparison.
+Each branch, bud and connection samples linear RGB at its own world
+position. The Three.js ambient light records the normalized luminance
+of the total field for comparison.
 The [volume integral](light-volume.js) uses the entire 3D field, including
 offscreen emitters and overlaps between sources that reach neither center.
 It computes $H_c=\int I_c(\mathbf x)\,d^3\mathbf x$ before projection.
@@ -1280,8 +1301,10 @@ The [diffuse field](diffuse-field.js) approximates the spatial
 distribution of these integrals. It places each individual contribution
 at the emitter and each signed cross term at the midpoint of the overlap
 along the line of centers. When one sphere contains the other, this
-is the smaller sphere's center. Opposing phases subtract throughout the
-diffusion step. Only the final reading is clamped to nonnegative energy.
+is the smaller sphere's center. The cross term keeps its sign in each
+channel. For example, two sources emitting yellow and magenta share
+red. Their relative phase can cancel the red or reinforce it while the
+green and blue components pass through independently.
 
 The resting tree sets a fixed diffusion width. Each bud has weight
 $w_i=P_i(2r_i)^3$ at steady white power. Let $s$ be the root mean
@@ -1292,26 +1315,81 @@ $\sigma=\max(sN_{\rm eff}^{-1/7},\max_i 2r_i)$. This width describes
 the mixing of ambient light independently of the direct emission radii.
 
 On a world-aligned grid with spacing $\sigma/\sqrt{2}$, cubic B-splines
-deposit and reconstruct luminance. Four heat steps with weights
-$(1,4,1)/6$ along each axis give the combined filter variance $\sigma^2$
-per axis. The reference is the mean reading at the mature tips with the
-steady white sources diffused independently. It stays fixed through
-growth, motion, playback and camera changes.
+deposit and reconstruct each signed RGB contribution. Four heat steps
+with weights $(1,4,1)/6$ along each axis give the combined filter variance
+$\sigma^2$ per axis. Only the reconstructed energy in each channel is
+clamped to zero from below. All three channels use the same divisor,
+the mean reading at the mature tips with steady white sources diffused
+independently. This reference stays fixed through growth, motion,
+playback and camera changes. Write $F_c$ for each normalized reading.
 
-For a local reading $A(\mathbf x)$ divided by this reference, the
-[renderer](render.js) uses contrast $\sqrt{(0.18+A)/(1+A)}$. The
-middle-grey floor keeps early growth visible. Short limbs share readings
-at their joints. Longer connections sample the moving cubic at its
-existing vertices, including each interval of a traveling wave.
-Both renderers scale wire opacity and the contrast of each bud against
-the paper. The space between them stays clear, with no halo or glow pass.
+The [display transform](transfer.js) makes the small color differences
+visible against the light of all the neutral buds. Let $p=\max_c F_c$
+and $s=p-\min_c F_c$. For $s>0$ use
+$A_c=Y(F)+\sqrt{p/s}(F_c-Y(F))$. For a neutral reading set $A_c=F_c$.
+This preserves luminance and hue, while allowing a small channel
+difference to remain visible on an 8-bit display. Only the renderer
+applies this transform. It leaves phase and energy in the field intact.
 
-At buds and short branch endpoints, unit-albedo
-[Lambertian reflection](https://www.pbr-book.org/4ed/Reflection_Models/Diffuse_Reflection)
-contributes $I_c/(4\pi)$. This averages the positive incidence cosine
-over a sphere, giving $1/4$, then multiplies by $1/\pi$. A bud's own
-emission is excluded from its reflected light. Branches carrying a
+The [renderer](render.js) shares readings between short limbs at their
+joints. Longer connections sample the moving cubic at its existing
+vertices, including each interval of a traveling wave. Wire opacity
+scales by $\sqrt{(0.18+Y(A))/(1+Y(A))}$ and ink in channel $c$ by
+$(0.18+A_c)/\max_k(0.18+A_k)$. The neutral floor keeps early growth
+visible. Both renderers apply the light only to the drawing. The paper
+between branches stays clear, with no halo or glow pass.
+
+At buds and short branch endpoints the direct diffuse term is
+$I_c/(4\pi)$. This averages the positive incidence cosine over a sphere,
+giving $1/4$, then applies the $1/\pi$ factor from
+[Lambertian reflection](https://www.pbr-book.org/4ed/Reflection_Models/Diffuse_Reflection).
+The direct term at a bud excludes its own wave. Branches carrying a
 moving front keep their own wave calculation.
+
+#### Light through a bud
+
+The [transfer model](transfer.js) treats each bud as a homogeneous sphere.
+Let $M_c$ be the squared magnitude of its own complex source amplitude,
+$\rho_c$ its material color, and $I_c^{\rm other}$ the direct intensity
+of the other emitters at its center. The constant source function in
+normalized linear RGB is
+
+$$
+S_c=M_c+\rho_c\left(A_c+\frac{I_c^{\rm other}}{4\pi}\right).
+$$
+
+A mean-weight bud has diameter $D_0=1.5$ point units at full growth.
+We set its central optical depth to one. A ray at fraction $b$ of the
+projected radius travels a chord $\ell=D_v\sqrt{1-b^2}$ for $0\le b\le1$.
+With zero incident radiance at the far end of that chord, the homogeneous
+[equation of transfer](https://www.pbr-book.org/4ed/Light_Transport_II_Volume_Rendering/The_Equation_of_Transfer)
+has the solution
+
+$$
+\frac{dL_c}{d\ell}=\frac{S_c-L_c}{D_0},\qquad
+L_c(b)=S_c\left(1-e^{-\ell/D_0}\right).
+$$
+
+These are normalized scene units. The model holds the illumination
+constant inside each small bud and accounts for extinction along its
+chords. WebGL evaluates the solution per fragment. Canvas interpolates
+radial samples at device-pixel spacing. Both sample the axial ray in
+the center pixel and stop at the projected boundary.
+
+For display, consider buds whose centers fall inside the camera
+frustum. Their maximum center luminance sets the frame's white point
+$W=\max_v Y(L_v(0))$. For $W>0$, the
+Reinhard mapping sends ray luminance $y=Y(L_v(b))$ to
+
+$$
+T(y)=\min\left(1,\frac{y+(y/W)^2}{1+y}\right).
+$$
+
+The mapped color retains its hue and reduces chroma just enough to fit
+the display gamut. Since $T(W)=1$, the brightest core reaches logo white
+(`#fff`). The shorter chords around it retain color and fade toward the
+rim. The white point affects display only. The ambient field keeps
+its fixed normalization.
 
 ## Supply a different point cloud
 

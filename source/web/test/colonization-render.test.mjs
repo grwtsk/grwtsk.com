@@ -265,7 +265,13 @@ test('the transparent zero leaves an opaque prime bud visible directly behind it
           new Vector3(0, 0, 0));
       }
       renderer.draw({ width: 400, height: 400, ratio: 1, dark }, camera, cut, scale);
-      assert.deepEqual(dots.splice(0), time ? [[200, 200, 0.75 * 3.4]] : []);
+      const radius = 0.75 * 3.4 * camera.position.z / (camera.position.z + 0.25);
+      assert.equal(dots.length, time);
+      if (time) {
+        const [x, y, actual] = dots.shift();
+        assert.deepEqual([x, y], [200, 200]);
+        assert.ok(Math.abs(actual - radius) < 1e-10);
+      }
       assert.deepEqual(fills.splice(0), time ? [1] : []);
     }
   }

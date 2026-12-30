@@ -19,7 +19,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
       signal,
       setup(canvas, invalidate) {
         canvas.tabIndex = 0;
-        canvas.setAttribute('aria-description', 'Branches start on an invisible sphere. Ambient light varies across the tree as the waves from nearby buds reinforce or cancel in three dimensions. Only lights touching the invisible square take on color. Shared zero phases determine the interference. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edges. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'Branches start on an invisible sphere. Nearer buds appear larger. Buds touching the invisible square emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edges. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
         const { spin, axialSpeed } = input;
         let phase = 0, flow = rotationFlow(trace, { spin, axialSpeed }), reduced = false;
         const win = canvas.ownerDocument.defaultView;

@@ -138,7 +138,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
   };
 
   // Read world coordinates directly, even though the point pass skips all roots.
-  const draws = new WeakMap();
+  const draws = new WeakMap(), wires = new WeakMap();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const silhouette = () => Math.sqrt(0.6118 * innerWidth * innerHeight / Math.PI);
   function floats(gl, name, length) {
@@ -157,13 +157,13 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
       gl.bindBuffer(gl.ARRAY_BUFFER, previous);
     }
   }
-  // Read just the active scalar slots, allowing the two endpoint attributes
+  // Read the contrast component of the two endpoint attributes
   // to share an interleaved buffer. Root slots never reach the point draw.
   function ambientValues(gl, name, first, count) {
     const location = gl.getAttribLocation(gl.getParameter(gl.CURRENT_PROGRAM), name);
-    if (location < 0 || gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_SIZE) !== 1 ||
+    if (location < 0 || gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_SIZE) !== 4 ||
         gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_TYPE) !== gl.FLOAT)
-      throw new Error('Missing scalar lighting attribute ' + name);
+      throw new Error('Missing contrast and RGB attribute ' + name);
     const stride = gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_STRIDE) / 4 || 1;
     const offset = gl.getVertexAttribOffset(location, gl.VERTEX_ATTRIB_ARRAY_POINTER) / 4 + first * stride;
     const values = floats(gl, name, offset + (count - 1) * stride + 1);
@@ -220,15 +220,22 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
     if (mode === this.POINTS && (reduced.matches || window.probe.measureRoot)) {
       window.probe.measureRoot = false;
       const xyz = floats(this, 'position', 3 * rootCount);
-      const draw = { first, count, ...sphereRoots(this, xyz), tintedWires: false };
+      const draw = { first, count, ...sphereRoots(this, xyz), ...wires.get(this.canvas) };
+      wires.delete(this.canvas);
       if (reduced.matches) {
-        if (count) draw.budLight = range(ambientValues(this, 'ambient', first, count));
+        const ambient = floats(this, 'ambient', 3 * (first + count));
+        draw.budLight = range(ambient.subarray(3 * first));
+        const program = this.getParameter(this.CURRENT_PROGRAM);
+        draw.white = this.getUniform(program, this.getUniformLocation(program, 'whitePoint'));
         const received = floats(this, 'radiance', 3 * (first + count));
         draw.illuminated = received.subarray(3 * first).some(v => v > 0);
-        const colors = floats(this, 'color', received.length);
+        const colors = floats(this, 'emission', received.length);
         draw.coloredSlots = [];
-        for (let i = 3 * first; i < colors.length; i += 3)
+        draw.receivedColor = 0;
+        for (let i = 3 * first; i < colors.length; i += 3) {
           if (colors[i] !== colors[i + 1] || colors[i + 1] !== colors[i + 2]) draw.coloredSlots.push(i / 3);
+          else if (ambient[i] !== ambient[i + 1] || ambient[i + 1] !== ambient[i + 2]) draw.receivedColor++;
+        }
       }
       draws.set(this.canvas, draw);
     } else checkTriangles(this, mode);
@@ -236,14 +243,15 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
   };
   const instanced = WebGL2RenderingContext.prototype.drawElementsInstanced;
   WebGL2RenderingContext.prototype.drawElementsInstanced = function (mode, count, type, offset, instances) {
-    const draw = draws.get(this.canvas);
+    const draw = wires.get(this.canvas) ?? { tintedWires: false };
+    wires.set(this.canvas, draw);
     const wire = this.getAttribLocation(this.getParameter(this.CURRENT_PROGRAM), 'branchStart') >= 0;
     if (!wire && instances) checkTriangles(this, mode);
     if (wire && draw && reduced.matches && instances) {
       const program = this.getParameter(this.CURRENT_PROGRAM);
       const viewport = this.getUniform(program, this.getUniformLocation(program, 'viewportCss'));
       if (!(viewport[0] > 0 && viewport[1] > 0)) throw new Error('Missing curve viewport');
-      if (this.getAttribLocation(program, 'ambientSamples') >= 0) draw.bridgeLight = true;
+      if (this.getUniformLocation(program, 'profile') !== null) draw.bridgeLight = true;
     }
     if (wire && draw && reduced.matches && instances === limbCount) {
       const starts = ambientValues(this, 'ambientStart', 0, instances);
@@ -273,18 +281,29 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
     }
     return instanced.apply(this, arguments);
   };
+  const volumes = new WeakMap();
+  const radial = CanvasRenderingContext2D.prototype.createRadialGradient;
+  CanvasRenderingContext2D.prototype.createRadialGradient = function (x, y, inner, u, v, radius) {
+    const ramp = radial.apply(this, arguments);
+    if (reduced.matches) volumes.set(ramp, { x, y, inner, u, v, radius });
+    return ramp;
+  };
   const arc = CanvasRenderingContext2D.prototype.arc;
   CanvasRenderingContext2D.prototype.arc = function (x, y, radius) {
     const draw = draws.get(this.canvas);
     if (draw && reduced.matches) {
       draw.dots++;
-      const rgb = this.fillStyle;
+      const sphere = volumes.get(this.fillStyle);
+      if (!sphere || sphere.x !== x || sphere.y !== y || sphere.inner !== 0 || sphere.radius !== radius ||
+        sphere.u !== x || sphere.v !== y || !sphere.core) throw new Error('Unbounded bud volume');
+      const rgb = sphere.core;
       draw.cores.push(rgb);
+      draw.radii.push(radius);
       const half = 0.065 * Math.min(draw.width, draw.height);
       const dx = Math.max(0, Math.abs(x - draw.width / 2) - half);
       const dy = Math.max(0, Math.abs(y - draw.height / 2) - half);
       const colored = rgb.slice(1, 3) !== rgb.slice(3, 5) || rgb.slice(3, 5) !== rgb.slice(5, 7);
-      if (colored !== (Math.hypot(dx, dy) <= radius)) draw.wrongCores++;
+      if (colored && Math.hypot(dx, dy) > radius) draw.receivedColor++;
     }
     return arc.apply(this, arguments);
   };
@@ -298,6 +317,8 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
   };
   const stop = CanvasGradient.prototype.addColorStop;
   CanvasGradient.prototype.addColorStop = function (at, color) {
+    const sphere = volumes.get(this);
+    if (sphere) sphere.core ??= color;
     const draw = gradients.get(this);
     if (draw && (color.slice(1, 3) !== color.slice(3, 5) || color.slice(3, 5) !== color.slice(5, 7)))
       draw.tintedWires = true;
@@ -314,7 +335,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
   const clear = CanvasRenderingContext2D.prototype.clearRect;
   CanvasRenderingContext2D.prototype.clearRect = function (x, y, w, h) {
     if (x === 0 && y === 0 && w === this.canvas.clientWidth && h === this.canvas.clientHeight)
-      draws.set(this.canvas, { width: w, height: h, dots: 0, cores: [], wrongCores: 0, tintedWires: false });
+      draws.set(this.canvas, { width: w, height: h, dots: 0, cores: [], radii: [], receivedColor: 0, tintedWires: false });
     return clear.apply(this, arguments);
   };
 
@@ -444,16 +465,17 @@ async function capture(page, dark, moving = false) {
     const shades = new Set();
     const quadrants = [0, 0, 0, 0];
     const half = 0.065 * Math.min(width, height);
-    let colored = 0, distantColor = 0, neutral = 0, background = 0, foreground = 0, changed = 0, center = 0;
+    let whites = 0, colored = 0, distantColor = 0, neutral = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = 4 * (y * width + x);
         const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
         const distance = Math.max(Math.abs(x + 0.5 - width / 2), Math.abs(y + 0.5 - height / 2));
+        if (r === 255 && g === 255 && b === 255) whites++;
         if (r === paper && g === paper && b === paper) background++;
         else if (r !== g || g !== b) {
           if (distance <= half) colored++;
-          if (distance > 2 * half) distantColor++;
+          if (distance > 2 * half && Math.max(r, g, b) - Math.min(r, g, b) >= 3) distantColor++;
         } else if (distance > 2 * half) neutral++;
         if (Math.abs(r - paper) > 12) shades.add(r);
         if (x < width / 4 || x >= 3 * width / 4 || y < height / 6 || y >= 5 * height / 6) continue;
@@ -473,13 +495,14 @@ async function capture(page, dark, moving = false) {
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { colored, distantColor, neutral, shades: shades.size, background, foreground, quadrants, changed, center, drift };
+    return { whites, colored, distantColor, neutral, shades: shades.size, background, foreground, quadrants, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255 });
   assert.ok(stats.colored > 0, 'the square contacts must be visibly colored even when sound is off');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
   assert.ok(stats.background > 0, 'bare paper must retain its original color');
   assert.ok(stats.neutral > 0, 'distant geometry must remain visible');
-  assert.equal(stats.distantColor, 0, 'geometry far from the contact square must remain neutral');
+  assert.ok(stats.distantColor > 0, 'diffuse color must reach geometry beyond the square');
+  if (!moving && dark && clip.width === 800) assert.ok(stats.whites > 0, 'a bud core must reach #fff');
   // One-pixel curves cover a smaller fraction on larger displays.
   assert.ok(stats.quadrants.every(n => n > stats.center / 80), 'expected growth in each quadrant');
   return { png, ...stats };
@@ -527,10 +550,10 @@ function verifyContactColors(draw, dots) {
     const contacts = dots.filter(({ x, y, radius }) =>
       Math.hypot(Math.max(0, Math.abs(x - draw.width / 2) - half),
         Math.max(0, Math.abs(y - draw.height / 2) - half)) <= radius);
-    assert.deepEqual(draw.coloredSlots, contacts.map(dot => dot.i), 'only touching WebGL discs have color');
-  } else {
-    assert.equal(draw.wrongCores, 0, 'only touching Canvas discs have color');
+    assert.deepEqual(draw.coloredSlots, contacts.map(dot => dot.i), 'only touching buds emit colored light');
+    assert.ok(draw.white > 0 && draw.budLight.low >= 0 && draw.budLight.high > draw.budLight.low);
   }
+  assert.ok(draw.receivedColor > 0, 'non-contacting buds receive the ambient tint');
 }
 
 const routesPerBud = 2 * 88;
@@ -972,6 +995,8 @@ async function verifyPresentation(browser, force2D) {
       if (force2D) {
         assert.equal(draw.dots, dots.length, 'Canvas draws only the visible terminal buds as dots');
         const uncast = dots.toSorted((a, b) => b.depth - a.depth);
+        for (let i = 0; i < uncast.length; i++)
+          assert.ok(Math.abs(draw.radii[i] - uncast[i].radius) < 1e-5, 'Canvas and contact radii must agree');
         const affected = draw.cores.filter((rgb, i) => rgb !== uncast[i].uncast);
         assert.ok(affected.length > dots.length / 2, 'ambient illumination must reach even isolated Canvas buds');
       } else {
@@ -979,7 +1004,7 @@ async function verifyPresentation(browser, force2D) {
         assert.equal(draw.count, trace.buds.size, 'WebGL must draw all mature terminal buds');
         assert.ok(draw.illuminated, 'other buds must illuminate WebGL cores');
         assert.ok(draw.bridgeLight, 'bridges must draw with a spatial light profile');
-        for (const key of ['budLight', 'startLight', 'endLight']) {
+        for (const key of ['startLight', 'endLight']) {
           const light = draw[key];
           assert.ok(light && light.low >= Math.fround(Math.sqrt(0.18)) && light.high < 1,
             key + ' must retain the material floor and highlight headroom');

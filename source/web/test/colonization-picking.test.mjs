@@ -3,6 +3,7 @@ import test from 'node:test';
 import { Color, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { drawingGeometry, projectedRenderer } from '../src/colonization/render.js';
 import { frameCamera } from '../src/colonization/camera.js';
+import { squareContacts, squareSide } from '../src/colonization/square.js';
 import { visibleAt } from '../src/colonization/trace.js';
 
 function tree(tips = [[-0.5, 0, 0], [0.5, 0, 0]]) {
@@ -82,6 +83,57 @@ test('occlusion and clipping agree with the visible point pass', () => {
   assert.equal(renderer.pick(150, 100), undefined);
   assert.equal(renderer.pick(199, 100, 10), undefined);
   renderer.dispose();
+});
+
+test('equal-volume buds scale with inverse view depth and reverse sizes across an orbit', t => {
+  const trace = tree([[0, 0, 1], [0, 0, 0], [0, 0, -1]]);
+  trace.votes[2] = trace.votes[3];
+  const drawing = drawingGeometry(trace), camera = new PerspectiveCamera(24, 1, 0.1, 16);
+  t.after(drawing.dispose);
+  const { frame, visible, pick } = drawing.projection;
+  for (const [width, height] of [[240, 400], [1200, 800]]) {
+    for (const yaw of [0, Math.PI]) {
+      const scale = frameCamera(camera, width, height, yaw, 0);
+      frame(width, height, camera, scale);
+      drawing.update(visibleAt(trace, 2), true);
+      const dots = visible();
+      assert.equal(dots.length, 3);
+      const [near, middle, far] = yaw ? dots.toReversed() : dots;
+      assert.ok(near.radius > middle.radius && middle.radius > far.radius);
+      const atOrigin = 0.75 * Math.max(0.85, Math.min(3.4, scale / 118));
+      assert.ok(Math.abs(middle.radius - atOrigin) < 1e-10);
+      for (const dot of dots) {
+        const center = new Vector3(...trace.nodes[dot.node].position).applyMatrix4(camera.matrixWorldInverse);
+        assert.ok(Math.abs(dot.radius * -center.z - atOrigin * camera.position.length()) < 1e-10);
+      }
+      assert.equal(pick(near.x + near.radius - 0.01, near.y), near.node);
+      assert.equal(pick(near.x + near.radius + 0.01, near.y), undefined);
+    }
+  }
+});
+
+test('perspective sizing controls grazing contacts and audio without reviving clipped buds', t => {
+  const bounds = { width: 400, height: 400 }, camera = new PerspectiveCamera(24, 1, 0.1, 16);
+  const scale = frameCamera(camera, bounds.width, bounds.height, 0, 0);
+  const focal = camera.projectionMatrix.elements[5] * bounds.height / 2;
+  const offset = squareSide(bounds) / 2 + 3;
+  // Project six identical tips to the same screen position. The last
+  // three lie before the near plane, beyond the far plane, and behind us.
+  const trace = tree([3.8, 5.8, 7.8, 0.05, 17, -1].map(d => [offset * d / focal, 0, camera.position.z - d]));
+  trace.votes[2] = trace.votes[3];
+  const drawing = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  drawing.projection.frame(bounds.width, bounds.height, camera, scale);
+  drawing.update(visibleAt(trace, 2), true);
+  const dots = drawing.projection.visible();
+  assert.deepEqual(dots.map(dot => dot.node), [2, 3, 4]);
+  assert.ok(dots.every(dot => Math.abs(dot.x - bounds.width / 2 - offset) < 1e-5));
+  assert.ok(dots[0].radius > 3 && dots.slice(1).every(dot => dot.radius < 3));
+  assert.deepEqual(drawing.contacts, new Set([dots[0].i]));
+  const contacts = squareContacts();
+  assert.deepEqual([...contacts(bounds, dots).levels.keys()], [2]);
+  drawing.update(visibleAt(trace, 1), true);
+  assert.deepEqual(contacts(bounds, drawing.projection.visible()).exited, [2]);
 });
 
 test('the WebGL picker uses the last rendered camera and CSS scale across orbit and resize', () => {
@@ -174,7 +226,7 @@ test('Canvas uses silhouette contact for color even while silent, paused, fading
   }
 });
 
-test('contact slots and diffuse radiance follow the current projection in the shared buffers', t => {
+test('contact selects bud pigment while red light reaches both sides of the square', t => {
   const trace = tree(), drawing = drawingGeometry(trace);
   t.after(drawing.dispose);
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
@@ -190,23 +242,25 @@ test('contact slots and diffuse radiance follow the current projection in the sh
     const rgb = geometry.attributes.radiance.array;
     for (let j = 0; j < rgb.length; j += 3) rgb[j] = 4 * Math.PI;
   };
-  frame(-0.5);
-  assert.deepEqual(drawing.contacts, new Set([1]));
-  assert.ok(color.getX(1) > color.getY(1));
-  assert.equal(color.getX(2), color.getY(2));
-  const base = edges.attributes.color.getX(3);
-  light(points);
-  drawing.illuminate(light);
-  assert.deepEqual([...radiance.array.slice(3, 6)], [1, 0, 0]);
-  for (const v of radiance.array.slice(6, 9)) assert.ok(Math.abs(v - 0.2126) < 1e-6);
   const wire = edges.attributes.color;
-  assert.ok(Math.abs(wire.getX(3) - (base + 1) / 2) < 1e-6);
-  assert.ok(Math.abs(wire.getY(3) - base / 2) < 1e-6);
-  assert.equal(wire.getX(5), wire.getY(5));
-  frame(0.5);
-  assert.deepEqual(drawing.contacts, new Set([2]));
-  assert.equal(color.getX(1), color.getY(1));
-  assert.ok(color.getZ(2) > color.getX(2));
+  for (const [x, inside, outside] of [[-0.5, 1, 2], [0.5, 2, 1]]) {
+    frame(x);
+    assert.deepEqual(drawing.contacts, new Set([inside]));
+    if (inside === 1) assert.ok(color.getX(1) > color.getY(1));
+    else assert.ok(color.getZ(2) > color.getX(2));
+    assert.equal(color.getX(outside), color.getY(outside));
+    assert.equal(color.getY(outside), color.getZ(outside));
+    const pigment = color.array.slice(), base = wire.array.slice();
+    light(points);
+    drawing.illuminate(light);
+    assert.deepEqual(color.array, pigment, 'reflection leaves the underlying pigment unchanged');
+    assert.deepEqual([...radiance.array.slice(3, 9)], [1, 0, 0, 1, 0, 0]);
+    for (const j of [3, 5]) {
+      assert.ok(Math.abs(wire.getX(j) - (base[4 * j] + 1) / 2) < 1e-6);
+      assert.ok(Math.abs(wire.getY(j) - base[4 * j + 1] / 2) < 1e-6);
+      assert.ok(Math.abs(wire.getZ(j) - base[4 * j + 2] / 2) < 1e-6);
+    }
+  }
   // A rewind without another camera change must drop the old contact.
   drawing.update(visibleAt(trace, 1), true);
   assert.equal(drawing.contacts.size, 0);

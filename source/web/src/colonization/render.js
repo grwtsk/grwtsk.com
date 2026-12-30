@@ -1,7 +1,7 @@
 import {
-  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferGeometry,
+  BufferAttribute, BufferGeometry, Color, DataTexture, DynamicDrawUsage, FloatType, InstancedBufferGeometry,
   InstancedInterleavedBuffer, InterleavedBufferAttribute,
-  LinearSRGBColorSpace, Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
+  Matrix4, Mesh, Points, RGBAFormat, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
 import { bridgeCurves } from './bridge-geometry.js';
 import { connectionLight } from './connection-light.js';
@@ -10,10 +10,11 @@ import { exposure } from './interference.js';
 import { mappedCurves, writeCurve } from './curves.js';
 import { branchSignals, charcoal, displayColor, stretchChannels, white } from './signals.js';
 import { squareSide, touches } from './square.js';
+import { ambientTint, luminance, referenceDiameter, sourceAt, volumeColor, volumeFragment, whitePoint } from './transfer.js';
 
-// Keep the linear luminance when a receiver leaves the contact square.
+// Gate the original pigment. Scattered light may reach any receiver.
 function neutral(rgb, i) {
-  const y = 0.2126 * rgb[i] + 0.7152 * rgb[i + 1] + 0.0722 * rgb[i + 2];
+  const y = luminance(rgb[i], rgb[i + 1], rgb[i + 2]);
   rgb[i] = rgb[i + 1] = rgb[i + 2] = y;
 }
 
@@ -97,11 +98,26 @@ function branchQuads({ endpoints, controls }, colors, divisions = 5, geometry = 
   // Short growth steps need just their two endpoints. A bridge can
   // cross the whole tree, so light every existing subdivision on it.
   const bridge = divisions === bridgeDivisions;
-  const stride = bridge ? divisions + 1 : 2;
-  const ambient = dynamic(new Float32Array(stride * endpoints.count).fill(1), stride);
-  geometry.setAttribute('ambientStart', new InterleavedBufferAttribute(ambient, 1, 0));
-  geometry.setAttribute('ambientEnd', new InterleavedBufferAttribute(ambient, 1, stride - 1));
-  if (bridge) geometry.setAttribute('ambientSamples', new InterleavedBufferAttribute(ambient, 16, 1));
+  // Each entry is contrast followed by linear RGB irradiance. Pack
+  // bridge profiles into one floating-point texture so a long cubic
+  // does not exhaust the GPU's vertex attribute slots.
+  const steps = bridge ? divisions + 1 : 2, stride = 4 * steps;
+  const columns = bridge ? Math.max(1, Math.ceil(Math.sqrt(endpoints.count / steps))) : 1;
+  const rows = Math.ceil(endpoints.count / columns);
+  const ambient = dynamic(new Float32Array(stride * columns * rows), stride);
+  for (let j = 0; j < ambient.array.length; j += 4) ambient.array[j] = 1;
+  geometry.setAttribute('ambientStart', new InterleavedBufferAttribute(ambient, 4, 0));
+  geometry.setAttribute('ambientEnd', new InterleavedBufferAttribute(ambient, 4, stride - 4));
+  if (bridge) {
+    const texture = new DataTexture(ambient.array, columns * steps, rows, RGBAFormat, FloatType);
+    geometry.userData.profile = texture;
+    texture.needsUpdate = true;
+    function release() {
+      texture.dispose();
+      geometry.removeEventListener('dispose', release);
+    }
+    geometry.addEventListener('dispose', release);
+  }
   geometry.instanceCount = 0;
   return geometry;
 }
@@ -261,14 +277,15 @@ export function drawingGeometry(trace, focusPrime) {
   points.setAttribute('position', position);
   points.setAttribute('diameter', diameter);
   points.setAttribute('color', pointColors);
-  const budAmbient = new BufferAttribute(new Float32Array(indices.length).fill(1), 1).setUsage(DynamicDrawUsage);
+  const budAmbient = new BufferAttribute(new Float32Array(3 * indices.length), 3).setUsage(DynamicDrawUsage);
+  points.setAttribute('emission', new BufferAttribute(new Float32Array(3 * indices.length), 3).setUsage(DynamicDrawUsage));
   points.setAttribute('ambient', budAmbient);
   points.setAttribute('radiance', new BufferAttribute(new Float32Array(pointColors.array.length), 3).setUsage(DynamicDrawUsage));
   points.setAttribute('priority', priority);
   const projection = budProjection(points, indices);
   // A sphere's volume is proportional to the cube of its diameter.
-  const size = (i, growth = 1) => i < trace.roots ? 1.5
-    : 1.5 * Math.cbrt(growth * signals[i].weight / trace.weightUnit);
+  const size = (i, growth = 1) => i < trace.roots ? referenceDiameter
+    : referenceDiameter * Math.cbrt(growth * signals[i].weight / trace.weightUnit);
   indices.forEach((i, j) => {
     slots[i] = j;
     position.array.set(trace.nodes[i].position, j * 3);
@@ -315,15 +332,18 @@ export function drawingGeometry(trace, focusPrime) {
   const ambientContrast = energy => light.restingVolume ? Math.sqrt((0.18 + energy) / (1 + energy)) : 1;
   let contrast = ambientContrast(0);
   const limbLight = quads.attributes.ambientStart.data;
+  function fieldAt(sample, values, at, x, y, z) {
+    sample(x, y, z, values, at + 1);
+    values[at] = ambientContrast(ambientTint(values, at + 1));
+  }
   function shadeBranches(sample) {
-    // Growth order puts the parent first. Reuse each joint's reading
-    // for all its children and the terminal bud attached to that joint.
+    // Read each growth joint once, then reuse it at every incident limb.
     const xyz = edges.attributes.position.array, values = limbLight.array;
     for (let i = 0; i < quads.instanceCount; i++) {
       const j = 6 * i, parent = trace.nodes[trace.roots + i].parent - trace.roots;
-      values[2 * i] = parent < 0 ? ambientContrast(sample(xyz[j], xyz[j + 1], xyz[j + 2]))
-        : values[2 * parent + 1];
-      values[2 * i + 1] = ambientContrast(sample(xyz[j + 3], xyz[j + 4], xyz[j + 5]));
+      if (parent < 0) fieldAt(sample, values, 8 * i, xyz[j], xyz[j + 1], xyz[j + 2]);
+      else for (let c = 0; c < 4; c++) values[8 * i + c] = values[8 * parent + 4 + c];
+      fieldAt(sample, values, 8 * i + 4, xyz[j + 3], xyz[j + 4], xyz[j + 5]);
     }
     limbLight.needsUpdate = true;
   }
@@ -331,38 +351,36 @@ export function drawingGeometry(trace, focusPrime) {
     if (!mesh?.instanceCount) return;
     const { branchStart, control1, ambientStart } = mesh.attributes;
     const xyz = branchStart.data.array, handles = control1.data.array;
-    const buffer = ambientStart.data, values = buffer.array, n = buffer.stride - 1;
+    const buffer = ambientStart.data, values = buffer.array, n = buffer.stride / 4 - 1;
     for (let i = 0; i < mesh.instanceCount; i++) {
       const j = 6 * i, at = i * buffer.stride;
-      values[at] = ambientContrast(sample(xyz[j], xyz[j + 1], xyz[j + 2]));
-      values[at + n] = ambientContrast(sample(xyz[j + 3], xyz[j + 4], xyz[j + 5]));
-      for (let k = 1; k < n; k++) {
+      for (let k = 0; k <= n; k++) {
         const t = k / n, u = 1 - t;
         const a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
         const x = a * xyz[j] + b * handles[j] + c * handles[j + 3] + d * xyz[j + 3];
         const y = a * xyz[j + 1] + b * handles[j + 1] + c * handles[j + 4] + d * xyz[j + 4];
         const z = a * xyz[j + 2] + b * handles[j + 2] + c * handles[j + 5] + d * xyz[j + 5];
-        values[at + k] = ambientContrast(sample(x, y, z));
+        fieldAt(sample, values, at + 4 * k, x, y, z);
       }
     }
-    buffer.needsUpdate = true;
+    mesh.userData.profile.needsUpdate = true;
   }
   function illuminate(receive, ambient) {
     contrast = ambientContrast(ambient?.intensity ?? 0);
-    const sample = ambient?.userData?.sample;
+    const sample = ambient?.userData?.sampleRGB;
     if (sample) {
       shadeBranches(sample);
       shadeCurves(links?.quads, sample);
       shadeCurves(links?.spans, sample);
     }
-    const { contacts } = projection;
     const budLight = points.attributes.radiance.array;
     const { start, count } = points.drawRange;
     for (let j = start; j < start + count; j++) {
-      const k = 3 * j;
-      budAmbient.array[j] = sample ? limbLight.array[2 * (indices[j] - trace.roots) + 1] : contrast;
-      if (contacts && !contacts.has(j)) neutral(budLight, k);
-      for (let c = k; c < k + 3; c++) budLight[c] *= diffuse;
+      const at = 8 * (indices[j] - trace.roots) + 5;
+      for (let c = 0; c < 3; c++) {
+        budAmbient.array[3 * j + c] = limbLight.array[at + c];
+        budLight[3 * j + c] *= diffuse;
+      }
     }
     budAmbient.needsUpdate = true;
     receive(edges);
@@ -374,7 +392,6 @@ export function drawingGeometry(trace, focusPrime) {
       casts.add(i);
       for (let c = 0; c < 3; c++)
         rgba[p + c] = (rgba[p + c] + diffuse * incoming[k + c]) / (1 + peak);
-      if (contacts) projection.maskWire(edges.attributes.position.array, k, rgba, p);
       rgba[p + 3] = (rgba[p + 3] + peak) / (1 + peak);
     }
     if (casts.size) colors.needsUpdate = edgeColors.needsUpdate = true;
@@ -508,16 +525,15 @@ function branchMaterial(viewportCss, bridge = false) {
   return new ShaderMaterial({
     defines: bridge ? { BRIDGE: bridgeDivisions } : {},
     vertexColors: true, transparent: true, depthWrite: false,
-    uniforms: { viewportCss: { value: viewportCss } },
+    uniforms: { viewportCss: { value: viewportCss }, profile: { value: null } },
     vertexShader: `
       uniform vec2 viewportCss;
       attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
-      attribute float ambientStart;
       #ifdef BRIDGE
-        attribute mat4 ambientSamples;
+        uniform highp sampler2D profile;
       #else
-        attribute float ambientEnd;
+        attribute vec4 ambientStart, ambientEnd;
       #endif
       varying vec4 ink;
       void main() {
@@ -537,11 +553,15 @@ function branchMaterial(viewportCss, bridge = false) {
         gl_Position = clip;
         ink = mix(color, endColor, t);
         #ifdef BRIDGE
-          int k = int(t * float(BRIDGE) + 0.5) - 1;
-          ink.a *= k < 0 ? ambientStart : ambientSamples[k / 4][k % 4];
+          int k = gl_InstanceID * (BRIDGE + 1) + int(t * float(BRIDGE) + 0.5);
+          int width = textureSize(profile, 0).x;
+          vec4 ambient = texelFetch(profile, ivec2(k % width, k / width), 0);
         #else
-          ink.a *= mix(ambientStart, ambientEnd, t);
+          vec4 ambient = mix(ambientStart, ambientEnd, t);
         #endif
+        vec3 irradiance = vec3(0.18) + ambient.yzw;
+        ink.rgb *= irradiance / max(max(irradiance.r, irradiance.g), irradiance.b);
+        ink.a *= ambient.x;
       }`,
     fragmentShader: `
       varying vec4 ink;
@@ -552,49 +572,40 @@ function branchMaterial(viewportCss, bridge = false) {
   });
 }
 
-// A prime bud shows its sphere's circular silhouette in screen units.
+// A sphere projects to a point sprite. Integrate the volume within
+// its silhouette, using the true depth before contact draw priority.
 function budMaterial() {
   return new ShaderMaterial({
-    vertexColors: true,
-    uniforms: { unit: { value: 1 }, paper: { value: 0 } },
-    vertexShader: [
-      'uniform float unit;',
-      'attribute float diameter;',
-      'attribute float priority;',
-      'attribute vec3 radiance;',
-      'attribute float ambient;',
-      'varying float contrast;',
-      'varying vec3 rgb;',
-      'void main() {',
-      // Use the irradiance at the 3D tip, before its on-screen depth
-      // is changed to keep active notes visible over resting neighbors.
-      '  contrast = ambient;',
-      '  rgb = color + (1.0 - color) * (radiance / (1.0 + radiance));',
-      '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
-      // Keep the same circular silhouette. A sounding tip comes forward
-      // and the forecast wins any overlap, without reviving clipped tips.
-      '  if (priority > 0.0 && abs(gl_Position.z) <= gl_Position.w)',
-      '    gl_Position.z = priority == 2.0 ? -gl_Position.w : 0.5 * (gl_Position.z - gl_Position.w);',
-      '  gl_PointSize = diameter * unit;',
-      '}',
-    ].join('\n'),
-    fragmentShader: [
-      'varying vec3 rgb;',
-      'varying float contrast;',
-      'uniform float paper;',
-      'void main() {',
-      '  vec2 p = gl_PointCoord - 0.5;',
-      '  if (dot(p, p) > 0.25) discard;',
-      '  gl_FragColor = vec4(rgb, 1.0);',
-      '  #include <colorspace_fragment>',
-      '  gl_FragColor.rgb = mix(vec3(paper), gl_FragColor.rgb, contrast);',
-      '}',
-    ].join('\n'),
+    vertexColors: true, transparent: true, depthWrite: true,
+    uniforms: { unit: { value: 1 }, whitePoint: { value: 0 } },
+    vertexShader: `
+      uniform float unit, whitePoint;
+      attribute float diameter, priority;
+      attribute vec3 emission, radiance, ambient;
+      varying vec3 source;
+      varying float opticalDepth;
+      varying float pixelDiameter;
+      void main() {
+        source = whitePoint > 0.0 ? emission + color * (ambient + radiance) : color;
+        opticalDepth = diameter / ${referenceDiameter};
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        pixelDiameter = gl_Position.w > 0.0 ? diameter * unit / gl_Position.w : 0.0;
+        gl_PointSize = pixelDiameter;
+        if (priority > 0.0 && abs(gl_Position.z) <= gl_Position.w)
+          gl_Position.z = priority == 2.0 ? -gl_Position.w : 0.5 * (gl_Position.z - gl_Position.w);
+      }`,
+    fragmentShader: volumeFragment,
   });
 }
 
-function unitSize(scale) {
-  return Math.max(0.85, Math.min(3.4, scale / 118));
+function unitSize(scale, camera, height) {
+  const atOrigin = Math.max(0.85, Math.min(3.4, scale / 118));
+  if (!camera.isPerspectiveCamera) return atOrigin;
+  // The existing scale is CSS pixels per world unit at the origin.
+  // Convert that reference size to world units and multiply by the
+  // lens's focal length in CSS pixels. Both renderers divide by clip w.
+  const focalLength = height * camera.projectionMatrix.elements[5] / 2;
+  return atOrigin * focalLength / scale;
 }
 
 // Snapshot the camera at draw time. Canvas paints these same silhouettes,
@@ -608,7 +619,7 @@ function budProjection(points, indices) {
     height = h;
     half = squareSide({ width, height }) / 2;
     contacts ??= new Set();
-    unit = unitSize(scale);
+    unit = unitSize(scale, camera, height);
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     changed = true;
   }
@@ -639,7 +650,9 @@ function budProjection(points, indices) {
       const { x, y, z, w } = point;
       // WebGL clips a point primitive at its center, before rasterization.
       if (w <= 0 || Math.abs(z) > w || x < 0 || y < 0 || x > width || y > height) continue;
-      const radius = diameter.getX(i) * unit / 2;
+      // Perspective w is positive view depth, orthographic w is one.
+      // Priority can alter the depth test but never the contact radius.
+      const radius = diameter.getX(i) * unit / (2 * w);
       if (!(radius > 0)) continue;
       const dot = pool[dots.length] ??= {};
       dot.i = i;
@@ -685,12 +698,16 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   const viewportCss = new Vector2();
   const edges = new Mesh(drawing.quads, branchMaterial(viewportCss));
   const buds = new Points(drawing.points, budMaterial());
+  // Composite the transparent filaments before the luminous volumes,
+  // as in Canvas. Keep the depth buffer for overlapping bud silhouettes.
+  buds.renderOrder = 1;
   // Partial generations change the bounds of both geometries.
   edges.frustumCulled = buds.frustumCulled = false;
-  let spans;
+  let links, spans;
   if (drawing.links) {
-    const links = new Mesh(drawing.links.quads, branchMaterial(viewportCss, true));
-    spans = new Mesh(drawing.links.spans, links.material);
+    links = new Mesh(drawing.links.quads, branchMaterial(viewportCss, true));
+    spans = new Mesh(drawing.links.spans, branchMaterial(viewportCss, true));
+    links.material.uniforms.profile.value = links.geometry.userData.profile;
     links.frustumCulled = spans.frustumCulled = false;
     links.renderOrder = spans.renderOrder = -1;
     scene.add(links, spans);
@@ -709,12 +726,15 @@ function wireRenderer(canvas, context, trace, focusPrime) {
         renderer.setSize(width, height, false);
         viewportCss.set(width, height);
       }
-      buds.material.uniforms.unit.value = unitSize(scale) * ratio;
+      buds.material.uniforms.unit.value = unitSize(scale, camera, height) * ratio;
       drawing.projection.frame(width, height, camera, scale);
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
-      if (spans) spans.visible = spans.geometry.instanceCount > 0;
+      if (spans) {
+        spans.visible = spans.geometry.instanceCount > 0;
+        if (spans.visible) spans.material.uniforms.profile.value = spans.geometry.userData.profile;
+      }
       emitters.update(drawing, frame.dark, width, height, camera);
-      buds.material.uniforms.paper.value = frame.dark ? (charcoal & 255) / 255 : 1;
+      buds.material.uniforms.whitePoint.value = whitePoint(drawing.points.attributes, drawing.projection.visible());
       renderer.render(scene, camera);
       return animating;
     },
@@ -722,6 +742,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       emitters.dispose();
       drawing.dispose();
       edges.material.dispose();
+      links?.material.dispose();
       spans?.material.dispose();
       buds.material.dispose();
       renderer.dispose();
@@ -750,7 +771,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
   const drawing = drawingGeometry(trace, focusPrime);
   const { edges, points, quads, links } = drawing;
   const emitters = pointLights();
-  const radiance = points.attributes.radiance.array, ambient = points.attributes.ambient.array;
+  const source = [0, 0, 0];
   const xyz = edges.attributes.position.array;
   const handles = quads.attributes.control1.data.array;
   const { project, visible, pick, depth } = drawing.projection;
@@ -769,7 +790,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       emitters.update(drawing, dark, width, height, camera);
       const spatial = drawing.light.restingVolume > 0;
-      const paper = dark ? (charcoal & 255) / 255 : 1;
+      const peak = whitePoint(points.attributes, visible());
       if (theme !== dark) {
         theme = dark;
         paint = paintGroups(drawing);
@@ -793,13 +814,17 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       }
       function paintLight(i, rgba, mesh) {
         const light = mesh.attributes.ambientStart.data;
-        const at = i * light.stride, steps = spatial ? light.stride - 1 : 1;
+        const at = i * light.stride, steps = spatial ? light.stride / 4 - 1 : 1;
         const j = 8 * i;
         const ink = k => {
           const t = k / steps, u = 1 - t;
-          const alpha = (u * rgba[j + 3] + t * rgba[j + 7]) * light.array[at + k];
-          color.setRGB(u * rgba[j] + t * rgba[j + 4], u * rgba[j + 1] + t * rgba[j + 5],
-            u * rgba[j + 2] + t * rgba[j + 6]);
+          const m = at + 4 * k, f = light.array;
+          const alpha = (u * rgba[j + 3] + t * rgba[j + 7]) * f[m];
+          const r = 0.18 + f[m + 1], g = 0.18 + f[m + 2], b = 0.18 + f[m + 3];
+          const peak = Math.max(r, g, b);
+          color.setRGB((u * rgba[j] + t * rgba[j + 4]) * r / peak,
+            (u * rgba[j + 1] + t * rgba[j + 5]) * g / peak,
+            (u * rgba[j + 2] + t * rgba[j + 6]) * b / peak);
           return '#' + color.getHexString() + Math.round(255 * alpha).toString(16).padStart(2, '0');
         };
         ctx.globalAlpha = 1;
@@ -841,8 +866,12 @@ export function projectedRenderer(canvas, trace, focusPrime) {
             if (drawing.light.lit.has(i / 2) || drawing.casts.has(i / 2)) continue;
             ctx.beginPath();
             if (!curve(xyz, handles, i * 3)) continue;
-            const lo = alpha * local[i], hi = alpha * local[i + 1];
-            if (Math.abs(lo - hi) > 1 / 255) {
+            const j = 4 * i, lo = alpha * local[j], hi = alpha * local[j + 4];
+            // Skip a gradient only when both ends have neutral reflectance
+            // and their difference is below one display code value.
+            const tinted = local[j + 1] !== local[j + 2] || local[j + 2] !== local[j + 3] ||
+              local[j + 5] !== local[j + 6] || local[j + 6] !== local[j + 7];
+            if (tinted || Math.abs(lo - hi) > 1 / 255) {
               paintLight(i / 2, edges.attributes.color.array, quads);
               ctx.strokeStyle = ink;
             } else {
@@ -874,12 +903,21 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       }
       ctx.globalAlpha = 1;
       for (const { i, x, y, radius } of visible().sort((a, b) => depth(b) - depth(a))) {
-        color.fromBufferAttribute(points.attributes.color, i);
-        const r = radiance[3 * i], g = radiance[3 * i + 1], b = radiance[3 * i + 2];
-        color.setRGB((color.r + r) / (1 + r), (color.g + g) / (1 + g), (color.b + b) / (1 + b));
-        const contrast = ambient[i];
-        color.convertLinearToSRGB().multiplyScalar(contrast).addScalar(paper * (1 - contrast));
-        ctx.fillStyle = '#' + color.getHexString(LinearSRGBColorSpace);
+        if (peak > 0) {
+          const diameter = points.attributes.diameter.getX(i);
+          sourceAt(points.attributes, i, source);
+          // Reconstruct the same chord integral at pixel spacing. Every
+          // stop stays inside the sphere, with no light painted beyond it.
+          const ramp = ctx.createRadialGradient(x, y, 0, x, y, radius);
+          const steps = Math.ceil(radius * ratio);
+          const axis = Math.min(1, Math.hypot(x * ratio % 1 - 0.5, y * ratio % 1 - 0.5) / (radius * ratio));
+          ramp.addColorStop(axis, '#' + volumeColor(source, diameter, 0, peak, color).getHexString());
+          for (let k = 1; k <= steps; k++) {
+            const b = k / steps;
+            if (b > axis) ramp.addColorStop(b, '#' + volumeColor(source, diameter, b, peak, color).getHexString());
+          }
+          ctx.fillStyle = ramp;
+        } else ctx.fillStyle = '#' + color.fromBufferAttribute(points.attributes.color, i).getHexString();
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, 2 * Math.PI);
         ctx.fill();

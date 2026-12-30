@@ -4,7 +4,6 @@ import { amplitude } from './light-field.js';
 // For a radial wave g(t) = a(t²) exp(2it) on 0 <= t <= 1, tabulate the
 // primitive of t g(t). The angular integral on a spherical shell then
 // needs two lookups, independent of screen size and camera direction.
-const luminance = [0.2126, 0.7152, 0.0722];
 const bins = 2048;
 const re = new Float64Array(bins + 1), im = new Float64Array(bins + 1);
 const dre = new Float64Array(bins + 1), dim = new Float64Array(bins + 1);
@@ -21,6 +20,11 @@ for (let i = 1; i <= bins; i++) {
 
 // A unit-amplitude radial source with support R has energy unitEnergy R³.
 export const unitEnergy = 4 * Math.PI * norm;
+
+// The visible bud and its surrounding volume share this source power.
+export function channelPower(wave, c) {
+  return wave[2 * c] ** 2 + wave[2 * c + 1] ** 2;
+}
 
 function primitive(values, slopes, t) {
   if (t >= 1) return values[bins];
@@ -78,9 +82,11 @@ function overlap(out, a, b, d) {
 // The spatial mean is the fully mixed part of the illumination. Expand
 // |ΣE|² into diagonal and pair terms so even empty space between two
 // emitters contributes when their fields meet there. A sweep on x skips
-// disjoint volumes. There is no sample lattice, visibility cut or light cap.
+// disjoint volumes. The same channel integrals drive the total flux and
+// local diffusion. Pairs may reinforce one channel and cancel another.
 export function lightVolume() {
   const order = [], power = new Float64Array(3), product = new Float64Array(2);
+  const rgb = new Float64Array(3);
   const left = lamp => lamp.position.x - lamp.distance;
   const byLeft = (a, b) => left(a) - left(b);
   return function integrate(lamps, count, field) {
@@ -92,13 +98,11 @@ export function lightVolume() {
     for (let i = 0; i < count; i++) {
       const lamp = order[i], R = lamp.distance, w = lamp.userData.wave;
       const volume = unitEnergy * R ** 3;
-      let energy = 0;
       for (let c = 0; c < 3; c++) {
-        const diagonal = volume * (w[2 * c] ** 2 + w[2 * c + 1] ** 2);
-        power[c] += diagonal;
-        energy += luminance[c] * diagonal;
+        rgb[c] = volume * channelPower(w, c);
+        power[c] += rgb[c];
       }
-      field?.add(lamp.position.x, lamp.position.y, lamp.position.z, energy);
+      field?.add(lamp.position.x, lamp.position.y, lamp.position.z, rgb[0], rgb[1], rgb[2]);
       const end = lamp.position.x + R;
       for (let j = i + 1; j < count; j++) {
         const other = order[j];
@@ -108,22 +112,21 @@ export function lightVolume() {
         const a = R <= other.distance ? lamp : other, b = a === lamp ? other : lamp;
         const d = Math.sqrt(d2);
         overlap(product, a.distance, b.distance, d);
-        let cross = 0;
         const A = a.userData.wave, B = b.userData.wave;
         for (let c = 0; c < 3; c++) {
           const k = 2 * c;
           const real = A[k] * B[k] + A[k + 1] * B[k + 1];
           const imag = A[k + 1] * B[k] - A[k] * B[k + 1];
-          const signed = 2 * (real * product[0] - imag * product[1]);
-          power[c] += signed;
-          cross += luminance[c] * signed;
+          rgb[c] = 2 * (real * product[0] - imag * product[1]);
+          power[c] += rgb[c];
         }
-        if (field && cross) {
+        if (field && (rgb[0] || rgb[1] || rgb[2])) {
           // Localize the signed integral at the midpoint of the common
           // axial interval. A fully contained sphere uses its own center.
           const t = d ? Math.max(0, d - b.distance + a.distance) / (2 * d) : 0;
           const p = a.position, q = b.position;
-          field.add(p.x + t * (q.x - p.x), p.y + t * (q.y - p.y), p.z + t * (q.z - p.z), cross);
+          field.add(p.x + t * (q.x - p.x), p.y + t * (q.y - p.y), p.z + t * (q.z - p.z),
+            rgb[0], rgb[1], rgb[2]);
         }
       }
     }

@@ -53,7 +53,8 @@ export function diffuseField(emitters, xyz) {
   const { rest, sigma } = setup;
   const scale = Math.SQRT2 / sigma;
   const wx = new Float64Array(4), wy = new Float64Array(4), wz = new Float64Array(4);
-  let grid, work, ox, oy, oz, nx, ny, nz, plane, size, reference = 1;
+  const rgb = new Float64Array(3);
+  let grid, work, ox, oy, oz, nx, ny, nz, line, plane, size, reference = 1;
 
   function begin(lamps, count) {
     if (!count) { size = 0; return; }
@@ -75,7 +76,10 @@ export function diffuseField(emitters, xyz) {
     nx = Math.floor(x1 * scale) - ox + pad + 2;
     ny = Math.floor(y1 * scale) - oy + pad + 2;
     nz = Math.floor(z1 * scale) - oz + pad + 2;
-    plane = nx * ny;
+    // Interleaved linear RGB shares one set of spline weights and the
+    // same heat operator. Every stride advances by a whole number of cells.
+    line = 3 * nx;
+    plane = line * ny;
     size = plane * nz;
     if (!grid || grid.length < size) {
       grid = new Float64Array(Math.max(size, 2 * (grid?.length ?? 0)));
@@ -83,7 +87,7 @@ export function diffuseField(emitters, xyz) {
     } else grid.fill(0, 0, size);
   }
 
-  function add(x, y, z, power) {
+  function add(x, y, z, red, green = red, blue = red) {
     x *= scale;
     y *= scale;
     z *= scale;
@@ -91,22 +95,28 @@ export function diffuseField(emitters, xyz) {
     basis(wx, x - i);
     basis(wy, y - j);
     basis(wz, z - k);
-    const first = (k - oz - 1) * plane + (j - oy - 1) * nx + i - ox - 1;
+    const first = (k - oz - 1) * plane + (j - oy - 1) * line + 3 * (i - ox - 1);
     for (let c = 0; c < 4; c++) for (let b = 0; b < 4; b++) {
-      const f = first + c * plane + b * nx, w = power * wz[c] * wy[b];
-      for (let a = 0; a < 4; a++) grid[f + a] += w * wx[a];
+      const f = first + c * plane + b * line, yz = wz[c] * wy[b];
+      for (let a = 0; a < 4; a++) {
+        const q = f + 3 * a, w = yz * wx[a];
+        grid[q] += w * red;
+        grid[q + 1] += w * green;
+        grid[q + 2] += w * blue;
+      }
     }
   }
 
   function diffuse() {
     if (!size) return;
     // The padding leaves a zero boundary on every row through all steps.
-    for (const stride of [1, nx, plane]) {
+    for (const stride of [3, line, plane]) {
+      const last = size - stride;
       for (let pass = 0; pass < steps; pass++) {
         work.fill(0, 0, stride);
-        work.fill(0, size - stride, size);
-        for (let j = stride; j < size - stride; j++)
-          work[j] = (grid[j - stride] + 4 * grid[j] + grid[j + stride]) / 6;
+        work.fill(0, last, size);
+        for (let j = stride; j < last; j++)
+          work[j] = (grid[j - stride] + 4 * grid[j] + grid[j + stride]) * (1 / 6);
         const swap = grid;
         grid = work;
         work = swap;
@@ -114,38 +124,54 @@ export function diffuseField(emitters, xyz) {
     }
   }
 
-  function sample(x, y, z) {
-    if (!size) return 0;
+  function sampleRGB(x, y, z, out, offset = 0) {
     x *= scale;
     y *= scale;
     z *= scale;
     const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
     const x0 = i - ox - 1, y0 = j - oy - 1, z0 = k - oz - 1;
-    if (x0 < -3 || x0 >= nx || y0 < -3 || y0 >= ny || z0 < -3 || z0 >= nz) return 0;
+    if (!size || x0 < -3 || x0 >= nx || y0 < -3 || y0 >= ny || z0 < -3 || z0 >= nz) {
+      out[offset] = out[offset + 1] = out[offset + 2] = 0;
+      return out;
+    }
     basis(wx, x - i);
     basis(wy, y - j);
     basis(wz, z - k);
-    let sum = 0;
+    let red = 0, green = 0, blue = 0;
     // Most receivers lie inside the lattice. Read each four-cell row
     // together, with partial rows only at the outer edge of the field.
     const full = x0 >= 0 && x0 + 3 < nx;
     for (let c = Math.max(0, -z0); c < 4 && z0 + c < nz; c++) {
-      let row = 0;
       for (let b = Math.max(0, -y0); b < 4 && y0 + b < ny; b++) {
-        const f = (z0 + c) * plane + (y0 + b) * nx + x0;
+        const f = (z0 + c) * plane + (y0 + b) * line + 3 * x0, yz = wz[c] * wy[b];
         if (full) {
-          row += wy[b] * (grid[f] * wx[0] + grid[f + 1] * wx[1] +
-            grid[f + 2] * wx[2] + grid[f + 3] * wx[3]);
+          red += yz * (grid[f] * wx[0] + grid[f + 3] * wx[1] +
+            grid[f + 6] * wx[2] + grid[f + 9] * wx[3]);
+          green += yz * (grid[f + 1] * wx[0] + grid[f + 4] * wx[1] +
+            grid[f + 7] * wx[2] + grid[f + 10] * wx[3]);
+          blue += yz * (grid[f + 2] * wx[0] + grid[f + 5] * wx[1] +
+            grid[f + 8] * wx[2] + grid[f + 11] * wx[3]);
         } else {
-          for (let a = Math.max(0, -x0); a < 4 && x0 + a < nx; a++)
-            row += wy[b] * grid[f + a] * wx[a];
+          for (let a = Math.max(0, -x0); a < 4 && x0 + a < nx; a++) {
+            const q = f + 3 * a, w = yz * wx[a];
+            red += w * grid[q];
+            green += w * grid[q + 1];
+            blue += w * grid[q + 2];
+          }
         }
       }
-      sum += row * wz[c];
     }
-    // Keep negative interference through diffusion. Only detected energy
-    // at the receiver is constrained to be nonnegative.
-    return Math.max(0, sum / reference);
+    // Carry signed pair terms through the filter. Clamp only the detected
+    // energy, using a common white reference to preserve channel ratios.
+    out[offset] = Math.max(0, red / reference);
+    out[offset + 1] = Math.max(0, green / reference);
+    out[offset + 2] = Math.max(0, blue / reference);
+    return out;
+  }
+
+  function sample(x, y, z) {
+    sampleRGB(x, y, z, rgb);
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
   }
 
   // One fixed white reference across growth, camera movement and replay.
@@ -153,5 +179,5 @@ export function diffuseField(emitters, xyz) {
   for (const { p, weight } of rest) add(p[0], p[1], p[2], unitEnergy * weight);
   diffuse();
   reference = rest.reduce((sum, { p }) => sum + sample(p[0], p[1], p[2]), 0) / rest.length;
-  return { begin, add, diffuse, sample, sigma };
+  return { begin, add, diffuse, sample, sampleRGB, sigma };
 }

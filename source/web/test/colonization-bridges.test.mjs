@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CubicBezierCurve3, OrthographicCamera, Vector3 } from 'three';
+import { ambientTint } from '../src/colonization/transfer.js';
 import { pointLights } from '../src/colonization/point-lights.js';
 import { lightRows, projectLight } from '../src/colonization/zero-light.js';
 import { treeField } from '../src/colonization/field.js';
@@ -514,21 +515,30 @@ test('buds, joints, bridges and moving fronts read the same world-space ambient 
       return Math.sqrt((0.18 + e) / (1 + e));
     };
     for (let i = 2; i <= 3; i++) {
-      const tip = points.attributes.ambient.getX(i);
-      assert.equal(tip, quads.attributes.ambientEnd.getX(i));
+      const tip = quads.attributes.ambientEnd.getX(i);
+      const at = new Vector3().fromBufferAttribute(points.attributes.position, i);
+      const rgb = lamps.ambient.userData.sampleRGB(at.x, at.y, at.z, []);
+      ambientTint(rgb, 0);
+      for (let c = 0; c < 3; c++) assert.ok(Math.abs(points.attributes.ambient.array[3 * i + c] - rgb[c]) < 1e-6);
       assert.equal(quads.attributes.ambientStart.getX(i), quads.attributes.ambientEnd.getX(i - 2));
-      assert.equal(tip, Math.fround(contrast(new Vector3().fromBufferAttribute(points.attributes.position, i))));
+      assert.ok(Math.abs(tip - contrast(at)) < 1e-7);
     }
     const mesh = active ? links.spans : links.quads;
     assert.ok(mesh.instanceCount);
     const { branchStart, control1, control2, branchEnd, ambientStart } = mesh.attributes;
     const { array, stride } = ambientStart.data;
-    assert.ok(stride > 2);
+    const samples = stride / 4;
+    assert.ok(samples > 2);
     for (let i = 0; i < mesh.instanceCount; i++) {
       const curve = new CubicBezierCurve3(...[branchStart, control1, control2, branchEnd]
         .map(attr => new Vector3().fromBufferAttribute(attr, i)));
-      for (let k = 0; k < stride; k++)
-        assert.ok(Math.abs(array[i * stride + k] - contrast(curve.getPoint(k / (stride - 1)))) < 1e-7);
+      for (let k = 0; k < samples; k++) {
+        const at = curve.getPoint(k / (samples - 1)), offset = i * stride + 4 * k;
+        assert.ok(Math.abs(array[offset] - contrast(at)) < 1e-7);
+        const rgb = lamps.ambient.userData.sampleRGB(at.x, at.y, at.z, []);
+        ambientTint(rgb, 0);
+        for (let c = 0; c < 3; c++) assert.ok(Math.abs(array[offset + c + 1] - rgb[c]) < 1e-6);
+      }
     }
   }
 });

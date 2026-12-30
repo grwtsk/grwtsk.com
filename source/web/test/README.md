@@ -32,7 +32,10 @@ from the current data. It parses the resulting DOM with parse5.
 | [Collision Laplacian](colonization-laplacian.test.mjs) | Check [integer bounds](colonization-laplacian-certificate.mjs) for all eigenvalues and all pairs of tips, recompute the three mode equations, permute histories and labels, check all rest positions and harmonic joints, and pick linked tips across the address range. |
 | [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, shared tangents, uniform width, collision opacity and bud volume in both renderers. |
 | [Connections between trees](colonization-bridges.test.mjs) | Reconstruct both first captures for every prime pair, unpack shared counts and check order independence, ties, replay, flow, highlighting and Canvas output. |
-| [Point lights](colonization-point-lights.test.mjs) | Check 3D falloff at buds and branch endpoints, moving peaks, replay, resource cleanup and halo projection in WebGL and Canvas. |
+| [Point lights](colonization-point-lights.test.mjs) | Check 3D falloff at buds and branch endpoints, moving peaks, source color selection, replay and resource cleanup. Require the light group to remain free of halo geometry. |
+| [Volume integral](colonization-light-volume.test.mjs) and [spatial illumination](colonization-spatial-light.test.mjs) | Compare the phase-dependent overlap integral with direct integration. Swap reinforcing and opposing phases at fixed total energy and distinguish coincident projections at different depths. |
+| [RGB diffusion and bud transfer](colonization-rgb-diffusion.test.mjs) | Check color beyond the square, independent channel interference, emission, extinction along sphere chords, the visible white point and display gamut. |
+| [Perspective sizing](colonization-picking.test.mjs) | Verify inverse-depth scaling, reversed near and far sizes after orbit, grazing square contacts and exclusion of clipped buds. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and fixed roots. |
 | [Resonance](colonization-resonance.test.mjs) | Check every positive output FFT bin at 44.1 and 96 kHz, attack and release, volume-dependent peaks, viscosity, phase during growth and the full power sum against an independent calculation. |
@@ -95,12 +98,15 @@ Chromium exercises two builds through the same HTTP server.
 - [colonization.browser.mjs](colonization.browser.mjs) serves `dist/`.
   It requires a live WebGL2 context under SwiftShader and repeats with
   WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
-  color before compositing, exposed paper in landscape, a colored halo
-  at each silent bud, light on nearby branches, spherical root positions, motion and
-  a fixed reduced-motion image. Space pauses playback for each screenshot and resumes it between
-  motion samples. The sphere, grid and center square must stay invisible
-  in both themes. Buds brighten and sound when they enter the
-  square, whose side measures 13% of the shorter canvas dimension.
+  color before compositing, exposed paper in landscape, illumination
+  on buds and branches, spherical root positions, motion and a fixed
+  reduced-motion image. The gaps must retain the original paper color,
+  free of halos and overlay passes. Space pauses playback for each
+  screenshot and resumes it between motion samples. The root sphere,
+  grid and center square stay invisible in both themes. Buds touching
+  the square emit color that can reach geometry beyond the contact
+  region. Only the projected bud silhouette determines note contact.
+  The square's side measures 13% of the shorter canvas dimension.
   Hover, click and tap stay silent. At known camera angles the test
   compares the frequencies and signed sine and cosine gains of all 88
   pitches with the entering buds' calculated spectra. It checks

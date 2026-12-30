@@ -1,7 +1,7 @@
 import { AmbientLight, Group, PointLight, Vector3 } from 'three';
 import { diffuseField } from './diffuse-field.js';
 import { receivers } from './light-field.js';
-import { lightVolume, unitEnergy } from './light-volume.js';
+import { channelPower, lightVolume, unitEnergy } from './light-volume.js';
 import { squareSide, touches } from './square.js';
 
 // Keep phase separate from intensity. A bud has a single signed phase.
@@ -69,6 +69,13 @@ export function pointLights() {
     const previous = count;
     count = 0;
     const { start, count: visible } = points.drawRange;
+    // Render each bud with its own emitted power |E_c|². The direct
+    // receiver pass excludes self-illumination to avoid counting it twice.
+    const { emission } = points.attributes;
+    if (emission) {
+      emission.array.fill(0);
+      emission.needsUpdate = true;
+    }
     for (let slot = start; slot < start + visible; slot++) {
       const emitter = light.emitters[slot];
       if (!emitter || !(emitter.power > 0 && emitter.radius > 0)) continue;
@@ -76,6 +83,10 @@ export function pointLights() {
       lamp.position.fromBufferAttribute(points.attributes.position, slot);
       lamp.color.copy(emitter.color);
       setWave(lamp, emitter.power, !contacts || contacts.has(slot), emitter.phase);
+      if (emission) {
+        const { wave } = lamp.userData;
+        for (let c = 0; c < 3; c++) emission.array[3 * slot + c] = channelPower(wave, c);
+      }
     }
     // Each bridge supplies its own peaks packed as [t, r, g, b, power, radius].
     // Re-evaluate the world-space cubic as its handles move.
@@ -119,6 +130,7 @@ export function pointLights() {
       slots = light.emitters.length;
       field = diffuseField(light.emitters, points.attributes.position.array);
       ambient.userData.sample = field?.sample;
+      ambient.userData.sampleRGB = field?.sampleRGB;
     }
     const energy = integrate(lamps, count, field);
     const white = light.restingVolume ? unitEnergy * light.restingVolume : 1;
