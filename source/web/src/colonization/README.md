@@ -59,7 +59,7 @@ to the page restores canvas focus.
 | --- | --- | --- |
 | Orbit | Drag with a mouse, one finger or pen, then release to coast | Use the arrows |
 | Accelerate | Slide two fingers in the desired direction and hold | Hold an arrow key |
-| Reverse direction | Hold Shift while dragging | Hold Shift with the arrows |
+| Reverse acceleration | Hold a third finger down while steering with two | Hold Shift with the arrows |
 | Pause and resume | Press to pause, release to resume | Space stops motion and sound, then resumes from rest on the next press |
 | Play a bud | Drag a sharp bud to the center of the drawing | Orbit a sharp bud to the center with the arrows |
 | Teach a pattern | Press on a bud or drag over successive buds | Press arrows in sequence to select buds near the corresponding edges of the circle |
@@ -79,7 +79,9 @@ Press the primary mouse button or use one finger or a pen to pause
 growth, the fluid and the audio clock. Drag to orbit the frozen scene.
 Adding a second finger resumes playback. Slide both fingers in the
 direction of an arrow key and hold them there to keep accelerating.
-Lift either finger to pause and orbit with the remaining one.
+Add a third finger to brake through rest and turn in reverse. Its
+position does not affect steering. Lift any one of the three fingers
+to restore forward acceleration. Return to one finger to pause and orbit.
 Releasing the last pointer resumes playback from the new view.
 A pause set with Space stays in effect.
 
@@ -1936,8 +1938,15 @@ right and up. It normalizes this vector to obtain the same heading
 as the corresponding arrow combination. A stationary midpoint at the
 starting position supplies no drive. Moving the fingers equally in
 opposite directions leaves the midpoint unchanged. The arrow keys
-take precedence while held. Returning to one finger freezes the
-current speed and sets a fresh orbit origin at the remaining finger.
+take precedence while held.
+
+A third finger sets the same negative acceleration sign as Shift.
+The first two contacts still determine the heading. When either of
+them lifts, the controller shifts the midpoint origin by the change
+in midpoint between the old and new pairs. This preserves the steering
+vector and the current speed as the sign returns to positive.
+Returning to one finger freezes the current speed and sets a fresh
+orbit origin at the remaining finger.
 
 Direct pointing and paused camera inspection retain their own
 response $\dot{\mathbf v}=(\mathbf u-\mathbf v)/\tau$ with

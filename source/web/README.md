@@ -55,7 +55,8 @@ nearby buds and branches without playing extra notes.
 Press with the primary mouse button, one finger or a pen to pause
 motion and audio. Drag to orbit and release to resume. Hold an arrow key
 or slide two fingers in the desired direction and hold to accelerate.
-Return to one finger to pause and orbit again. The
+Hold a third finger down to reverse acceleration. Return to two fingers
+for forward acceleration or one to pause and orbit. The
 [frame controller](src/colonization/README.md#frame-pacing) estimates
 the sustainable frame rate from browser callbacks, rendering time and
 GPU readiness. Its embedded WebAssembly module skips frames before
@@ -357,8 +358,10 @@ does not display or request this report.
    pressing Space and check that the scene stays paused on release.
    Resume with Space and slide two fingers to the right. Hold them
    there and compare the turn and sphere contraction with ArrowRight.
-   Lift either finger. Check that motion and audio pause, the remaining
-   finger orbits without a jump, and lifting it resumes playback.
+   Add a third finger without moving the first two. Check that the view
+   slows through rest and reverses while playback continues. Lift any
+   one finger to restore forward acceleration without a jump. Return
+   to one finger to pause and orbit, then lift it to resume playback.
    Try slow and fast drags with a mouse and with one finger. The faster flick should
    coast farther. Let the view settle before lifting to check that it
    stays still. Hold Up through both

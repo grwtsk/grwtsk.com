@@ -96,12 +96,13 @@ export function orbit(canvas, signal, invalidate, duration, {
   ]);
   const held = new Set(), taps = new Map(), shifts = new Set();
   let shifted = false;
-  const direction = () => shifts.size || shifted ? -1 : 1;
   // A diagonal changes heading, never the rate of drive.
   const acceleration = createDrive(decay);
   const heading = new Vector2();
   const pointers = new Map();
   let pair = null, paused = false, manualPause = false, clockRate = 1;
+  // A third touch is a held Shift key. Its position never steers.
+  const direction = () => shifts.size || shifted || (pair && pointers.size === 3) ? -1 : 1;
   function steer() {
     if (manualPause || reducedMotion) return acceleration.reset();
     if (paused) return acceleration.set(0);
@@ -154,8 +155,8 @@ export function orbit(canvas, signal, invalidate, duration, {
   canvas.ownerDocument?.addEventListener('visibilitychange', () => {
     if (canvas.ownerDocument.hidden) loseFocus();
   }, options);
-  // Only two touches engage the drive. Mouse, pen and a single touch
-  // inspect the scene, and Space remains independent of pointer count.
+  // Mouse, pen and a single touch inspect the scene. Space stays
+  // independent of the number of fingers on the drawing.
   function inspecting() {
     return pointers.size > 0 && !pair;
   }
@@ -171,13 +172,23 @@ export function orbit(canvas, signal, invalidate, duration, {
   }
 
   function changePointers(at) {
-    const [a, b] = pointers.values();
-    pair = pointers.size === 2 && a.touch && b.touch ? { a, b } : null;
-    if (a) {
-      // Start each new gesture at the last displayed pose. Either finger
-      // can remain after a lift, even if it isn't the primary pointer.
-      stopInput(!manualPause);
-      if (!b) drag = Object.assign(a, { at, quiet: 0, fresh: true });
+    const [a, b, third] = pointers.values();
+    const driving = a?.touch && b?.touch && (!third || third.touch) && pointers.size <= 3;
+    if (driving && pair) {
+      // Keep the steering displacement when an original finger lifts and
+      // the modifier joins the pair. The signed drive keeps its momentum.
+      pair.x += (a.x + b.x) - (pair.a.x + pair.b.x);
+      pair.y += (a.y + b.y) - (pair.a.y + pair.b.y);
+      pair.a = a;
+      pair.b = b;
+    } else {
+      pair = driving ? { a, b } : null;
+      if (a) {
+        // Start single-finger orbit at the last displayed pose, even
+        // when the surviving finger isn't the primary pointer.
+        stopInput(!manualPause);
+        if (!b) drag = Object.assign(a, { at, quiet: 0, fresh: true });
+      }
     }
     syncPointerPause();
     steer();

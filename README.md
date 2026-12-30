@@ -108,14 +108,15 @@ to orbit. A faster flick carries the view farther after release.
 Use one finger or the primary mouse button to pause motion and sound.
 Drag to orbit. To accelerate, hold an arrow key or slide two fingers
 in the direction you want to turn and hold them there.
-Lift either finger to pause and orbit again. Release all pointers to
-resume playback. A pause set with Space stays in effect. The
+Hold a third finger down to reverse acceleration, just like Shift.
+Return to two fingers to accelerate forward, one to pause and orbit,
+or none to resume playback. A pause set with Space stays in effect. The
 [frame controller](source/web/src/colonization/README.md#frame-pacing)
 estimates the medium's light speed from browser refresh intervals and
 sustainable rendering throughput. An embedded WebAssembly module skips
 early frames before drawing. The drive can reach its limit when the
 browser delivers the target frame rate.
-Shift reverses acceleration. The roots and outer focus boundary contract
+The roots and outer focus boundary contract
 together until the zero sphere meets the inner sphere.
 As the buds settle into a [spiral disk](source/web/src/colonization/README.md#spiral-disk),
 their shared zero phases, spacings, masses and local flow determine

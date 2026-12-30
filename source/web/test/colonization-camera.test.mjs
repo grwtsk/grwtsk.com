@@ -30,6 +30,7 @@ function controls(pointerType = 'mouse', releaseTime, onPause) {
   }
   return { event, tick, pointer, doc,
     second: (type, seconds, x, y) => pointer(type, seconds, x, y, undefined, 7),
+    third: (type, seconds, x, y) => pointer(type, seconds, x, y, undefined, 9),
     press: key => event('keydown', { key }), release: key => event('keyup', { key }) };
 }
 
@@ -633,6 +634,85 @@ test('two fingers match the arrow ramp, heading, ceiling and reversal while held
       if (i === 29) near(frame.orbitFraction, 1);
     }
   }
+});
+
+test('a third finger matches Shift through braking, reversal and return to forward drive', () => {
+  for (const fromRest of [false, true]) {
+    const pauses = [];
+    const t = controls('touch', undefined, value => pauses.push(value)), k = controls();
+    t.pointer('pointerdown', 0, 140, 220);
+    t.second('pointerdown', 0, 310, 380);
+    k.press('ArrowRight');
+    k.press('ArrowUp');
+    const compare = dt => {
+      const frame = t.tick(dt);
+      assert.deepEqual(frame, k.tick(dt));
+      return frame;
+    };
+    function invert() {
+      t.third('pointerdown', 0.1, 730, 35);
+      k.press('Shift');
+    }
+    if (fromRest) invert();
+    t.pointer('pointermove', 0.11, 160, 200);
+    t.second('pointermove', 0.11, 330, 360);
+    if (!fromRest) {
+      const forward = compare(referenceTime);
+      invert();
+      assert.deepEqual(compare(0).position, forward.position);
+      assert.equal(compare(referenceTime).orbitFraction, 0);
+    }
+    t.third('pointermove', 0.3, 30, 480);
+    assert.ok(compare(referenceTime).angularVelocity[1] < 0);
+    t.third('pointerup', 0.4, 30, 480);
+    k.release('Shift');
+    assert.equal(compare(referenceTime).orbitFraction, 0);
+    assert.ok(compare(referenceTime).angularVelocity[1] > 0);
+    assert.deepEqual(pauses, [true, false]);
+  }
+});
+
+test('any lift or cancellation returns three fingers to two without changing the heading', () => {
+  for (const lift of ['pointer', 'second', 'third']) {
+    for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      const t = controls('touch'), k = controls();
+      t.pointer('pointerdown', 0, 210, 350);
+      t.second('pointerdown', 0, 425, 190);
+      t.pointer('pointermove', 0.01, 170, 350);
+      t.third('pointerdown', 0.02, 701, 555);
+      k.press('ArrowLeft');
+      k.press('Shift');
+      assert.deepEqual(t.tick(referenceTime), k.tick(referenceTime));
+      t[lift](end, 0.1, 0, 0);
+      t[lift]('lostpointercapture', 0.1, 0, 0);
+      k.release('Shift');
+      for (let i = 0; i < 15; i++) {
+        const medium = { capacity: 0.75 };
+        assert.deepEqual(t.tick(1 / 60, false, medium), k.tick(1 / 60, false, medium));
+      }
+      const [a, b] = ['pointer', 'second', 'third'].filter(key => key !== lift);
+      t[a]('pointerup', 0.4, 0, 0);
+      assert.equal(t.tick(0.1).running, false);
+      t[b]('pointercancel', 0.5, 0, 0);
+      assert.ok(t.tick(0.1).running);
+    }
+  }
+});
+
+test('the third finger alone cannot steer, override Space or leave inversion latched after blur', () => {
+  const t = controls('touch');
+  t.pointer('pointerdown', 0, 250);
+  t.second('pointerdown', 0, 400);
+  t.third('pointerdown', 0, 600);
+  t.third('pointermove', 0.1, 200);
+  assert.equal(t.tick(0.1).orbitFraction, 0);
+  t.press(' ');
+  t.second('pointermove', 0.2, 500);
+  assert.equal(t.tick(0.1).running, false);
+  t.event('blur');
+  t.press(' ');
+  t.press('ArrowRight');
+  assert.ok(t.tick(referenceTime).angularVelocity[1] > 0);
 });
 
 test('the midpoint steers without a jump on placement or a drive impulse during a pinch', () => {
