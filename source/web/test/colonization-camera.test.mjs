@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
+import { lightSpeed } from '../src/colonization/dynamics.js';
 import { frameCamera, orbit } from '../src/colonization/camera.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} differs from ${b}`);
@@ -142,10 +143,11 @@ test('mouse and touch match the arrow acceleration and release curve at the same
     const drag = controls(type, () => tau), keys = controls('mouse', () => tau);
     for (const c of [drag, keys]) { c.press(' '); c.tick(0); }
     keys.press('ArrowRight');
-    // Half a turn per 600 CSS pixels, matching the keyboard's 1.8 rad/s.
-    const x = t => 400 - t * 1.8 * 600 / Math.PI;
+    // Half a turn per 600 CSS pixels at the same orbital speed as the arrows.
+    const rate = lightSpeed / keys.tick(0).position.length();
+    const x = t => 400 - t * rate * 600 / Math.PI;
     drag.pointer('pointerdown', 0, x(0));
-    let speed = 1.8 * (1 - Math.exp(-0.5 / 0.32));
+    let speed = rate * (1 - Math.exp(-0.5 / 0.32));
     for (let i = 1; i <= 60; i++) {
       if (i <= 30) drag.pointer('pointermove', i / 60, x(i / 60));
       if (i === 31) {
@@ -371,4 +373,118 @@ test('rewind pauses in place, crosses its turning point continuously and never l
   near(tick(40).time, 100);
   press('r');
   near(tick(1.5 + 6).time, 50);
+});
+
+test('arrows and rapid diagonal drags share the medium light speed at the orbit radius', () => {
+  for (const hz of [30, 120]) for (const mode of ['vertical', 'diagonal', 'drag']) {
+    const { tick, press, pointer } = controls();
+    const dt = 1 / hz;
+    let frame = tick(0), speed;
+    const radius = frame.position.length();
+    if (mode === 'drag') pointer('pointerdown', 0, 400);
+    else {
+      press('ArrowUp');
+      if (mode === 'diagonal') press('ArrowRight');
+    }
+    for (let i = 1; i <= 8 * hz; i++) {
+      if (mode === 'drag') pointer('pointermove', i * dt, 400 - i * 50, 210 + i * 50);
+      const last = frame.position;
+      frame = tick(dt);
+      speed = radius * Math.hypot(...frame.angularVelocity);
+      assert.ok(speed <= lightSpeed + 1e-10);
+      assert.ok(last.distanceTo(frame.position) <= lightSpeed * dt + 1e-10);
+    }
+    near(speed, lightSpeed);
+  }
+});
+
+test('a long event batch, equal timestamps and overlapping controls cannot exceed the speed limit', () => {
+  const { tick, press, pointer } = controls();
+  const dt = 1 / 120, radius = tick(0).position.length();
+  pointer('pointerdown', 0, 400);
+  pointer('pointermove', 0.5, -1200, 1210);
+  pointer('pointermove', 0.5, -3200, 3210);
+  pointer('pointerup', 0.5, -3200, 3210);
+  press('ArrowRight');
+  press('ArrowUp');
+  near(radius * Math.hypot(...tick(dt).angularVelocity), lightSpeed);
+  for (let i = 0; i < 80; i++) {
+    assert.ok(radius * Math.hypot(...tick(dt).angularVelocity) <= lightSpeed + 1e-10);
+  }
+});
+
+test('Shift reverses the drive through rest and releasing it restores forward acceleration', () => {
+  const { tick, press, release, event } = controls();
+  const speed = () => tick(1 / 60).angularVelocity[1];
+  press('ArrowRight');
+  tick(2);
+  const before = speed();
+  event('keydown', { key: 'Shift', code: 'ShiftLeft' });
+  const braking = speed();
+  assert.ok(before > braking && braking > 0);
+  event('keydown', { key: 'Shift', code: 'ShiftRight' });
+  event('keyup', { key: 'Shift', code: 'ShiftLeft' });
+  tick(2);
+  const reverse = speed();
+  assert.ok(reverse < 0);
+  event('keyup', { key: 'Shift', code: 'ShiftRight' });
+  const restoring = speed();
+  assert.ok(reverse < restoring && restoring < 0);
+  tick(2);
+  assert.ok(speed() > 0);
+  release('ArrowRight');
+  press('Shift');
+  assert.ok(speed() > 0, 'Shift alone does not reverse a coast');
+  event('blur');
+  press('ArrowRight');
+  assert.ok(speed() > 0);
+});
+
+test('Shift applies to pointer motion and brief arrow taps even if released before paint', () => {
+  for (const reduced of [false, true]) {
+    const { tick, press, release, pointer, event } = controls();
+    const start = tick(0, reduced);
+    event('keydown', { key: 'ArrowRight', shiftKey: true });
+    release('Shift');
+    release('ArrowRight');
+    const tapped = tick(0.1, reduced);
+    assert.ok(tapped.yaw < start.yaw);
+    if (reduced) near(start.yaw - tapped.yaw, 0.05);
+    press('Shift');
+    pointer('pointerdown', 0, 400);
+    pointer('pointermove', 0.1, 370, 235);
+    release('Shift');
+    const inverted = tick(0.1, reduced);
+    assert.ok(inverted.yaw < tapped.yaw && inverted.position.y < tapped.position.y);
+    pointer('pointermove', 0.6, 220, 360);
+    const forward = tick(0.5, reduced);
+    assert.ok(forward.yaw > inverted.yaw && forward.position.y > inverted.position.y);
+  }
+});
+
+test('Space discards unpainted drag samples, held keys and coast without changing the pose', () => {
+  const { tick, press, release, event, pointer } = controls();
+  pointer('pointerdown', 0, 400);
+  pointer('pointermove', 0.1, 320);
+  const last = tick(0.1);
+  pointer('pointermove', 0.2, 160);
+  press('ArrowUp');
+  press(' ');
+  event('keydown', { key: ' ', repeat: true });
+  pointer('pointerup', 0.3, 100);
+  release('ArrowUp');
+  const paused = tick(2);
+  assert.equal(paused.time, last.time);
+  assert.deepEqual(paused.position, last.position);
+  assert.equal(paused.moving, false);
+  near(Math.hypot(...paused.angularVelocity), 0);
+  press('ArrowLeft');
+  const inspected = tick(0.3);
+  assert.ok(inspected.yaw < paused.yaw);
+  press(' ');
+  event('keydown', { key: 'ArrowLeft', repeat: true });
+  const resumed = tick(0.1);
+  assert.ok(resumed.running && resumed.time > last.time);
+  assert.deepEqual(resumed.position, inspected.position);
+  near(Math.hypot(...resumed.angularVelocity), 0);
 });

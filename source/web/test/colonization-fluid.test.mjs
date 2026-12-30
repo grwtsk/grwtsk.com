@@ -1,10 +1,39 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createFluid } from '../src/colonization/fluid.js';
+import { referenceTime } from '../src/colonization/dynamics.js';
 
 const dt = 1 / 60;
 const omega = [0.5, 1.1, -0.6], point = [0.55, 0.32, 0.12], still = [0, 0, 0];
 const distance = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+
+test('a full stop removes drift, pending impulses and grid motion before the helix restarts', () => {
+  const spin = 0.37, axialSpeed = -0.4, fluid = createFluid({ cells: 8, spin, axialSpeed });
+  fluid.step(0.2, omega);
+  const batch = fluid.exchange(1);
+  batch.place(0, point, 1);
+  batch.react(0, [0.1, 0.2, 0.3]);
+  assert.ok(Number.isFinite(batch.limit) && fluid.diagnostics().energy > 0);
+  fluid.stop();
+  assert.deepEqual(fluid.sample(point, []), still);
+  assert.deepEqual(batch.gather(0, []), still);
+  assert.equal(batch.limit, Infinity);
+  batch.commit(dt);
+  assert.deepEqual(fluid.diagnostics(),
+    { before: 0, after: 0, energy: 0, rmsPressure: 0, rmsProjectionPressure: 0 });
+  fluid.step(0, omega);
+  fluid.step(0.2, still, false);
+  assert.deepEqual(fluid.sample(point, []), still);
+  const full = [-spin * point[1], spin * point[0], axialSpeed];
+  for (let i = 1; i <= 60; i++) {
+    fluid.step(dt, still);
+    const fraction = 1 - Math.exp(-i * dt / referenceTime);
+    const expected = full.map(x => x * fraction);
+    batch.place(0, point, 0);
+    assert.ok(distance(batch.gather(0, []), expected) < 1e-14);
+    assert.ok(distance(fluid.sample(point, []), expected) < 1e-14);
+  }
+});
 
 test('the unperturbed helix is exact throughout the unit ball at any grid resolution', () => {
   for (const cells of [4, 9, 16]) for (const spin of [0, 0.37, -0.37]) {

@@ -1,4 +1,4 @@
-import { fluidStep, lightSpeed, referenceViscosity } from './dynamics.js';
+import { fluidStep, lightSpeed, referenceTime, referenceViscosity } from './dynamics.js';
 import { createGravity } from './gravity.js';
 import { poisson, width } from './poisson.js';
 
@@ -13,12 +13,11 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   const h = width / n, plane = n * n, size = n ** 3;
   // The grid stores the perturbation v to the prescribed vortex U.
   // In the unit ball U = (-ωy, ωx, J) exactly, even on a coarse grid.
-  // Both supplied rates already include the signed current. Only the
-  // hold switch acts on them here.
+  // Both supplied rates already include the signed current.
   // Taper each transverse coordinate separately to make the field C¹
   // periodic without introducing divergence. Axial translation is periodic.
   const driven = Boolean(spin || axialSpeed);
-  let enabled = driven;
+  let gate = Number(driven), restart = Infinity, epoch = 0;
   function twist(x) {
     if (!spin) return 0;
     x -= width * Math.floor(x / width + 0.5);
@@ -27,9 +26,9 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   }
   function background(point, out, j = 0) {
     const x = point[0];
-    out[j] = enabled ? -twist(point[1]) : 0;
-    out[j + 1] = enabled ? twist(x) : 0;
-    out[j + 2] = enabled ? axialSpeed : 0;
+    out[j] = gate ? -gate * twist(point[1]) : 0;
+    out[j + 1] = gate ? gate * twist(x) : 0;
+    out[j + 2] = gate ? gate * axialSpeed : 0;
   }
   const edge = Float64Array.from({ length: n }, (_, i) => twist(i * h - width / 2));
   const mid = edge.map((_, i) => twist((i + 0.5) * h - width / 2));
@@ -99,7 +98,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   // the four surrounding faces for each transverse component of velocity.
   function transport(dt, values) {
     const [u, v, w] = velocity, [xp, yp, zp] = next;
-    const gate = enabled ? 1 : 0, axial = gate * axialSpeed;
+    const axial = gate * axialSpeed;
     for (let k = 0; k < 3; k++) {
       const field = velocity[k], dest = advected[k], low = prev[k];
       for (let i = 0; i < size; i++) {
@@ -177,18 +176,32 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     // Sleep without deleting a small, but finite, deposited impulse.
   }
 
+  // Leave the mass field alone. Only simulated time after a full stop
+  // restores the prescribed helix, on the reference drag time scale.
+  function stop() {
+    for (const axis of velocity) axis.fill(0);
+    for (const axis of advected) axis.fill(0);
+    potential.fill(0);
+    active = false;
+    gate = restart = before = elapsed = 0;
+    epoch++;
+  }
+
   function step(dt, angularVelocity, running = true, metric) {
     if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid fluid step');
     if (!dt) return false;
     // A drag holds the vortex but still stirs the perturbation.
-    enabled = running && driven;
+    const enabled = running && driven;
     const values = metric?.potential;
     if (values && values.length !== size) throw new RangeError('Mismatched fluid and metric grids');
-    if (!active && !angularVelocity.some(Boolean) && !(enabled && values)) return enabled;
-    const steps = Math.ceil(dt / limit);
+    const evolve = active || angularVelocity.some(Boolean) || Boolean(enabled && values);
+    const steps = evolve ? Math.ceil(dt / limit) : 1;
     elapsed = dt / steps;
     for (let s = 0; s < steps; s++) {
+      if (enabled) restart += elapsed;
+      gate = enabled ? -Math.expm1(-restart / referenceTime) : 0;
+      if (!evolve) return enabled;
       transport(elapsed, values);
       diffuseAndForce(elapsed, angularVelocity);
       project();
@@ -206,9 +219,21 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     const drift = new Float64Array(3 * capacity);
     const load = vectors(), delta = vectors();
     const invMass = 1 / (h ** 3); // unit-density face control volume
-    let peak = 0;
+    let peak = 0, batchEpoch = epoch;
+
+    // A pending exchange cannot return cached drift or apply an
+    // impulse from before a stop, even if its caller kept the batch.
+    function refresh() {
+      if (batchEpoch === epoch) return;
+      batchEpoch = epoch;
+      drift.fill(0);
+      weight.fill(0);
+      for (const field of [load, delta]) for (const axis of field) axis.fill(0);
+      peak = 0;
+    }
 
     function place(slot, point, drag) {
+      refresh();
       background(point, drift, 3 * slot);
       const x = point[0] / h + (n - 1) / 2;
       const y = point[1] / h + (n - 1) / 2;
@@ -235,6 +260,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     }
 
     function gather(slot, out) {
+      refresh();
       for (let k = 0; k < 3; k++) {
         const start = 24 * slot + 8 * k;
         let value = drift[3 * slot + k];
@@ -245,6 +271,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     }
 
     function react(slot, budImpulse) {
+      refresh();
       for (let k = 0; k < 3; k++) {
         const start = 24 * slot + 8 * k;
         const change = -budImpulse[k] * invMass;
@@ -253,6 +280,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     }
 
     function commit(dt) {
+      refresh();
       for (let k = 0; k < 3; k++) {
         for (let i = 0; i < size; i++) velocity[k][i] += delta[k][i];
         load[k].fill(0);
@@ -266,11 +294,11 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
 
     // The sum of each row of the face drag operator is its load. Bound
     // the explicit fluid step even when many particles occupy one cell.
-    return { place, gather, react, commit, get limit() { return 1 / peak; } };
+    return { place, gather, react, commit, get limit() { refresh(); return 1 / peak; } };
   }
 
   function diagnostics() {
-    const gate = enabled ? 1 : 0, axial = gate * axialSpeed;
+    const axial = gate * axialSpeed;
     let after = 0, energy = 0, pressure = 0, combined = 0;
     for (let i = 0; i < size; i++) {
       after = Math.max(after, Math.abs(divergence(i)));
@@ -283,5 +311,5 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     return { before, after, energy: energy / (2 * size),
       rmsPressure: Math.sqrt(pressure / size), rmsProjectionPressure: Math.sqrt(combined / size) };
   }
-  return { step, sample, exchange, diagnostics, viscosity, gravity, spacing: h, maxStep: limit };
+  return { step, stop, sample, exchange, diagnostics, viscosity, gravity, spacing: h, maxStep: limit };
 }

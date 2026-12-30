@@ -926,6 +926,41 @@ async function verifyReplacement(page, baseline) {
   console.log('Verified the static logo and clean replacement without media capture.');
 }
 
+// Compare identical held-key intervals on the controlled frame clock.
+// Read camera yaw from the WebGL view, independently of the moving roots.
+async function verifyShiftOrbit(page, canvas) {
+  const step = () => canvas.evaluate(async el => {
+    const probe = window.probe;
+    probe.motionTime += 1000 / 30;
+    probe.measureRoot = true;
+    await probe.frames(2);
+    if (probe.measureRoot) throw new Error('Missing orbit frame');
+    return probe.points(el).view;
+  });
+  const yaw = view => Math.atan2(-view[8], view[0]);
+  let rest = await step();
+  for (const shifted of [false, true]) {
+    if (shifted) await page.keyboard.down('Shift');
+    await page.keyboard.down('ArrowRight');
+    const moving = await step();
+    const turn = yaw(moving) - yaw(rest);
+    assert.ok(shifted ? turn < -1e-6 : turn > 1e-6,
+      'Shift must reverse the direction of ArrowRight from rest');
+
+    // Pause while the key is still down. A missed release or leftover
+    // velocity would keep scheduling frames or move the camera on resume.
+    await page.keyboard.press('Space');
+    await page.evaluate(() => window.probe.frames(2));
+    assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
+    await page.keyboard.up('ArrowRight');
+    if (shifted) await page.keyboard.up('Shift');
+    await page.keyboard.press('Space');
+    await page.evaluate(() => window.probe.frames(1)); // Resume starts at zero delta.
+    rest = await step();
+    assert.deepEqual(rest, moving, 'Space must clear keyboard momentum before resuming');
+  }
+}
+
 // Hold the vortex and growth still while measuring the manual camera orbit.
 // Chromium generates real pointer capture and the automatic loss on lift.
 async function verifyTouchCoast(page, canvas) {
@@ -1070,6 +1105,7 @@ async function verifyPresentation(browser, force2D) {
     assert.ok(drift !== null && drift < 0.25, 'the projected branches must stay locally continuous');
     await verifyCanvasOnly(page);
   }
+  if (!force2D) await verifyShiftOrbit(page, canvas);
   await page.evaluate(() => { delete window.probe.motionTime; });
   if (!force2D) await verifyTouchCoast(page, canvas);
   await verifyTones(page, canvas, !force2D);

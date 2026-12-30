@@ -1,7 +1,10 @@
-import { PerspectiveCamera } from 'three';
-import { referenceTime } from './dynamics.js';
+import { PerspectiveCamera, Vector2 } from 'three';
+import { lightSpeed, referenceTime } from './dynamics.js';
 
 const distance = 5.8;
+// Bound the whole rotation vector. At the camera radius the fastest
+// possible arc then travels one scene unit per light-crossing time.
+const maxRate = lightSpeed / distance;
 const magnification = 3.6;
 const growthSeconds = 12;
 const rewindSeconds = 1.5;
@@ -28,39 +31,43 @@ export function frameCamera(camera, width, height, yaw, elevation) {
 const accelerationTime = 0.32;
 const restSpeed = 1e-5;
 
-function axis(decay, angle = 0) {
-  let speed = 0;
-  function advance(dt, displacement, reduced) {
+function steering(decay) {
+  const angle = new Vector2(), velocity = new Vector2();
+  const travel = new Vector2(), change = new Vector2(), preview = new Vector2();
+  function advance(dt, dx, dy, reduced) {
+    travel.set(dx, dy);
     if (reduced) {
-      speed = 0;
-      angle += displacement;
+      velocity.set(0, 0);
+      angle.add(travel);
     } else if (dt > 0) {
-      const tau = displacement ? accelerationTime : decay();
-      const change = (displacement / dt - speed) * -Math.expm1(-dt / tau);
-      angle += displacement - tau * change;
-      speed += change;
-      if (!displacement && Math.abs(speed) < restSpeed) {
-        angle += tau * speed;
-        speed = 0;
+      const driven = dx || dy;
+      const tau = driven ? accelerationTime : decay();
+      travel.clampLength(0, dt * maxRate);
+      change.copy(travel).divideScalar(dt).sub(velocity).multiplyScalar(-Math.expm1(-dt / tau));
+      angle.add(travel).addScaledVector(change, -tau);
+      velocity.add(change);
+      if (!driven && velocity.length() < restSpeed) {
+        angle.addScaledVector(velocity, tau);
+        velocity.set(0, 0);
       }
     } else {
-      speed += displacement / accelerationTime;
+      // Equal timestamps and between-frame taps carry impulse only.
+      velocity.addScaledVector(travel, 1 / accelerationTime).clampLength(0, maxRate);
     }
     return angle;
   }
 
-  // Between pointer reports, show how far the camera would coast if
-  // motion ended at the last sample. Do not integrate the same interval
-  // again when the next timestamped segment arrives.
+  // Preview a coast between reports without double counting that time
+  // when the next timestamped segment arrives.
   function coasting(dt) {
-    const tau = decay();
-    const remaining = speed * Math.exp(-dt / tau);
-    return angle + tau * (speed - (Math.abs(remaining) < restSpeed ? 0 : remaining));
+    const tau = decay(), fraction = Math.exp(-dt / tau);
+    const remaining = velocity.length() * fraction < restSpeed ? 0 : fraction;
+    return preview.copy(angle).addScaledVector(velocity, tau * (1 - remaining));
   }
   return {
-    advance, coasting,
-    moving(dt = 0) { return Math.abs(speed) * Math.exp(-dt / decay()) >= restSpeed; },
-    hold(dt = 0) { angle = coasting(dt); speed = 0; },
+    advance, coasting, angle,
+    moving(dt = 0) { return velocity.length() * Math.exp(-dt / decay()) >= restSpeed; },
+    hold(position) { angle.copy(position); velocity.set(0, 0); },
   };
 }
 
@@ -73,38 +80,53 @@ export function orbit(canvas, signal, invalidate, duration, {
   let tau = releaseTime(time);
   const decay = () => tau;
   // A deep link faces the selected rest position without moving any bud.
-  let previousYaw = focus ? Math.atan2(focus[0], focus[2]) : 0.22;
-  let previousElevation = focus ? Math.atan2(focus[1], Math.hypot(focus[0], focus[2])) : 0.075;
-  const yaw = axis(decay, previousYaw), elevation = axis(decay, previousElevation);
-  const pan = axis(decay), tilt = axis(decay);
+  const previous = new Vector2(
+    focus ? Math.atan2(focus[0], focus[2]) : 0.22,
+    focus ? Math.atan2(focus[1], Math.hypot(focus[0], focus[2])) : 0.075,
+  );
+  const keyboard = steering(decay), pointer = steering(decay);
+  keyboard.hold(previous);
+  const motion = new Vector2(), excess = new Vector2(), origin = new Vector2();
   let drag = null, reducedMotion = false, sampledTime = 0;
   const arrows = new Map([
-    ['ArrowLeft', [yaw, -1]], ['ArrowRight', [yaw, 1]],
-    ['ArrowDown', [elevation, -1]], ['ArrowUp', [elevation, 1]],
+    ['ArrowLeft', [-1, 0]], ['ArrowRight', [1, 0]],
+    ['ArrowDown', [0, -1]], ['ArrowUp', [0, 1]],
   ]);
-  const held = new Set(), taps = new Set();
+  const held = new Set(), taps = new Map(), shifts = new Set();
+  let shifted = false;
+  const direction = () => shifts.size || shifted ? -1 : 1;
   function stopInput() {
     held.clear();
     taps.clear();
-    yaw.hold();
-    elevation.hold();
-    pan.hold(drag?.quiet);
-    tilt.hold(drag?.quiet);
-    if (drag) invalidate();
-    drag = null;
+    // Discard unpainted samples as well as the coast. The last frame
+    // stays exactly where it was, even if Space interrupts a stroke.
+    keyboard.hold(previous);
+    pointer.hold(origin);
+    if (drag) {
+      const { id } = drag;
+      drag = null;
+      if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+      invalidate();
+    }
     sampledTime = 0;
   }
+  function loseFocus() {
+    shifts.clear();
+    shifted = false;
+    stopInput();
+  }
   // A focus change can send keyup to a different element or window.
-  canvas.addEventListener('blur', stopInput, options);
-  canvas.ownerDocument?.defaultView?.addEventListener('blur', stopInput, options);
+  canvas.addEventListener('blur', loseFocus, options);
+  canvas.ownerDocument?.defaultView?.addEventListener('blur', loseFocus, options);
   canvas.ownerDocument?.addEventListener('visibilitychange', () => {
-    if (canvas.ownerDocument.hidden) stopInput();
+    if (canvas.ownerDocument.hidden) loseFocus();
   }, options);
   let paused = false;
 
   canvas.addEventListener('pointerdown', e => {
     if (drag || !e.isPrimary || e.button !== 0) return;
     stopInput();
+    shifted = e.shiftKey ?? shifted;
     canvas.setPointerCapture(e.pointerId);
     drag = { x: e.clientX, y: e.clientY, id: e.pointerId, at: e.timeStamp, quiet: 0, fresh: true };
     invalidate();
@@ -113,18 +135,14 @@ export function orbit(canvas, signal, invalidate, duration, {
   function sample(e) {
     const x = e.clientX ?? drag.x, y = e.clientY ?? drag.y;
     const dt = Math.max(0, (e.timeStamp - drag.at) / 1000);
-    const sensitivity = Math.PI / Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
+    shifted = e.shiftKey ?? shifted;
+    const sensitivity = direction() * Math.PI / Math.max(1, Math.min(canvas.clientWidth, canvas.clientHeight));
     const dx = (drag.x - x) * sensitivity, dy = (y - drag.y) * sensitivity;
     // After a hold, preserve the braking already displayed. Otherwise
     // the next small movement could revive the speed from the last flick.
     const quiet = drag.quiet >= tau ? drag.quiet : 0;
-    if (quiet) {
-      pan.advance(quiet, 0, reducedMotion);
-      tilt.advance(quiet, 0, reducedMotion);
-    }
-    const elapsed = Math.max(0, dt - quiet);
-    pan.advance(elapsed, dx, reducedMotion);
-    tilt.advance(elapsed, dy, reducedMotion);
+    if (quiet) pointer.advance(quiet, 0, 0, reducedMotion);
+    pointer.advance(Math.max(0, dt - quiet), dx, dy, reducedMotion);
     sampledTime += Math.max(0, dt - drag.quiet);
     drag.x = x;
     drag.y = y;
@@ -142,10 +160,7 @@ export function orbit(canvas, signal, invalidate, duration, {
   function release(e) {
     if (!drag || drag.id !== e.pointerId) return;
     if (e.type === 'pointerup') sample(e);
-    else {
-      pan.hold(drag.quiet);
-      tilt.hold(drag.quiet);
-    }
+    else pointer.hold(pointer.coasting(drag.quiet));
     drag = null;
     invalidate();
   }
@@ -162,12 +177,17 @@ export function orbit(canvas, signal, invalidate, duration, {
   }
   canvas.addEventListener('dblclick', replay, options);
   canvas.addEventListener('keydown', event => {
+    if (event.key === 'Shift') {
+      shifts.add(event.code || event.key);
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (arrows.has(event.key)) {
+      shifted = event.shiftKey ?? shifted;
       event.preventDefault();
       if (!event.repeat && !held.has(event.key)) {
         held.add(event.key);
-        taps.add(event.key);
+        taps.set(event.key, direction());
         invalidate();
       }
       return;
@@ -176,8 +196,8 @@ export function orbit(canvas, signal, invalidate, duration, {
       case ' ':
         if (event.repeat) return event.preventDefault();
         paused = !paused;
+        stopInput();
         onPause(paused);
-        if (paused) stopInput();
         break;
       case 'r': case 'R':
         event.preventDefault();
@@ -190,21 +210,24 @@ export function orbit(canvas, signal, invalidate, duration, {
   }, options);
 
   canvas.addEventListener('keyup', event => {
+    if (event.key === 'Shift') {
+      shifts.delete(event.code || event.key);
+      shifted = false;
+      return;
+    }
     if (!held.delete(event.key)) return;
     event.preventDefault();
     // A tap can begin and end between frames, especially while paused.
+    const sign = taps.get(event.key);
     if (taps.delete(event.key)) {
-      const [control, sign] = arrows.get(event.key);
-      control.advance(0, sign * 0.05, reducedMotion);
+      const [x, y] = arrows.get(event.key);
+      keyboard.advance(0, sign * x * 0.05, sign * y * 0.05, reducedMotion);
     }
     invalidate();
   }, options);
 
   return ({ width, height, delta, reduced }) => {
-    if (reduced && !reducedMotion && drag) {
-      pan.hold(drag.quiet);
-      tilt.hold(drag.quiet);
-    }
+    if (reduced && !reducedMotion && drag) pointer.hold(pointer.coasting(drag.quiet));
     reducedMotion = reduced;
     // Pointer samples through lift already advanced part of this frame.
     const coast = Math.max(0, delta - sampledTime);
@@ -224,26 +247,30 @@ export function orbit(canvas, signal, invalidate, duration, {
       time = elapsed < 0 ? rewindFrom * ease(-elapsed / rewindSeconds)
         : start + (duration - start) * ease(elapsed / growthSeconds);
     }
-    // All four input axes see the same revealed bud volumes, including
+    // Both input methods see the same revealed bud volumes, including
     // while manual orbit is active with the simulation paused.
     tau = releaseTime(time);
     // Measure the angle actually traversed, including the damped drag,
     // keyboard orbit and coast. Tilt rotates about the camera's right axis.
     const horizontal = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'));
     const vertical = Number(held.has('ArrowUp')) - Number(held.has('ArrowDown'));
-    const azimuth = yaw.advance(delta, horizontal * 1.8 * delta, reduced)
-      + (drag ? pan.coasting(drag.quiet) : pan.advance(coast, 0, reduced));
-    const altitude = elevation.advance(delta, vertical * 1.8 * delta, reduced)
-      + (drag ? tilt.coasting(drag.quiet) : tilt.advance(coast, 0, reduced));
-    const scale = frameCamera(camera, width, height, azimuth, altitude);
-    const middle = (azimuth + previousYaw) / 2;
-    const turn = delta ? (azimuth - previousYaw) / delta : 0;
-    const pitch = delta ? (altitude - previousElevation) / delta : 0;
+    const drive = direction() * maxRate * delta / Math.max(1, Math.hypot(horizontal, vertical));
+    motion.copy(keyboard.advance(delta, horizontal * drive, vertical * drive, reduced))
+      .add(drag ? pointer.coasting(drag.quiet) : pointer.advance(coast, 0, 0, reduced)).sub(previous);
+    // Event timestamps can span more than one frame, and a held arrow
+    // can overlap a flick. Discard excess travel instead of banking it.
+    if (!reduced && motion.length() > maxRate * delta) {
+      excess.copy(motion);
+      motion.setLength(maxRate * delta);
+      keyboard.angle.sub(excess.sub(motion));
+    }
+    const middle = previous.x + motion.x / 2;
+    const turn = delta ? motion.x / delta : 0;
+    const pitch = delta ? motion.y / delta : 0;
     const angularVelocity = [-Math.cos(middle) * pitch, turn, Math.sin(middle) * pitch];
-    previousYaw = azimuth;
-    previousElevation = altitude;
-    const moving = running || held.size > 0 || yaw.moving() || elevation.moving()
-      || pan.moving(drag?.quiet) || tilt.moving(drag?.quiet);
+    previous.add(motion);
+    const scale = frameCamera(camera, width, height, previous.x, previous.y);
+    const moving = running || held.size > 0 || keyboard.moving() || pointer.moving(drag?.quiet);
     return { camera, scale, time, moving, angularVelocity, paused, running };
   };
 }

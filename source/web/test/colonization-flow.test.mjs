@@ -3,6 +3,7 @@ import test from 'node:test';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { Vector3 } from 'three';
 import { createFluid } from '../src/colonization/fluid.js';
+import { lightSpeed, referenceRate, referenceTime } from '../src/colonization/dynamics.js';
 import { orbit } from '../src/colonization/camera.js';
 import { drawingGeometry } from '../src/colonization/render.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
@@ -57,6 +58,30 @@ test('orbit decay uses the grid viscosity and only the revealed collision volume
 
 const sound = { binHz: 100, power: Float64Array.from({ length: 200 }, (_, j) => j === 10 ? 0.0001 : 0) };
 const silence = { binHz: 100, power: new Float64Array(200) };
+
+test('stop keeps the deformed tree and resumes its tethers with zero initial velocity', () => {
+  const fluid = createFluid({ cells: 8 }), flow = rotationFlow(pair(), { fluid });
+  flow.advance(0.1, [0.6, -0.2, 0.7], undefined, sound, { node: 3, strength: 1 });
+  const before = flow.offsets.slice(), version = flow.version;
+  assert.ok(flow.activity(3) > 0 && flow.slip > 0);
+  flow.stop();
+  flow.stop();
+  assert.equal(flow.advance(0, still), false);
+  assert.equal(flow.version, version);
+  assert.equal(flow.slip, 0);
+  assert.equal(fluid.diagnostics().energy, 0);
+  assert.deepEqual(flow.offsets, before);
+  for (const i of [2, 3]) assert.equal(flow.activity(i), 0);
+  // With zero velocity and no old pressure or drift, the next update
+  // has only the implicit elastic return on the displaced tips.
+  assert.ok(flow.advance(dt, still));
+  for (const [j, d] of [[6, 1], [9, 2]]) {
+    const after = flow.offsets.slice(j, j + 3), r = Math.hypot(...after);
+    assert.ok(r < Math.hypot(...before.slice(j, j + 3)));
+    const a = dt ** 2 * referenceRate * d / (referenceTime * d ** 2 + dt);
+    for (let k = 0; k < 3; k++) near(after[k] * (1 + a / (1 - r / 0.2)), before[j + k], 1e-14);
+  }
+});
 
 test('a forecast applies cross-sectional pressure along only the selected tangent', () => {
   const trace = pair();
@@ -421,14 +446,14 @@ test('real orbit velocity includes only manual drag, elevation and coast', () =>
     if (timeStamp !== undefined) Object.defineProperty(e, 'timeStamp', { value: timeStamp });
     canvas.dispatchEvent(e);
   };
-  tick(0);
+  const radius = tick(0).camera.position.length();
   near(Math.hypot(...tick(0.1).angularVelocity), 0);
   event('pointerdown', { isPrimary: true, button: 0, pointerId: 1, clientX: 400, clientY: 300 }, 100);
   event('pointermove', { pointerId: 1, clientX: 325, clientY: 380 }, 200);
   const [x, y, z] = tick(0.1).angularVelocity;
   assert.ok(x < 0 && y > 0 && z > 0);
   // The fluid receives the mean angular speed actually traced by the camera.
-  const target = 75 * Math.PI / 600 / 0.1;
+  const target = lightSpeed / radius * 75 / Math.hypot(75, 80);
   const speed = target * (1 - Math.exp(-0.1 / 0.32));
   near(y, target - speed * 0.32 / 0.1);
   event('pointerup', { pointerId: 1, clientX: 325, clientY: 380 }, 200);

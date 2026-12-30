@@ -58,7 +58,8 @@ to the page restores canvas focus.
 | Action | Pointer | Keyboard |
 | --- | --- | --- |
 | Orbit | Drag with a mouse or finger, then release to coast | Hold an arrow to accelerate, release to slow down |
-| Hold growth and the background current | Hold a drag, then release to resume | Space pauses or resumes the whole simulation |
+| Reverse acceleration | Hold Shift while dragging | Hold Shift with the arrows |
+| Hold growth and the background current | Hold a drag, then release to resume | Space stops motion and sound, then resumes from rest on the next press |
 | Play a bud | Drag the bud to the center of the drawing | Orbit the bud to the center with the arrows |
 | Replay from the roots | Double-click the drawing | R |
 
@@ -76,8 +77,11 @@ The camera stays still until you orbit. Both axes allow full turns,
 and the screen basis follows the camera through either pole. A faster
 drag carries the view farther on release. A drag holds the background current and growth clock.
 Your hand stirs the fluid, so the roots still follow local eddies. Arrow keys and coasting allow the vortex to keep turning.
-Space freezes growth, surface transport, gravity and fluid motion while leaving
-manual orbit available. With reduced motion enabled the drawing opens
+Space clears the camera and fluid velocities, stops the buds and silences
+the notes. Growth, root positions, branch shapes and the curvature
+history stay in place. You can still orbit the paused scene. Pressing
+Space again clears any inspection motion before the current restarts.
+With reduced motion enabled the drawing opens
 fully grown, the fluid stays at rest and manual movement stops on release.
 The resting buds still bend the view as you orbit.
 
@@ -1703,23 +1707,36 @@ running. A pause stops both the metric history and the surface solve.
 
 #### Manual orbit
 
-The mouse, touch and arrow controls share the same response on each
-axis. The angular speed $v$ follows $\dot v=(u-v)/\tau$, with a time
-constant of 0.32 seconds under input.
-A held arrow sets $u$ to $1.8$ or $-1.8$ radians per second. Opposing
-arrows cancel. A tap between frames still gives a small turn.
+Mouse, touch and arrow input share a two-component angular velocity
+$\mathbf v$ for yaw and elevation. Under input,
+$\dot{\mathbf v}=(\mathbf u-\mathbf v)/\tau$ with $\tau=0.32$ seconds.
+The model's [light speed](dynamics.js) is $c=12.5$ scene units per
+second. At orbit radius $r=5.8$, the common rate limit is
+$\Omega_{\max}=c/r\approx2.155$ radians per second. This bounds
+the camera's path speed by $c$ even on a diagonal.
 
-For a pointer moving by $(\Delta x,\Delta y)$ CSS pixels over $\Delta t$
-seconds, the target angular rates for yaw and elevation are
+A held arrow selects a target $\mathbf u$ at the rate limit.
+Two perpendicular arrows share that limit. Opposing arrows cancel.
+A tap between frames still gives a small turn. For a pointer moving
+by $(\Delta x,\Delta y)$ CSS pixels over $\Delta t$ seconds, the
+uncapped target is
 
 $$
-(u_x,u_y)=\frac{\pi}{\min(W,H)\Delta t}(-\Delta x,\Delta y).
+\mathbf u=\frac{\pi}{\min(W,H)\Delta t}(-\Delta x,\Delta y).
 $$
+
+The camera limits the vector length while keeping its direction.
+Holding Shift negates the target. A sustained turn brakes through
+zero and reverses. Shift alone leaves a coast unchanged.
 
 The camera integrates the timestamped segments, including samples
-batched by the browser. For constant $u$, the speed change is
-$\Delta v=(u-v)(1-e^{-\Delta t/\tau})$ and the angle changes by
-$u\Delta t-\tau\Delta v$. Releasing sets $u=0$. Cancelling the gesture
+batched by the browser. For constant $\mathbf u$, the velocity change
+is $\Delta\mathbf v=(\mathbf u-\mathbf v)(1-e^{-\Delta t/\tau})$ and
+the angle changes by $\mathbf u\Delta t-\tau\Delta\mathbf v$.
+The same speed limit applies to combined frame travel when input
+methods overlap. The actual turn drives the fluid. Reduced motion
+keeps direct positioning with no inertial travel on release.
+Releasing the controls sets $\mathbf u=0$. Cancelling the gesture
 or losing focus clears the remaining motion.
 
 During a coast, [rotational decay](dynamics.js) uses the same masses
@@ -1902,7 +1919,12 @@ kinematic viscosity $\nu=0.035$. It stores a perturbation $\mathbf a$
 to the prescribed background, giving total velocity
 $\mathbf u=\mathbf U+\mathbf a$. The perturbation starts at zero.
 Holding a drag sets $\mathbf U=0$ temporarily while the solver keeps
-responding to the camera and the buds. Space suspends the solver.
+responding to the camera and the buds. Space zeros the background,
+the perturbation, pending impulses, bud velocities and acoustic drive.
+It preserves the displaced geometry so the tethers can relax when play
+resumes. The axial and rotational components of the background return
+together with factor $1-e^{-t/\tau_0}$, where $t$ counts running time
+since the stop and $\tau_0=0.08$ seconds is the reference drag time.
 
 In flat space the free helix solves the steady equations in the unit ball with
 pressure $(\omega J)^2(x^2+y^2)/2$. To fit a periodic cube of side 2.5,

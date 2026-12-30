@@ -189,8 +189,12 @@ test('bud mass eases into the metric used for both the lens and root motion, onl
   near(angle(), Math.atan2(bent[1], bent[0]));
   assert.ok(Math.abs(angle() - Math.atan2(flat[1], flat[0])) > 1e-12);
   const paused = angle();
+  const geometry = flow.offsets.slice();
+  flow.stop();
+  assert.equal(fluid.diagnostics().energy, 0);
   flow.setSphere(r);
   flow.advance(0, still, full);
+  assert.deepEqual(flow.offsets, geometry);
   assert.equal(flow.opticalField(full), metric);
   assert.deepEqual(metric.potential, snapshot);
   near(angle(), paused);

@@ -37,7 +37,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
       signal,
       setup(canvas, invalidate) {
         keepCanvasFocus(canvas, signal);
-        canvas.setAttribute('aria-description', 'The local vortex carries the zero phases along an invisible sphere. Bud masses bend light and change the local pace of motion. Each bud’s own zero phases and spacings shape local curvature, changing the vortex, brightness and timing of its sound. Nearer buds appear larger. Focus follows distance from the center in three dimensions. Blur rises from zero to 13 percent at the inner sphere and 87 percent at the sphere of zeros, including in front and behind. Buds touching the invisible central circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edge. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'The local vortex carries the zero phases along an invisible sphere. Bud masses bend light and change the local pace of motion. Each bud’s own zero phases and spacings shape local curvature, changing the vortex, brightness and timing of its sound. Nearer buds appear larger. Focus follows distance from the center in three dimensions. Blur rises from zero to 13 percent at the inner sphere and 87 percent at the sphere of zeros, including in front and behind. Buds touching the invisible central circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edge. Drag or hold arrow keys to accelerate up to the medium’s light speed. Hold Shift to reverse acceleration. Space stops all motion and sound. Press Space again to resume from rest. Double-click or press R to replay growth.');
         const { spin, axialSpeed } = input;
         const marks = input.circular && state.vortex.roots;
         const startFlow = () => rotationFlow(trace, { spin, axialSpeed, gravityStrength, marks, responses: state.responses });
@@ -55,7 +55,11 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         const advance = orbit(canvas, signal, invalidate, trace.duration, {
           focus: trace.positions?.get(focusPrime),
           releaseTime: time => flow.releaseTime(visibleAt(trace, time)),
-          onPause(value) { paused = value; piano.stop(); },
+          onPause(value) {
+            paused = value;
+            if (paused) flow.stop();
+            piano.stop();
+          },
         });
         return {
           draw(frame) {

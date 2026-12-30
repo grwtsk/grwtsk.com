@@ -43,15 +43,17 @@ The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
 Point lights at the buds and at peaks reached by the color illuminate
 nearby buds and branches without playing extra notes.
-Drag or use the arrow keys to guide the buds. Where audio requires
-activation, the first interaction enables
+Drag or hold an arrow key to orbit up to the simulated light speed.
+Hold Shift to reverse acceleration. Where audio requires activation,
+the first interaction enables
 future crossings. The browser [builds each note](src/colonization/README.md#one-note-per-bud)
 from sine tones. Each zero contributes its vortex phase, and the
 collision votes weight the resulting spectra.
 The note grows louder toward the center and softer as the bud moves
 away. Shared pitches can reinforce or cancel each other.
 Sound follows each playing bud in [three dimensions](src/colonization/README.md#spatial-audio)
-and drives the fluid. Space pauses the drawing and stops sound.
+and drives the fluid. Space clears momentum and stops sound. Press
+Space again to resume from rest.
 The drawing makes no requests to the [shared predictor](src/colonization/README.md#collective-memory).
 
 Every positive frequency in the audio output contributes to

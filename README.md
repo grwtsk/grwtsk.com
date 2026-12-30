@@ -95,9 +95,13 @@ The resulting audio signal drives the fluid through the buds.
 
 The camera stays at 3.6× magnification. Drag with a mouse or finger
 to orbit. A faster flick carries the view farther after release. The
-arrow keys use the same acceleration and braking. The visible buds'
-inertia and viscous drag determine how quickly the turn slows. Both axes allow
-full turns. Press Space to pause. Double-click the drawing or press R to replay growth.
+arrow keys use the same acceleration and braking. Hold Shift to reverse
+the drive. The speed limit at the camera radius is the medium's light
+speed, 12.5 scene units per second. The visible buds' inertia and
+viscous drag determine how quickly the turn slows on release. Both
+axes allow full turns. Space stops motion and sound without changing
+the view. Press Space again to resume from rest. Double-click the
+drawing or press R to replay growth.
 
 Only the original logo and its fixed footer persist across presentations.
 The arithmetic model can also run without a browser.

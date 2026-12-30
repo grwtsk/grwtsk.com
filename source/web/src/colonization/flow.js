@@ -66,12 +66,24 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   let fieldVersion = -1, fieldComplete, fieldEdges, fieldGrowth;
   const tip = new Float64Array(6), handles = new Float64Array(6);
   let version = 0, solved = 0, moving = false, partial, resonance;
-  let dissipated = 0, dragTime = 0;
+  let dissipated = 0, dragTime = 0, stopped = false;
+
+  // Remove kinetic energy, leaving the displaced tips, root constraints
+  // and metric history intact. A stretched tether can relax on resume.
+  function stop() {
+    stopped = true;
+    fluid.stop?.();
+    velocity.fill(0);
+    pressure.fill(0);
+    resonance = undefined;
+    dissipated = dragTime = 0;
+  }
 
   // Convert kinetic and linearized spring energy into a displacement
   // amplitude. The inverse squared frequency is m/K = d times the
   // reference deflection in model units. No drawing pass is needed.
   function activity(node) {
+    if (stopped) return 0;
     const d = diameter[slot[node]];
     if (!d) return 0;
     const j = 3 * node;
@@ -226,6 +238,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
         !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid rotation step');
     dissipated = dragTime = 0;
     if (!dt) return false;
+    stopped = false;
     const steps = Math.ceil(dt / fluid.maxStep), h = dt / steps;
     let changed = false, count, sounding = false, target = -1;
     if (spectrum) {
@@ -275,7 +288,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   }
 
   return {
-    advance, activity, pin, setSphere, viscosity, gravityAt, opticalField,
+    advance, stop, activity, pin, setSphere, viscosity, gravityAt, opticalField,
     releaseTime: rotationalDecay(trace, signals, viscosity),
     get slip() { return dragTime ? Math.sqrt(dissipated / dragTime) : 0; },
     get version() { return version; },
