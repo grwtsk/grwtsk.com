@@ -52,7 +52,8 @@ The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
 Point lights at the buds and at peaks reached by the color illuminate
 nearby buds and branches without playing extra notes.
-Hold an arrow key or drag and hold to accelerate. The
+Touch pauses the simulation and audio while you orbit. Lift to resume.
+Hold an arrow key or drag and hold with a mouse or pen to accelerate. The
 [frame controller](src/colonization/README.md#frame-pacing) estimates
 the sustainable frame rate from browser callbacks, rendering time and
 GPU readiness. Its embedded WebAssembly module skips frames before
@@ -348,7 +349,10 @@ does not display or request this report.
    that the drawing fills the space above the fixed footer. In both color
    schemes, check that silent buds cast color on nearby branches and
    that no text overlays the drawing.
-   Focus the drawing and press Space to pause. Try the same drag slowly
+   With playback running, touch and drag. Check that the camera turns,
+   growth and roots hold still, and sound stops. Lift the last finger
+   and check that motion and audio resume. Repeat after pressing Space
+   and check that the scene stays paused on lift. Try the same drag slowly
    and quickly with a mouse and with one finger. The faster flick should
    coast farther. Let the view settle before lifting to check that it
    stays still. Hold Up through both

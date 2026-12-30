@@ -628,6 +628,23 @@ test('every pitch is synthesized from the sum of its source contributions', asyn
   near(events[3][0] - events[2][0], 0.14);
 });
 
+test('touch pauses the audio clock and preserves held oscillators through release', async t => {
+  const { contexts, piano } = instrument(t);
+  piano.suspend();
+  assert.equal(contexts.length, 0);
+  await piano.updateContacts({ entered: [1], exited: [], levels: new Map([[1, 1]]) }, [[], votes]);
+  const [ctx] = contexts;
+  const voices = ctx.sources.slice();
+  assert.ok(voices.length);
+  piano.suspend();
+  assert.equal(ctx.state, 'suspended');
+  piano.unlock();
+  assert.equal(ctx.state, 'running');
+  assert.equal(contexts.length, 1);
+  assert.deepEqual(ctx.sources, voices);
+  assert.ok(piano.active.has(1));
+});
+
 test('blocked contacts never queue tones or color buds on unlock', async t => {
   const gate = Promise.withResolvers();
   const { contexts, piano } = instrument(t, undefined, gate.promise);

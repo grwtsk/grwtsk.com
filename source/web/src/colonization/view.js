@@ -46,7 +46,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
       signal,
       setup(canvas, invalidate) {
         keepCanvasFocus(canvas, signal);
-        canvas.setAttribute('aria-description', 'The local vortex carries the zero phases along an invisible sphere. Bud masses bend light and change the local pace of motion. Each bud’s own zero phases and spacings shape local curvature, changing the vortex, brightness and timing of its sound. Nearer buds appear larger. Focus follows distance from the center in three dimensions. Blur rises from zero to 13 percent at the inner sphere and 87 percent at the sphere of zeros, including in front and behind. Buds touching the invisible central circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Pitches span 27.5 to 220 Hz. Spatial audio fades logarithmically with blur. Pointer strokes and arrow presses teach local memory. Constructive recall sharpens buds and destructive recall softens them. Prediction shapes notes and motion while all circle crossings remain active. Notes grow louder toward the center and softer toward the edge. Hold an arrow or drag and hold to accelerate. The simulated speed of light follows the sustainable frame rate measured in this browser. The sphere of zeros contracts onto the inner focus sphere at that speed. The phases and spacings of shared zeros, the bud masses and the local vortex shape the arms of the rotating disk. Hold Shift to reverse acceleration. Space stops all motion and sound. Press Space again to resume from rest. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'The local vortex carries the zero phases along an invisible sphere. Bud masses bend light and change the local pace of motion. Each bud’s own zero phases and spacings shape local curvature, changing the vortex, brightness and timing of its sound. Nearer buds appear larger. Focus follows distance from the center in three dimensions. Blur rises from zero to 13 percent at the inner sphere and 87 percent at the sphere of zeros, including in front and behind. Buds touching the invisible central circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Pitches span 27.5 to 220 Hz. Spatial audio fades logarithmically with blur. Pointer strokes and arrow presses teach local memory. Constructive recall sharpens buds and destructive recall softens them. Prediction shapes notes and motion while all circle crossings remain active. Notes grow louder toward the center and softer toward the edge. Touch to pause motion and sound. Drag to orbit and lift to resume. Hold an arrow or drag and hold with a mouse to accelerate. The simulated speed of light follows the sustainable frame rate measured in this browser. The sphere of zeros contracts onto the inner focus sphere at that speed. The phases and spacings of shared zeros, the bud masses and the local vortex shape the arms of the rotating disk. Hold Shift to reverse acceleration. Space stops all motion and sound. Press Space again to resume from rest. Double-click or press R to replay growth.');
         const { spin, axialSpeed } = input;
         const marks = input.circular && state.vortex.roots;
         const galaxy = marks && createGalaxy(trace, state.responses);
@@ -56,7 +56,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         const contacts = circleContacts();
         const renderer = createRenderer(canvas, trace, focusPrime);
         const fence = gpuFence(renderer.gl);
-        let paused = false, rate = 1, projection;
+        let paused = false, inspecting = false, rate = 1, projection;
         const now = () => win.performance.now() / 1000;
         // Evidence is timestamped in wall seconds. Transform rates into
         // those units too, including away-time decay in a saved snapshot.
@@ -71,8 +71,9 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
           if (recall.observe(node, now())) invalidate();
         });
         function inputEvent(event) {
-          if (paused) return;
-          if (event.type === 'pointerdown' || event.type === 'pointerup' ||
+          if (paused && !(inspecting && event.pointerType === 'touch')) return;
+          const pointer = event.type === 'pointerdown' || event.type === 'pointerup';
+          if ((pointer && event.pointerType !== 'touch') ||
               (event.type === 'keydown' && event.key.startsWith('Arrow'))) piano.unlock();
           if (projection) gesture(event, projection.width, projection.height, circleRadius(projection));
         }
@@ -81,10 +82,16 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         const advance = orbit(canvas, signal, invalidate, trace.duration, {
           focus: trace.positions?.get(focusPrime),
           releaseTime: time => flow.releaseTime(visibleAt(trace, time)),
-          onPause(value) {
+          onPause(value, temporary) {
             paused = value;
-            if (paused) flow.stop();
-            piano.stop();
+            inspecting = temporary && paused;
+            if (temporary) {
+              if (paused) piano.suspend();
+              else piano.unlock();
+            } else {
+              if (paused) flow.stop();
+              piano.stop();
+            }
             invalidate(true);
           },
         });
@@ -106,8 +113,13 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
             const cut = visibleAt(trace, time);
             if (marks) {
               const viewport = { width: win.innerWidth || frame.width, height: win.innerHeight || frame.height };
-              frame.sphereRadius = zeroSphereRadius(viewport, camera, scale, orbitFraction);
               frame.focusCircle = focusCircle(viewport, camera, scale);
+              if (inspecting && projection && !frame.modeChanged) {
+                frame.sphereRadius = projection.sphereRadius;
+                frame.diskThickness = projection.diskThickness;
+                return cut;
+              }
+              frame.sphereRadius = zeroSphereRadius(viewport, camera, scale, orbitFraction);
               flow.setSphere(frame.sphereRadius);
               const disk = galaxy.update(orbitFraction, frame.sphereRadius, flow, cut, frame.delta);
               frame.diskThickness = disk.thickness;
@@ -115,7 +127,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
             }
             return cut;
           },
-          spectrum: frame => piano.sample(frame.reduced),
+          spectrum: frame => inspecting ? undefined : piano.sample(frame.reduced),
           motion(frame, read) {
             const { angularVelocity, running } = read('orbit');
             // The last projected declaration drives the next integration.
@@ -132,6 +144,9 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
             const cut = read('growth'), settling = read('motion'), spectrum = read('spectrum');
             if (recall.running) frame.recall = recall;
             const tweening = renderer.draw(frame, camera, cut, scale, flow, piano.active, dots => {
+              // Reconcile sound against the last playing frame on lift.
+              // Crossings seen only while inspecting must remain silent.
+              if (inspecting) return;
               const changes = contacts(frame, dots, paused || frame.modeChanged);
               const clock = now();
               const forecast = recall.running

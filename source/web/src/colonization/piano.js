@@ -364,6 +364,15 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     return true;
   }
 
+  // Stop the audio clock without discarding oscillators or their phases.
+  function suspend() {
+    if (!session) return;
+    session.pending = undefined;
+    session.waiting.clear();
+    session.suspending = true;
+    session.context.suspend().catch(() => {});
+  }
+
   // A trusted gesture can enable Web Audio, but never selects a bud.
   // Cancel any deferred onset before resuming so unlocking stays silent.
   function unlock() {
@@ -372,7 +381,9 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
       const player = session ??= open();
       player.pending = undefined;
       player.waiting.clear();
-      if (player.context.state !== 'running') player.context.resume().catch(() => {});
+      // A quick tap can end before the queued suspension takes effect.
+      if (player.suspending || player.context.state !== 'running') player.context.resume().catch(() => {});
+      player.suspending = false;
     } catch { /* The drawing works without Web Audio. */ }
   }
 
@@ -470,5 +481,5 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     }
     if (!reduced) return session.read();
   }
-  return { unlock, play, updateContacts, answer, spatialize, sample, stop, active };
+  return { unlock, suspend, play, updateContacts, answer, spatialize, sample, stop, active };
 }

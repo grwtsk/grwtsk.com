@@ -59,7 +59,7 @@ to the page restores canvas focus.
 | --- | --- | --- |
 | Orbit | Drag with a mouse or finger, then release to coast | Hold an arrow to accelerate, release to slow down |
 | Reverse acceleration | Hold Shift while dragging | Hold Shift with the arrows |
-| Hold growth and the background current | Hold a drag, then release to resume | Space stops motion and sound, then resumes from rest on the next press |
+| Pause and resume | Touch to pause, lift to resume | Space stops motion and sound, then resumes from rest on the next press |
 | Play a bud | Drag a sharp bud to the center of the drawing | Orbit a sharp bud to the center with the arrows |
 | Teach a pattern | Press on a bud or drag over successive buds | Press arrows in sequence to select buds near the corresponding edges of the circle |
 | Replay from the roots | Double-click the drawing | R |
@@ -74,13 +74,17 @@ trace over 12 seconds. The vortex continues forward through the rewind.
 A link to an individual bud opens the mature tree facing that tip.
 Its silhouette stays in front of overlapping resting buds.
 
+Touch the drawing to pause growth, the fluid and the audio clock.
+Drag to orbit the frozen scene. The last finger lifting resumes playback
+from the new view. A pause set with Space stays in effect.
+
 The camera stays still until you orbit. Hold an arrow or drag and hold
-to accelerate. The [drive](#manual-orbit) approaches light speed as
+with a mouse or pen to accelerate. The [drive](#manual-orbit) approaches light speed as
 the browser sustains its [target frame rate](#frame-pacing). Sustained acceleration winds
 the cloud into a [spiral disk](#spiral-disk). The branches fade as the
 disk thins. Release to unwind the cloud. Both axes allow full turns,
 and the screen basis follows the camera through either pole. A faster
-drag carries the view farther on release. A drag holds the background current and growth clock.
+drag carries the view farther on release. A mouse or pen drag holds the background current and growth clock.
 The sustained drive stirs the fluid, so the roots still follow local eddies. Arrow keys and coasting allow the vortex to keep turning.
 Space clears the camera and fluid velocities, stops the buds and silences
 the notes. The zero sphere returns to its resting radius. Growth,
@@ -1917,7 +1921,7 @@ part separately. The fluid receives the mean angular velocity over
 each displayed interval.
 
 Opposite arrows cancel. Perpendicular arrows share one unit heading.
-A held drag keeps its latest direction until lift. Shift reverses
+A held mouse or pen drag keeps its latest direction until lift. Shift reverses
 the acceleration, so the drive brakes through zero before reversing.
 Releasing the control starts a viscous coast. Pause, visibility loss
 and loss of keyboard focus clear the drive.

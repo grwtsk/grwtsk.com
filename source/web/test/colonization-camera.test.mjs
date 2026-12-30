@@ -7,13 +7,13 @@ import { frameCamera, orbit } from '../src/colonization/camera.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} differs from ${b}`);
 
-function controls(pointerType = 'mouse', releaseTime) {
+function controls(pointerType = 'mouse', releaseTime, onPause) {
   const doc = Object.assign(new EventTarget(), { defaultView: new EventTarget() });
   const canvas = Object.assign(new EventTarget(), {
     clientWidth: 800, clientHeight: 600, ownerDocument: doc, setPointerCapture() {},
   });
   const life = new AbortController();
-  const advance = orbit(canvas, life.signal, () => {}, 100, { releaseTime });
+  const advance = orbit(canvas, life.signal, () => {}, 100, { releaseTime, onPause });
   const event = (type, props) => canvas.dispatchEvent(Object.assign(new Event(type), props));
   function pointer(type, seconds, clientX, clientY = 210, coalesced) {
     const sample = Object.assign(new Event(type), {
@@ -590,8 +590,71 @@ test('sphere motion follows the speed at the end of the frame, including reversa
   }
 });
 
-test('a drag accelerates on first movement and holds its latest heading until lift', () => {
-  for (const type of ['mouse', 'touch']) {
+test('touch freezes playback and the drive while the camera can orbit, then resumes on lift', () => {
+  const changes = [];
+  const { tick, pointer, press } = controls('touch', () => 0.2, (...args) => changes.push(args));
+  press('ArrowRight');
+  const start = tick(referenceTime);
+  assert.ok(start.orbitFraction > 0);
+  pointer('pointerdown', 0, 400);
+  const still = tick(1);
+  assert.equal(still.running, false);
+  assert.equal(still.time, start.time);
+  assert.equal(still.orbitFraction, start.orbitFraction);
+  assert.deepEqual(still.position, start.position);
+  assert.equal(still.moving, false);
+  pointer('pointermove', 1.1, 360, 240);
+  const orbit = tick(0.1);
+  assert.notDeepEqual(orbit.position, still.position);
+  assert.equal(orbit.time, start.time);
+  assert.equal(orbit.orbitFraction, start.orbitFraction);
+  pointer('pointerup', 1.1, 360, 240);
+  pointer('lostpointercapture', 1.1, 360, 240);
+  const again = tick(0.1);
+  assert.ok(again.running && again.time > start.time);
+  assert.ok(again.orbitFraction < start.orbitFraction);
+  assert.deepEqual(changes, [[true, true], [false, true]]);
+});
+
+test('touch resumes only once after the last finger leaves, including cancellation and focus loss', () => {
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'hidden']) {
+    const changes = [];
+    const { tick, pointer, event, doc } = controls('touch', undefined, value => changes.push(value));
+    pointer('pointerdown', 0, 400);
+    const second = { pointerType: 'touch', pointerId: 7, button: 0, isPrimary: false };
+    event('pointerdown', second);
+    pointer('pointerup', 0.05, 400);
+    assert.equal(tick(0.1).running, false);
+    if (end === 'hidden') {
+      doc.hidden = true;
+      doc.dispatchEvent(new Event('visibilitychange'));
+    } else event(end, second);
+    event('lostpointercapture', second);
+    assert.equal(tick(0.1).running, true);
+    assert.deepEqual(changes, [true, false]);
+  }
+});
+
+test('a tap between paints resumes immediately and never clears a Space pause', () => {
+  const changes = [];
+  const { press, pointer, tick } = controls('touch', undefined, value => changes.push(value));
+  pointer('pointerdown', 0, 400);
+  pointer('pointerup', 0.001, 400);
+  assert.deepEqual(changes, [true, false]);
+  assert.ok(tick(0.02).running);
+  pointer('pointerdown', 1, 400);
+  press(' ');
+  pointer('pointerup', 1.2, 400);
+  assert.equal(tick(0.1).running, false);
+  pointer('pointerdown', 2, 400);
+  pointer('pointerup', 2.1, 400);
+  assert.equal(tick(0.1).running, false);
+  press(' ');
+  assert.ok(tick(0.1).running);
+});
+
+test('a mouse or pen drag accelerates and holds its latest heading until lift', () => {
+  for (const type of ['mouse', 'pen']) {
     const { tick, pointer } = controls(type, () => 0.08);
     const start = tick(0);
     pointer('pointerdown', 0, 400);
