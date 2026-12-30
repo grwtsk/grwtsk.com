@@ -56,7 +56,7 @@ with accumulated collision weight. A bud's volume is proportional to
 the weight of the targets that drove its final step. The additive RGB
 mixture sets the grey base of the drawing and the hue of each bud.
 
-**Buds brighten and sound as they cross the center.** An invisible
+**Buds brighten and hold notes as they cross the center.** An invisible
 circle at the center has a diameter of 13% of the shorter canvas
 dimension. Each bud sustains its note while its silhouette touches the circle.
 When the bud leaves, the extra light fades back to its steady glow. Drag
@@ -66,14 +66,16 @@ first interaction enables sound for subsequent crossings.
 [Focus follows distance from the center in 3D](source/web/src/colonization/README.md#spherical-focus).
 The center is sharp. Blur reaches 13% at the surface of the small
 sphere whose outline matches the note circle, then eases to 87% at the
-sphere of zeros. A bud beyond that sphere, in front or behind, stays
-87% blurred even when it plays a note at the center of the screen.
+sphere of zeros. The sound fades logarithmically with blur. A bud at
+87% blur is silent even at screen center. If it comes back into focus
+while touching the circle, its held note fades back in without restarting.
 
 The browser [constructs each note](source/web/src/colonization/README.md#one-note-per-bud)
-from pure sine tones. The zeros associated with each source prime set the
-strength and phase of each of the 88 pitches. Collision weights mix the
-primes while preserving cancellation between zeros.
-Each note grows louder toward the center and softer toward the edges.
+from 88 pure tones spanning three octaves, 27.5–220 Hz. The zeros
+associated with each source prime set the strength and phase of each
+pitch. Collision weights mix the primes while preserving cancellation
+between zeros. At equal blur, a note gets louder toward the center of
+the circle.
 Overlapping notes can reinforce or cancel each other at shared pitches.
 The buds keep their own colors and spatial positions. The sound drives the fluid.
 Larger buds resonate at lower frequencies. Only circle crossings

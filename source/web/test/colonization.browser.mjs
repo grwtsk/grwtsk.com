@@ -6,10 +6,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStaticServer } from '../server.mjs';
 import { openCollective } from '../collective.mjs';
 import { treeField } from '../src/colonization/field.js';
-import { Color, PerspectiveCamera } from 'three';
+import { Color, PerspectiveCamera, Vector3 } from 'three';
 import { gravityStrength } from '../src/colonization/dynamics.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { frameCamera } from '../src/colonization/camera.js';
+import { focusAmount } from '../src/colonization/focus.js';
 import { drawingGeometry } from '../src/colonization/render.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { spatialTrace } from '../src/colonization/spatial.js';
@@ -629,10 +630,22 @@ function projectedBuds(yaw, width = 800, height = 520, dark = false) {
   geometry.projection.frame(width, height, camera, scale, field);
   geometry.update(cut, dark);
   const dots = geometry.projection.visible();
-  // Compare ambient-lit Canvas fills with the same unlit body colors.
-  const color = new Color();
-  for (const dot of dots)
+  // At rest the outer silhouette covers 61.18% of the viewport including
+  // the footer. The note circle uses the canvas alone. Measure each tip
+  // before lensing, independently of the Web Audio graph.
+  const viewportHeight = height + (width <= 560 ? 62 : 80);
+  const d = camera.position.length();
+  const radius = pixels => d * pixels / Math.hypot(pixels, d * scale);
+  const bounds = { inner: radius(0.065 * Math.min(width, height)),
+    outer: radius(Math.sqrt(0.6118 * width * viewportHeight / Math.PI)) };
+  const color = new Color(), point = new Vector3();
+  for (const dot of dots) {
+    geometry.position(dot.node, point);
+    const blur = focusAmount(point.length(), bounds);
+    dot.acousticGain = field.lapse(point.x, point.y, point.z) * (1 - Math.log2(1 + blur / 0.87));
+    // Compare ambient-lit Canvas fills with the same unlit body colors.
     dot.uncast = '#' + color.fromBufferAttribute(geometry.points.attributes.color, dot.i).getHexString();
+  }
   geometry.dispose();
   return dots;
 }
@@ -659,11 +672,11 @@ function verifyZeroNote(parts, node, carriers) {
   for (const part of parts) {
     assert.equal(part.type, part.cosine ? 'custom' : 'sine');
     assert.equal(part.detune, 0);
-    const key = Math.round(69 + 12 * Math.log2(part.hz / 440));
-    assert.ok(key >= 21 && key <= 108, 'expected a frequency from A0 through C8');
-    assert.equal(part.hz, Math.fround(440 * 2 ** ((key - 69) / 12)), 'pure tone in Hz');
+    const rank = Math.round(87 / 3 * Math.log2(part.hz / 27.5));
+    assert.ok(rank >= 0 && rank < 88, 'expected a frequency from A0 through A3');
+    assert.equal(part.hz, Math.fround(27.5 * 2 ** (3 * rank / 87)), 'pure tone in Hz');
     const channel = part.cosine ? 'imag' : 'real';
-    const route = key + '/' + channel;
+    const route = rank + '/' + channel;
     routes.add(route);
     if (!carriers.has(route)) carriers.set(route, part.source);
     assert.equal(part.source, carriers.get(route), 'staggered buds must share each phase reference');
@@ -674,14 +687,14 @@ function verifyZeroNote(parts, node, carriers) {
     // sin(t + γ) = cos(γ) sin(t) + sin(γ) cos(t). Check the signed
     // coefficients separately so a reflection or phase reset cannot pass.
     const expected = 0.8 * votes.reduce((v, { label, weight }) =>
-      v + weight * spectrum.get(label)[channel][key - 21], 0) / total;
+      v + weight * spectrum.get(label)[channel][rank], 0) / total;
     assert.ok(Math.abs(part.level - expected) <= 1e-6 * Math.abs(expected),
       'wrong signed zero contribution for ' + route + ' on bud ' + node);
   }
   assert.equal(routes.size, routesPerBud, 'one sine and one cosine per key');
   assert.equal(gains.size, routesPerBud, 'one independent level per component');
   const travel = parts.map(p => p.travel);
-  assert.ok(travel.every(p => p && p.id === travel[0].id && p.time >= 0 && p.gain > 0),
+  assert.ok(travel.every(p => p && p.id === travel[0].id && p.time >= 0 && p.gain >= 0),
     'all partials follow the same local acoustic path');
   const spatial = parts.map(p => p.spatial);
   assert.ok(spatial.every(p => p && p.id === spatial[0].id),
@@ -765,12 +778,17 @@ async function verifyTones(page, canvas, touch) {
     assert.equal(new Set(notes.map(n => n.envelope)).size, count / routesPerBud);
     assert.equal(new Set(notes.map(n => n.spatial.id)).size, count / routesPerBud);
     assert.equal(new Set(notes.map(n => n.travel.id)).size, count / routesPerBud);
-    assert.ok(notes.some(n => Math.abs(n.travel.gain - 1) > 1e-6), 'local lapse changes the output');
-    const weights = new Map(dots.filter(d => held.has(d.node)).map(d => [held.get(d.node), weight(d)]));
+    const sustained = dots.filter(d => held.has(d.node));
+    const weights = new Map(sustained.map(d => [held.get(d.node), weight(d)]));
+    const gains = new Map(sustained.map(d => [held.get(d.node), d.acousticGain]));
+    assert.ok(sustained.some(d => d.acousticGain === 0) && sustained.some(d => d.acousticGain > 0),
+      'exercise a silent exterior contact alongside an audible interior one');
     const scale = Math.max(1, Math.hypot(...weights.values()));
-    for (const { envelope, ended, share } of notes) {
+    for (const { envelope, ended, share, travel } of notes) {
       assert.equal(ended, !weights.has(envelope), 'only the buds that left the circle must end');
       if (ended) continue;
+      assert.ok(Math.abs(travel.gain - gains.get(envelope)) < 1e-6,
+        'pressure gain must follow local lapse and logarithmic 3D defocus');
       assert.ok(Math.abs(share - weights.get(envelope) / scale) < 1e-6, 'gain must track projected distance');
     }
     await frames();
@@ -833,7 +851,7 @@ async function verifyTones(page, canvas, touch) {
   await frames();
   page.off('request', track);
   assert.equal(exchanges.length, 0, 'automatic collisions must not train shared memory');
-  console.log('Verified sustained contacts, radial gain, zero-derived phases, independent releases and audio cleanup.');
+  console.log('Verified sustained contacts, radial gain, 3D fading, low tones, zero-derived phases and audio cleanup.');
 }
 
 async function verifyKeyboardFocus(canvas) {

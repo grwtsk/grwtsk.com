@@ -539,7 +539,7 @@ test('every playable bud uses the complex sum of the phases on each key', () => 
       const gain = part => 0.8 * votes.reduce((sum, v) =>
         sum + (v.weight / weight) * keyboard.get(v.label)[part][rank], 0);
       assert.equal(note.rank, rank);
-      assert.ok(Math.abs(note.frequency / (27.5 * 2 ** (rank / 12)) - 1) < 1e-12);
+      assert.ok(Math.abs(note.frequency / (27.5 * 2 ** (3 * rank / 87)) - 1) < 1e-12);
       assert.ok(Math.abs(note.sine - gain('real')) < 1e-12);
       assert.ok(Math.abs(note.cosine - gain('imag')) < 1e-12);
       assert.ok(Math.abs(note.level - Math.hypot(gain('real'), gain('imag'))) < 1e-12);

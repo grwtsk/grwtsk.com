@@ -24,8 +24,8 @@ The luminance of the mixture sets the grey base beneath the colored
 light. Buds touching the invisible circle tint the surrounding tree.
 The phases of shared zeros determine where each color intensifies or fades.
 [Focus follows distance from the origin in three dimensions](#spherical-focus).
-A bud in the foreground or background can sound at the screen center
-while remaining blurred.
+Each note fades with its bud's blur. A bud at or beyond the sphere of
+zeros can light up silently at the center of the screen.
 
 Each target votes for the nearest node descended from its source
 prime, including that prime's root. The targets themselves remain
@@ -60,7 +60,7 @@ to the page restores canvas focus.
 | Orbit | Drag with a mouse or finger, then release to coast | Hold an arrow to accelerate, release to slow down |
 | Reverse acceleration | Hold Shift while dragging | Hold Shift with the arrows |
 | Hold growth and the background current | Hold a drag, then release to resume | Space stops motion and sound, then resumes from rest on the next press |
-| Play a bud | Drag the bud to the center of the drawing | Orbit the bud to the center with the arrows |
+| Play a bud | Drag a sharp bud to the center of the drawing | Orbit a sharp bud to the center with the arrows |
 | Replay from the roots | Double-click the drawing | R |
 
 The [camera](camera.js) holds a centered 3.6× close-up, including
@@ -97,9 +97,10 @@ The [renderer](render.js) tests each bud's apparent disc after light
 deflection and projection. A bud of projected radius $r_b$ touches the
 circle whenever the distance $d_b$ between their centers satisfies
 $d_b\le R+r_b$. First contact, including a tangent, brightens the bud
-and starts a note. The note grows louder as the bud approaches the
-center and softer as it moves away. The bud stays brighter and sustains
-the note until its disc leaves the circle, is clipped or disappears
+and starts a note. The screen gain rises toward the center. A separate
+[spatial gain](#spatial-audio) fades the note to silence as the bud
+reaches 87% blur. The bud stays brighter and holds the note until
+its disc leaves the circle, is clipped or disappears
 during rewind. A crossing wholly between two displayed frames stays
 silent. Initial layout, resizing and paused movements cannot trigger
 notes. A resize still releases departing buds.
@@ -116,13 +117,22 @@ prime affects the weight of its source's vote without adding a second
 pitch.
 
 The [projection](zero-piano.js) assigns each ordinate $\gamma$ to every
-prime it selected for the drawing. Round the frequency $17\gamma$ to
-the nearest semitone relative to A0 and wrap around the 88-key scale.
-The resulting MIDI key and its frequency in hertz are
+prime it selected for the drawing. Round $17\gamma$ to the nearest
+semitone relative to A0 and wrap around the 88-key scale. The phase
+sums retain the original rank $r$ and key index $k$.
 
 $$
-k(\gamma) = 21 + \left(\operatorname{round}(12\log_2(17\gamma/27.5))\bmod 88\right),
-\qquad f_k = 440\,2^{(k-69)/12}.
+r(\gamma)=\operatorname{round}(12\log_2(17\gamma/27.5))\bmod 88,
+\qquad k=21+r.
+$$
+
+The synthesizer spaces the 88 ranks evenly on a logarithmic frequency
+scale across three octaves. Ranks 0, 29, 58 and 87 sound at 27.5, 55,
+110 and 220 Hz. The new frequencies preserve the membership and complex
+coefficients of each rank.
+
+$$
+f_k=27.5\,2^{3r/87}\ \mathrm{Hz},\qquad r=k-21.
 $$
 
 The [phase rule](#the-phase-rule) uses $\gamma\log p$ to decide which
@@ -167,15 +177,15 @@ reaches the rim. The gain keeps falling while the bud's edge still
 overlaps the circle. With several buds, the common divisor keeps
 the sum of squared targets at or below 1 while preserving their ratios.
 The envelope $a_b(t)$ ramps linearly from its current value to each new
-target over 12 ms. The [local clock](#spatial-audio) also scales the
-pressure reaching the listener. Moving a held bud never restarts its note.
+target over 12 ms. The [spatial gain](#spatial-audio) applies separately.
+Even a silent, fully blurred contact remains in $B$ until release.
 
 #### Interference between buds
 
 Each key has a shared pair of sine and cosine oscillators at the same
 frequency. Both start at $t_k$ and stay synchronized as buds enter and
-leave. Let $\theta_k(t)=2\pi f_k(t-t_k)$. The [metric](#spatial-audio)
-sets a delay $D_b$ and a pressure gain $g_b$ for each bud. With
+leave. Let $\theta_k(t)=2\pi f_k(t-t_k)$. Each bud has its own
+[delay and pressure gain](#spatial-audio), $D_b$ and $g_b$. With
 $\theta_{b,k}=\theta_k(t-D_b)$ the signal before directional filtering is
 
 $$
@@ -439,11 +449,29 @@ the shorter last segment. The listener has unit lapse outside the box.
 For sample rate $S$ the delay line targets $D_b=\max(0,128/S+\delta t_b)$
 seconds. The shared buffer accommodates small negative excess times.
 One delay shifts all partials of a bud while preserving the shared carrier
-frequencies. The pressure gain targets the tip's lapse $g_b=\alpha(\mathbf x_b)$.
-Both updates smooth over one 128-sample quantum. The volume envelope
-opens when the first delayed sample arrives and cuts off the delayed
-signal on release. This mapping uses the scene's light travel time for
-sound design. It omits acoustic propagation through the fluid.
+frequencies. This mapping uses the scene's light travel time for sound
+design. It omits acoustic propagation through the fluid.
+
+Before directional filtering, multiply the tip's local lapse $\alpha$
+by a logarithmic fade. Evaluate the [same blur fraction](#spherical-focus)
+$b(d)$ used by the renderer at the physical tip's distance from the
+origin, before light deflection or projection. The pressure gain targets
+
+$$
+g_b^*=\alpha(\mathbf x_b)
+\left[1-\log_2\!\left(1+\frac{b(\|\mathbf x_b\|)}{0.87}\right)\right].
+$$
+
+The fade factor is 1 at the origin, about 0.80 at 13% blur and zero
+at 87% blur. It follows the changing outer radius as the camera speeds
+up or slows down. A bud can therefore fall silent or become audible
+while its projected disc stays inside the circle. Its carriers keep
+running in phase throughout that contact, so the sound returns without
+a fresh attack.
+
+The delay and pressure gain smooth over one 128-sample quantum. The
+[screen envelope](#distance-and-volume) opens when the first delayed
+sample arrives and cuts off the delayed signal on release.
 
 Each sounding bud has its own Web Audio panner using
 a head-related transfer function (HRTF). The renderer supplies the
@@ -1238,8 +1266,9 @@ spread light across the center even if another bud nearby is in focus.
 
 The footer and logo stay sharp. The physics and light calculations use
 the original scene. Contact between the apparent disc and the circle
-after light deflection controls when a bud sounds and emits color.
-Blur alone cannot start or prolong a note.
+after light deflection controls when a bud holds a note and emits color.
+The [spatial fade](#spatial-audio) uses the bud's own blur fraction,
+independent of any other geometry at the same pixel.
 
 ### Branch width and opacity
 
@@ -1888,7 +1917,7 @@ The lapse $\alpha$ maps coordinate time to a stationary observer's
 proper time. The spatial factor $\beta$ converts coordinate distances
 to proper lengths along all three axes. Their ratio converts local
 velocity to coordinate velocity for fluid advection and root motion.
-The same lapse sets [light intensity](#diffuse-3d-interference) and
+The same lapse scales [light intensity](#diffuse-3d-interference) and
 [audio gain](#spatial-audio), and $a$ sets the audio delay.
 For diagnostics the model evaluates
 the linearized Riemann tensor from second differences in space and

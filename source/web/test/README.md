@@ -43,7 +43,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Local responses](colonization-bud-spectrum.test.mjs) | Verify shared-zero unions, independent changes in phase and spacing, and separate mass histories when buds overlap and separate. Resolve all 1,890 buds by contact. |
 | [Fluid feedback](colonization-fluid-metric.test.mjs) | Check metric-dependent backtracing and transverse acceleration against analytic fields. Verify the pressure projection and the flat and stationary limits. |
 | [Light feedback](colonization-light-metric.test.mjs) | Check the local lapse at each source, intensity before diffusion, interference and the white point. |
-| [Acoustic feedback](colonization-piano.test.mjs) | Verify excess travel time and amplitude on each path, stable shared carriers, independent contact gates and cleanup. |
+| [Acoustic feedback](colonization-piano.test.mjs) | Verify travel time, local lapse and logarithmic attenuation by the physical tip's blur. Check silence at 87% blur, recovery on the same carriers, independent contact gates and cleanup. |
 | [Gravity from the buds](colonization-gravity.test.mjs) | Check deposited mass, the periodic Poisson residual, analytic modes on each axis, zero self-force, equal and opposite pair forces, mass scaling, translation across seams and clearing on rewind. |
 | [Gravity and flow](colonization-gravity-flow.test.mjs) | Verify hydrostatic pressure at rest, attraction corrected for buoyancy, drag reactions, mass at growing Bézier tips, divergence after projection and agreement at 30 and 60 frames per second. |
 | [Weak-field spacetime](colonization-spacetime.test.mjs) | Check the flat metric, null rays, local clock rate and curvature symmetries in all six coordinate planes. Use synthetic gaps to verify the delayed response of the potential and lens acceleration. Test reset, clearing and a mass pulse at 30 and 60 Hz. |
@@ -145,8 +145,9 @@ Chromium exercises two builds through the same HTTP server.
   Keyboard focus starts on the canvas without a visible outline and
   returns after a blur, a click or a tap on the logo.
   Hover, click and tap stay silent. At known camera angles the test
-  compares the frequencies and signed sine and cosine gains of all 88
-  pitches with the entering buds' calculated spectra. It checks
+  compares all 88 logarithmically spaced frequencies from 27.5 to 220 Hz
+  and the signed sine and cosine gains with the entering buds' calculated
+  spectra. It checks
   synchronization across overlapping buds, gain changes as held
   buds move, sustain beyond four seconds, independent releases, shared
   oscillators, color, HRTF position, output analysis, pause and visibility

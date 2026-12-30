@@ -38,21 +38,27 @@ and holds a note while its silhouette touches the
 from the origin in three dimensions. The inner sphere projects onto the
 note circle. Its center stays sharp and its surface has 13% blur.
 Blur eases to 87% at the sphere of zeros and stays there beyond it.
-A bud can therefore sound at screen center while remaining blurred in
-the foreground or background. The footer and logo remain sharp. A touching
-bud's color travels toward the root and across collision connections.
+The sound fades logarithmically with that blur. At 87% blur a bud stays
+silent even at screen center, in front of the sphere or behind it.
+The outer radius contracts as orbit speed increases. If focus returns
+during contact, the same note fades back in without a new attack.
+The footer and logo remain sharp.
+
+A touching bud's color travels toward the root and across collision connections.
 The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
 Point lights at the buds and at peaks reached by the color illuminate
 nearby buds and branches without playing extra notes.
 Drag or hold an arrow key to orbit up to the simulated light speed.
 Hold Shift to reverse acceleration. Where audio requires activation,
-the first interaction enables
-future crossings. The browser [builds each note](src/colonization/README.md#one-note-per-bud)
-from sine tones. Each zero contributes its vortex phase, and the
-collision votes weight the resulting spectra.
-The note grows louder toward the center and softer as the bud moves
-away. Shared pitches can reinforce or cancel each other.
+the first interaction enables future crossings.
+
+The browser [builds each note](src/colonization/README.md#one-note-per-bud)
+from 88 pure tones spaced logarithmically across three octaves,
+27.5–220 Hz. Each zero keeps its original rank and vortex phase, and
+the collision votes weight the resulting spectra. Shared pitches can
+reinforce or cancel each other. Distance from the center of the circle
+sets the screen gain independently of the 3D fade.
 Sound follows each playing bud in [three dimensions](src/colonization/README.md#spatial-audio)
 and drives the fluid. Space clears momentum and stops sound. Press
 Space again to resume from rest.
@@ -338,9 +344,11 @@ does not display or request this report.
    origin with buds beyond the sphere of zeros. The latter should stay
    blurred as they cross the center of the screen, both in front of the
    sphere and behind it. The logo should stay sharp. Resume playback
-   and drag a bud toward the center and back.
-   Listen for the note to swell and soften without
-   restarting. Watch the bud's color spread along its connections.
+   and drag a sharp bud toward the center and back. Listen for the low
+   tones to swell and soften. Check that a fully blurred bud can light
+   up silently. As it comes into focus during the same contact, the note
+   should fade in without restarting. Watch the bud's color spread along
+   its connections.
    Check that bright spots vary in number, spacing, width and intensity
    across connections and cast a glow on nearby buds.
    With reduced motion, the color should appear immediately. Hold the

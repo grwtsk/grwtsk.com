@@ -1,7 +1,12 @@
 import { Vector3 } from 'three';
-import { hertz, primePitch } from '../chamber/voices.js';
+import { primePitch } from '../chamber/voices.js';
 import { lightSpeed } from './dynamics.js';
+import { focusAmount } from './focus.js';
 import { spectrumReader } from './resonance.js';
+
+// Keep the 88 distinct phase channels, spaced evenly in log frequency
+// across three octaves from A0 to A3. Folding octaves would merge phases.
+const frequencies = Float64Array.from({ length: 88 }, (_, rank) => 27.5 * 2 ** (3 * rank / 87));
 
 // For each key, add the zero phasors before taking a magnitude. Normalize
 // by the original vote mass so destructive interference stays audible as
@@ -13,7 +18,7 @@ export function budVoices(votes, zeroSpectrum) {
     if (!(mass > 0) || !Number.isFinite(mass)) return;
     let key = keys.get(rank);
     if (!key) {
-      key = { rank, frequency: hertz(21 + rank), contribution: 0, sine: 0, cosine: 0 };
+      key = { rank, frequency: frequencies[rank], contribution: 0, sine: 0, cosine: 0 };
       keys.set(rank, key);
     }
     key.contribution += mass;
@@ -71,28 +76,34 @@ function excessTime(metric, { x, y, z }, eye) {
 export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectrum } = {}) {
   const active = new Map(), chords = new Set();
   const point = new Vector3();
-  let session, listener, locate, metric;
+  let session, listener, locate, metric, focus;
 
   // The listener faces down camera -Z. Fit the visible frustum to
   // the sound stage, preserving depth even for a bud moving offscreen.
   function position(chord, context, initial) {
     const panner = chord.panner;
-    if (!panner || !locate(chord.node, point)) return;
+    if (!locate || !locate(chord.node, point)) return;
     const now = context.currentTime, quantum = 128 / context.sampleRate;
     function move(param, value) {
       if (initial) param.setValueAtTime(value, now);
       else param.setTargetAtTime(value, now, quantum);
     }
     if (chord.delay) {
-      // Relative to the listener outside the box, each bud has its own
-      // lapse. Use it as the pressure gain. A common render quantum leaves
-      // room for negative excess without advancing an audio sample.
+      // A common render quantum leaves room for negative excess
+      // without advancing an audio sample.
       const extra = metric ? excessTime(metric, point, listener.position) : 0;
       const delay = Math.max(0, quantum + extra);
       if (initial) chord.latency = delay;
       move(chord.delay.delayTime, delay);
-      move(chord.redshift.gain, metric?.lapse(point.x, point.y, point.z) ?? 1);
     }
+    if (chord.pressure) {
+      // Evaluate the same physical tip as the blur mask, before projection.
+      // A fully blurred bud stays in phase while silent until it refocuses.
+      const lapse = metric?.lapse(point.x, point.y, point.z) ?? 1;
+      const blur = focus ? focusAmount(point.length(), focus) / focusAmount(focus.outer, focus) : 0;
+      move(chord.pressure.gain, lapse * (1 - Math.log2(1 + blur)));
+    }
+    if (!panner) return;
     point.applyMatrix4(listener.matrixWorldInverse).divideScalar(listener.position.length());
     const projection = listener.projectionMatrix.elements;
     point.x *= projection[0];
@@ -102,16 +113,17 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     move(panner.positionZ, point.z);
   }
 
-  function spatialize(camera, readPosition, field) {
+  function spatialize(camera, readPosition, field, bounds) {
     listener = camera;
     locate = readPosition;
+    focus = bounds;
     metric = field?.lapse && field.rate ? field : undefined;
     for (const chord of chords) position(chord, session.context, false);
   }
 
   function disconnect(chord) {
     chord.delay?.disconnect();
-    chord.redshift?.disconnect();
+    chord.pressure?.disconnect();
     chord.envelope.disconnect();
     chord.panner?.disconnect();
   }
@@ -163,22 +175,23 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     player.read ??= spectrumReader(context, player.analyser);
     const envelope = context.createGain();
     const chord = { node, notes, envelope, latency: 0 };
-    if (listener && context.createPanner) {
-      // One delay before the gate shifts the phase of every partial by
-      // its frequency times the same local travel time. Carriers stay
-      // shared, and releasing a bud also silences its delayed samples.
+    if (metric || focus) {
+      chord.pressure = context.createGain();
+      chord.pressure.connect(envelope);
+      // All partials on this bud follow one acoustic path. Fading
+      // pressure never touches the shared oscillators or contact gate.
       if (metric && context.createDelay) {
         chord.delay = context.createDelay();
-        chord.redshift = context.createGain();
-        chord.delay.connect(chord.redshift);
-        chord.redshift.connect(envelope);
+        chord.delay.connect(chord.pressure);
       }
+    }
+    if (listener && context.createPanner) {
       const panner = chord.panner = context.createPanner();
       panner.panningModel = 'HRTF';
       panner.distanceModel = 'inverse';
-      position(chord, context, true);
       panner.connect(player.output);
     }
+    position(chord, context, true);
     envelope.connect(chord.panner ?? player.output);
     chords.add(chord);
     active.set(node, 1);
@@ -202,7 +215,7 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
     const mix = context.createGain();
     mix.gain.value = level;
     source.connect(mix);
-    mix.connect(chord.delay ?? chord.envelope);
+    mix.connect(chord.delay ?? chord.pressure ?? chord.envelope);
     return mix;
   }
 
@@ -210,8 +223,8 @@ export function budPiano(doc, signal, invalidate, { onInput, onStop, zeroSpectru
   function hold(player, node, notes) {
     const { context, tones } = player;
     const chord = voice(player, node, notes);
-    // Screen distance controls loudness. Keep HRTF direction without
-    // applying a second, unrelated falloff from camera depth.
+    // Screen distance and the focus sphere control loudness. HRTF
+    // supplies direction without an extra camera-distance falloff.
     if (chord.panner) chord.panner.rolloffFactor = 0;
     const gate = chord.gate = context.createConstantSource();
     gate.offset.value = chord.envelope.gain.value = 0;

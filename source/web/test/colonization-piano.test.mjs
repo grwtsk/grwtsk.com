@@ -10,18 +10,19 @@ import { rotationFlow } from '../src/colonization/flow.js';
 import { lightSpeed } from '../src/colonization/dynamics.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} differs from ${b}`);
+const bass = rank => 27.5 * 2 ** (3 * rank / 87);
 const realRow = mass => ({ mass, real: mass, imag: new Float64Array(mass.length) });
 const votes = [{ label: 13, partner: 7, weight: 2 }, { label: 101, weight: 3 },
   { label: 13, weight: 1 }, { label: 179, weight: 2 }];
 
-test('source primes retain the 88-key pitches and shared keys combine collision contributions', () => {
+test('source primes keep their 88 ranks in the low register and shared ranks combine contributions', () => {
   const notes = budVoices(votes);
   assert.equal(notes.length, 2);
   const [a, b] = notes;
   assert.deepEqual(notes.map(v => v.rank), [13, 3]);
   assert.deepEqual(notes.map(v => v.contribution), [6, 2]);
-  near(a.frequency, hertz(34));
-  near(b.frequency, hertz(24));
+  near(a.frequency, bass(13));
+  near(b.frequency, bass(3));
   near(a.level / b.level, 3);
   near(a.level + b.level, 0.8);
   assert.deepEqual(budVoices([]), []);
@@ -196,7 +197,7 @@ test('only accepted gestures train memory, and predictions play a single colored
   assert.ok(piano.answer({ ...next, due: true }));
   assert.equal(ctx.sources.length, 3);
   const reply = ctx.sources.at(-1);
-  near(reply.frequency.value, hertz(34));
+  near(reply.frequency.value, bass(13));
   near(reply.end - reply.time, 1);
   assert.equal(reply.to.to.to, ctx.master);
   assert.equal(piano.active.get(3), 1);
@@ -313,6 +314,60 @@ test('held buds share oscillators but apply independent metric gains and propaga
   assert.equal(gains[1].to, null);
 });
 
+test('blur fades the local gain logarithmically on both sides of focus without ending contact', async t => {
+  const row = realRow(new Float64Array(88).fill(1 / 88));
+  const { contexts, piano } = instrument(t, { zeroSpectrum: new Map([[13, row]]) });
+  const camera = new PerspectiveCamera();
+  frameCamera(camera, 800, 600, 0, 0);
+  const field = { width: 2, spacing: 0.2, rate: () => 1, lapse: () => 0.993 };
+  const bounds = { inner: 0.2, outer: 0.6 };
+  const frame = { width: 800, height: 600 }, track = circleContacts();
+  const bank = { 1: [{ label: 13 }] };
+  // All points on the camera axis project to the exact same screen center.
+  const dot = { node: 1, x: 400, y: 300, radius: 2 };
+  const spatialize = (z, focus) => piano.spatialize(camera, (_, out) => out.set(0, 0, z), field, focus);
+  track(frame, []);
+  spatialize(-0.7, bounds);
+  await piano.updateContacts(track(frame, [dot]), bank);
+  const [ctx] = contexts, [gate] = ctx.gates;
+  const sources = ctx.sources.slice(), gain = sources[0].to.to.to.gain;
+  assert.equal(sources.length, 176);
+  assert.equal(gain.value, 0, 'a fully blurred contact starts silent');
+  const envelope = gate.offset.events.slice();
+  near(envelope.at(-1)[1], 1);
+  async function check(z, focus, blur) {
+    ctx.currentTime += 0.05;
+    spatialize(z, focus);
+    await piano.updateContacts(track(frame, [dot]), bank);
+    near(gain.value, field.lapse() * (1 - Math.log1p(blur / 0.87) / Math.LN2));
+    assert.ok(gain.smoothing > 0, 'smooth changes on the audio clock');
+    assert.equal(piano.active.get(1), 1);
+    assert.equal(gate.end, undefined);
+    assert.deepEqual(gate.offset.events, envelope, 'the center-distance envelope stays at unity');
+    assert.equal(ctx.gates.length, 1);
+    assert.equal(ctx.sources.length, sources.length);
+    assert.ok(sources.every((s, i) => s === ctx.sources[i] && s.end === undefined && s.time === 0));
+    return gain.value;
+  }
+  for (const sign of [1, -1]) {
+    let previous = Infinity;
+    // At half the inner radius the shader uses smoothstep((1/2)^4).
+    for (const [r, blur] of [[0, 0], [0.1, 0.13 * 46 / 4096], [0.2, 0.13],
+      [0.4, 0.5], [0.6, 0.87], [0.9, 0.87]]) {
+      const value = await check(sign * r, bounds, blur);
+      assert.ok(value <= previous && value >= 0);
+      previous = value;
+    }
+  }
+  // Reframing can bring a stationary, silent tip back into focus.
+  await check(-0.9, { inner: 0.9, outer: 1.2 }, 0.13);
+  await check(-0.9, undefined, 0);
+  await check(0, bounds, 0);
+  await piano.updateContacts(track(frame, []), bank);
+  near(gate.end, ctx.currentTime + 0.012);
+  assert.equal(piano.active.size, 0);
+});
+
 test('an exit before a delay fills cancels the pending attack with no late sound', async t => {
   const { contexts, piano } = instrument(t);
   const camera = new PerspectiveCamera();
@@ -336,7 +391,7 @@ test('a forecast stays silent until due and uses the current winner', async t =>
   assert.equal(piano.answer({ label: 59, node: 3, interval: 1, due: false }), false);
   assert.ok(piano.answer({ label: 67, node: 4, interval: 1, due: true }));
   assert.equal(ctx.sources.length, 3);
-  near(ctx.sources.at(-1).frequency.value, hertz(21 + 67));
+  near(ctx.sources.at(-1).frequency.value, bass(67));
   assert.equal(piano.active.has(3), false);
   assert.equal(piano.active.has(4), true);
 });
@@ -349,7 +404,8 @@ test('each contact sustains independently and shares the pitch bank until the la
   const [ctx] = contexts;
   const [a, b] = ctx.gates;
   assert.equal(ctx.sources.length, 176);
-  assert.deepEqual(ctx.sources.map(s => s.frequency.value), Array.from({ length: 176 }, (_, i) => hertz(21 + (i >> 1))));
+  assert.deepEqual(ctx.sources.map(s => s.frequency.value), Array.from({ length: 176 }, (_, i) => bass(i >> 1)));
+  assert.deepEqual([0, 29, 58, 87].map(rank => ctx.sources[rank * 2].frequency.value), [27.5, 55, 110, 220]);
   assert.ok(ctx.sources.every((s, i) => s.type === (i % 2 ? 'custom' : 'sine') && s.end === undefined));
   assert.equal(a.time, b.time);
   assert.deepEqual(a.offset.events, [[0, 0], [0.012, 1 / Math.sqrt(2)]]);
@@ -494,7 +550,7 @@ test('every pitch is synthesized from the sum of its source contributions', asyn
   const envelope = ctx.sources[0].to.to;
   for (const [i, source] of ctx.sources.entries()) {
     assert.equal(source.type, 'sine');
-    near(source.frequency.value / (27.5 * 2 ** (i / 12)), 1);
+    near(source.frequency.value, bass(i));
     near(source.to.gain.value, 0.8 * (3 * (i + 1) + 5 * (88 - i)) / (8 * 44 * 89));
     assert.equal(source.to.to, envelope);
     near(source.time, 0.01);
@@ -653,7 +709,7 @@ test('a prediction uses only the winner’s combined zero note and never teaches
   assert.notEqual(low.to.to, ctx.sources[0].to.to);
   near(low.to.gain.value, 0.12);
   near(high.to.gain.value, 0.36);
-  near(low.frequency.value, hertz(21));
-  near(high.frequency.value, hertz(22));
+  near(low.frequency.value, bass(0));
+  near(high.frequency.value, bass(1));
   assert.deepEqual(input, [2]);
 });
