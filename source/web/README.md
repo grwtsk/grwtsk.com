@@ -52,8 +52,9 @@ The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
 Point lights at the buds and at peaks reached by the color illuminate
 nearby buds and branches without playing extra notes.
-Touch pauses the simulation and audio while you orbit. Lift to resume.
-Hold an arrow key or drag and hold with a mouse or pen to accelerate. The
+Press the primary mouse button, touch the drawing or press with a pen
+to pause motion and audio. Drag to orbit and release to resume.
+Hold an arrow key to accelerate. The
 [frame controller](src/colonization/README.md#frame-pacing) estimates
 the sustainable frame rate from browser callbacks, rendering time and
 GPU readiness. Its embedded WebAssembly module skips frames before
@@ -349,10 +350,11 @@ does not display or request this report.
    that the drawing fills the space above the fixed footer. In both color
    schemes, check that silent buds cast color on nearby branches and
    that no text overlays the drawing.
-   With playback running, touch and drag. Check that the camera turns,
-   growth and roots hold still, and sound stops. Lift the last finger
-   and check that motion and audio resume. Repeat after pressing Space
-   and check that the scene stays paused on lift. Try the same drag slowly
+   Drag with the primary mouse button, then repeat on a touchscreen.
+   Check that the camera turns, growth and roots hold still, and sound
+   stops. Release and check that motion and audio resume. Repeat after
+   pressing Space and check that the scene stays paused on release.
+   Try the same drag slowly
    and quickly with a mouse and with one finger. The faster flick should
    coast farther. Let the view settle before lifting to check that it
    stays still. Hold Up through both
@@ -370,7 +372,8 @@ does not display or request this report.
    origin with buds beyond the sphere of zeros. The latter should stay
    blurred as they cross the center of the screen, both in front of the
    sphere and behind it. The logo should stay sharp. Resume playback
-   and drag a sharp bud toward the center and back. Listen for the low
+   and use the arrow keys to move a sharp bud toward the center and back.
+   Listen for the low
    tones to swell and soften. Check that a fully blurred bud still
    sounds quietly. As it comes into focus during the same contact, the
    note should grow louder without restarting. Watch its color spread along

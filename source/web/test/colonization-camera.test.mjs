@@ -419,19 +419,15 @@ test('rewind pauses in place, crosses its turning point continuously and never l
   near(tick(1.5 + 6).time, 50);
 });
 
-test('arrows and rapid drags reach the local light speed without exceeding it on either axis', () => {
-  for (const fps of [30, 60, 120]) for (const mode of ['vertical', 'diagonal', 'drag']) {
-    const { tick, press, pointer } = controls();
+test('arrows reach the local light speed without exceeding it on either axis', () => {
+  for (const fps of [30, 60, 120]) for (const mode of ['vertical', 'horizontal', 'diagonal']) {
+    const { tick, press } = controls();
     const medium = mediumClock({ hz: 120, fps, delivered: fps, calibration: 1 }, 1 / fps);
     let frame = tick(0, false, medium), speed;
     const radius = frame.position.length();
-    if (mode === 'drag') pointer('pointerdown', 0, 400);
-    else {
-      press('ArrowUp');
-      if (mode === 'diagonal') press('ArrowRight');
-    }
+    if (mode !== 'horizontal') press('ArrowUp');
+    if (mode !== 'vertical') press('ArrowRight');
     for (let i = 1; i <= fps; i++) {
-      if (mode === 'drag') pointer('pointermove', i / fps, 400 - i * 50, 210 + i * 50);
       const last = frame.position;
       frame = tick(medium.delta, false, medium);
       speed = medium.rate * radius * Math.hypot(...frame.angularVelocity);
@@ -532,7 +528,7 @@ test('Space discards unpainted drag samples, held keys and coast without changin
   pointer('pointerdown', 0, 400);
   pointer('pointermove', 0.1, 320);
   const last = tick(0.1);
-  near(last.orbitFraction, 1);
+  near(last.orbitFraction, 0);
   pointer('pointermove', 0.2, 160);
   press('ArrowUp');
   press(' ');
@@ -590,9 +586,9 @@ test('sphere motion follows the speed at the end of the frame, including reversa
   }
 });
 
-test('touch freezes playback and the drive while the camera can orbit, then resumes on lift', () => {
+for (const type of ['mouse', 'touch', 'pen']) test(type + ' freezes playback and the drive until release', () => {
   const changes = [];
-  const { tick, pointer, press } = controls('touch', () => 0.2, (...args) => changes.push(args));
+  const { tick, pointer, press } = controls(type, () => 0.2, (...args) => changes.push(args));
   press('ArrowRight');
   const start = tick(referenceTime);
   assert.ok(start.orbitFraction > 0);
@@ -653,31 +649,48 @@ test('a tap between paints resumes immediately and never clears a Space pause', 
   assert.ok(tick(0.1).running);
 });
 
-test('a mouse or pen drag accelerates and holds its latest heading until lift', () => {
-  for (const type of ['mouse', 'pen']) {
-    const { tick, pointer } = controls(type, () => 0.08);
-    const start = tick(0);
+test('dragging and coasting move only the camera, then arrows can accelerate again', () => {
+  const { tick, pointer, press } = controls('mouse', () => 0.08);
+  const start = tick(0);
+  pointer('pointerdown', 0, 400);
+  pointer('pointermove', 0.1, 100);
+  const swipe = tick(0.1);
+  assert.ok(swipe.yaw > start.yaw);
+  assert.equal(swipe.orbitFraction, 0);
+  const still = tick(4);
+  assert.equal(still.moving, false);
+  assert.equal(still.time, start.time);
+  assert.equal(still.orbitFraction, 0);
+  pointer('pointermove', 4.2, 100, 240);
+  const tilted = tick(0.1);
+  pointer('pointerup', 4.2, 100, 240);
+  const coast = tick(0.08);
+  assert.ok(coast.running && coast.position.y > tilted.position.y);
+  assert.equal(coast.orbitFraction, 0);
+  near(Math.hypot(...coast.angularVelocity), 0);
+  press('ArrowRight');
+  assert.equal(tick(referenceTime).orbitFraction, 1);
+});
+
+test('only primary clicks pause, and interruptions cannot strand playback', () => {
+  for (const end of ['pointercancel', 'lostpointercapture', 'blur', 'pointerup']) {
+    const changes = [];
+    const { event, pointer, tick, press } = controls('mouse', undefined, v => changes.push(v));
+    for (const button of [1, 2]) {
+      event('pointerdown', { pointerId: 5, pointerType: 'mouse', button, isPrimary: true });
+      assert.ok(tick(0).running);
+    }
     pointer('pointerdown', 0, 400);
-    assert.equal(tick(1).orbitFraction, 0);
-    pointer('pointermove', 1, 100);
-    const swipe = tick(0.1);
-    assert.ok(swipe.yaw > start.yaw);
-    near(swipe.orbitFraction, 1);
-    const still = tick(3.9);
-    assert.ok(still.moving);
-    near(still.orbitFraction, 1);
-    assert.ok(tick(0.1).angularVelocity[1] > 0);
-    pointer('pointermove', 5.1, 100, 240);
-    tick(0.1);
-    const up = tick(0.1);
-    near(up.orbitFraction, 1);
-    near(up.angularVelocity[1], 0);
-    const axis = new Vector3(-Math.cos(up.yaw), 0, Math.sin(up.yaw));
-    near(new Vector3(...up.angularVelocity).dot(axis), lightSpeed / up.position.length());
-    pointer('pointerup', 5.3, 100, 240);
-    near(tick(0.08).orbitFraction, Math.exp(-1));
-    near(tick(0.08).orbitFraction, Math.exp(-2));
-    assert.equal(tick(2).orbitFraction, 0);
+    assert.equal(tick(0).running, false);
+    pointer(end, 0.01, 900);
+    pointer('lostpointercapture', 0.01, 900);
+    assert.ok(tick(0.1).running);
+    assert.deepEqual(changes, [true, false]);
+    press(' ');
+    pointer('pointerdown', 1, 400);
+    pointer('pointerup', 1.1, 400);
+    assert.equal(tick(0.1).running, false);
+    assert.deepEqual(changes, [true, false, true]);
   }
 });
 

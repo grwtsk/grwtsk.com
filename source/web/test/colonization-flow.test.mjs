@@ -528,7 +528,7 @@ test('the signed current reverses the first bud impulse and zero current leaves 
   positive.offsets.forEach((x, i) => near(x, -negative.offsets[i]));
 });
 
-test('real orbit velocity follows the mean drag, elevation, held drive and coast across a frame', () => {
+test('pointer orbit pauses the fluid and only the arrow drive supplies the ramp and coast', () => {
   const canvas = Object.assign(new EventTarget(), {
     clientWidth: 800, clientHeight: 600, setPointerCapture() {},
   });
@@ -550,13 +550,26 @@ test('real orbit velocity follows the mean drag, elevation, held drive and coast
   const drag = tick(0);
   assert.equal(drag.orbitFraction, 0, 'a redraw at the same time cannot move the drive');
   near(Math.hypot(...drag.angularVelocity), 0);
-  const [x, y, z] = tick(referenceTime).angularVelocity;
+  const inspection = tick(referenceTime);
+  assert.ok(inspection.paused && !inspection.running);
+  assert.equal(inspection.orbitFraction, 0);
+  const [x, y, z] = inspection.angularVelocity;
   assert.ok(x < 0 && y > 0 && z > 0);
-  const speed = lightSpeed / radius * 75 / Math.hypot(75, 80);
-  near(y, speed / 2); // Average over a linear ramp from rest.
   event('pointerup', { pointerId: 1, clientX: 325, clientY: 380 }, 200 + 1000 * referenceTime);
+  const resumed = tick(0.05);
+  assert.ok(resumed.running);
+  near(Math.hypot(...resumed.angularVelocity), 0);
+  event('keydown', { key: 'ArrowRight' });
+  event('keydown', { key: 'ArrowUp' });
+  const ramp = tick(referenceTime);
+  const speed = lightSpeed / radius;
+  const component = speed / Math.SQRT2;
+  near(ramp.angularVelocity[1], component / 2); // Average over a linear ramp from rest.
+  near(Math.hypot(ramp.angularVelocity[0], ramp.angularVelocity[2]), component / 2);
+  event('keyup', { key: 'ArrowRight' });
+  event('keyup', { key: 'ArrowUp' });
   const tau = releaseTime();
-  near(tick(0.05).angularVelocity[1], tau * speed * (1 - Math.exp(-0.05 / tau)) / 0.05);
+  near(Math.hypot(...tick(0.05).angularVelocity), tau * speed * (1 - Math.exp(-0.05 / tau)) / 0.05);
   event('keydown', { key: ' ' });
   const still = tick(0.05);
   assert.ok(still.paused);

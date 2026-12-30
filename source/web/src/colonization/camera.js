@@ -99,7 +99,7 @@ export function orbit(canvas, signal, invalidate, duration, {
   const direction = () => shifts.size || shifted ? -1 : 1;
   // A diagonal changes heading, never the rate of drive.
   const acceleration = createDrive(decay);
-  const heading = new Vector2(), stroke = new Vector2();
+  const heading = new Vector2();
   function steer() {
     if (manualPause || reducedMotion) return acceleration.reset();
     if (paused) return acceleration.set(0);
@@ -108,17 +108,11 @@ export function orbit(canvas, signal, invalidate, duration, {
     if (x || y) {
       heading.set(x, y).normalize();
       acceleration.set(direction());
-    } else if (drag && stroke.lengthSq()) {
-      heading.copy(stroke);
-      // A modifier change between sampling and painting must not
-      // retroactively invert the pending segment.
-      acceleration.set(drag.sign ?? direction());
     } else acceleration.set(0);
   }
   function stopInput(freeze = false) {
     if (freeze) acceleration.set(0);
     else acceleration.reset();
-    stroke.set(0, 0);
     held.clear();
     taps.clear();
     // Discard unpainted samples as well as the coast. The last frame
@@ -137,9 +131,9 @@ export function orbit(canvas, signal, invalidate, duration, {
     shifts.clear();
     shifted = false;
     stopInput();
-    if (touches.size) {
-      touches.clear();
-      syncTouch();
+    if (pointers.size) {
+      pointers.clear();
+      syncPointerPause();
       invalidate();
     }
   }
@@ -149,40 +143,30 @@ export function orbit(canvas, signal, invalidate, duration, {
   canvas.ownerDocument?.addEventListener('visibilitychange', () => {
     if (canvas.ownerDocument.hidden) loseFocus();
   }, options);
-  // Space is latched. Touch only borrows the pause for the duration
-  // of the gesture, including fingers still down after the primary lifts.
-  const touches = new Set();
+  // Space latches a pause. A drag pauses only until the last pointer
+  // lifts, even when the one controlling the camera leaves first.
+  const pointers = new Set();
   let paused = false, manualPause = false, clockRate = 1;
-  function syncTouch() {
-    const touching = touches.size > 0;
-    if (manualPause || paused === touching) return;
-    paused = touching;
+  function syncPointerPause() {
+    const inspecting = pointers.size > 0;
+    if (manualPause || paused === inspecting) return;
+    paused = inspecting;
     onPause(paused, true);
   }
   function setManualPause(value) {
     manualPause = value;
-    paused = value || touches.size > 0;
+    paused = value || pointers.size > 0;
     onPause(paused, paused && !manualPause);
   }
 
   canvas.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
-    const touch = e.pointerType === 'touch';
-    if (touches.size) {
-      if (touch) {
-        touches.add(e.pointerId);
-        canvas.setPointerCapture(e.pointerId);
-      }
-      return;
-    }
-    if (drag || !e.isPrimary) return;
-    if (touch) {
-      touches.add(e.pointerId);
-      syncTouch();
-    }
-    stopInput(touch && !manualPause);
-    shifted = e.shiftKey ?? shifted;
+    if (e.button !== 0 || (!e.isPrimary && !pointers.size)) return;
     canvas.setPointerCapture(e.pointerId);
+    pointers.add(e.pointerId);
+    if (pointers.size > 1) return;
+    syncPointerPause();
+    stopInput(!manualPause);
+    shifted = e.shiftKey ?? shifted;
     drag = { x: e.clientX, y: e.clientY, id: e.pointerId, at: e.timeStamp, quiet: 0, fresh: true };
     invalidate();
   }, options);
@@ -196,15 +180,8 @@ export function orbit(canvas, signal, invalidate, duration, {
     // After a hold, preserve the braking already displayed. Otherwise
     // the next small movement could revive the speed from the last flick.
     const quiet = drag.quiet >= tau ? drag.quiet : 0;
-    if (!drag.driven) {
-      if (quiet) pointer.advance(quiet, 0, 0, reducedMotion);
-      pointer.advance(Math.max(0, dt - quiet), dx, dy, reducedMotion);
-    }
-    if (!paused && !reducedMotion && (dx || dy)) {
-      stroke.set(drag.x - x, y - drag.y).normalize();
-      drag.sign = direction();
-      steer();
-    }
+    if (quiet) pointer.advance(quiet, 0, 0, reducedMotion);
+    pointer.advance(Math.max(0, dt - quiet), dx, dy, reducedMotion);
     sampledTime += Math.max(0, dt - drag.quiet);
     drag.x = x;
     drag.y = y;
@@ -220,13 +197,13 @@ export function orbit(canvas, signal, invalidate, duration, {
     invalidate();
   }, options);
   function release(e) {
-    const released = touches.delete(e.pointerId);
+    if (!pointers.delete(e.pointerId)) return;
     if (drag?.id === e.pointerId) {
       if (e.type === 'pointerup') sample(e);
       else pointer.hold(pointer.coasting(drag.quiet));
       drag = null;
-    } else if (!released) return;
-    if (released) syncTouch();
+    }
+    syncPointerPause();
     steer();
     invalidate();
   }
@@ -254,6 +231,9 @@ export function orbit(canvas, signal, invalidate, duration, {
       shifted = event.shiftKey ?? shifted;
       event.preventDefault();
       if (!event.repeat && !held.has(event.key)) {
+        // The first arrow takes over at the current orbit angle. Adding a
+        // flick's tail to the ramp would clip differently at each frame rate.
+        if (!paused && !held.size) pointer.hold(pointer.angle);
         held.add(event.key);
         taps.set(event.key, direction());
         steer();
@@ -299,7 +279,6 @@ export function orbit(canvas, signal, invalidate, duration, {
   return ({ width, height, delta, reduced, medium }) => {
     clockRate = medium?.rate ?? 1;
     if (reduced && !reducedMotion && drag) {
-      drag.driven = false;
       pointer.hold(pointer.coasting(drag.quiet));
     }
     if (reducedMotion !== reduced) {
@@ -314,7 +293,7 @@ export function orbit(canvas, signal, invalidate, duration, {
       if (!drag.fresh) drag.quiet += delta;
       drag.fresh = false;
     }
-    const running = !paused && !drag && !reduced;
+    const running = !paused && !reduced;
     if (reduced) {
       elapsed = growthSeconds;
       time = duration;
@@ -331,26 +310,13 @@ export function orbit(canvas, signal, invalidate, duration, {
     // keyboard orbit and coast. Tilt rotates about the camera's right axis.
     const horizontal = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'));
     const vertical = Number(held.has('ArrowUp')) - Number(held.has('ArrowDown'));
-    // The drive supplies both the camera turn and the fluid impulse.
-    // Keep the direct gesture for inspection or a flick completed
-    // between paints. Once the drive takes it, discard that preview
-    // to avoid integrating each sample twice and clipping by frame.
+    // Only arrow keys accelerate the simulation. Preserve the current
+    // drive speed while inspecting and integrate the camera separately.
     const { speed, travel } = acceleration.advance(paused ? 0 : delta, medium?.capacity);
-    const drivingDrag = drag && !paused && !reduced && stroke.lengthSq();
-    if (drivingDrag && delta > 0) {
-      if (!drag.driven) {
-        pointer.hold(origin);
-        drag.driven = true;
-      }
-      if (drag.sign !== undefined) {
-        drag.sign = undefined;
-        steer();
-      }
-    }
     const drive = paused || reduced ? direction() * maxRate * delta / Math.max(1, Math.hypot(horizontal, vertical)) : 0;
     keyboard.angle.addScaledVector(heading, maxRate * travel);
     motion.copy(keyboard.advance(delta, horizontal * drive, vertical * drive, reduced)).sub(previous);
-    if (!drivingDrag) motion.add(drag ? pointer.coasting(drag.quiet) : pointer.advance(coast, 0, 0, reduced));
+    motion.add(drag ? pointer.coasting(drag.quiet) : pointer.advance(coast, 0, 0, reduced));
     // The first paint after a stationary hold can have zero elapsed time.
     // Leave sampled movement intact for the next nonzero step.
     if (!reduced && !delta) motion.set(0, 0);
@@ -372,7 +338,7 @@ export function orbit(canvas, signal, invalidate, duration, {
     // over the last paint. Redrawing at the same time preserves the radius.
     const keys = keyboard.remaining(), glide = pointer.remaining(drag?.quiet);
     const orbitFraction = Math.abs(speed);
-    const moving = running || held.size > 0 || keys > 0 || glide > 0 || (!paused && orbitFraction > 0) || !!drivingDrag;
+    const moving = running || held.size > 0 || keys > 0 || glide > 0;
     return { camera, scale, time, moving, angularVelocity, orbitFraction, paused, running };
   };
 }

@@ -105,9 +105,9 @@ The resulting audio signal drives the fluid through the buds.
 
 The camera stays at 3.6× magnification. Drag with a mouse or finger
 to orbit. A faster flick carries the view farther after release.
-Touch pauses motion and sound while you orbit. Lift your last finger to
-resume. If you paused with Space, the scene stays paused.
-Hold an arrow or drag and hold with a mouse to accelerate. The
+Press the primary mouse button or touch the drawing to pause motion and sound.
+Drag to orbit, then release to resume. A pause set with Space stays in effect.
+Hold an arrow key to accelerate. The
 [frame controller](source/web/src/colonization/README.md#frame-pacing)
 estimates the medium's light speed from browser refresh intervals and
 sustainable rendering throughput. An embedded WebAssembly module skips

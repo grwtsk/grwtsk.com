@@ -856,17 +856,25 @@ async function verifyTones(page, canvas, touch) {
   assert.deepEqual(dragged.filter(inside).map(d => d.node), dots.filter(inside).map(d => d.node));
   const original = firstShare(dots), closer = firstShare(dragged);
   assert.ok(closer > original);
+  const audioState = state => page.waitForFunction(expected => {
+    const { contexts } = window.probe.tones;
+    return contexts.size === 1 && [...contexts][0].state === expected;
+  }, state, { timeout: 10000 });
   await page.mouse.move(240, 220);
-  await page.mouse.down();
   for (const [x, expected] of [[240.25, closer], [240, original]]) {
+    await page.mouse.down();
+    await audioState('suspended');
     await page.mouse.move(x, 220);
+    await frames();
+    assert.equal(await starts(), count, 'inspection must not play new notes');
+    await page.mouse.up();
+    await audioState('running');
     await page.waitForFunction(value => {
       const note = window.probe.tones.snapshot(1)[0];
       return !note.ended && Math.abs(note.share - value) < 1e-6;
     }, expected, { timeout: 10000 });
-    assert.equal(await starts(), count, 'moving inside the circle must preserve the running tones');
+    assert.equal(await starts(), count, 'releasing inside the circle must preserve the held tones');
   }
-  await page.mouse.up();
   await turn(1);
   assert.ok(held.size > 1 && held.size < count / routesPerBud, 'exercise overlapping notes and an independent exit');
   assert.ok(await page.evaluate(() => window.probe.tones.isolated()), 'only synthesized tones reach the speakers');
