@@ -37,6 +37,9 @@ from the current data. It parses the resulting DOM with parse5.
 | [RGB diffusion and bud transfer](colonization-rgb-diffusion.test.mjs) | Check color beyond the square, independent channel interference, emission, extinction along sphere chords, the visible white point and display gamut. |
 | [Perspective sizing](colonization-picking.test.mjs) | Verify inverse-depth scaling, reversed near and far sizes after orbit, grazing square contacts and exclusion of clipped buds. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
+| [Gravity from the buds](colonization-gravity.test.mjs) | Check deposited mass, the periodic Poisson residual, analytic modes on each axis, zero self-force, equal and opposite pair forces, mass scaling, translation across seams and clearing on rewind. |
+| [Gravity and flow](colonization-gravity-flow.test.mjs) | Verify hydrostatic pressure at rest, attraction corrected for buoyancy, drag reactions, mass at growing Bézier tips, divergence after projection and agreement at 30 and 60 frames per second. |
+| [Weak gravitational lensing](colonization-lensing.test.mjs) | Check transverse foreground deflection, convergence for a softened point mass, symmetry, source depth, camera motion, clearing and trilinear interpolation of the displacement field. |
 | [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and fixed roots. |
 | [Resonance](colonization-resonance.test.mjs) | Check every positive output FFT bin at 44.1 and 96 kHz, attack and release, volume-dependent peaks, viscosity, phase during growth and the full power sum against an independent calculation. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
@@ -105,7 +108,9 @@ Chromium exercises two builds through the same HTTP server.
   screenshot and resumes it between motion samples. The root sphere,
   grid and center square stay invisible in both themes. Buds touching
   the square emit color that can reach geometry beyond the contact
-  region. Only the projected bud silhouette determines note contact.
+  region. The projected bud silhouette after gravitational deflection
+  determines note contact. The reduced-motion fixture calculates this
+  deflection from the masses of the resting buds at each camera angle.
   The square's side measures 13% of the shorter canvas dimension.
   Hover, click and tap stay silent. At known camera angles the test
   compares the frequencies and signed sine and cosine gains of all 88

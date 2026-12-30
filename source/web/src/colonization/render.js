@@ -5,6 +5,9 @@ import {
 } from 'three';
 import { bridgeCurves } from './bridge-geometry.js';
 import { connectionLight } from './connection-light.js';
+import { lightSpeed } from './dynamics.js';
+import { createLens } from './lensing.js';
+import { lensMaterial, lensVertex } from './lens-material.js';
 import { pointLights } from './point-lights.js';
 import { exposure } from './interference.js';
 import { mappedCurves, writeCurve } from './curves.js';
@@ -521,12 +524,13 @@ export function drawingGeometry(trace, focusPrime) {
 // Extrude half a CSS pixel to either side of the projected centerline.
 // Normalized coordinates span two units across the viewport.
 // Multiplication by clip.w cancels the perspective divide for this offset.
-function branchMaterial(viewportCss, bridge = false) {
+function branchMaterial(viewportCss, optics, bridge = false) {
   return new ShaderMaterial({
     defines: bridge ? { BRIDGE: bridgeDivisions } : {},
     vertexColors: true, transparent: true, depthWrite: false,
-    uniforms: { viewportCss: { value: viewportCss }, profile: { value: null } },
+    uniforms: { ...optics.uniforms, viewportCss: { value: viewportCss }, profile: { value: null } },
     vertexShader: `
+      ${lensVertex}
       uniform vec2 viewportCss;
       attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
@@ -543,7 +547,8 @@ function branchMaterial(viewportCss, bridge = false) {
         vec3 b = mix(middle, mix(control2, branchEnd, t), t);
         vec3 tangent = b - a;
         if (dot(tangent, tangent) < 1e-16) tangent = branchEnd - branchStart;
-        vec4 clip = projectionMatrix * modelViewMatrix * vec4(mix(a, b, t), 1.0);
+        vec3 vertex = apparent(mix(a, b, t), tangent);
+        vec4 clip = projectionMatrix * modelViewMatrix * vec4(vertex, 1.0);
         vec4 delta = projectionMatrix * modelViewMatrix * vec4(tangent, 0.0);
         // Differentiate the perspective divide. Its positive denominator
         // cancels when normalizing the perpendicular in screen space.
@@ -574,11 +579,12 @@ function branchMaterial(viewportCss, bridge = false) {
 
 // A sphere projects to a point sprite. Integrate the volume within
 // its silhouette, using the true depth before contact draw priority.
-function budMaterial() {
+function budMaterial(optics) {
   return new ShaderMaterial({
     vertexColors: true, transparent: true, depthWrite: true,
-    uniforms: { unit: { value: 1 }, whitePoint: { value: 0 } },
+    uniforms: { ...optics.uniforms, unit: { value: 1 }, whitePoint: { value: 0 } },
     vertexShader: `
+      ${lensVertex}
       uniform float unit, whitePoint;
       attribute float diameter, priority;
       attribute vec3 emission, radiance, ambient;
@@ -588,7 +594,8 @@ function budMaterial() {
       void main() {
         source = whitePoint > 0.0 ? emission + color * (ambient + radiance) : color;
         opticalDepth = diameter / ${referenceDiameter};
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec3 tangent = vec3(0.0);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(apparent(position, tangent), 1.0);
         pixelDiameter = gl_Position.w > 0.0 ? diameter * unit / gl_Position.w : 0.0;
         gl_PointSize = pixelDiameter;
         if (priority > 0.0 && abs(gl_Position.z) <= gl_Position.w)
@@ -614,7 +621,14 @@ function budProjection(points, indices) {
   const matrix = new Matrix4(), point = new Vector4();
   const dots = [], pool = [];
   let width, height, unit, half, contacts, changed = false;
-  function frame(w, h, camera, scale) {
+  let field, lens;
+  const shift = [0, 0, 0];
+  function frame(w, h, camera, scale, gravity) {
+    if (field !== gravity) {
+      field = gravity;
+      lens = field && createLens(field, lightSpeed);
+    }
+    lens?.update(camera);
     width = w;
     height = h;
     half = squareSide({ width, height }) / 2;
@@ -624,7 +638,12 @@ function budProjection(points, indices) {
     changed = true;
   }
   function project(out, array, offset) {
-    out.set(array[offset], array[offset + 1], array[offset + 2], 1).applyMatrix4(matrix);
+    const x = array[offset], y = array[offset + 1], z = array[offset + 2];
+    if (lens) {
+      lens.offset(x, y, z, shift);
+      out.set(x + shift[0], y + shift[1], z + shift[2], 1);
+    } else out.set(x, y, z, 1);
+    out.applyMatrix4(matrix);
     out.x = (1 + out.x / out.w) * width / 2;
     out.y = (1 - out.y / out.w) * height / 2;
   }
@@ -684,7 +703,7 @@ function budProjection(points, indices) {
     }
     if (nearest) return indices[nearest.i];
   }
-  return { frame, project, visible, pick, depth, invalidate, maskWire, get contacts() { return contacts; } };
+  return { frame, project, visible, pick, depth, invalidate, maskWire, get lens() { return lens; }, get contacts() { return contacts; } };
 }
 
 function wireRenderer(canvas, context, trace, focusPrime) {
@@ -695,9 +714,9 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   const drawing = drawingGeometry(trace, focusPrime);
   // Use straight vertex alpha. A translucent wire must not occlude
   // the other wires passing behind it.
-  const viewportCss = new Vector2();
-  const edges = new Mesh(drawing.quads, branchMaterial(viewportCss));
-  const buds = new Points(drawing.points, budMaterial());
+  const viewportCss = new Vector2(), optics = lensMaterial();
+  const edges = new Mesh(drawing.quads, branchMaterial(viewportCss, optics));
+  const buds = new Points(drawing.points, budMaterial(optics));
   // Composite the transparent filaments before the luminous volumes,
   // as in Canvas. Keep the depth buffer for overlapping bud silhouettes.
   buds.renderOrder = 1;
@@ -705,8 +724,8 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   edges.frustumCulled = buds.frustumCulled = false;
   let links, spans;
   if (drawing.links) {
-    links = new Mesh(drawing.links.quads, branchMaterial(viewportCss, true));
-    spans = new Mesh(drawing.links.spans, branchMaterial(viewportCss, true));
+    links = new Mesh(drawing.links.quads, branchMaterial(viewportCss, optics, true));
+    spans = new Mesh(drawing.links.spans, branchMaterial(viewportCss, optics, true));
     links.material.uniforms.profile.value = links.geometry.userData.profile;
     links.frustumCulled = spans.frustumCulled = false;
     links.renderOrder = spans.renderOrder = -1;
@@ -727,7 +746,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
         viewportCss.set(width, height);
       }
       buds.material.uniforms.unit.value = unitSize(scale, camera, height) * ratio;
-      drawing.projection.frame(width, height, camera, scale);
+      drawing.projection.frame(width, height, camera, scale, flow?.gravityAt?.(cut));
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
       if (spans) {
         spans.visible = spans.geometry.instanceCount > 0;
@@ -735,6 +754,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       }
       emitters.update(drawing, frame.dark, width, height, camera);
       buds.material.uniforms.whitePoint.value = whitePoint(drawing.points.attributes, drawing.projection.visible());
+      optics.update(drawing.projection.lens);
       renderer.render(scene, camera);
       return animating;
     },
@@ -742,6 +762,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       emitters.dispose();
       drawing.dispose();
       edges.material.dispose();
+      optics.dispose();
       links?.material.dispose();
       spans?.material.dispose();
       buds.material.dispose();
@@ -771,7 +792,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
   const drawing = drawingGeometry(trace, focusPrime);
   const { edges, points, quads, links } = drawing;
   const emitters = pointLights();
-  const source = [0, 0, 0];
+  const source = [0, 0, 0], vertex = [0, 0, 0];
   const xyz = edges.attributes.position.array;
   const handles = quads.attributes.control1.data.array;
   const { project, visible, pick, depth } = drawing.projection;
@@ -786,7 +807,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      drawing.projection.frame(width, height, camera, scale);
+      drawing.projection.frame(width, height, camera, scale, flow?.gravityAt?.(cut));
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       emitters.update(drawing, dark, width, height, camera);
       const spatial = drawing.light.restingVolume > 0;
@@ -797,8 +818,22 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       }
       ctx.lineWidth = 1;
       const pad = 0.5 + 1 / ratio;
-      function curve(xyz, handles, offset) {
+      function curve(xyz, handles, offset, bridge = false) {
         project(a, xyz, offset);
+        if (bridge && drawing.projection.lens) {
+          ctx.moveTo(a.x, a.y);
+          for (let k = 1; k <= bridgeDivisions; k++) {
+            const t = k / bridgeDivisions, u = 1 - t;
+            for (let j = 0; j < 3; j++) {
+              const m = offset + j;
+              vertex[j] = u * u * u * xyz[m] + 3 * u * u * t * handles[m] +
+                3 * u * t * t * handles[m + 3] + t * t * t * xyz[m + 3];
+            }
+            project(d, vertex, 0);
+            ctx.lineTo(d.x, d.y);
+          }
+          return true;
+        }
         project(b, handles, offset);
         project(c, handles, offset + 3);
         project(d, xyz, offset + 3);
@@ -840,7 +875,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         for (let i = 0; i < links.quads.instanceCount; i++) {
           if (links.profiles[i]) continue;
           ctx.beginPath();
-          if (!curve(links.positions, links.handles, i * 6)) continue;
+          if (!curve(links.positions, links.handles, i * 6, true)) continue;
           if (spatial) paintLight(i, links.rgba, links.quads);
           else {
             ctx.strokeStyle = dark ? '#fff' : '#1e1e1e';
@@ -851,7 +886,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         const { branchStart, control1, color } = links.spans.attributes;
         for (let i = 0; i < links.spans.instanceCount; i++) {
           ctx.beginPath();
-          if (curve(branchStart.data.array, control1.data.array, i * 6))
+          if (curve(branchStart.data.array, control1.data.array, i * 6, true))
             paintLight(i, color.data.array, links.spans);
         }
       }

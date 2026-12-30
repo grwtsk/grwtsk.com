@@ -1,0 +1,96 @@
+import { poisson, width } from './poisson.js';
+
+// Particle-mesh gravity shares the periodic pressure grid and its Laplacian.
+// The density, gravitational potential and acceleration stay separate from
+// the fluid's pressure impulse and staggered face velocities.
+export function createGravity(cells = 16, strength = 1, invert) {
+  if (!Number.isInteger(cells) || cells < 4 || cells > 64)
+    throw new RangeError('Expected 4 to 64 gravity cells per axis');
+  if (!Number.isFinite(strength) || strength < 0)
+    throw new RangeError('Expected nonnegative finite gravitational strength');
+  const n = cells, plane = n * n, size = plane * n, spacing = width / n;
+  const invVolume = 1 / spacing ** 3, center = (n - 1) / 2;
+  const density = new Float64Array(size), potential = new Float64Array(size);
+  const acceleration = Array.from({ length: 3 }, () => new Float64Array(size));
+  const indices = new Int32Array(8), weights = new Float64Array(8);
+  invert ??= poisson(n, spacing);
+  let mass = 0;
+
+  function begin() {
+    mass = 0;
+    density.fill(0);
+    potential.fill(0);
+    for (const axis of acceleration) axis.fill(0);
+  }
+
+  // A cloud-in-cell source and its receiver use the very same eight
+  // weights, including when a cloud straddles a periodic seam.
+  const wrap = i => i - n * Math.floor(i / n);
+  function stencil(x, y, z) {
+    x = x / spacing + center;
+    y = y / spacing + center;
+    z = z / spacing + center;
+    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+    const fx = x - i, fy = y - j, fz = z - k;
+    const a = wrap(i), b = wrap(j), c = wrap(k);
+    const base = a + n * b + plane * c;
+    const dx = a + 1 === n ? 1 - n : 1;
+    const dy = b + 1 === n ? n - plane : n;
+    const dz = c + 1 === n ? plane - size : plane;
+    for (let q = 0; q < 8; q++) {
+      indices[q] = base + (q & 1 ? dx : 0) + (q & 2 ? dy : 0) + (q & 4 ? dz : 0);
+      weights[q] = (q & 1 ? fx : 1 - fx) * (q & 2 ? fy : 1 - fy) * (q & 4 ? fz : 1 - fz);
+    }
+  }
+
+  function deposit(x, y, z, m) {
+    if (!Number.isFinite(m) || m < 0 || !Number.isFinite(m * invVolume) ||
+        !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z))
+      throw new RangeError('Expected a finite position and nonnegative finite mass');
+    if (!m) return;
+    stencil(x, y, z);
+    mass += m;
+    for (let q = 0; q < 8; q++) density[indices[q]] += weights[q] * m * invVolume;
+  }
+
+  function solve() {
+    if (!mass || !strength) return;
+    // A periodic Laplacian has zero mean. Subtract the homogeneous
+    // density before inversion and let the pressure solver fix the gauge.
+    const mean = mass / width ** 3, factor = 4 * Math.PI * strength;
+    for (let i = 0; i < size; i++) potential[i] = factor * (density[i] - mean);
+    invert(potential);
+    // The centered derivative is skew-adjoint and commutes with this
+    // inverse Laplacian. Matched gather/deposit therefore gives equal
+    // and opposite pair forces, and zero self-force to roundoff.
+    const scale = 0.5 / spacing;
+    for (let axis = 0, stride = 1; axis < 3; axis++, stride *= n) {
+      const g = acceleration[axis], span = n * stride;
+      for (let i = 0; i < size; i++) {
+        const within = i % span;
+        const previous = i - stride + (within < stride ? span : 0);
+        const next = i + stride - (within >= span - stride ? span : 0);
+        g[i] = (potential[previous] - potential[next]) * scale;
+      }
+    }
+  }
+
+  function sample(x, y, z, out) {
+    stencil(x, y, z);
+    const [gx, gy, gz] = acceleration;
+    let u = 0, v = 0, w = 0;
+    for (let q = 0; q < 8; q++) {
+      const i = indices[q], f = weights[q];
+      u += gx[i] * f;
+      v += gy[i] * f;
+      w += gz[i] * f;
+    }
+    out[0] = u;
+    out[1] = v;
+    out[2] = w;
+    return out;
+  }
+
+  return { begin, deposit, solve, sample, density, potential, acceleration, cells, width, spacing, strength,
+    get mass() { return mass; } };
+}

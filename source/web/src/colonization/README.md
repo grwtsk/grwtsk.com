@@ -26,8 +26,10 @@ The phases of shared zeros determine where each color intensifies or fades.
 
 Each target votes for the nearest node descended from its source
 prime, including that prime's root. The targets themselves remain
-invisible. The buds exchange momentum with a rotating fluid as the
-branches flex.
+invisible. As the branches flex, the buds exchange momentum with a
+rotating fluid. Each bud's mass contributes to a [shared gravitational
+field](#gravity-from-the-buds). The field pulls the other buds and
+[bends the light](#how-gravity-changes-the-view) reaching the camera.
 
 The drawing has no visible labels or controls. Its background matches
 the [logo](../../../generator/assets/mark.webp) in light mode
@@ -67,6 +69,7 @@ fluid. Arrow keys and coasting allow the vortex to keep turning.
 Space freezes growth, vortex phase and fluid motion while leaving
 manual orbit available. With reduced motion enabled the drawing opens
 fully grown, the fluid stays at rest and manual movement stops on release.
+The resting buds still bend the view as you orbit.
 
 ### Play a bud
 
@@ -75,8 +78,8 @@ above the fixed footer. Its side is 13% of the shorter canvas dimension.
 It defines the contact area without changing the appearance of the paper
 or inverting any colors.
 
-The [renderer](render.js) tests the visible projected disc of each bud
-against the square before painting. First contact, including a tangent
+The [renderer](render.js) tests each bud's apparent disc after light
+deflection and projection. First contact with the square, including a tangent
 at a corner, brightens the bud and starts a note. The note grows louder
 as the bud approaches the center and softer as it moves away. The bud
 stays brighter and sustains the note until its disc leaves the square,
@@ -402,8 +405,8 @@ influence again.
 
 Each sounding bud has its own Web Audio panner using
 a head-related transfer function (HRTF). The renderer supplies the
-displaced three-dimensional tip, including partial growth and positions
-outside the viewport. Transform the tip into camera coordinates, scale
+physical tip before light deflection, including partial growth and
+positions outside the viewport. Transform the tip into camera coordinates, scale
 the horizontal and vertical coordinates by the corresponding perspective
 projection coefficients and divide all three by the camera's distance
 from the origin. The frame edges correspond to 45 degrees on each axis.
@@ -771,9 +774,9 @@ the surface, grid and root markers.
 For viewport dimensions $W,H$, let $r=\sqrt{0.6118\,WH/\pi}$ be the
 desired radius in CSS pixels. The ray through the silhouette touches
 the sphere tangentially. At camera distance $d$ and focal length $f$
-in pixels, its world radius is $R=dr/\sqrt{r^2+f^2}$. The projected
-silhouette covers 61.18% of the viewport before clipping on narrow
-or wide canvases.
+in pixels, its world radius is $R=dr/\sqrt{r^2+f^2}$. Before light
+deflection and clipping, the projected silhouette covers 61.18% of
+the viewport.
 
 The [field](field.js) assigns a directed target $p\to q$ exclusively
 to the tree rooted at $p$. Each tree checks occupancy among its own
@@ -1102,7 +1105,9 @@ d_v=D_v\frac{u}{s}\frac{F}{z_v}.
 $$
 
 This small-sphere approximation uses a circular silhouette at the
-center's depth. Equal buds at twice the depth appear half as wide.
+apparent center's depth after [light deflection](#how-gravity-changes-the-view).
+It neglects lensing shear across an individual bud. Equal buds at twice
+the depth appear half as wide.
 An orthographic view uses $d_v=D_v u$ at every depth. WebGL and Canvas
 use the same radius $d_v/2$ for drawing, picking and square contact.
 Drawing a sounding bud in front leaves this radius and its optical
@@ -1519,9 +1524,12 @@ reference control hull lies in the unit ball on the production bank.
 [Rendering](render.js) uses [de Casteljau subdivision](curves.js) to reveal a growing
 curve. The bud follows the exact tip. Both renderers split lit connections
 at their [light profile knots](#light-from-shared-zeros). WebGL samples
-each tree curve at six parameter values and draws a strip perpendicular
-to the projected tangent.
-Canvas 2D uses a screen cubic with matching projected endpoint derivatives.
+each tree curve at six parameter values. The [vertex shader](lens-material.js)
+also transforms the tangent by the derivative of the lens map so the strip
+stays perpendicular to the apparent curve. Canvas 2D uses a screen cubic
+through the projected endpoints with handles adjusted for perspective.
+For longer connections between trees it projects successive samples
+of the curve through the lens.
 The two renderers share widths, opacities, point positions and the camera.
 Replay restores the previous partial curves before evaluating a new cut.
 
@@ -1587,12 +1595,88 @@ I=\sum_i m_i r_i^2,\quad B=\sum_i\zeta_i r_i^2,\quad
 I\dot v=-Bv,\qquad \tau=I/B.
 $$
 
-Only visible buds contribute. A growing bud contributes its revealed
+Only buds reached by growth contribute. A growing bud contributes its revealed
 fraction $f$ of full mass and $f^{1/3}$ of full drag. The solver updates
 the ratio each frame from cumulative sums. With no lever arm it uses
 the mean bud's relaxation time $0.08(0.035/\nu)$ seconds. For a fixed
 tree the remaining turn is $\tau v_0$ radians at release speed $v_0$.
 Doubling the viscosity halves this distance.
+
+#### Gravity from the buds
+
+The [view](view.js) passes `gravityStrength = 1` to the flow solver,
+setting $G=1$ in [scene units](dynamics.js). The solver's default of
+zero lets callers run the fluid alone. Each bud contributes the same
+[mass](#two-way-momentum-exchange) $m_b$
+that sets its inertia. Its source follows the moving Bézier tip during
+growth and the displaced endpoint thereafter. Rewinding removes the
+unrevealed mass. A bud outside the frame or the square still gravitates.
+
+The [particle-mesh solver](gravity.js) distributes each mass to the
+eight surrounding cell centers with trilinear weights $W_{ib}$.
+On the fluid's periodic cube of side $B=2.5$ with spacing $h=B/16$,
+the density and potential satisfy
+
+$$
+\rho_i=\frac{1}{h^3}\sum_b W_{ib}m_b,\qquad
+\Delta_h\Phi_i=4\pi G\left(\rho_i-\frac{\sum_b m_b}{B^3}\right),
+\qquad \langle\Phi\rangle=0.
+$$
+
+The periodic Laplacian sums to zero, so the solver subtracts the
+mean density. This also removes the uniform fluid's contribution.
+The [Poisson solver](poisson.js) inverts the same discrete
+Laplacian used for pressure. Centered differences give
+$\mathbf g_i=-\nabla_h^{\rm c}\Phi_i$. Each bud samples
+$\mathbf g_b=\sum_i W_{ib}\mathbf g_i$. Using the same weights both ways
+with an antisymmetric derivative gives zero self-force and opposite pair
+forces to roundoff. The grid smooths encounters below a cell width.
+See [Teyssier on particle-mesh gravity](https://www.physics.unlv.edu/~rthompson/summerschools/HIPACC10/rteyssier/lecture_gravity.pdf#page=11).
+
+#### How gravity changes the view
+
+The camera uses the weak-field limit of general relativity. In the
+quasi-static approximation, with $|\Phi|/c_\ast^2\ll 1$, the metric is
+
+$$
+ds^2=-\left(1+\frac{2\Phi}{c_\ast^2}\right)c_\ast^2\,dt^2
+     +\left(1-\frac{2\Phi}{c_\ast^2}\right)d\mathbf x^2.
+$$
+
+The model speed of light $c_\ast=1/0.08=12.5$ sets the scale of the
+effect. One unit of distance corresponds to the distance light would
+travel in a reference bud's drag relaxation time. The model uses
+Newtonian motion for matter and first-order light deflection. It treats
+each frame as a snapshot and omits travel-time delays. It does not
+evolve the full Einstein equations or simulate strong lensing.
+
+For a source at $\mathbf x$, let $\mathbf n$ point toward the camera.
+The [lens](lensing.js) samples the current field along the straight
+ray (the [Born approximation](https://sites.astro.caltech.edu/~george/ay127/readings/Bartelmann_GravLensing.pdf#page=8)).
+Let $\ell$ be distance from the source and $L$ the distance to the
+nearer of the eye and the box boundary. The apparent position is
+$\mathbf x+\delta\mathbf x$, with
+
+$$
+\mathbf g_\perp=\mathbf g-\mathbf n(\mathbf n\cdot\mathbf g),\qquad
+\delta\mathbf x=-\frac{2}{c_\ast^2}
+\int_0^L\ell\,\mathbf g_\perp(\mathbf x+\ell\mathbf n)\,d\ell .
+$$
+
+The sign describes the apparent shift. Light bends toward a foreground
+mass, so a background source appears farther from that mass on the sky.
+The factor of two includes both the time and space terms in the metric.
+The integration stops after one box even though the field is periodic.
+
+At each grid corner the lens uses midpoint samples one cell width
+apart with a shorter final interval. Trilinear interpolation between
+corners gives a continuous displacement as buds move. The view uses
+the field after the latest motion step. Pausing or enabling reduced
+motion holds the sources still while a manual orbit changes the rays.
+WebGL and Canvas apply the displacement to buds, branches and connections
+before projection. The square tests the same apparent buds and connection
+peaks. The fluid, mass deposition, tethers and [spatial audio](#spatial-audio)
+continue to use physical positions.
 
 #### Flow around the prescribed vortex
 
@@ -1617,17 +1701,25 @@ $$
 Each transverse component still depends only on the other coordinate.
 This gives a continuously differentiable, divergence-free periodic
 background. The axial component remains constant. The solver maintains
-this extension as a prescribed flow. It evolves the perturbation and
-its pressure $p$ according to
+this extension as a prescribed flow. With perturbation pressure $p$
+and gravitational potential $\Phi$, the incompressible Navier–Stokes
+equation for the remaining motion is
 
 $$
 \partial_t\mathbf a+(\mathbf u\cdot\nabla)\mathbf a
 +(\mathbf a\cdot\nabla)\mathbf U
-=-\nabla p + \nu\Delta\mathbf a
+=-\nabla(p+\Phi) + \nu\Delta\mathbf a
 +8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf a)
 +\mathbf f_{\rm buds},
 \qquad \nabla\cdot\mathbf a=0.
 $$
+
+At constant unit density the pressure force and gravity form a single
+gradient. In hydrostatic balance $p=-\Phi$ up to a constant. Even as
+the buds move, the pressure projection absorbs the conservative field.
+Gravity alone therefore creates no fluid circulation. Moving buds
+stir the fluid through drag. See [Raymond on pressure and hydrostatic
+balance](https://kestrel.nmt.edu/~raymond/classes/ph536/continuum.pdf#page=116).
 
 The radial weight $\chi$ of the manual drive is one through radius 0.9,
 decreases by cubic smoothstep to zero at 1.2 and stays zero near the
@@ -1645,8 +1737,9 @@ step is at most $\min(1/60,h^2/(6\nu))$ seconds.
 First project the fluid without the bud reactions. After the buds
 exchange momentum with the fluid, project again. Each projection solves
 $\Delta_h q=\nabla_h\cdot\mathbf a^*$ for
-$q=\Delta t\,p$ using separable discrete Hartley transforms with zero
-mean pressure. Subtract $\nabla_h q$ at the faces. The matched
+$q=\Delta t\,(p+\Phi)$ using separable discrete Hartley transforms
+with zero mean. The pressure diagnostic recovers $p=q/\Delta t-\Phi$.
+Subtract $\nabla_h q$ at the faces. The matched
 divergence and gradient make the projected flux balance hold to
 roundoff. See [Bridson and Müller-Fischer, chapters 3 and 4](https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf)
 for advection and pressure projection. The solver retains nonlinear
@@ -1714,13 +1807,21 @@ resulting [Stokes relaxation time](https://pure.tue.nl/ws/portalfiles/portal/365
 scales with $d^2$. At equal local velocity a bud with eight times
 the volume has four times the relaxation time.
 
-For displacement $\mathbf s$ from terminal position $\mathbf X$ and
-bud velocity $\mathbf v$, let $\mathbf F_b$ include acoustic pressure
-and any pressure from the predictor. The normalized attachment model is
+The hydrostatic pressure gradient produces [buoyancy](https://courses.washington.edu/mengr537/Lecture_Notes/DynamicsParticlesNonHomogeneousFlow.pdf).
+For a spherical bud of model diameter $D_b$ in unit-density fluid, the
+displaced fluid has mass $m_{{\rm f},b}=\pi D_b^3/6$. The net gravitational
+load is $(m_b-m_{{\rm f},b})\mathbf g_b$. A neutrally buoyant bud would
+have zero load.
+
+For displacement $\mathbf s$ from the resting tip and bud velocity
+$\mathbf v$, let $\mathbf u_b$ denote the velocity sampled at the
+moving tip. Write $\mathbf F_b$ for acoustic and predictor pressure
+forces. The normalized attachment model is
 
 $$
 \dot{\mathbf s}=\mathbf v,\qquad
-\tau\dot{\mathbf v}=\mathbf u(\mathbf X+\mathbf s,t)-\mathbf v+\mathbf F_b/\gamma_b
+\tau\dot{\mathbf v}=\mathbf u_b-\mathbf v
++\frac{\mathbf F_b+(m_b-m_{{\rm f},b})\mathbf g_b}{\gamma_b}
 -\frac{k\mathbf s}{1-\lVert\mathbf s\rVert/L}.
 $$
 
@@ -1761,9 +1862,11 @@ $$
 \delta t\,\mathbf f_{\rm buds}=-\frac{1}{h^3}\sum_b I_b^\top\mathbf J_b .
 $$
 
-Here $\mathbf v_b^{+}$ is the updated bud velocity after pressure,
-implicit drag and elastic tension. The tether acts on the branch so
-its impulse stays out of the grid. All buds read the same fluid state.
+Here $\mathbf v_b^{+}$ includes the gravitational load, pressure,
+implicit drag and elastic tension. Gravity affects the returned drag
+through this new velocity. Adding a separate gravitational impulse to
+the grid would count the load twice. The tether reacts on the branch.
+All buds read the same fluid state.
 The [grid](fluid.js) accumulates the reactions before changing velocity.
 The same weights interpolate and distribute the force, including across
 the periodic seams. See [Horwitz, chapter 4](https://web.stanford.edu/group/tfsa/TF_reports/TF-166_Horwitz.pdf#page=227)

@@ -3,6 +3,7 @@ import { bankField } from './field.js';
 import { growthTrace, visibleAt } from './trace.js';
 import { spatialTrace } from './spatial.js';
 import { sphereAnchors } from './circle.js';
+import { gravityStrength } from './dynamics.js';
 import { rotationFlow } from './flow.js';
 import { budPiano } from './piano.js';
 import { squareContacts } from './square.js';
@@ -19,9 +20,10 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
       signal,
       setup(canvas, invalidate) {
         canvas.tabIndex = 0;
-        canvas.setAttribute('aria-description', 'Branches start on an invisible sphere. Nearer buds appear larger. Buds touching the invisible square emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edges. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'Branches start on an invisible sphere. The mass of each bud draws other buds toward it and bends the light reaching the camera. Nearer buds appear larger. Buds touching the invisible square emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edges. Drag or hold arrow keys to orbit. Space pauses and stops sound. Double-click or press R to replay growth.');
         const { spin, axialSpeed } = input;
-        let phase = 0, flow = rotationFlow(trace, { spin, axialSpeed }), reduced = false;
+        const startFlow = () => rotationFlow(trace, { spin, axialSpeed, gravityStrength });
+        let phase = 0, flow = startFlow(), reduced = false;
         const win = canvas.ownerDocument.defaultView;
         const contacts = squareContacts();
         const piano = budPiano(canvas.ownerDocument, signal, invalidate, { zeroSpectrum });
@@ -41,7 +43,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         return {
           draw(frame) {
             const { camera, time, moving, scale, angularVelocity, running } = advance(frame);
-            if (frame.reduced && !reduced) flow = rotationFlow(trace, { spin, axialSpeed });
+            if (frame.reduced && !reduced) flow = startFlow();
             const modeChanged = reduced !== frame.reduced;
             reduced = frame.reduced;
             // Advance the sphere and the fluid on the same signed zero clock.

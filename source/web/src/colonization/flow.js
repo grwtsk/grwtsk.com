@@ -2,7 +2,7 @@ import { junctions, mappedCurves, writeCurve } from './curves.js';
 import { createFluid } from './fluid.js';
 import { branchSignals } from './signals.js';
 import { budResonance, terminalDirection } from './resonance.js';
-import { dragCoefficient, referenceMass, referenceRate, referenceTime, referenceViscosity, rotationalDecay } from './dynamics.js';
+import { displacedMass, dragCoefficient, referenceMass, referenceRate, referenceTime, referenceViscosity, rotationalDecay } from './dynamics.js';
 
 // With fixed density the mass scales as diameter cubed, Stokes drag
 // as diameter and the tether's cross section as diameter squared.
@@ -38,7 +38,7 @@ function integrate(offsets, velocity, j, u, d, tau, dt, viscosity) {
 }
 
 export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity, spin, axialSpeed,
-  fluid = createFluid({ cells, viscosity, spin, axialSpeed }) } = {}) {
+  gravityStrength = 0, fluid = createFluid({ cells, viscosity, spin, axialSpeed, gravityStrength }) } = {}) {
   // An injected grid owns its viscosity, including for the bud reactions.
   viscosity = fluid.viscosity ?? viscosity;
   const { nodes, roots, weightUnit } = trace;
@@ -55,6 +55,9 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   const diameter = new Float64Array(buds.length), drag = new Float64Array(buds.length);
   const point = [0, 0, 0], u = [0, 0, 0], impulse = [0, 0, 0];
   const pressure = [0, 0, 0];
+  const gravity = fluid.gravity, acceleration = [0, 0, 0];
+  const centers = gravity && new Float64Array(3 * buds.length);
+  let fieldVersion = -1, fieldComplete, fieldEdges, fieldGrowth;
   const tip = new Float64Array(6), handles = new Float64Array(6);
   let version = 0, solved = 0, moving = false, partial, resonance;
   let dissipated = 0, dragTime = 0;
@@ -109,9 +112,11 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     return count;
   }
 
-  function couple(dt, count, cut, sounding, target) {
-    moving = false;
-    const growing = cut && buds[count - 1] - roots >= cut.complete;
+  // The same moving positions supply mass, sample gravity, and
+  // transfer momentum. A cut may also change while motion is paused.
+  function locate(count, cut) {
+    gravity?.begin();
+    const growing = count && cut && buds[count - 1] - roots >= cut.complete;
     if (growing) {
       // Sample and return momentum at the actual moving Bézier tip.
       // Both renderers use this same subdivision of the displaced curve.
@@ -126,9 +131,42 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       } else {
         for (let k = 0; k < 3; k++) point[k] = nodes[i].position[k] + offsets[3 * i + k];
       }
-      exchange.place(b, point, drag[b]);
+      if (gravity) {
+        centers.set(point, 3 * b);
+        gravity.deposit(point[0], point[1], point[2], referenceMass * diameter[b] ** 3);
+      } else exchange.place(b, point, drag[b]);
     }
+    if (gravity) {
+      gravity.solve();
+      fieldVersion = version;
+      fieldComplete = cut?.complete;
+      fieldEdges = cut?.edges;
+      fieldGrowth = cut?.growth;
+    }
+  }
 
+  function current(cut) {
+    return fieldVersion === version && fieldComplete === cut?.complete &&
+      fieldEdges === cut?.edges && fieldGrowth === cut?.growth;
+  }
+
+  // The camera needs the field at the end of a time step, including
+  // on the first frame, when replaying and with reduced motion enabled.
+  function gravityAt(cut) {
+    if (gravity && !current(cut)) locate(reveal(cut), cut);
+    return gravity;
+  }
+
+  function couple(dt, count, cut, sounding, target) {
+    moving = false;
+    if (!gravity || !current(cut)) locate(count, cut);
+    if (gravity) {
+      for (let b = 0; b < count; b++) {
+        for (let k = 0; k < 3; k++) point[k] = centers[3 * b + k];
+        exchange.place(b, point, drag[b]);
+      }
+      fieldVersion = -1;
+    }
     const h = Math.min(dt, exchange.limit);
     for (let b = 0; b < count; b++) {
       const j = 3 * buds[b], d = diameter[b];
@@ -137,6 +175,15 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       const x = u[0], y = u[1], z = u[2];
       if (sounding) resonance.excite(b, h, u);
       if (b === target) for (let k = 0; k < 3; k++) u[k] += pressure[k];
+      // Subtract the pressure force on the displaced fluid volume.
+      // Gravity loads the tether but only drag and sound react on the grid.
+      const ux = u[0], uy = u[1], uz = u[2];
+      if (gravity) {
+        const q = 3 * b;
+        gravity.sample(centers[q], centers[q + 1], centers[q + 2], acceleration);
+        const load = (referenceMass - displacedMass) * d ** 3 / drag[b];
+        for (let k = 0; k < 3; k++) u[k] += load * acceleration[k];
+      }
       if (integrate(offsets, velocity, j, u, d, mass / drag[b], h, viscosity)) moving = true;
       // Measure slip against the sampled fluid, before the pressure
       // terms. Weight by actual drag and time, including every substep.
@@ -145,7 +192,9 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       dragTime += h * drag[b];
       // Pressure and drag act equally and oppositely on the fluid.
       // The elastic force belongs to the branch.
-      for (let k = 0; k < 3; k++) impulse[k] = h * drag[b] * (u[k] - velocity[j + k]);
+      impulse[0] = h * drag[b] * (ux - velocity[j]);
+      impulse[1] = h * drag[b] * (uy - velocity[j + 1]);
+      impulse[2] = h * drag[b] * (uz - velocity[j + 2]);
       exchange.react(b, impulse);
     }
     exchange.commit(h);
@@ -180,10 +229,12 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     }
     for (let sub = 0; sub < steps; sub++) {
       const driven = fluid.step(h, angularVelocity, running);
-      if (!driven && !moving && !sounding && target < 0) break;
+      if (!gravity && !driven && !moving && !sounding && target < 0) break;
       count ??= reveal(cut);
-      if (!count) moving = false;
-      else {
+      if (!count) {
+        moving = false;
+        if (gravity && !current(cut)) locate(0, cut);
+      } else {
         let left = h;
         while (left > 0) left -= couple(left, count, cut, sounding, target);
       }
@@ -194,7 +245,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   }
 
   return {
-    advance, activity, pin, viscosity, releaseTime: rotationalDecay(trace, signals, viscosity),
+    advance, activity, pin, viscosity, gravityAt, releaseTime: rotationalDecay(trace, signals, viscosity),
     get slip() { return dragTime ? Math.sqrt(dissipated / dragTime) : 0; },
     get version() { return version; },
     get offsets() {

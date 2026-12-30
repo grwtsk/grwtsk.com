@@ -1,51 +1,11 @@
 import { referenceViscosity } from './dynamics.js';
+import { createGravity } from './gravity.js';
+import { poisson, width } from './poisson.js';
 
 // Unit-density incompressible Navier–Stokes on a periodic MAC grid.
 // Pressure is at each cell center. u, v, w live on its low x, y, z faces.
-// The unit observation ball sits inside this larger computational box.
-const width = 2.5;
-
-// Diagonalize the discrete periodic Laplacian in a real Fourier basis.
-// Each normalized Hartley matrix is its own inverse. A pass transforms
-// contiguous rows and cycles the axes so three passes restore xyz order.
-function poisson(n, h) {
-  const plane = n * n, size = plane * n;
-  const basis = new Float64Array(plane), eigenvalue = new Float64Array(n);
-  const inverse = new Float64Array(size), work = new Float64Array(size);
-  for (let k = 0; k < n; k++) {
-    eigenvalue[k] = -4 * (Math.sin(Math.PI * k / n) / h) ** 2;
-    for (let j = 0; j < n; j++) {
-      const a = 2 * Math.PI * (k * j % n) / n;
-      basis[k * n + j] = (Math.cos(a) + Math.sin(a)) / Math.sqrt(n);
-    }
-  }
-  // Leave the constant mode at zero to fix the pressure gauge.
-  for (let i = 1; i < size; i++)
-    inverse[i] = 1 / (eigenvalue[i % n] + eigenvalue[Math.floor(i / n) % n] + eigenvalue[Math.floor(i / plane)]);
-
-  function transform(src, dst) {
-    for (let row = 0; row < plane; row++) {
-      const start = row * n;
-      for (let k = 0; k < n; k++) {
-        let sum = 0;
-        for (let j = 0; j < n; j++) sum += basis[k * n + j] * src[start + j];
-        dst[k * plane + row] = sum;
-      }
-    }
-  }
-  return values => {
-    transform(values, work);
-    transform(work, values);
-    transform(values, work);
-    for (let i = 0; i < size; i++) work[i] *= inverse[i];
-    transform(work, values);
-    transform(values, work);
-    transform(work, values);
-  };
-}
-
 export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spin,
-  axialSpeed = spin === undefined ? 0 : 1 } = {}) {
+  axialSpeed = spin === undefined ? 0 : 1, gravityStrength = 0 } = {}) {
   if (!Number.isInteger(n) || n < 4 || n > 64 || !Number.isFinite(viscosity) || viscosity <= 0)
     throw new RangeError('Expected 4 to 64 cells per axis and positive viscosity');
   if (spin !== undefined && !Number.isFinite(spin)) throw new RangeError('Expected a finite spin');
@@ -79,6 +39,11 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   const prev = vectors(Int32Array), next = vectors(Int32Array), center = vectors();
   const velocity = vectors(), advected = vectors(), drive = vectors();
   const potential = new Float64Array(size), solve = poisson(n, h);
+  // Separate scalar fields reuse one periodic inverse Laplacian.
+  // At unit fluid density, -grad(p) - grad(Phi) = -grad(p + Phi).
+  // Project in that combined pressure. No standalone gradient survives
+  // the incompressibility constraint, even when the sources move.
+  const gravity = gravityStrength === 0 ? undefined : createGravity(n, gravityStrength, solve);
   const limit = Math.min(1 / 60, h * h / (6 * viscosity));
   let active = false, before = 0, elapsed = 0;
 
@@ -278,14 +243,17 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
 
   function diagnostics() {
     const gate = enabled ? 1 : 0, axial = gate * axialSpeed;
-    let after = 0, energy = 0, pressure = 0;
+    let after = 0, energy = 0, pressure = 0, combined = 0;
     for (let i = 0; i < size; i++) {
       after = Math.max(after, Math.abs(divergence(i)));
       energy += (velocity[0][i] - gate * mid[Math.floor(i / n) % n]) ** 2 +
         (velocity[1][i] + gate * mid[i % n]) ** 2 + (velocity[2][i] + axial) ** 2;
-      pressure += potential[i] ** 2;
+      const effective = elapsed ? potential[i] / elapsed : 0;
+      combined += effective ** 2;
+      pressure += (effective - (gravity?.potential[i] ?? 0)) ** 2;
     }
-    return { before, after, energy: energy / (2 * size), rmsPressure: elapsed ? Math.sqrt(pressure / size) / elapsed : 0 };
+    return { before, after, energy: energy / (2 * size),
+      rmsPressure: Math.sqrt(pressure / size), rmsProjectionPressure: Math.sqrt(combined / size) };
   }
-  return { step, sample, exchange, diagnostics, viscosity, maxStep: limit };
+  return { step, sample, exchange, diagnostics, viscosity, gravity, maxStep: limit };
 }

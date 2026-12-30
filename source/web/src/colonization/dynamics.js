@@ -6,6 +6,12 @@ export const referenceRate = 3.5;
 export const referenceDiameter = 0.025;
 export const dragCoefficient = viscosity => 3 * Math.PI * viscosity * referenceDiameter;
 export const referenceMass = referenceTime * dragCoefficient(referenceViscosity);
+// The density of the displaced fluid is one in these units.
+export const displacedMass = Math.PI * referenceDiameter ** 3 / 6;
+// One unit of gravitational strength, with light crossing the unit
+// observation radius in one reference drag time. These are scene units.
+export const gravityStrength = 1;
+export const lightSpeed = 1 / referenceTime;
 
 // Reduce the rigid rotation of the undeformed tree to a scalar time
 // constant. Averaging the squared lever arm over axes gives 2 |x|² / 3.

@@ -7,6 +7,8 @@ import { createStaticServer } from '../server.mjs';
 import { openCollective } from '../collective.mjs';
 import { treeField } from '../src/colonization/field.js';
 import { Color, PerspectiveCamera } from 'three';
+import { gravityStrength } from '../src/colonization/dynamics.js';
+import { rotationFlow } from '../src/colonization/flow.js';
 import { frameCamera } from '../src/colonization/camera.js';
 import { drawingGeometry } from '../src/colonization/render.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
@@ -214,6 +216,17 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
       return draw.apply(this, arguments);
     };
   }
+  function checkLens(gl, program) {
+    const map = gl.getUniformLocation(program, 'lensMap');
+    const scale = gl.getUniformLocation(program, 'lensScale');
+    if (!map || !scale || !(gl.getUniform(program, scale) > 0))
+      throw new Error('Missing gravitational lens');
+    const previous = gl.getParameter(gl.ACTIVE_TEXTURE);
+    gl.activeTexture(gl.TEXTURE0 + gl.getUniform(program, map));
+    const texture = gl.getParameter(gl.TEXTURE_BINDING_3D);
+    gl.activeTexture(previous);
+    if (!texture) throw new Error('Unbound lens volume');
+  }
   const drawArrays = WebGL2RenderingContext.prototype.drawArrays;
   WebGL2RenderingContext.prototype.drawArrays = function (mode, first, count) {
     // Read one frame at each stationary sample of the test clock.
@@ -226,6 +239,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
         const ambient = floats(this, 'ambient', 3 * (first + count));
         draw.budLight = range(ambient.subarray(3 * first));
         const program = this.getParameter(this.CURRENT_PROGRAM);
+        checkLens(this, program);
         draw.white = this.getUniform(program, this.getUniformLocation(program, 'whitePoint'));
         const received = floats(this, 'radiance', 3 * (first + count));
         draw.illuminated = received.subarray(3 * first).some(v => v > 0);
@@ -249,6 +263,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount }) {
     if (!wire && instances) checkTriangles(this, mode);
     if (wire && draw && reduced.matches && instances) {
       const program = this.getParameter(this.CURRENT_PROGRAM);
+      checkLens(this, program);
       const viewport = this.getUniform(program, this.getUniformLocation(program, 'viewportCss'));
       if (!(viewport[0] > 0 && viewport[1] > 0)) throw new Error('Missing curve viewport');
       if (this.getUniformLocation(program, 'profile') !== null) draw.bridgeLight = true;
@@ -533,8 +548,10 @@ async function verifyCanvasOnly(page) {
 function projectedBuds(yaw, width = 800, height = 520, dark = false) {
   const geometry = drawingGeometry(trace), camera = new PerspectiveCamera();
   const scale = frameCamera(camera, width, height, yaw, 0.075);
-  geometry.projection.frame(width, height, camera, scale);
-  geometry.update(visibleAt(trace, trace.duration), dark);
+  const cut = visibleAt(trace, trace.duration);
+  const field = rotationFlow(trace, { gravityStrength }).gravityAt(cut);
+  geometry.projection.frame(width, height, camera, scale, field);
+  geometry.update(cut, dark);
   const dots = geometry.projection.visible();
   // Compare ambient-lit Canvas fills with the same unlit body colors.
   const color = new Color();

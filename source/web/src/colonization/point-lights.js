@@ -41,7 +41,7 @@ function setWave(lamp, power, colored, phase, offset = 0) {
 
 export function pointLights() {
   const group = new Group(), lamps = [], illuminate = receivers();
-  const integrate = lightVolume(), projected = new Vector3();
+  const integrate = lightVolume(), projected = new Vector3(), shift = [0, 0, 0];
   const ambient = new AmbientLight(0xffffff, 0);
   group.add(ambient);
   let count = 0, field, model, slots;
@@ -109,7 +109,15 @@ export function pointLights() {
           }
           // Bridge peaks have no playable disc. Test their projected
           // half-power radius without expanding the audio contact area.
-          projected.copy(lamp.position).applyMatrix4(camera.matrixWorldInverse);
+          const lens = drawing.projection?.lens;
+          projected.copy(lamp.position);
+          if (lens) {
+            lens.offset(projected.x, projected.y, projected.z, shift);
+            projected.x += shift[0];
+            projected.y += shift[1];
+            projected.z += shift[2];
+          }
+          projected.applyMatrix4(camera.matrixWorldInverse);
           const depth = camera.isPerspectiveCamera ? -projected.z : 1;
           projected.applyMatrix4(camera.projectionMatrix);
           const colored = !contacts || (depth > 0 && Math.abs(projected.z) <= 1 &&
