@@ -1,6 +1,6 @@
 import { FramebufferTexture, NoBlending, ShaderMaterial, Vector2, WebGLRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { shadowRadius, worldRadius } from './circle.js';
+import { worldRadius, zeroSphereRadius } from './circle.js';
 import { circleRadius } from './circular-contact.js';
 
 // The zero sphere has the same physical radius used to pin the roots.
@@ -8,7 +8,7 @@ import { circleRadius } from './circular-contact.js';
 export function focusBounds(frame, camera, scale) {
   return {
     inner: worldRadius(circleRadius(frame), camera, scale),
-    outer: frame.sphereRadius ?? worldRadius(shadowRadius(frame.width, frame.height), camera, scale),
+    outer: frame.sphereRadius ?? zeroSphereRadius(frame, camera, scale, frame.orbitFraction),
   };
 }
 

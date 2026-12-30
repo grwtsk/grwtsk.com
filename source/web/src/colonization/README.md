@@ -78,8 +78,9 @@ and the screen basis follows the camera through either pole. A faster
 drag carries the view farther on release. A drag holds the background current and growth clock.
 Your hand stirs the fluid, so the roots still follow local eddies. Arrow keys and coasting allow the vortex to keep turning.
 Space clears the camera and fluid velocities, stops the buds and silences
-the notes. Growth, root positions, branch shapes and the curvature
-history stay in place. You can still orbit the paused scene. Pressing
+the notes. The zero sphere returns to its resting radius. Growth,
+root directions, bud displacements and the curvature history stay
+in place. You can still orbit the paused scene. Pressing
 Space again clears any inspection motion before the current restarts.
 With reduced motion enabled the drawing opens
 fully grown, the fluid stays at rest and manual movement stops on release.
@@ -826,9 +827,25 @@ the surface, grid and root markers.
 For viewport dimensions $W,H$, let $r=\sqrt{0.6118\,WH/\pi}$ be the
 desired radius in CSS pixels. The ray through the silhouette touches
 the sphere tangentially. At camera distance $d$ and focal length $f$
-in pixels, its world radius is $R=dr/\sqrt{r^2+f^2}$. Before light
-deflection and clipping, the projected silhouette covers 61.18% of
-the viewport.
+in pixels, its resting world radius is $R_0=dr/\sqrt{r^2+f^2}$. At
+rest, before light deflection and clipping, the projected silhouette
+covers 61.18% of the viewport.
+
+The [orbit controls](#manual-orbit) supply the instantaneous fraction
+$\beta=\min(1, d\lVert\mathbf v\rVert/c)$ of the angular speed limit.
+The drawing scales the sphere's physical area by $1/(1+\beta^2)$, so
+
+$$
+R=\frac{R_0}{\sqrt{1+\beta^2}}.
+$$
+
+This visual rule keeps the surface spherical with a finite radius
+$R_0/\sqrt{2}$ at full speed. Both directions produce the same radius.
+During a reversal the sphere expands as the camera brakes, then
+contracts as it speeds up again. A coast uses the remaining speed.
+Pause and reduced motion use $R_0$. Rescaling preserves each root's
+direction and moves the attached branches and outer focus boundary
+together. The central note circle retains its size.
 
 The [field](field.js) assigns a directed target $p\to q$ exclusively
 to the tree rooted at $p$. Each tree checks occupancy among its own
@@ -1186,7 +1203,8 @@ R=\frac{D r}{\sqrt{F^2+r^2}}.
 $$
 
 The [root anchors](circle.js) supply the outer radius $S$ of the sphere
-of zeros. Both radii track resizing. A camera orbit can move a stationary
+of zeros. Both radii track resizing. Only the outer radius responds
+to the [orbit speed](#from-the-shadow-to-the-tree). A camera orbit can move a stationary
 bud across the screen while preserving its distance $d$.
 
 For $h(t)=t^2(3-2t)$ on $[0,1]$, the blurred fraction is

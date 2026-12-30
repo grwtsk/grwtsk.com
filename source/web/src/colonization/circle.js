@@ -21,6 +21,13 @@ export function worldRadius(pixels, camera, scale) {
   return d * pixels / Math.hypot(pixels, d * scale);
 }
 
+// A spherical visual response to orbit speed. Scale the physical area
+// by 1/(1 + v²/c²), preserving a finite surface even at the speed limit.
+export function zeroSphereRadius({ width, height }, camera, scale, orbitFraction = 0) {
+  const rest = worldRadius(shadowRadius(width, height), camera, scale);
+  return rest / Math.hypot(1, orbitFraction);
+}
+
 // Keep each spectral longitude. Equal steps in z cut equal areas from
 // the unit sphere. Place each mark at the midpoint of its band, sharing
 // the combined band midpoint when phase concentrations tie.
@@ -52,8 +59,8 @@ export function sphereDirections(marks) {
 export function sphereAnchors(marks) {
   const axes = sphereDirections(marks);
   const positions = new Float64Array(3 * axes.length);
-  return ({ width, height }, camera, scale, phase = 0) => {
-    const radius = worldRadius(shadowRadius(width, height), camera, scale);
+  return (viewport, camera, scale, phase = 0, orbitFraction = 0) => {
+    const radius = zeroSphereRadius(viewport, camera, scale, orbitFraction);
     const cos = Math.cos(phase), sin = Math.sin(phase);
     for (let i = 0; i < axes.length; i++) {
       const [x, y, z] = axes[i];

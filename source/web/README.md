@@ -12,8 +12,10 @@ The [zero phases](src/colonization/README.md#how-the-zeros-drive-the-vortex)
 position the roots and set the speed along the helix. Sorting by height
 makes the result independent of row order. The transparent roots lie
 on an invisible 3D sphere centered at $(0)$. [Local vorticity](src/colonization/README.md#vortex-time-and-spherical-motion)
-carries the roots over its surface. The sphere’s projection
-covers 61.18% of the CSS viewport area before clipping at the canvas edges.
+carries the roots over its surface. With the camera at rest the sphere’s
+projection covers 61.18% of the CSS viewport area before clipping at
+the canvas edges. As the camera accelerates, the roots and the 87%
+blur boundary contract together. The central note circle stays fixed.
 Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
 Each fork sums its children's raw RGB counts to set the base shade of grey.

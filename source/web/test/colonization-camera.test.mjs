@@ -22,9 +22,9 @@ function controls(pointerType = 'mouse', releaseTime) {
     canvas.dispatchEvent(sample);
   }
   function tick(delta, reduced = false) {
-    const { camera, scale, time, moving, angularVelocity, running } = advance({ width: 800, height: 600, delta, reduced });
+    const { camera, scale, time, moving, angularVelocity, orbitFraction, running } = advance({ width: 800, height: 600, delta, reduced });
     const position = camera.position.clone();
-    return { position, yaw: Math.atan2(position.x, position.z), scale, time, moving, angularVelocity, running };
+    return { position, yaw: Math.atan2(position.x, position.z), scale, time, moving, angularVelocity, orbitFraction, running };
   }
   return { event, tick, pointer, press: key => event('keydown', { key }), release: key => event('keyup', { key }) };
 }
@@ -487,4 +487,47 @@ test('Space discards unpainted drag samples, held keys and coast without changin
   assert.ok(resumed.running && resumed.time > last.time);
   assert.deepEqual(resumed.position, inspected.position);
   near(Math.hypot(...resumed.angularVelocity), 0);
+});
+
+test('sphere motion follows the speed at the end of the frame, including reversal and coast', () => {
+  for (const hz of [30, 120]) {
+    const { tick, press, release } = controls('mouse', () => 0.08);
+    const dt = 1 / hz;
+    const sample = () => tick(dt).orbitFraction;
+    assert.equal(tick(0).orbitFraction, 0);
+    press('ArrowUp');
+    press('ArrowLeft');
+    for (let i = 1; i <= hz; i++) near(sample(), 1 - Math.exp(-i * dt / 0.32));
+    const speed = 1 - Math.exp(-1 / 0.32);
+    near(tick(0).orbitFraction, speed);
+    press('Shift');
+    // The drive reverses immediately but the sphere first expands to rest.
+    near(tick(0.32 * Math.log1p(speed)).orbitFraction, 0);
+    near(sample(), 1 - Math.exp(-dt / 0.32));
+    release('ArrowUp');
+    release('ArrowLeft');
+    release('Shift');
+    near(sample(), (1 - Math.exp(-dt / 0.32)) * Math.exp(-dt / 0.08));
+    press(' ');
+    assert.equal(sample(), 0);
+    press('ArrowRight');
+    assert.equal(sample(), 0, 'inspecting a paused scene keeps its resting radius');
+    press(' ');
+    assert.equal(sample(), 0);
+    press('ArrowDown');
+    assert.equal(tick(dt, true).orbitFraction, 0);
+  }
+});
+
+test('the radius driver follows pointer acceleration and decays during a stationary hold', () => {
+  const { tick, pointer } = controls('touch', () => 0.08);
+  tick(0);
+  pointer('pointerdown', 0, 400);
+  pointer('pointermove', 0.1, 100);
+  const driven = tick(0.1).orbitFraction;
+  near(driven, 1 - Math.exp(-0.1 / 0.32));
+  near(tick(0).orbitFraction, driven);
+  near(tick(0.08).orbitFraction, driven * Math.exp(-1));
+  near(tick(0.08).orbitFraction, driven * Math.exp(-2));
+  assert.equal(tick(2).orbitFraction, 0);
 });

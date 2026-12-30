@@ -23,7 +23,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Zero spacings and GUE](colonization-zero-gaps.test.mjs) | Unfold all 5,999,999 consecutive gaps and normalize their mean to one. Check the compact cumulative distribution against both sides of every empirical jump. Compare the measured spacings separately with the 2×2 Wigner surmise and the numerical bulk GUE distribution. |
 | [Bank selection](colonization-bank.test.mjs) | Check the packed stream, shared crossings, the last uncovered frequency, banks with equal maximum height and different ranges, closed phase arcs, integer interval decisions and independent Decimal references. |
 | [Small reference field](colonization-field.test.mjs) | Compare 14-ordinate prefix decoding to Wasm and check prime lineages, directed targets and weights. |
-| [Spherical layout](colonization-circle.test.mjs) | Verify the reference root positions, depth, attachment and 61.18% projected area through orbit and resize. |
+| [Spherical layout](colonization-circle.test.mjs) | Verify the reference root positions, depth, attachment and 61.18% projected area at rest across viewing angles and viewport sizes. |
 | [Root transport](colonization-sphere-flow.test.mjs) | Check that the spherical projection recovers signed rigid spin and ignores pure translation. Verify tilt, resize, tiny rotations over unequal time steps, second-order convergence on a quadratic shear and local clock rates at the start and midpoint. Confirm that shear stretches surface patches while preserving their area at unit clock rate. |
 | [Root angles](colonization-root-angles.test.mjs) | Check phase shifts, signed and balanced currents, contact rewiring and a full turn through the camera. |
 | [All-prime vortex](colonization-vortex.test.mjs) | Compare to complex Hermitian products, growing prime sections and the angular tail estimate. |
@@ -128,8 +128,9 @@ Chromium exercises two builds through the same HTTP server.
   directions. Exposed paper away from the drawing must
   retain its original color. Space pauses playback for each
   screenshot and resumes it between motion samples. The WebGL test
-  checks opposite turns with and without Shift and verifies that
-  a held arrow leaves no momentum across pause and resume. The root sphere,
+  checks opposite turns with and without Shift, measures all root
+  positions against the changing focus radius and verifies that a held
+  arrow leaves no momentum across pause and resume. The root sphere,
   grid and center circle stay invisible in both themes. Buds touching
   the circle emit color that can reach geometry beyond the contact
   region. The projected bud silhouette after gravitational deflection

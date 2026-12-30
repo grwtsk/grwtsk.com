@@ -929,16 +929,27 @@ async function verifyReplacement(page, baseline) {
 // Compare identical held-key intervals on the controlled frame clock.
 // Read camera yaw from the WebGL view, independently of the moving roots.
 async function verifyShiftOrbit(page, canvas) {
-  const step = () => canvas.evaluate(async el => {
+  const dt = 1 / 30;
+  const step = () => canvas.evaluate(async (el, dt) => {
     const probe = window.probe;
-    probe.motionTime += 1000 / 30;
+    probe.motionTime += 1000 * dt;
     probe.measureRoot = true;
     await probe.frames(2);
     if (probe.measureRoot) throw new Error('Missing orbit frame');
-    return probe.points(el).view;
-  });
-  const yaw = view => Math.atan2(-view[8], view[0]);
+    return probe.points(el);
+  }, dt);
+  const yaw = ({ view }) => Math.atan2(-view[8], view[0]);
+  function checkSphere({ positions, rim, radius }, beta) {
+    assert.ok(Math.abs(rim - radius / Math.hypot(1, beta)) < 1e-6,
+      'the focus rim follows the orbital speed and recovers the viewport radius at rest');
+    assert.equal(positions.length, 3 * rootCount);
+    for (let i = 0; i < positions.length; i += 3) {
+      const norm = Math.hypot(positions[i], positions[i + 1], positions[i + 2]);
+      assert.ok(Math.abs(norm - rim) < 1e-6, 'root ' + i / 3 + ' must stay on the focus rim');
+    }
+  }
   let rest = await step();
+  checkSphere(rest, 0);
   for (const shifted of [false, true]) {
     if (shifted) await page.keyboard.down('Shift');
     await page.keyboard.down('ArrowRight');
@@ -946,18 +957,30 @@ async function verifyShiftOrbit(page, canvas) {
     const turn = yaw(moving) - yaw(rest);
     assert.ok(shifted ? turn < -1e-6 : turn > 1e-6,
       'Shift must reverse the direction of ArrowRight from rest');
+    assert.ok(moving.rim < rest.rim, 'either direction of acceleration contracts the zero sphere');
+    checkSphere(moving, 1 - Math.exp(-dt / 0.32));
 
     // Pause while the key is still down. A missed release or leftover
     // velocity would keep scheduling frames or move the camera on resume.
+    // Arm on keydown so an earlier frame cannot consume the pause probe.
+    await canvas.evaluate(el => el.addEventListener('keydown', () => {
+      window.probe.measureRoot = true;
+    }, { once: true }));
     await page.keyboard.press('Space');
-    await page.evaluate(() => window.probe.frames(2));
+    const paused = await canvas.evaluate(async el => {
+      await window.probe.frames(2);
+      if (window.probe.measureRoot) throw new Error('Missing pause frame');
+      return window.probe.points(el);
+    });
+    checkSphere(paused, 0);
     assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
     await page.keyboard.up('ArrowRight');
     if (shifted) await page.keyboard.up('Shift');
     await page.keyboard.press('Space');
     await page.evaluate(() => window.probe.frames(1)); // Resume starts at zero delta.
     rest = await step();
-    assert.deepEqual(rest, moving, 'Space must clear keyboard momentum before resuming');
+    checkSphere(rest, 0);
+    assert.deepEqual(rest.view, moving.view, 'Space must clear keyboard momentum before resuming');
   }
 }
 

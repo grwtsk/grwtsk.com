@@ -59,14 +59,15 @@ function steering(decay) {
 
   // Preview a coast between reports without double counting that time
   // when the next timestamped segment arrives.
+  function remaining(dt = 0) {
+    const fraction = Math.exp(-dt / decay());
+    return velocity.length() * fraction < restSpeed ? 0 : fraction;
+  }
   function coasting(dt) {
-    const tau = decay(), fraction = Math.exp(-dt / tau);
-    const remaining = velocity.length() * fraction < restSpeed ? 0 : fraction;
-    return preview.copy(angle).addScaledVector(velocity, tau * (1 - remaining));
+    return preview.copy(angle).addScaledVector(velocity, decay() * (1 - remaining(dt)));
   }
   return {
-    advance, coasting, angle,
-    moving(dt = 0) { return velocity.length() * Math.exp(-dt / decay()) >= restSpeed; },
+    advance, coasting, angle, velocity, remaining,
     hold(position) { angle.copy(position); velocity.set(0, 0); },
   };
 }
@@ -86,7 +87,7 @@ export function orbit(canvas, signal, invalidate, duration, {
   );
   const keyboard = steering(decay), pointer = steering(decay);
   keyboard.hold(previous);
-  const motion = new Vector2(), excess = new Vector2(), origin = new Vector2();
+  const motion = new Vector2(), excess = new Vector2(), origin = new Vector2(), rate = new Vector2();
   let drag = null, reducedMotion = false, sampledTime = 0;
   const arrows = new Map([
     ['ArrowLeft', [-1, 0]], ['ArrowRight', [1, 0]],
@@ -270,7 +271,12 @@ export function orbit(canvas, signal, invalidate, duration, {
     const angularVelocity = [-Math.cos(middle) * pitch, turn, Math.sin(middle) * pitch];
     previous.add(motion);
     const scale = frameCamera(camera, width, height, previous.x, previous.y);
-    const moving = running || held.size > 0 || keyboard.moving() || pointer.moving(drag?.quiet);
-    return { camera, scale, time, moving, angularVelocity, paused, running };
+    // Surface scale follows the instantaneous speed, not the mean turn
+    // over the last paint. Redrawing at the same time preserves the radius.
+    const keys = keyboard.remaining(), glide = pointer.remaining(drag?.quiet);
+    rate.copy(keyboard.velocity).multiplyScalar(keys).addScaledVector(pointer.velocity, glide);
+    const orbitFraction = paused || reduced ? 0 : Math.min(1, rate.length() / maxRate);
+    const moving = running || held.size > 0 || keys > 0 || glide > 0;
+    return { camera, scale, time, moving, angularVelocity, orbitFraction, paused, running };
   };
 }

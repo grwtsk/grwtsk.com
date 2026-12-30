@@ -2,7 +2,7 @@ import { canvasStage } from '../components/canvas-stage.js';
 import { bankField } from './field.js';
 import { growthTrace, visibleAt } from './trace.js';
 import { spatialTrace } from './spatial.js';
-import { shadowRadius, worldRadius } from './circle.js';
+import { zeroSphereRadius } from './circle.js';
 import { gravityStrength } from './dynamics.js';
 import { rotationFlow } from './flow.js';
 import { budPiano } from './piano.js';
@@ -37,7 +37,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
       signal,
       setup(canvas, invalidate) {
         keepCanvasFocus(canvas, signal);
-        canvas.setAttribute('aria-description', 'The local vortex carries the zero phases along an invisible sphere. Bud masses bend light and change the local pace of motion. Each bud’s own zero phases and spacings shape local curvature, changing the vortex, brightness and timing of its sound. Nearer buds appear larger. Focus follows distance from the center in three dimensions. Blur rises from zero to 13 percent at the inner sphere and 87 percent at the sphere of zeros, including in front and behind. Buds touching the invisible central circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edge. Drag or hold arrow keys to accelerate up to the medium’s light speed. Hold Shift to reverse acceleration. Space stops all motion and sound. Press Space again to resume from rest. Double-click or press R to replay growth.');
+        canvas.setAttribute('aria-description', 'The local vortex carries the zero phases along an invisible sphere. Bud masses bend light and change the local pace of motion. Each bud’s own zero phases and spacings shape local curvature, changing the vortex, brightness and timing of its sound. Nearer buds appear larger. Focus follows distance from the center in three dimensions. Blur rises from zero to 13 percent at the inner sphere and 87 percent at the sphere of zeros, including in front and behind. Buds touching the invisible central circle emit color that diffuses onto surrounding buds and branches. The phases of shared zeros determine where each color brightens or dims in three dimensions. Touching buds sound and send light along their connections. The zeros set each tone’s phase. Notes grow louder toward the center and softer toward the edge. Drag or hold arrow keys to accelerate up to the medium’s light speed. The sphere of zeros contracts as you speed up and expands as you slow down. Hold Shift to reverse acceleration. Space stops all motion and sound. Press Space again to resume from rest. Double-click or press R to replay growth.');
         const { spin, axialSpeed } = input;
         const marks = input.circular && state.vortex.roots;
         const startFlow = () => rotationFlow(trace, { spin, axialSpeed, gravityStrength, marks, responses: state.responses });
@@ -63,13 +63,13 @@ export function presentColony(host, state, { stylesheet, focusPrime, zeroSpectru
         });
         return {
           draw(frame) {
-            const { camera, time, moving, scale, angularVelocity, running } = advance(frame);
+            const { camera, time, moving, scale, angularVelocity, orbitFraction, running } = advance(frame);
             if (frame.reduced && !reduced) flow = startFlow();
             const modeChanged = reduced !== frame.reduced;
             reduced = frame.reduced;
             if (marks) {
-              const pixels = shadowRadius(win.innerWidth || frame.width, win.innerHeight || frame.height);
-              frame.sphereRadius = worldRadius(pixels, camera, scale);
+              const viewport = { width: win.innerWidth || frame.width, height: win.innerHeight || frame.height };
+              frame.sphereRadius = zeroSphereRadius(viewport, camera, scale, orbitFraction);
               flow.setSphere(frame.sphereRadius);
             }
             const cut = visibleAt(trace, time);

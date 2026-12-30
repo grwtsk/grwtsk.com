@@ -124,3 +124,25 @@ test('the lensed production circle contains nearly sharp buds and fully blurred 
   for (const sign of [-1, 1])
     assert.ok(contacts.some(b => sign * b.depth > radius && b.blur === 0.87));
 });
+
+test('accelerating the sphere moves every root and the outer focus boundary together', () => {
+  const camera = new PerspectiveCamera(), anchors = sphereAnchors(state.vortex.roots);
+  for (const [width, height] of [[1440, 810], [393, 852], [700, 700]]) {
+    const frame = { width, height };
+    const scale = frameCamera(camera, width, height, 0.22, 0.075);
+    const rest = focusBounds(frame, camera, scale);
+    for (const orbitFraction of [0.25, 0.75, 1, 0.5, 0]) {
+      const { positions, radius } = anchors(frame, camera, scale, 0.4, orbitFraction);
+      const bounds = focusBounds({ ...frame, orbitFraction }, camera, scale);
+      near(bounds.inner, rest.inner);
+      near(radius, rest.outer / Math.sqrt(1 + orbitFraction ** 2));
+      near(bounds.outer, radius);
+      assert.ok(radius > bounds.inner);
+      for (let i = 0; i < positions.length; i += 3) {
+        const r = Math.hypot(positions[i], positions[i + 1], positions[i + 2]);
+        near(r, radius);
+        near(focusAmount(r, bounds), 0.87);
+      }
+    }
+  }
+});
