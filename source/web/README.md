@@ -47,11 +47,12 @@ The outer radius contracts as orbit speed increases. If focus returns
 during contact, the same note swells without a new attack.
 The footer and logo remain sharp.
 
-A touching bud's color travels toward the root and across collision connections.
+The drawing is grayscale. Light from a touching bud travels toward the
+root and across collision connections.
 The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
-Point lights at the buds and at peaks reached by the color illuminate
-nearby buds and branches without playing extra notes.
+As the glow reaches each peak, it illuminates nearby buds and branches
+without playing extra notes.
 Press with the primary mouse button, one finger or a pen to pause
 motion and audio. Drag to orbit and release to resume. Hold an arrow key
 or slide two fingers in the desired direction and hold to accelerate.
@@ -351,8 +352,8 @@ does not display or request this report.
 1. Check the deployment ID, build result and routing against the tested commit.
 2. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Check
    that the drawing fills the space above the fixed footer. In both color
-   schemes, check that silent buds cast color on nearby branches and
-   that no text overlays the drawing.
+   schemes, check that the entire drawing is grayscale, silent buds
+   illuminate nearby branches and no text overlays the drawing.
    Drag with the primary mouse button, then repeat on a touchscreen.
    Check that the camera turns, growth and roots hold still, and sound
    stops. Release and check that motion and audio resume. Repeat after
@@ -378,7 +379,7 @@ does not display or request this report.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Check that the sphere, grid and circle stay invisible
-   through orbit and resize. Check that the color and note boundaries
+   through orbit and resize. Check that the light and note boundaries
    match the projected zero sphere at light speed and stay fixed as
    the orbit slows. Pause and orbit to compare buds near the
    origin with buds beyond the sphere of zeros. The latter should stay
@@ -388,11 +389,11 @@ does not display or request this report.
    Listen for the low
    tones to swell and soften. Check that a fully blurred bud still
    sounds quietly. As it comes into focus during the same contact, the
-   note should grow louder without restarting. Watch its color spread along
+   note should grow louder without restarting. Watch its glow spread along
    its connections.
    Check that bright spots vary in number, spacing, width and intensity
    across connections and cast a glow on nearby buds.
-   With reduced motion, the color should appear immediately. Hold the
+   With reduced motion, the glow should appear immediately. Hold the
    bud for at least five seconds, bring another in and let the first leave.
    Only the first note should stop. Its bud should return to its steady
    glow as the extra light fades from its connections.

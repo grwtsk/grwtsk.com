@@ -125,7 +125,8 @@ Chromium exercises two builds through the same HTTP server.
   It requires a live WebGL2 context under SwiftShader and repeats with
   WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
   color before compositing, exposed paper in landscape, illumination
-  on buds and branches, motion and a fixed reduced-motion image.
+  on buds and branches, grayscale output in both themes, motion and
+  a fixed reduced-motion image.
   With the WebGL camera stationary, successive frames must show
   local changes in latitude while every root stays on the sphere.
   A single rotation about the vortex axis cannot account for the
@@ -137,7 +138,7 @@ Chromium exercises two builds through the same HTTP server.
   positions against the changing focus radius and verifies that a held
   arrow leaves no momentum across pause and resume. The root sphere,
   grid and center circle stay invisible in both themes. Buds touching
-  the circle emit color that can reach geometry beyond the contact
+  the circle emit light that can reach geometry beyond the contact
   region. The projected bud silhouette after gravitational deflection
   determines note contact. The reduced-motion fixture calculates this
   deflection from the masses of the resting buds at each camera angle.

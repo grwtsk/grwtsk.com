@@ -41,11 +41,11 @@ The 58 trees form one visible network. A [shared-zero connection](source/web/src
 joins the two branches that reach the reciprocal targets of a prime pair.
 All 1,653 pairs connect. Stronger collisions draw clearer curves. Open a
 [source prime](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
-to emphasize its 57 connections. Each bud casts a steady colored glow
-on nearby buds and branches. Playing a bud sends its color toward the
+to emphasize its 57 connections. Each bud casts a steady glow
+on nearby buds and branches. Playing a bud sends light toward the
 root and across its connections. The [phases of the shared zeros](source/web/src/colonization/README.md#light-from-shared-zeros)
 determine the positions, brightness and widths of the peaks along each
-connection. Three.js point lights appear as the color reaches those peaks.
+connection. Each peak becomes a Three.js point light as the glow reaches it.
 
 The three lowest positive modes of the [collision graph Laplacian](source/web/src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 give the axes. Each bud takes its position from the directed votes along
@@ -53,8 +53,8 @@ its path. Interior joints sit at the mean of their tree neighbors when at rest.
 
 The branches are one CSS pixel wide. Opacity increases from 13% to 87%
 with accumulated collision weight. A bud's volume is proportional to
-the weight of the targets that drove its final step. The additive RGB
-mixture sets the grey base of the drawing and the hue of each bud.
+the weight of the targets that drove its final step. The drawing appears
+in grayscale, with brightness determined by the underlying RGB mixture.
 
 **Buds brighten and hold notes as they cross the center.** The invisible
 note circle is the silhouette of a sphere centered on the canvas. Its

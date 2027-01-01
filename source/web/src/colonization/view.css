@@ -4,6 +4,7 @@
   height: 100%;
 }
 canvas {
+  filter: grayscale(1);
   cursor: grab;
   outline: none;
   touch-action: none;

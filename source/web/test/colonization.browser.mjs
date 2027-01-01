@@ -467,7 +467,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
   };
 
   // Read inside the rendering callback, while the WebGL buffer is valid.
-  // A sounding bud must appear in color where it meets the circle.
+  // Sample the raw lighting before the canvas is displayed in grayscale.
   function inspectBud(canvas) {
     const ctx = contexts.get(canvas);
     function pixels(x, y, width, height) {
@@ -554,7 +554,7 @@ const screens = [
 ];
 
 // Read composited pixels so WebGL need not preserve its drawing buffer.
-// Check the whole drawing for tint and the central area for moving branches.
+// Check the whole drawing for grayscale and the central area for moving branches.
 async function capture(page, dark, moving = false) {
   const canvas = page.locator('spec-z-app canvas');
   // Pause through the public keyboard control while Chromium composites
@@ -591,17 +591,15 @@ async function capture(page, dark, moving = false) {
     const tiles = new Float64Array(columns * Math.ceil(height / 32));
     const shades = new Set();
     const quadrants = [0, 0, 0, 0];
-    let colored = 0, distantColor = 0, neutral = 0, background = 0, foreground = 0, changed = 0, center = 0;
+    let colored = 0, distant = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = 4 * (y * width + x);
         const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
         const distance = Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2);
+        if (r !== g || g !== b) colored++;
         if (r === paper && g === paper && b === paper) background++;
-        else if (r !== g || g !== b) {
-          if (distance <= radius) colored++;
-          if (distance > radius && Math.max(r, g, b) - Math.min(r, g, b) >= 3) distantColor++;
-        } else if (distance > radius) neutral++;
+        else if (distance > radius && Math.abs(r - paper) > 6) distant++;
         if (Math.abs(r - paper) > 12) shades.add(r);
         if (x < width / 4 || x >= 3 * width / 4 || y < height / 6 || y >= 5 * height / 6) continue;
         center++;
@@ -620,13 +618,12 @@ async function capture(page, dark, moving = false) {
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { colored, distantColor, neutral, shades: shades.size, background, foreground, quadrants, changed, center, drift };
+    return { colored, distant, shades: shades.size, background, foreground, quadrants, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255, radius: expectedFocus(clip.width, clip.height).pixels });
-  assert.ok(stats.colored > 0, 'the circle contacts must be visibly colored even when sound is off');
+  assert.equal(stats.colored, 0, 'all composited pixels must be grayscale');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
   assert.ok(stats.background > 0, 'bare paper must retain its original color');
-  assert.ok(stats.neutral > 0, 'distant geometry must remain visible');
-  assert.ok(stats.distantColor > 0, 'diffuse color must reach geometry beyond the circle');
+  assert.ok(stats.distant > 0, 'geometry beyond the circle must remain visible');
   // One-pixel curves cover a smaller fraction on larger displays.
   assert.ok(stats.quadrants.every(n => n > stats.center / 80), 'expected growth in each quadrant');
   return { png, ...stats };

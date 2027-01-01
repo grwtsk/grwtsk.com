@@ -20,9 +20,10 @@ they capture the two directions of a shared collision.
 [Volumetric buds](#light-through-a-bud) mark terminal nodes. Their
 volumes reflect the weights of the prime targets that drove each
 final step. Each fork adds the raw RGB counts of its children.
-The luminance of the mixture sets the grey base beneath the colored
-light. Buds touching the invisible circle tint the surrounding tree.
-The phases of shared zeros determine where each color intensifies or fades.
+The luminance of the mixture sets the grey base. Buds touching the
+invisible circle illuminate the surrounding tree. The phases of shared
+zeros determine where the light intensifies or fades. Both renderers
+compute lighting in RGB and [display the canvas in grayscale](view.css).
 [Focus follows distance from the origin in three dimensions](#spherical-focus).
 Each note fades with its bud's blur. A bud at or beyond the sphere of
 zeros still sounds quietly when it crosses the center circle.
