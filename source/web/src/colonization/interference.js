@@ -25,11 +25,11 @@ export function budField(votes) {
 
 // RGB and resolved excess are powers. Superpose amplitudes before taking
 // the squared norm. Interpolate in the complex plane across phase wraps.
-export function addWave(sum, offset, field, distance, color, level) {
+export function addWave(sum, offset, field, distance, color, level, adjacent = -1) {
   if (!level) return;
   if (field.parts && distance) {
     for (const part of field.parts)
-      addWave(sum, offset, part.field, distance, color, level * part.weight ** 2);
+      addWave(sum, offset, part.field, distance, color, level * part.weight ** 2, adjacent);
     return;
   }
   let x, y;
@@ -52,6 +52,13 @@ export function addWave(sum, offset, field, distance, color, level) {
   }
   const scale = level / (Math.max(color.r, color.g, color.b) || 1);
   const r = Math.sqrt(scale * color.r), g = Math.sqrt(scale * color.g), b = Math.sqrt(scale * color.b);
+  // The two ends of a joint carry exactly the same wave from this tip.
+  // Add each vote in order to both, sampling the phase profile just once.
+  accumulate(sum, offset, x, y, r, g, b);
+  if (adjacent >= 0) accumulate(sum, adjacent, x, y, r, g, b);
+}
+
+function accumulate(sum, offset, x, y, r, g, b) {
   sum[offset] += r * x;
   sum[offset + 1] += r * y;
   sum[offset + 2] += g * x;

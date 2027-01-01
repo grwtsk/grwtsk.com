@@ -380,6 +380,30 @@ function opposingField() {
   };
 }
 
+test('a second front on a shared limb reuses the steady bridge until its palette changes', t => {
+  const trace = linkedPair(), field = opposingField();
+  trace.bridges[0].field = trace.votes[4][0].field = field;
+  const end = [-0.2, 0.3, 0];
+  trace.nodes.push({ parent: 2, birth: 2, position: end });
+  trace.limbs.push({ start: trace.nodes[2].position, birth: 2, end });
+  trace.votes.push([{ color: [0, 1, 0], field }]);
+  const drawing = drawingGeometry(trace), fresh = drawingGeometry(trace);
+  t.after(drawing.dispose);
+  t.after(fresh.dispose);
+  const cut = visibleAt(trace, 2), active = new Map([[4, 1]]);
+  drawing.update(cut, true, undefined, active);
+  const profile = drawing.links.profiles[0], original = drawing.edges.attributes.color.array.slice();
+  active.set(6, 0.5);
+  drawing.update(cut, true, undefined, active);
+  assert.equal(drawing.links.profiles[0], profile);
+  assert.notDeepEqual(drawing.edges.attributes.color.array.slice(0, 8), original.slice(0, 8));
+  drawing.update(cut, false, undefined, active);
+  fresh.update(cut, false, undefined, active);
+  assert.notEqual(drawing.links.profiles[0], profile);
+  assert.deepEqual(drawing.links.profiles[0], fresh.links.profiles[0]);
+  assert.deepEqual(drawing.edges.attributes.color.array, fresh.edges.attributes.color.array);
+});
+
 test('bud phase preserves the signed vote sum through changes of power and hue', t => {
   const trace = linkedPair(), field = opposingField();
   const vote = (weight, x, y) => ({

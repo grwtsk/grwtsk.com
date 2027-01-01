@@ -1,3 +1,5 @@
+import { createKernel } from './kernels.js';
+
 // Isolated, mutually interacting masses with Plummer softening. Approximate
 // disjoint distant groups together so both get their reaction in one visit.
 const opening = 0.65;
@@ -7,6 +9,34 @@ export function createMutualGravity(capacity, strength, softening) {
   if (!Number.isSafeInteger(capacity) || capacity < 0 || !Number.isFinite(strength) || strength < 0 ||
       !Number.isFinite(softening) || softening <= 0) throw new RangeError('Invalid mutual gravity parameters');
   const eps2 = softening * softening;
+  const kernel = createKernel('gravity', 448 * capacity);
+  const run = kernel ? treeKernel(kernel, capacity, strength, eps2) : treeFallback(capacity, strength, eps2);
+  return function solve(centers, masses, count, acceleration) {
+    if (!Number.isInteger(count) || count < 0 || count > capacity || count > masses.length ||
+        3 * count > centers.length || 3 * count > acceleration.length) throw new RangeError('Invalid gravity count');
+    if (count < 2 || !strength) return acceleration.fill(0, 0, 3 * count);
+    return run(centers, masses, count, acceleration);
+  };
+}
+
+function treeKernel({ memory, base, exports }, capacity, strength, eps2) {
+  // See kernels/gravity.rs. Each slot uses 32 bytes of input and 416 of
+  // scratch. The kernel writes the output back over the input positions.
+  const xyz = new Float64Array(memory.buffer, base, 3 * capacity);
+  const weights = new Float64Array(memory.buffer, base + xyz.byteLength, capacity);
+  const scratch = weights.byteOffset + weights.byteLength;
+  return (centers, masses, count, acceleration) => {
+    xyz.set(centers.length <= xyz.length ? centers : centers.slice(0, 3 * count));
+    weights.set(masses.length <= capacity ? masses : masses.slice(0, count));
+    if (!exports.solve(base, weights.byteOffset, scratch, count, strength, eps2, opening ** 2, leafSize))
+      throw new RangeError('Expected a finite position and positive finite mass');
+    if (acceleration.set) acceleration.set(count === capacity ? xyz : xyz.subarray(0, 3 * count));
+    else for (let i = 0; i < 3 * count; i++) acceleration[i] = xyz[i];
+    return acceleration;
+  };
+}
+
+function treeFallback(capacity, strength, eps2) {
   // Particles, followed by at most 2 * capacity - 1 binary tree nodes.
   const field = () => new Float64Array(3 * capacity);
   const x = field(), y = field(), z = field(), mass = field();
@@ -160,9 +190,6 @@ export function createMutualGravity(capacity, strength, softening) {
   }
 
   return function solve(centers, masses, count, acceleration) {
-    if (!Number.isInteger(count) || count < 0 || count > capacity || count > masses.length ||
-        3 * count > centers.length || 3 * count > acceleration.length) throw new RangeError('Invalid gravity count');
-    if (count < 2 || !strength) return acceleration.fill(0, 0, 3 * count);
     for (let i = 0; i < count; i++) {
       order[i] = i;
       mass[i] = masses[i];

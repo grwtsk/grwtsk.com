@@ -36,6 +36,7 @@ const old = join(stage, 'previous');
 const live = join(web, '.generated');
 try {
   run(generator, ['--homepage', candidate]);
+  run(process.execPath, [join(web, 'scripts', 'build-kernels.mjs'), candidate]);
   const solver = join(stage, 'prime-ordinates' + suffix);
   run(process.env.CXX ?? 'c++', ['-O3', '-std=c++17', '-ffp-contract=off',
     join(web, 'scripts', 'prime-ordinates.cpp'), '-o', solver]);

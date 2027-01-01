@@ -47,6 +47,26 @@ function basis(w, t) {
 // operations contribute 1/3 each. Four steps per axis give 2 cell²
 // total, so the world-space lattice pitch is σ / √2.
 const steps = 4, pad = steps + 2;
+// Never allocate a box spanning an unbounded escape trajectory. Outside
+// the dense grid, diffuse each contribution separately. Convolving the
+// four spline weights with four [1,4,1]/6 passes gives 12 taps per axis.
+// Linearity lets us sum the signed results at the receiver before clamping.
+const half = 23, reach = steps + 3;
+const block = (x, y, z) => (x * 65536 + y) * 65536 + z;
+function spread(t) {
+  const weights = new Float64Array(4 + 2 * steps);
+  basis(weights, t);
+  for (let n = 4; n < weights.length; n += 2)
+    for (let i = n + 1; i >= 0; i--)
+      weights[i] = ((i > 1 ? weights[i - 2] : 0) + (i ? 4 * weights[i - 1] : 0) + weights[i]) / 6;
+  return weights;
+}
+function gather(w, u, d) {
+  let sum = 0;
+  for (let j = Math.max(0, -d); j < 4 && j + d < u.length; j++) sum += w[j] * u[j + d];
+  return sum;
+}
+
 export function diffuseField(emitters, xyz) {
   const setup = calibration(emitters, xyz);
   if (!setup) return;
@@ -54,9 +74,13 @@ export function diffuseField(emitters, xyz) {
   const scale = Math.SQRT2 / sigma;
   const wx = new Float64Array(4), wy = new Float64Array(4), wz = new Float64Array(4);
   const rgb = new Float64Array(3);
+  const outer = new Map();
+  // The closest exterior deposit can reach seven cells into the box.
+  const interior = Math.fround((half - pad - reach - 0.01) / scale);
   let grid, work, ox, oy, oz, nx, ny, nz, line, plane, size, reference = 1;
 
   function begin(lamps, count) {
+    outer.clear();
     if (!count) { size = 0; return; }
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < count; i++) {
@@ -76,6 +100,10 @@ export function diffuseField(emitters, xyz) {
     nx = Math.floor(x1 * scale) - ox + pad + 2;
     ny = Math.floor(y1 * scale) - oy + pad + 2;
     nz = Math.floor(z1 * scale) - oz + pad + 2;
+    if (Math.max(nx, ny, nz) > 2 * half + 1) {
+      ox = oy = oz = -half;
+      nx = ny = nz = 2 * half + 1;
+    }
     // Interleaved linear RGB shares one set of spline weights and the
     // same heat operator. Every stride advances by a whole number of cells.
     line = 3 * nx;
@@ -92,6 +120,20 @@ export function diffuseField(emitters, xyz) {
     y *= scale;
     z *= scale;
     const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+    if (i < ox + pad || j < oy + pad || k < oz + pad ||
+        i >= ox + nx - pad - 1 || j >= oy + ny - pad - 1 || k >= oz + nz - pad - 1) {
+      const deposit = { i, j, k, red, green, blue, x: spread(x - i), y: spread(y - j), z: spread(z - k) };
+      // Index only the eight-cell blocks that can see this contribution.
+      for (let a = Math.floor((i - reach) / 8); a <= Math.floor((i + reach) / 8); a++)
+        for (let b = Math.floor((j - reach) / 8); b <= Math.floor((j + reach) / 8); b++)
+          for (let c = Math.floor((k - reach) / 8); c <= Math.floor((k + reach) / 8); c++) {
+            const key = block(a, b, c);
+            let list = outer.get(key);
+            if (!list) outer.set(key, list = []);
+            list.push(deposit);
+          }
+      return;
+    }
     basis(wx, x - i);
     basis(wy, y - j);
     basis(wz, z - k);
@@ -130,7 +172,10 @@ export function diffuseField(emitters, xyz) {
     z *= scale;
     const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
     const x0 = i - ox - 1, y0 = j - oy - 1, z0 = k - oz - 1;
-    if (!size || x0 < -3 || x0 >= nx || y0 < -3 || y0 >= ny || z0 < -3 || z0 >= nz) {
+    const outside = x0 < -3 || x0 >= nx || y0 < -3 || y0 >= ny || z0 < -3 || z0 >= nz;
+    const nearby = outer.size && Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) >= half - pad - reach &&
+      outer.get(block(Math.floor(i / 8), Math.floor(j / 8), Math.floor(k / 8)));
+    if (!size || (outside && !nearby)) {
       out[offset] = out[offset + 1] = out[offset + 2] = 0;
       return out;
     }
@@ -141,7 +186,7 @@ export function diffuseField(emitters, xyz) {
     // Most receivers lie inside the lattice. Read each four-cell row
     // together, with partial rows only at the outer edge of the field.
     const full = x0 >= 0 && x0 + 3 < nx;
-    for (let c = Math.max(0, -z0); c < 4 && z0 + c < nz; c++) {
+    for (let c = Math.max(0, -z0); !outside && c < 4 && z0 + c < nz; c++) {
       for (let b = Math.max(0, -y0); b < 4 && y0 + b < ny; b++) {
         const f = (z0 + c) * plane + (y0 + b) * line + 3 * x0, yz = wz[c] * wy[b];
         if (full) {
@@ -161,6 +206,14 @@ export function diffuseField(emitters, xyz) {
         }
       }
     }
+    if (nearby) for (const d of nearby) {
+      if (Math.abs(i - d.i) > reach || Math.abs(j - d.j) > reach || Math.abs(k - d.k) > reach) continue;
+      const w = gather(wx, d.x, i - d.i + steps) * gather(wy, d.y, j - d.j + steps) *
+        gather(wz, d.z, k - d.k + steps);
+      red += w * d.red;
+      green += w * d.green;
+      blue += w * d.blue;
+    }
     // Carry signed pair terms through the filter. Clamp only the detected
     // energy, using a common white reference to preserve channel ratios.
     out[offset] = Math.max(0, red / reference);
@@ -179,5 +232,7 @@ export function diffuseField(emitters, xyz) {
   for (const { p, weight } of rest) add(p[0], p[1], p[2], unitEnergy * weight);
   diffuse();
   reference = rest.reduce((sum, { p }) => sum + sample(p[0], p[1], p[2]), 0) / rest.length;
-  return { begin, add, diffuse, sample, sampleRGB, sigma };
+  return { begin, add, diffuse, sample, sampleRGB, sigma,
+    get lattice() { return { grid, nx, ny, nz, ox, oy, oz, scale, reference, size, pad, add,
+      interior: outer.size ? interior : Infinity }; } };
 }

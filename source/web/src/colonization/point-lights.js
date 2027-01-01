@@ -152,7 +152,7 @@ export function pointLights() {
     ambient.visible = ambient.intensity > 0;
     if (count || previous || field) {
       illuminate(points, lamps, count, true);
-      drawing.illuminate?.(receive, ambient);
+      drawing.illuminate?.(receive, ambient, field);
     }
   }
 

@@ -1,4 +1,5 @@
 import { amplitude } from './light-field.js';
+import { createKernel } from './kernels.js';
 
 // Integrate the signed field over world space once, before projection.
 // For a radial wave g(t) = a(t²) exp(2it) on 0 <= t <= 1, tabulate the
@@ -79,18 +80,82 @@ function overlap(out, a, b, d) {
   out[1] = y;
 }
 
+// Scaling all radii and distances by b scales the overlap by b³. Store
+// the result per a³ so a tiny sphere keeps its relative accuracy. Use
+// separate charts for containment and partial overlap so even a thin
+// grazing region occupies an entire table, however small a / b becomes.
+const intervals = 96;
+let table;
+function overlapTable() {
+  if (table) return table;
+  const values = new Float64Array(4 * (intervals + 1) ** 2), pair = new Float64Array(2);
+  let at = 0;
+  for (let chart = 0; chart < 2; chart++) for (let i = 0; i <= intervals; i++) {
+    // The limit at zero is the volume integral of the smaller wave
+    // times the (constant) other wave. Evaluate just inside that limit.
+    const a = Math.max(1e-7, i / intervals);
+    for (let j = 0; j <= intervals; j++) {
+      const t = j / intervals, d = chart ? 1 - a + 2 * a * t : (1 - a) * t;
+      overlap(pair, a, 1, d);
+      values[at++] = pair[0] / a ** 3;
+      values[at++] = pair[1] / a ** 3;
+    }
+  }
+  return table = values;
+}
+
+function volumeKernel() {
+  let kernel, capacity = 0;
+  return (lamps, count, lattice, power) => {
+    if (kernel === null || !lattice?.size || count < 128) return false;
+    const { grid, nx, ny, nz, ox, oy, oz, scale, size, pad, add } = lattice;
+    const length = 4 * (intervals + 1) ** 2;
+    const required = length + 3 + 13 * count + 2 * size + 6 * count;
+    if (required > capacity) {
+      capacity = Math.max(required, capacity * 2);
+      kernel = createKernel('lighting', capacity * 8);
+      if (!kernel) return false;
+      new Float64Array(kernel.memory.buffer, kernel.base, length).set(overlapTable());
+    }
+    const { memory, base, exports } = kernel;
+    const start = base + 8 * length;
+    const packed = new Float64Array(memory.buffer, start + 24, 10 * count);
+    for (let i = 0; i < count; i++) {
+      const j = 10 * i, { position: p, distance, userData } = lamps[i];
+      packed[j] = p.x;
+      packed[j + 1] = p.y;
+      packed[j + 2] = p.z;
+      packed[j + 3] = distance;
+      packed.set(userData.wave, j + 4);
+    }
+    const room = Math.floor((capacity - length - 3 - 13 * count - 2 * size) / 6);
+    const used = exports.integrate(base, intervals, count, unitEnergy, scale, nx, ny, nz, ox, oy, oz, pad, room);
+    // If even the overlap midpoints lie mostly outside the grid, fall
+    // back to the streaming integrator before publishing any deposits.
+    if (used > room) return false;
+    power.set(new Float64Array(memory.buffer, start, 3));
+    grid.set(new Float64Array(memory.buffer, start + 24 + 8 * 13 * count, size));
+    const out = new Float64Array(memory.buffer, start + 24 + 8 * (13 * count + 2 * size), 6 * used);
+    for (let i = 0; i < out.length; i += 6)
+      add(out[i], out[i + 1], out[i + 2], out[i + 3], out[i + 4], out[i + 5]);
+    return true;
+  };
+}
+
 // The spatial mean is the fully mixed part of the illumination. Expand
 // |ΣE|² into diagonal and pair terms so even empty space between two
 // emitters contributes when their fields meet there. A sweep on x skips
 // disjoint volumes. The same channel integrals drive the total flux and
 // local diffusion. Pairs may reinforce one channel and cancel another.
 export function lightVolume() {
+  const fast = volumeKernel();
   const order = [], power = new Float64Array(3), product = new Float64Array(2);
   const rgb = new Float64Array(3);
   const left = lamp => lamp.position.x - lamp.distance;
   const byLeft = (a, b) => left(a) - left(b);
   return function integrate(lamps, count, field) {
     field?.begin(lamps, count);
+    if (fast(lamps, count, field?.lattice, power)) return power;
     order.length = count;
     power.fill(0);
     for (let i = 0; i < count; i++) order[i] = lamps[i];

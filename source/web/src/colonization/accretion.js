@@ -1,4 +1,5 @@
 import { referenceDiameter, referenceTime, referenceViscosity } from './dynamics.js';
+import { createKernel } from './kernels.js';
 
 export const softening = Math.sqrt((referenceDiameter / 2) ** 2 + referenceViscosity * referenceTime);
 
@@ -64,21 +65,62 @@ export function cloudViscosity(mass, strength) {
   return Math.min(referenceViscosity, referenceDiameter ** 2 * frequency);
 }
 
+function contactKernel({ exports, memory, base }, buds, nodes, buckets, capacity) {
+  const n = buds.length;
+  let data = new Float64Array(memory.buffer, base, 13 * n);
+  for (let i = 0; i < n; i++) data.set(nodes[buds[i]].position, 3 * i);
+  return (centers, mass, diameter, stretch, lapse, velocity, count, dt) => {
+    if (!Number.isInteger(count) || count < 0 || count > n) throw new RangeError('Invalid contact count');
+    if (count < 2) return;
+    data.set(centers, 3 * n);
+    data.set(mass, 6 * n);
+    data.set(diameter, 7 * n);
+    data.set(stretch, 8 * n);
+    data.set(lapse, 9 * n);
+    // The flow stores velocities for every branch. Transfer only the tips.
+    for (let i = 0; i < count; i++) {
+      const j = 3 * buds[i], p = 10 * n + 3 * i;
+      data[p] = velocity[j];
+      data[p + 1] = velocity[j + 1];
+      data[p + 2] = velocity[j + 2];
+    }
+    while (!exports.contacts(base, n, count, capacity, buckets, dt, referenceDiameter, referenceTime)) {
+      // A particularly dense cloud can overflow the pair list. Double it
+      // before the first impulse and rebind the view after growing memory.
+      memory.grow(Math.ceil(56 * capacity / 65536));
+      capacity *= 2;
+      data = new Float64Array(memory.buffer, base, 13 * n);
+    }
+    for (let i = 0; i < count; i++) {
+      const j = 3 * buds[i], p = 10 * n + 3 * i;
+      velocity[j] = data[p];
+      velocity[j + 1] = data[p + 1];
+      velocity[j + 2] = data[p + 2];
+    }
+  };
+}
+
 // Frictionless, inelastic contacts between finite buds. Limit just the
 // approaching component of relative velocity to the available gap per
 // step. Resolve excess compression over the reference relaxation time.
 // Impulses are central, equal and opposite. No plane, orbit
 // center or target velocity is used.
 export function createContacts(buds, nodes) {
-  const n = buds.length, next = new Int32Array(n);
+  const n = buds.length;
   const mask = (1 << Math.ceil(Math.log2(8 * n + 1))) - 1;
+  // Per bud: 13 doubles of state, a 32-byte probe, a 4-byte sort index.
+  // Each contact takes 56 bytes. The hash table stores one index per bucket.
+  const capacity = Math.max(1, 6 * n);
+  const kernel = createKernel('gravity', 140 * n + 56 * capacity + 4 * (mask + 1));
+  if (kernel) return contactKernel(kernel, buds, nodes, mask + 1, capacity);
+  const next = new Int32Array(n);
   const head = new Int32Array(mask + 1);
   const radius = new Float64Array(n), reach = new Float64Array(n);
   const order = new Int32Array(n);
   const cell = 2 * referenceDiameter;
   const hash = (x, y, z) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791)) & mask;
   // Keep a list of nearby pairs for the successive impulse sweeps.
-  let pairs = new Float64Array(8 * Math.max(1, 6 * n));
+  let pairs = new Float64Array(8 * capacity);
 
   return function resolve(centers, mass, diameter, stretch, lapse, velocity, count, dt) {
     for (let i = 0; i < count; i++) {

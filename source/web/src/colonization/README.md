@@ -1765,6 +1765,37 @@ while retaining each direction. The updated branch starts drive the
 same junction solve as moving tips. Replaying growth leaves the flow
 running. A pause stops both the metric history and the surface solve.
 
+#### Where the frame runs
+
+The [build](../../scripts/build-kernels.mjs) embeds four Rust WebAssembly
+modules in both the live and offline drawings. The [loader](kernels.js)
+compiles each once and gives every solver its own memory. JavaScript
+coordinates the simulation and handles input, camera fitting, fluid
+transport, the metric history and curve construction. It also supplies
+fallbacks on devices without WebAssembly or SIMD support.
+
+The [gravity solver](../../kernels/gravity.rs) builds the mutual tree and
+resolves contacts. The [pressure solver](../../kernels/fluid.rs) applies
+the periodic inverse on the production 16³ grid. It runs independent rows
+in parallel with the same double-precision summation order. Other grid
+sizes use the general transform.
+
+The [direct light pass](../../kernels/receivers.rs) bins receivers at the
+mean emitter diameter and reuses shared wire joints. The
+[ambient pass](../../kernels/lighting.rs) evaluates every overlapping
+pair. For 128 or more sources it interpolates a table of the original
+quadrature in radius ratio and separation, with separate tables for
+containment and partial overlap. This approximation only affects light.
+The dense heat grid spans at most 47 cells per axis. Beyond that box
+the same diffusion stencil applies separately to each signed contribution.
+An escaping bud therefore keeps its local lighting without allocating a
+grid across the empty space back to the disk.
+
+On WebGL2 with linear float filtering, the [bridge vertex shader](bridge-light.js)
+samples the spatial field with eight trilinear reads per vertex. Curves
+that can receive exterior light, Canvas and devices without float
+filtering use CPU light profiles.
+
 #### Frame pacing
 
 The [canvas stage](../components/canvas-stage.js) measures the browser's

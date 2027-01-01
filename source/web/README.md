@@ -185,7 +185,10 @@ This compiles C++ and Rust, generates the HTML and CSS and builds
 [`source/affine`](../affine/) into `source/web/public/affine.wasm`.
 Local kernel tests use this file. The [ordinate generator](scripts/prime-ordinates.cpp)
 writes `.generated/prime-ordinates.bin` from scratch. Vite bundles
-compact growth inputs and the small frame controller. The affine Wasm
+compact growth inputs, the frame controller and the drawing's
+[WebAssembly solvers](kernels/). After editing a solver, run
+`node source/web/scripts/build-kernels.mjs` from the repository root
+to refresh just those modules in the development tree. The affine Wasm
 module and raw heights stay out of the public bundle.
 Keep generated binaries out of Git. Open the
 address Vite prints in the terminal (normally http://localhost:5173/).
@@ -212,7 +215,7 @@ for local inspection of the Vite build. Use the Node server in production.
 | Command (from repository root) | Result |
 | --- | --- |
 | npm --prefix source/web ci | Install exactly the npm lockfile dependencies |
-| npm --prefix source/web run generate | Build the native tools, homepage shell, prime-ordinates.bin, colony.json, bud-primes.json, zero-light.js, zero-piano.js, bud-responses.js and affine.wasm |
+| npm --prefix source/web run generate | Build the native tools, homepage shell, prime-ordinates.bin, colony.json, bud-primes.json, zero-light.js, zero-piano.js, bud-responses.js, kernels.js and affine.wasm |
 | npm --prefix source/web run dev | Generate and start local Vite |
 | npm --prefix source/web test | Build, run native tests for both Rust crates and run Node tests including optional instrument and HTTP checks |
 | npm --prefix source/web run build | Build the public drawing in `dist/` and the separate local monitor |

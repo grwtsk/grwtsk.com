@@ -10,6 +10,10 @@ RUN g++ -O3 -std=c++17 -ffp-contract=off prime-ordinates.cpp -o prime-ordinates 
     ./prime-ordinates > source/web/.generated/prime-ordinates.bin
 COPY source/affine source/affine
 RUN cargo build --locked --release --target wasm32-unknown-unknown --manifest-path source/affine/Cargo.toml
+COPY --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY source/web/kernels source/web/kernels
+COPY source/web/scripts/build-kernels.mjs source/web/scripts/
+RUN node source/web/scripts/build-kernels.mjs
 
 FROM node:22-bookworm-slim AS vite
 WORKDIR /app/source/web

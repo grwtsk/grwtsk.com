@@ -4,6 +4,7 @@ import {
   Matrix4, Mesh, Points, RGBAFormat, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
 import { bridgeCurves } from './bridge-geometry.js';
+import { bridgeLighting, bridgeVertex } from './bridge-light.js';
 import { connectionLight } from './connection-light.js';
 import { budVolume, lightSpeed } from './dynamics.js';
 import { createLens } from './lensing.js';
@@ -254,7 +255,7 @@ function strikeColor({ rgb }, range, dark, out) {
 // The same buffers drive both projections. An edge carries its child's
 // accumulated signal. The first slots retain root positions and signals
 // for geometry checks, but only terminal buds enter the draw range.
-export function drawingGeometry(trace, focusPrime) {
+export function drawingGeometry(trace, focusPrime, bridgeGrid) {
   const signals = branchSignals(trace);
   const wires = wireGeometry(trace.limbs);
   const links = bridgeDrawing(trace, wires, focusPrime);
@@ -360,13 +361,20 @@ export function drawingGeometry(trace, focusPrime) {
     }
     limbLight.needsUpdate = true;
   }
-  function shadeCurves(mesh, sample) {
+  function shadeCurves(mesh, sample, interior = 0) {
     if (!mesh?.instanceCount) return;
     const { branchStart, control1, ambientStart } = mesh.attributes;
     const xyz = branchStart.data.array, handles = control1.data.array;
     const buffer = ambientStart.data, values = buffer.array, n = buffer.stride / 4 - 1;
     for (let i = 0; i < mesh.instanceCount; i++) {
       const j = 6 * i, at = i * buffer.stride;
+      // The entire cubic lies inside its control hull. Only curves that
+      // can encounter a sparse exterior deposit need a CPU profile.
+      if (interior) {
+        let k = j;
+        while (k < j + 6 && Math.abs(xyz[k]) < interior && Math.abs(handles[k]) < interior) k++;
+        if (k === j + 6) continue;
+      }
       for (let k = 0; k <= n; k++) {
         const t = k / n, u = 1 - t;
         const a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
@@ -378,13 +386,17 @@ export function drawingGeometry(trace, focusPrime) {
     }
     mesh.userData.profile.needsUpdate = true;
   }
-  function illuminate(receive, ambient) {
+  function illuminate(receive, ambient, field) {
     contrast = ambientContrast(ambient?.intensity ?? 0);
     const sample = ambient?.userData?.sampleRGB;
     if (sample) {
       shadeBranches(sample);
-      shadeCurves(links?.quads, sample);
-      shadeCurves(links?.spans, sample);
+      const lattice = field?.lattice;
+      const interior = bridgeGrid?.update(lattice) ? lattice.interior : 0;
+      if (interior < Infinity) {
+        shadeCurves(links?.quads, sample, interior);
+        shadeCurves(links?.spans, sample, interior);
+      }
     }
     const budLight = points.attributes.radiance.array;
     const { start, count } = points.drawRange;
@@ -548,11 +560,11 @@ export function drawingGeometry(trace, focusPrime) {
 // Expand the projected curve in drawing-buffer pixels, adding half a
 // pixel on either side for edge coverage. clip.w and gl_FragCoord.w
 // keep the distance linear across the strip at every camera depth.
-function branchMaterial(viewportPixels, optics, bridge = false) {
+function branchMaterial(viewportPixels, optics, bridge) {
   return new ShaderMaterial({
     defines: bridge ? { BRIDGE: bridgeDivisions } : {},
     vertexColors: true, transparent: true, depthWrite: false,
-    uniforms: { ...optics.uniforms, viewportPixels: { value: viewportPixels }, profile: { value: null } },
+    uniforms: { ...optics.uniforms, ...bridge?.uniforms, viewportPixels: { value: viewportPixels }, profile: { value: null } },
     vertexShader: `
       ${lensVertex}
       varying float wireDistance;
@@ -562,6 +574,7 @@ function branchMaterial(viewportPixels, optics, bridge = false) {
       attribute vec4 endColor;
       #ifdef BRIDGE
         uniform highp sampler2D profile;
+        ${bridgeVertex}
       #else
         attribute vec4 ambientStart, ambientEnd;
       #endif
@@ -573,7 +586,8 @@ function branchMaterial(viewportPixels, optics, bridge = false) {
         vec3 b = mix(middle, mix(control2, branchEnd, t), t);
         vec3 tangent = b - a;
         if (dot(tangent, tangent) < 1e-16) tangent = branchEnd - branchStart;
-        vec3 vertex = apparent(mix(a, b, t), tangent);
+        vec3 world = mix(a, b, t);
+        vec3 vertex = apparent(world, tangent);
         vec4 clip = projectionMatrix * modelViewMatrix * vec4(vertex, 1.0);
         vec4 delta = projectionMatrix * modelViewMatrix * vec4(tangent, 0.0);
         vec2 axis = (delta.xy * clip.w - clip.xy * delta.w) * viewportPixels;
@@ -585,7 +599,9 @@ function branchMaterial(viewportPixels, optics, bridge = false) {
         #ifdef BRIDGE
           int k = gl_InstanceID * (BRIDGE + 1) + int(t * float(BRIDGE) + 0.5);
           int width = textureSize(profile, 0).x;
-          vec4 ambient = texelFetch(profile, ivec2(k % width, k / width), 0);
+          vec3 extent = max(max(abs(branchStart), abs(branchEnd)), max(abs(control1), abs(control2)));
+          bool local = lattice.w > 0.0 && all(lessThan(extent, vec3(interior)));
+          vec4 ambient = local ? bridgeLight(world) : texelFetch(profile, ivec2(k % width, k / width), 0);
         #else
           vec4 ambient = mix(ambientStart, ambientEnd, t);
         #endif
@@ -740,7 +756,8 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   // Both renderers leave the paper visible between branches.
   renderer.setClearColor(0, 0);
   const scene = new Scene();
-  const drawing = drawingGeometry(trace, focusPrime);
+  const grid = bridgeLighting(context);
+  const drawing = drawingGeometry(trace, focusPrime, grid);
   // Use straight vertex alpha. A translucent wire must not occlude
   // the other wires passing behind it.
   const viewportPixels = new Vector2(), optics = lensMaterial();
@@ -755,15 +772,17 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   edges.frustumCulled = buds.frustumCulled = false;
   let links, spans;
   if (drawing.links) {
-    links = new Mesh(drawing.links.quads, branchMaterial(viewportPixels, optics, true));
-    spans = new Mesh(drawing.links.spans, branchMaterial(viewportPixels, optics, true));
+    links = new Mesh(drawing.links.quads, branchMaterial(viewportPixels, optics, grid));
+    spans = new Mesh(drawing.links.spans, branchMaterial(viewportPixels, optics, grid));
     links.material.uniforms.profile.value = links.geometry.userData.profile;
     links.frustumCulled = spans.frustumCulled = false;
     links.renderOrder = spans.renderOrder = -1;
     scene.add(links, spans);
   }
   const emitters = pointLights();
-  scene.add(edges, buds, emitters.group);
+  // The custom materials already consume the integrated light. Traversing
+  // thousands of PointLights again in Three's standard lighting pass is redundant.
+  scene.add(edges, buds);
   let width, height, ratio;
   return {
     gl: context,
@@ -796,6 +815,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
       emitters.dispose();
       drawing.dispose();
       edges.material.dispose();
+      grid.dispose();
       optics.dispose();
       links?.material.dispose();
       spans?.material.dispose();

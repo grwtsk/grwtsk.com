@@ -1,3 +1,5 @@
+import { createKernel } from './kernels.js';
+
 // Finite-source inverse-square spreading, tapered to zero at R = 2r.
 // Choose the softening length so the measured radius r remains exactly
 // half power: (1 - 1/16)^2 / (1 + B/4) = 1/2. q is squared distance / R².
@@ -5,9 +7,10 @@ export function amplitude(q) {
   return q < 1 ? (1 - q * q) / Math.sqrt(1 + (97 / 32) * q) : 0;
 }
 
-// Bin the visible receivers in 3D with roughly one cell per position.
-// Buds and wires can reuse the grid and the complex accumulation buffer.
+// Copy the active range only. The WebAssembly grid evaluates all sources
+// in one call and overwrites the input positions with their detected RGB.
 export function receivers() {
+  const kernel = createKernel('receivers', 0);
   let heads, next, sums;
   return function illuminate(points, lamps, count, buds) {
     const { position, radiance } = points.attributes;
@@ -17,6 +20,28 @@ export function receivers() {
     radiance.needsUpdate = true;
     if (!count || !visible) return;
     const end = start + visible;
+    if (kernel && xyz instanceof Float32Array && rgb instanceof Float32Array) {
+      const { memory, base } = kernel;
+      // Packed lamps, receiver scratch, then the 32³ grid's prefix table.
+      const bytes = base + 88 * (count + visible) + 4 * (32 ** 3 + 1);
+      if (bytes > memory.buffer.byteLength) memory.grow(Math.ceil((bytes - memory.buffer.byteLength) / 65536));
+      const sources = new Float64Array(memory.buffer, base, 11 * count);
+      for (let i = 0; i < count; i++) {
+        const { position, distance, userData } = lamps[i], j = 11 * i;
+        sources[j] = position.x;
+        sources[j + 1] = position.y;
+        sources[j + 2] = position.z;
+        sources[j + 3] = distance;
+        sources[j + 4] = buds ? userData.slot - start : -1;
+        sources.set(userData.wave, j + 5);
+      }
+      const positions = new Float32Array(memory.buffer, base + sources.byteLength, 3 * visible);
+      positions.set(xyz.subarray(3 * start, 3 * end));
+      kernel.exports.receive(base, count, visible, buds);
+      rgb.set(positions, 3 * start);
+      return;
+    }
+    // Compatibility path for hosts without Wasm and non-renderer buffers.
     const side = Math.ceil(Math.cbrt(visible)), size = side ** 3;
     if (!heads || heads.length < size) heads = new Int32Array(size);
     if (!next || next.length < position.count) {

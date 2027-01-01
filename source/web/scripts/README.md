@@ -3,6 +3,7 @@
 | Script | Purpose |
 | --- | --- |
 | [generate.mjs](generate.mjs) | Compile the native tools and Wasm. Stage a fresh public document. |
+| [build-kernels.mjs](build-kernels.mjs) | Compile the [Rust solvers](../kernels/) for the live drawing and embed their WebAssembly bytes in `.generated/kernels.js`. |
 | [prime-ordinates.cpp](prime-ordinates.cpp) | Generate the positive ordinates numerically from multiplicative prime terms. Emit packed differences to standard output. |
 | [compile-colony.mjs](compile-colony.mjs) | Read `prime-ordinates.bin` and write the growth inputs to `colony.json`, the [light profiles](../src/colonization/README.md#light-from-shared-zeros) for each prime pair to `zero-light.js`, the [per-bud spectral responses](../src/colonization/bud-spectrum.js) to `bud-responses.js` and the bud index to `bud-primes.json`. Keep the offline pitch weights in `zero-piano.js`. |
 | [export-colonization.mjs](export-colonization.mjs) | Inline the portable build, logo, styles and licenses into `.colonization/Space-Colonization.html`. |

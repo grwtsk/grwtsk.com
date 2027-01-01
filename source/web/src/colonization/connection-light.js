@@ -15,6 +15,8 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
   const coherent = fields.some(Boolean);
   const waves = coherent && new Float64Array(12 * (nodes.length - roots));
   const rest = new Float32Array(rgba.length), sums = new Float32Array(rgba.length);
+  const painted = new Float32Array(rgba.length);
+  let revision = 0;
   // Use the resting path so fluid motion cannot make a front run backwards.
   const length = new Float64Array(nodes.length);
   for (let i = roots; i < nodes.length; i++) {
@@ -48,35 +50,66 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
     restingVolume += emitter.steady * (2 * emitter.radius) ** 3;
   }
 
-  function add(index, light, distance, level) {
-    const { color, field } = light;
-    if (field) {
-      addWave(waves, index * 1.5, field, distance, color, level);
-      return;
-    }
+  function add(index, color, level) {
     sums[index] += level * color.r;
     sums[index + 1] += level * color.g;
     sums[index + 2] += level * color.b;
     sums[index + 3] += level;
   }
 
-  function paint() {
-    for (const limb of lit) {
-      rgba.set(rest.subarray(8 * limb, 8 * limb + 8), 8 * limb);
-      sums.fill(0, 8 * limb, 8 * limb + 8);
-      if (waves) waves.fill(0, 12 * limb, 12 * limb + 12);
+  // Once a full-strength front has reached the root, its signed wave at
+  // each joint depends only on the resting path and the current palette.
+  // Multi-vote buds still add each part separately to the shared limb
+  // so the order of floating-point additions stays the same.
+  function steadyPath(tip, { field, color }) {
+    let joints = 1;
+    for (let i = tip; i >= roots; i = nodes[i].parent) joints++;
+    const path = new Float64Array(6 * joints);
+    addWave(path, 0, field, 0, color, 1);
+    let at = 6;
+    for (let i = tip; i >= roots; i = nodes[i].parent) {
+      const distance = 1 - length[nodes[i].parent] / length[tip];
+      addWave(path, at, field, distance, color, 1);
+      at += 6;
     }
-    lit.clear();
+    return path;
+  }
+
+  function paint() {
+    if (lit.size) {
+      rgba.set(rest);
+      sums.fill(0);
+      if (waves) waves.fill(0);
+      lit.clear();
+    }
     for (const [tip, light] of lights) {
-      let near = front(light, 0), distance = 0;
+      if (light.level === 1 && light.progress === 1 && light.field?.parts.length === 1) {
+        const path = light.path ??= steadyPath(tip, light);
+        let at = 0;
+        for (let i = tip; i >= roots; i = nodes[i].parent) {
+          const j = i - roots;
+          lit.add(j);
+          for (let c = 0; c < 6; c++) {
+            waves[12 * j + c] += path[at + 6 + c];
+            waves[12 * j + 6 + c] += path[at + c];
+          }
+          at += 6;
+        }
+        continue;
+      }
+      let near = front(light, 0);
+      const { field, color } = light;
+      if (field) addWave(waves, 12 * (tip - roots) + 6, field, 0, color, near);
       for (let i = tip; i >= roots && near; i = nodes[i].parent) {
-        const j = i - roots;
-        const next = 1 - length[nodes[i].parent] / length[tip];
+        const j = i - roots, parent = nodes[i].parent;
+        const next = 1 - length[parent] / length[tip];
         const far = front(light, next);
         lit.add(j);
-        add(8 * j, light, next, far);
-        add(8 * j + 4, light, distance, near);
-        distance = next;
+        if (field) addWave(waves, 12 * j, field, next, color, far, 12 * (parent - roots) + 6);
+        else {
+          add(8 * j, color, far);
+          add(8 * j + 4, color, near);
+        }
         near = far;
       }
     }
@@ -114,8 +147,14 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
     }
     for (const [tip, light] of lights) {
       const target = light.slot < count ? levels[light.slot] : 0;
-      if (themeChanged) light.color = hue(tip);
-      if (target && light.level === target && light.progress === 1) continue;
+      const steady = target && light.level === target && light.progress === 1;
+      if (steady && !themeChanged) continue;
+      light.revision = ++revision;
+      if (themeChanged) {
+        light.color = hue(tip);
+        light.path = undefined;
+      }
+      if (steady) continue;
       changed = true;
       if (target) {
         light.level = target;
@@ -133,7 +172,10 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
     }
     // Restore the unmixed wire colors before a new camera-space mask,
     // even if the front itself has stopped moving.
-    if (changed || (reproject && lit.size)) paint();
+    if (changed) {
+      paint();
+      if (lit.size) painted.set(rgba);
+    } else if (reproject && lit.size) rgba.set(painted);
     return { changed, animating };
   }
   return { lights, rest, lit, fields, emitters, restingVolume, update };

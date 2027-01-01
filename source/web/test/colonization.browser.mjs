@@ -63,10 +63,15 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     return fence;
   };
   let paced = false;
+  const solvers = new Set();
   WebAssembly.Instance = new Proxy(WebAssembly.Instance, {
     construct(target, args) {
       const instance = Reflect.construct(target, args);
       paced ||= !!(instance.exports.due && instance.exports.budget);
+      const { solve, contacts, integrate, receive } = instance.exports;
+      if (solve) solvers.add(contacts ? 'gravity' : 'fluid');
+      if (integrate) solvers.add('lighting');
+      if (receive) solvers.add('receivers');
       return instance;
     },
   });
@@ -436,7 +441,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
   }
 
   window.probe = {
-    paced: () => paced, mediaRequests,
+    paced: () => paced, solvers: () => [...solvers].sort(), mediaRequests,
     points(canvas) {
       const draw = { ...draws.get(canvas), overlaid: overlays.has(canvas) };
       if (force2D && reduced.matches && canvas.width === 800 && canvas.height === 800)
@@ -1043,6 +1048,8 @@ async function verifyPresentation(browser, force2D) {
   const context = await canvas.evaluate(el => window.probe.context(el));
   assert.equal(context, force2D ? '2d' : 'webgl2');
   assert.ok(await page.evaluate(() => window.probe.paced()), 'WASM pacing active under the site policy');
+  assert.deepEqual(await page.evaluate(() => window.probe.solvers()),
+    ['fluid', 'gravity', 'lighting', 'receivers'], 'WebAssembly solvers active under the site policy');
   // Sample the same 200 ms of motion on both renderers. The fainter
   // wires give moving buds more weight in the ink comparison, so check
   // continuity every 50 ms while keeping the same 60 Hz simulation steps.

@@ -13,18 +13,17 @@ export function bridgeCurves(trace, wires, focusPrime) {
   const emission = new Array(bridges.length);
   const phases = new Array(bridges.length);
   const wave = new Float64Array(6);
-  const bounds = new Array(bridges.length);
+  const weights = new Array(bridges.length);
+  const leftRevision = new Float64Array(bridges.length), rightRevision = new Float64Array(bridges.length);
+  let shaded = 0, lastInk;
   // A world-space radius is half the distance between the two measured
   // crossings on the moving cubic. Camera zoom has no role in this step.
   function measure(index) {
     const lamps = emission[index];
     if (!lamps) return;
-    const span = bounds[index];
-    for (let j = 0; j < lamps.length; j += 6) {
-      const lo = span[j / 3], hi = span[j / 3 + 1];
-      const a = 1 - lo, b = 1 - hi;
-      const s = a ** 3 - b ** 3, u = 3 * (a * a * lo - b * b * hi);
-      const v = 3 * (a * lo * lo - b * hi * hi), w = lo ** 3 - hi ** 3;
+    const span = weights[index];
+    for (let j = 0, h = 0; j < lamps.length; j += 6, h += 4) {
+      const s = span[h], u = span[h + 1], v = span[h + 2], w = span[h + 3];
       let length2 = 0;
       for (let k = 6 * index; k < 6 * index + 3; k++)
         length2 += (s * positions[k] + u * handles[k] + v * handles[k + 3] + w * positions[k + 3]) ** 2;
@@ -93,13 +92,23 @@ export function bridgeCurves(trace, wires, focusPrime) {
   // Split the wire at the edges of each moving front and at its actual
   // extrema. Front boundaries and valleys shape the gradient only.
   function shade(ink, lights) {
-    profiles.fill(undefined);
-    emission.fill(undefined);
-    phases.fill(undefined);
-    bounds.fill(undefined);
+    // Motion changes the cubic and lamp radii, already updated by move().
+    // Rebuild a profile only when its own front, hue or resting ink changes.
+    // Masks are applied to the drawing's separate span colors.
+    if (count < shaded) {
+      profiles.fill(undefined, count, shaded);
+      emission.fill(undefined, count, shaded);
+      phases.fill(undefined, count, shaded);
+      weights.fill(undefined, count, shaded);
+    }
     for (let i = 0; i < count; i++) {
       const { a, b, field } = bridges[i];
       const left = lights.get(a), right = lights.get(b);
+      const l = left ? left.revision : 0, r = right ? right.revision : 0;
+      if (ink === lastInk && i < shaded && leftRevision[i] === l && rightRevision[i] === r) continue;
+      leftRevision[i] = l;
+      rightRevision[i] = r;
+      profiles[i] = emission[i] = phases[i] = weights[i] = undefined;
       if (!left && !right) {
         const start = 8 * i;
         rgba.fill(ink, start, start + 7);
@@ -133,7 +142,7 @@ export function bridgeCurves(trace, wires, focusPrime) {
       const profile = profiles[i] = new Float32Array(5 * distances.size);
       const lamps = new Float32Array(6 * peaks.size);
       const phase = new Float64Array(lamps.length);
-      const span = new Float32Array(2 * peaks.size);
+      const span = new Float64Array(4 * peaks.size);
       let j = 0, used = 0;
       for (const t of [...distances].sort((a, b) => a - b)) {
         profile[j++] = t;
@@ -154,7 +163,14 @@ export function bridgeCurves(trace, wires, focusPrime) {
               phase[used + c] = wave[c] / magnitude;
               phase[used + c + 1] = wave[c + 1] / magnitude;
             }
-            span.set(peaks.get(t), used / 3);
+            // The crossing parameters stay fixed as the handles move.
+            // Store their cubic basis difference once at profile precision.
+            const edges = peaks.get(t), lo = Math.fround(edges[0]), hi = Math.fround(edges[1]);
+            const a = 1 - lo, b = 1 - hi, h = 4 * (used / 6);
+            span[h] = a ** 3 - b ** 3;
+            span[h + 1] = 3 * (a * a * lo - b * b * hi);
+            span[h + 2] = 3 * (a * lo * lo - b * hi * hi);
+            span[h + 3] = lo ** 3 - hi ** 3;
             used += 6;
           }
         } else {
@@ -172,10 +188,12 @@ export function bridgeCurves(trace, wires, focusPrime) {
       if (used) {
         emission[i] = lamps.subarray(0, used);
         phases[i] = phase.subarray(0, used);
-        bounds[i] = span;
+        weights[i] = span;
         measure(i);
       }
     }
+    shaded = count;
+    lastInk = ink;
   }
   return { positions, handles, rgba, profiles, emission, phases, move, shade };
 }
