@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { rotationFlow } from '../src/colonization/flow.js';
+import { budResonance } from '../src/colonization/resonance.js';
 import { Vector3 } from 'three';
 import { createFluid } from '../src/colonization/fluid.js';
 import { lightSpeed, referenceMass, referenceRate, referenceTime } from '../src/colonization/dynamics.js';
@@ -56,8 +57,17 @@ test('orbit decay uses the grid viscosity and only the revealed collision volume
   near(rotationFlow(trace).releaseTime(), 4 * 0.08);
 });
 
+const resonantFlow = (trace, options) => rotationFlow(trace, { ...options, createResonance: budResonance });
 const sound = { binHz: 100, power: Float64Array.from({ length: 200 }, (_, j) => j === 10 ? 0.0001 : 0) };
 const silence = { binHz: 100, power: new Float64Array(200) };
+
+test('the public flow accepts predictive pressure but ignores acoustic forcing', () => {
+  const flow = rotationFlow(pair(), { cells: 8 });
+  assert.equal(flow.advance(dt, still, undefined, sound), false);
+  assert.ok(flow.advance(dt, still, undefined, sound, { node: 2, strength: 1 }));
+  assert.ok(flow.activity(2) > 0);
+  assert.equal(flow.activity(3), 0);
+});
 
 test('orbit samples include the background and projected vortex at the latest world tip', () => {
   const trace = pair(), fluid = createFluid({ cells: 8, spin: 2, axialSpeed: -0.3, gravityStrength: 1 });
@@ -112,8 +122,8 @@ test('orbit mass and position follow the revealed Bézier tip, including pause a
 
 test('disk transport winds moving tips between exchange steps while preserving the material spring state', () => {
   const trace = pair(), samples = [], speed = [0.3, -0.2, 0.6];
-  const flow = rotationFlow(trace, { fluid: uniform(speed, samples) });
-  const control = rotationFlow(trace, { fluid: uniform(speed) });
+  const flow = resonantFlow(trace, { fluid: uniform(speed, samples) });
+  const control = resonantFlow(trace, { fluid: uniform(speed) });
   const root = [0, 0.45, 0];
   for (const f of [flow, control]) f.pin(root);
   const version = flow.version;
@@ -155,7 +165,7 @@ test('disk transport winds moving tips between exchange steps while preserving t
 });
 
 test('stop keeps the deformed tree and resumes its tethers with zero initial velocity', () => {
-  const fluid = createFluid({ cells: 8 }), flow = rotationFlow(pair(), { fluid });
+  const fluid = createFluid({ cells: 8 }), flow = resonantFlow(pair(), { fluid });
   flow.advance(0.1, [0.6, -0.2, 0.7], undefined, sound, { node: 3, strength: 1 });
   const before = flow.offsets.slice(), version = flow.version;
   assert.ok(flow.activity(3) > 0 && flow.slip > 0);
@@ -199,7 +209,7 @@ test('a forecast applies cross-sectional pressure along only the selected tangen
 
 test('predicted motion alone drives the fluid and feeds back into neighboring buds', () => {
   const fluid = createFluid({ cells: 8 });
-  const flow = rotationFlow(pair(), { fluid });
+  const flow = resonantFlow(pair(), { fluid });
   const forecast = { node: 2, strength: 0.75 };
   assert.ok(flow.advance(dt, still, undefined, undefined, forecast));
   assert.ok(flow.activity(2) > 0);
@@ -219,12 +229,12 @@ test('predicted motion alone drives the fluid and feeds back into neighboring bu
 });
 
 test('hidden, interior and zero-strength predictions leave the solver undriven', () => {
-  const flow = rotationFlow(pair(), { cells: 8 });
+  const flow = resonantFlow(pair(), { cells: 8 });
   for (const forecast of [{ node: 2, strength: 0 }, { node: 1, strength: 1 }, { node: 3, strength: 1 }])
     assert.equal(flow.advance(dt, still, { complete: 2, edges: 2, growth: 0 }, undefined, forecast), false);
   assert.equal(flow.version, 0);
   const drive = [1, -0.5, 0.2];
-  const control = rotationFlow(pair(), { cells: 8 });
+  const control = resonantFlow(pair(), { cells: 8 });
   flow.advance(0.1, drive, undefined, sound, { node: 3, strength: 0 });
   control.advance(0.1, drive, undefined, sound);
   assert.deepEqual(flow.offsets, control.offsets);
@@ -232,7 +242,7 @@ test('hidden, interior and zero-strength predictions leave the solver undriven',
 
 test('sound alone flexes the buds along their branches and the tether relaxes in silence', () => {
   const fluid = createFluid({ cells: 8 });
-  const flow = rotationFlow(pair(), { fluid });
+  const flow = resonantFlow(pair(), { fluid });
   assert.equal(flow.advance(dt, still, undefined, silence), false);
   assert.ok(flow.advance(0.1, still, undefined, sound));
   assert.ok(fluid.diagnostics().energy > 0);
@@ -249,7 +259,7 @@ test('sound alone flexes the buds along their branches and the tether relaxes in
 test('the grid receives the opposite of each acoustic and drag impulse, excluding tension', () => {
   const cells = 8, h = 2.5 / cells;
   const fluid = createFluid({ cells });
-  const flow = rotationFlow(pair(), { fluid });
+  const flow = resonantFlow(pair(), { fluid });
   flow.advance(dt, still, undefined, sound);
   const momentum = [0, 0, 0];
   for (let i = 0; i < cells ** 3; i++) {
@@ -269,7 +279,7 @@ test('the grid receives the opposite of each acoustic and drag impulse, excludin
 
 test('acoustic forcing follows the fluid substeps and a silent spectrum leaves rotation unchanged', () => {
   const run = (hz, sample) => {
-    const fluid = createFluid({ cells: 8 }), flow = rotationFlow(pair(), { fluid });
+    const fluid = createFluid({ cells: 8 }), flow = resonantFlow(pair(), { fluid });
     for (let i = 0; i < hz; i++) flow.advance(1 / hz, [0.6, -0.2, 0.7], undefined, sample);
     assert.ok(fluid.diagnostics().after < 1e-12);
     return flow.offsets;
@@ -282,7 +292,7 @@ test('acoustic forcing follows the fluid substeps and a silent spectrum leaves r
 test('partial growth retunes the same bud, with no drive on hidden buds', () => {
   const drive = cut => {
     const impulses = [];
-    const flow = rotationFlow(pair(), { fluid: uniform(still, [], impulses) });
+    const flow = resonantFlow(pair(), { fluid: uniform(still, [], impulses) });
     flow.advance(dt, still, cut, sound);
     return impulses;
   };
@@ -502,7 +512,7 @@ test('the vortex drives both buds at their own coordinates before any manual orb
   assert.deepEqual([...flow.offsets.slice(0, 3)], still);
   assert.ok(flow.slip > 0);
   const run = hz => {
-    const flow = rotationFlow(pair(), { cells: 8, spin });
+    const flow = resonantFlow(pair(), { cells: 8, spin });
     for (let i = 0; i < hz; i++) flow.advance(1 / hz, [0.6, -0.2, 0.7], undefined, sound);
     return flow.offsets;
   };

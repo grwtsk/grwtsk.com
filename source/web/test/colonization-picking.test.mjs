@@ -194,7 +194,7 @@ test('unprojected collision colors and branch waves retain their amplitudes on t
   drawing.dispose();
 });
 
-test('Canvas uses silhouette contact for color even while silent, paused, fading or predicting', t => {
+test('Canvas keeps bud silhouettes grey through contact, pause, fading and prediction', t => {
   const { renderer, draw, dots, frame, camera } = fixture();
   frame.focusCircle = { pixels: 13 };
   t.after(renderer.dispose);
@@ -215,8 +215,7 @@ test('Canvas uses silhouette contact for color even while silent, paused, fading
     assert.ok(paint(0, { node: 2, phase: 1 }).every(grey));
     // The left bud's radius is 3px and the circle extends 13px from center.
     const silent = paint(-0.341, undefined, true);
-    assert.ok(silent[0].r > silent[0].g && silent[0].g > silent[0].b);
-    assert.ok(grey(silent[1]));
+    assert.ok(silent.every(grey));
     assert.equal(levels.size, 0);
     levels.set(2, 1);
     assert.deepEqual(paint(-0.341, { node: 3, phase: 1 }), silent);
@@ -225,7 +224,7 @@ test('Canvas uses silhouette contact for color even while silent, paused, fading
     frame.reduced = true;
     const [old, current] = paint(0.4, { node: 2, phase: 0.9 });
     assert.ok(grey(old));
-    assert.ok(current.b > current.r);
+    assert.ok(grey(current));
     levels.clear();
     assert.ok(paint(0).every(grey));
   }

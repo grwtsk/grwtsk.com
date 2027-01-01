@@ -7,6 +7,7 @@ import { frameCamera } from '../src/colonization/camera.js';
 import { circleContacts, circleRadius } from '../src/colonization/circular-contact.js';
 import { budPiano, budVoices } from '../src/colonization/piano.js';
 import { rotationFlow } from '../src/colonization/flow.js';
+import { budResonance } from '../src/colonization/resonance.js';
 import { lightSpeed } from '../src/colonization/dynamics.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} differs from ${b}`);
@@ -682,7 +683,7 @@ test('synthesized chord reaches the output and excites the two-way fluid', async
   assert.equal(piano.active.get(1), 1);
   const trace = { nodes: [{ parent: -1, position: [0, 0, 0] }, { parent: 0, position: [0.5, 0, 0] }],
     roots: 1, votes: [[], votes], limbs: [{}], weightUnit: 8 };
-  const flow = rotationFlow(trace, { cells: 8 });
+  const flow = rotationFlow(trace, { cells: 8, createResonance: budResonance });
   assert.ok(flow.advance(0.1, [0, 0, 0], undefined, sample));
   assert.ok(flow.offsets[3] > 0);
   assert.deepEqual([...flow.offsets.slice(0, 3)], [0, 0, 0]);

@@ -1,9 +1,8 @@
 # Sampled piano and optional helix
 
-The [public entry](../colonization/entry.js) mounts a wire drawing.
-[Playing a bud](../colonization/README.md#one-note-per-bud) synthesizes
-sine tones on the same 88-key pitch scale. The velocity layers and sample
-offsets below belong to the optional helix. The homepage omits the helix,
+The [public entry](../colonization/entry.js) mounts a silent wire drawing.
+The velocity layers and sample offsets below belong to the optional
+helix. The homepage omits the helix,
 its recordings, styles, workers and WebAssembly module. It exposes no
 pairing endpoint.
 For local MIDI and stdio inspection see the [monitor guide](../../monitor/README.md).

@@ -27,14 +27,15 @@ const certificate = certifyBuds(bank, state);
 writeFileSync(join(output, 'bud-primes.json'), JSON.stringify(certificate));
 console.log('Certified', certificate.budCount, 'bud primes. Minimum separation',
   certificate.minSeparation, 'and maximum advance', certificate.maxAdvance);
+// Keep the offline pitch checks independent of the public light projection.
 const piano = Buffer.from(projectPiano(bank)).toString('base64');
+writeFileSync(join(output, 'zero-piano.js'), `export default '${piano}';\n`);
 const rows = sharedHeights(bank);
 const { bytes: curves, ...stats } = projectResponses(state.primes, rows, growthTrace(bankField(state)));
 console.log('Local phase and spacing responses', stats);
 writeFileSync(join(output, 'bud-responses.js'), `export default '${Buffer.from(curves).toString('base64')}';\n`);
 const light = Buffer.from(projectLight(bank, rows)).toString('base64');
-writeFileSync(join(output, 'zero-piano.js'),
-  `export default '${piano}';\nexport const light = '${light}';\n`);
+writeFileSync(join(output, 'zero-light.js'), `export const light = '${light}';\n`);
 writeFileSync(join(output, 'colony.json'), JSON.stringify(state));
 console.log('Projected', state.ordinates, 'ordinates onto', state.primes.length, 'primes across',
   state.vortex.roots.length, 'vortex marks. Spin', state.vortex.spin,

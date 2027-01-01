@@ -14,8 +14,8 @@ Consecutive phases set the background spin. [Local rotation](#vortex-time-and-sp
 carries the transparent roots over an invisible [sphere](#from-the-shadow-to-the-tree) centered at $(0)$.
 Orbiting reveals the depth of the tree on both sides of its surface.
 
-Short cubic Bézier curves connect each parent to its children.
-[Longer curves](#connections-between-trees) join different trees where
+Grey cubic Bézier curves connect neighboring nodes within a tree.
+[Red curves](#connections-between-trees) join different trees where
 they capture the two directions of a shared collision.
 [Volumetric buds](#light-through-a-bud) mark terminal nodes. Their
 volumes reflect the weights of the prime targets that drove each
@@ -23,10 +23,9 @@ final step. Each fork adds the raw RGB counts of its children.
 The luminance of the mixture sets the grey base. Buds touching the
 invisible circle illuminate the surrounding tree. The phases of shared
 zeros determine where the light intensifies or fades. Both renderers
-compute lighting in RGB and [display the canvas in grayscale](view.css).
-[Focus follows distance from the origin in three dimensions](#spherical-focus).
-Each note fades with its bud's blur. A bud at or beyond the sphere of
-zeros still sounds quietly when it crosses the center circle.
+compute lighting in RGB. At display time they reserve red for the
+shared-zero connections and use grey for local branches and buds.
+The drawing stays sharp at every depth and runs silently.
 
 Each target votes for the nearest node descended from its source
 prime, including that prime's root. The targets themselves remain
@@ -34,8 +33,7 @@ invisible. As the branches flex, the buds exchange momentum with a
 rotating fluid. Each bud's mass [pulls the other buds](#gravity-from-the-buds).
 The phases and spacings of the [zeros shared at its tip](#a-local-response-for-each-bud)
 control how its mass contributes to curvature over time. The combined
-field steers the vortex, bends and dims or brightens light, and changes
-the timing and level of the sound from each tip.
+field steers the vortex, bends light and changes its brightness.
 
 The drawing has no visible labels or controls. Its background matches
 the [logo](../../../generator/assets/mark.webp) in light mode
@@ -47,9 +45,8 @@ From the repository root, after [setup](../../README.md#first-time-setup),
 run `npm --prefix source/web run dev` and open the address Vite prints.
 For a portable copy, run `npm --prefix source/web run export:colonization`
 and open `source/web/.colonization/Space-Colonization.html` directly in
-a browser. The file embeds the renderer, growth inputs, pitch, light
-and curvature tables, styles, logo and dependency licenses. It synthesizes
-the sound offline.
+a browser. The file embeds the renderer, growth inputs, light and
+curvature tables, styles, logo and dependency licenses.
 
 The canvas takes keyboard focus as the page opens and keeps it when
 you click the footer. The keys work without a preliminary click or
@@ -62,7 +59,7 @@ to the page restores canvas focus.
 | Accelerate | Slide two fingers in the desired direction and hold | Hold an arrow key |
 | Reverse acceleration | Hold a third finger down while steering with two | Hold Shift with the arrows |
 | Pause and resume from rest | Tap with four fingers to stop, then tap with four again to resume | Press Space to stop, then press it again to resume |
-| Play a bud | Drag a sharp bud to the center of the drawing | Orbit a sharp bud to the center with the arrows |
+| Illuminate a bud | Drag a bud to the center of the drawing | Orbit a bud to the center with the arrows |
 | Teach a pattern | Press on a bud or drag over successive buds | Press arrows in sequence to select buds near the corresponding edges of the circle |
 | Replay from the roots | Double-click the drawing | R |
 
@@ -77,7 +74,7 @@ A link to an individual bud opens the mature tree facing that tip.
 Its silhouette stays in front of overlapping resting buds.
 
 Press the primary mouse button or use one finger or a pen to pause
-growth, the fluid and the audio clock. Drag to orbit the frozen scene.
+growth and the fluid. Drag to orbit the frozen scene.
 Adding a second finger resumes playback. Slide both fingers in the
 direction of an arrow key and hold them there to keep accelerating.
 Add a third finger to brake through rest and turn in reverse. Its
@@ -94,7 +91,7 @@ and the screen basis follows the camera through either pole. A faster
 drag carries the view farther on release. The arrows or two fingers steer the drive,
 which stirs the fluid and turns the roots.
 Tap with four fingers or press Space to clear the camera and fluid
-velocities, stop the buds and silence the notes. The zero sphere returns to its resting radius. Growth,
+velocities and stop the buds. The zero sphere returns to its resting radius. Growth,
 root directions, bud displacements and the curvature history stay
 in place. Lift all fingers. You can still orbit the paused scene.
 Tap with four fingers again or press Space to resume from rest.
@@ -102,33 +99,27 @@ With reduced motion enabled the drawing opens
 fully grown, the fluid stays at rest and manual movement stops on release.
 The resting buds still bend the view as you orbit.
 
-### Play a bud
+### Contact circle
 
 An [invisible circle](circular-contact.js) stays at the center of the
 drawing above the fixed footer. Its radius $R$ in CSS pixels comes from
-the projected silhouette of the [inner focus sphere](#spherical-focus).
+the projected silhouette of the [inner sphere](#projected-radius).
 Its physical radius equals the zero sphere's radius at light speed.
 Resizing the viewport changes the circle. Accelerating the camera
-leaves it fixed. Both renderers use the same circle for notes, bud
-color, wire color and the color of light sources on connections.
+leaves it fixed. Both renderers use the same circle for lighting and prediction.
 
 The [renderer](render.js) tests each bud's apparent disc after light
 deflection and projection. A bud of projected radius $r_b$ touches the
 circle whenever the distance $d_b$ between their centers satisfies
-$d_b\le R+r_b$. First contact, including a tangent, brightens the bud
-and starts a note. The screen gain rises toward the center. A separate
-[spatial gain](#spatial-audio) falls to about 9.7% of its sharp value
-at 87% blur. The bud stays brighter and holds the note until
-its disc leaves the circle, is clipped or disappears
-during rewind. A crossing wholly between two displayed frames stays
-silent. Initial layout, resizing and paused movements cannot trigger
-notes. A resize still releases departing buds.
+$d_b\le R+r_b$. While a bud touches the circle it sends light
+along the path toward its root and across its red connections. Motion,
+resize and replay update each contact from the current geometry.
 
-Pointer movement, clicks and taps cannot trigger a note directly. A browser that
-blocks automatic sound can use a gesture to enable future crossings.
-It discards contacts that happened while audio was blocked.
+### Offline pitch experiment
 
-### One note per bud
+The following synthesis, gain and interference calculations document
+the separate [piano tests](../../test/colonization-piano.test.mjs).
+The website and portable export omit the synthesizer and pitch table.
 
 Each bud sounds one combination of pure sine tones. The [synthesizer](piano.js)
 uses the source primes that voted for the terminal step. A partner
@@ -196,15 +187,15 @@ reaches the rim. The gain keeps falling while the bud's edge still
 overlaps the circle. With several buds, the common divisor keeps
 the sum of squared targets at or below 1 while preserving their ratios.
 The envelope $a_b(t)$ ramps linearly from its current value to each new
-target over 12 ms. The [spatial gain](#spatial-audio) applies separately.
-Even a fully blurred contact remains in $B$ until release.
+target over 12 ms. The [spatial gain](#offline-spatial-audio) applies separately.
+A contact remains in $B$ until release, even at maximum attenuation.
 
 #### Interference between buds
 
 Each key has a shared pair of sine and cosine oscillators at the same
 frequency. Both start at $t_k$ and stay synchronized as buds enter and
 leave. Let $\theta_k(t)=2\pi f_k(t-t_k)$. Each bud has its own
-[delay and pressure gain](#spatial-audio), $D_b$ and $g_b$. With
+[delay and pressure gain](#offline-spatial-audio), $D_b$ and $g_b$. With
 $\theta_{b,k}=\theta_k(t-D_b)$ the signal before directional filtering is
 
 $$
@@ -220,8 +211,7 @@ phase differences give partial interference. Two buds with the same
 source spectrum keep the same initial phases regardless of entry order.
 Different travel times can shift their relative phase at the listener.
 
-The public drawing and standalone file share this synthesis. The six
-million ordinates produce 58 prime spectra covering 88 frequencies.
+The six million ordinates produce 58 prime spectra covering 88 frequencies.
 A full spectrum uses 176 shared oscillators. Each distinct source
 prime in use has a mix bus with 176 signed sine and cosine gains.
 All buds with that single source tap the same bus. A bud with votes
@@ -232,15 +222,12 @@ position.
 Each departing bud fades to zero in 12 ms and releases its connections.
 The bus stays connected through its last bud's release. The last
 user of a pitch stops both oscillators. A stationary contact has
-no time limit. Space stops playback and freezes the physics. Hiding the
-page also stops playback.
+no time limit.
 
 ### Predict the next prime
 
-Only circle crossings start notes. The [predictor](predictor.js)
-chooses a bud already in contact for a pressure pulse and a gain
-adjustment. Every other contact keeps playing. The [recall field](recall.js)
-also changes the focus and spatial gain of each bud.
+The [predictor](predictor.js) uses the [recall field](recall.js)
+to choose a bud touching the circle for a pressure pulse.
 
 The [gesture reader](gestures.js) takes observations from the latest
 displayed positions. A primary press or drag selects the frontmost
@@ -248,8 +235,8 @@ bud under the pointer. Remaining over that bud adds no further
 observations. Each new arrow press selects the closest visible bud
 to the corresponding point on the circle in that half of the canvas.
 Shift reverses this direction. Hover, key repeat, untrusted events and
-inspection while paused with Space supply no evidence. A camera update, a crossing, a
-sound and a prediction can all change playback without teaching the model.
+inspection while paused with Space supply no evidence. Camera movement, automatic crossings
+and predictions leave the model unchanged.
 
 The [memory](memory.js) represents a gesture by a distribution over the
 source primes on its bud. For each prime, sum its vote weights and divide
@@ -318,7 +305,7 @@ The stored durations keep their original measurements.
 
 The [predictor](predictor.js) evaluates each bud's response after the
 motion step. For displacement $r$, velocity $v$ and
-[resonance](#sound-driven-vibrations) $\omega$, its activity is
+[resonance](#offline-sound-driven-vibrations) $\omega$, its activity is
 
 $$
 D=\sqrt{\|r\|^2+\|v\|^2/\omega^2},\qquad
@@ -362,7 +349,7 @@ $$
 This contrast measures the change from incoherent power. Equal waves
 in phase give $+1$ and equal opposite waves give $-1$. A missing or
 zero incident wave contributes zero contrast and zero playback weight.
-For source-prime shares $s_q$ at bud $b$, its focus response $C_b$ and
+For source-prime shares $s_q$ at bud $b$, its signed contrast $C_b$ and
 available power $P_b$ are
 
 $$
@@ -370,16 +357,14 @@ C_b=\sum_q s_q C_{bq},\qquad
 P_b=\sum_q s_q\frac{1+C_{bq}}{2}\sum_p w_{pq}f_{pq}.
 $$
 
-The model evaluates signed recall across the tree even when no notes
-are playing. It scores only buds touching the circle, using
+The model evaluates signed recall across the tree. It scores only buds touching the circle, using
 $P_b M_q(1+A)\sqrt{s_q}/(1+R_q)$. The winning pair determines the
 clock rate $1/T$. Integrating this rate over elapsed wall seconds
 gives a playback phase $u$ from zero to one. At phase one the clock
-resets without adding any evidence or starting another note.
+resets without adding any evidence.
 
 The dimensionless pulse is $p_b=P_b\sin^2(\pi u)$ on the winning bud
-and zero on all others. The [instrument](#spatial-audio) adjusts the held
-note's gain. On the next step the [solver](flow.js) applies a force
+and zero on all others. On the next step the [solver](flow.js) applies a force
 of magnitude $m_0d^2p_b$ along the bud's terminal tangent and returns
 the opposite impulse to the fluid. Activity and slip can change the
 next prediction. Only another direct gesture changes the phrase.
@@ -497,7 +482,7 @@ links. At one time constant, viscosity alone leaves about 37% of the
 original weight. As this evidence fades the collision prior gains
 influence again.
 
-### Spatial audio
+### Offline spatial audio
 
 The [synthesizer](piano.js) sonifies the [weak-field metric](#how-gravity-changes-the-view).
 Use the physical tip $\mathbf x_b$ and the direction $\mathbf n$ toward
@@ -521,7 +506,7 @@ time for sound design. It omits acoustic propagation through the fluid.
 
 Before directional filtering, multiply the local lapse $\alpha$ by
 a logarithmic fade and the amplitude of the [prediction pulse](#interference-in-memory).
-Use the same [blur](#spherical-focus) $b_C$ as the renderer, measured at
+Use the offline [distance envelope](focus.js) $b_C$ measured at
 the physical tip before light deflection or projection. The pressure
 gain targets
 
@@ -530,8 +515,8 @@ g_b^*=\alpha(\mathbf x_b)\sqrt{1+C_b p_b}
 \left[1-\log_2(1+b_C(\|\mathbf x_b\|))\right].
 $$
 
-The logarithmic factor is 1 at the origin, about 0.82 at 13% blur and
-0.097 at 87% blur. Each crossing still opens a gate at full blur.
+The logarithmic factor is 1 at the origin, about 0.82 at a value of 0.13 and
+0.097 at 0.87. Each crossing still opens a gate at maximum attenuation.
 The pulse adjusts the predicted bud's gain while all other contacts
 retain their usual spatial fade. The carriers keep running in phase
 throughout contact, so the note can swell again without a fresh attack.
@@ -552,7 +537,7 @@ applies directional filtering with distance attenuation disabled. The
 projected distance to the circle's center controls the envelope. Each
 position update smooths over one 128-sample audio quantum.
 
-Both renderers share this path. The compressor and spectrum analyser
+In the offline fixture the compressor and spectrum analyser
 receive the spatial mix, so the model responds to the sound reaching
 the listener.
 
@@ -901,7 +886,7 @@ and branch directions use the individual phases before binning.
 The [sphere](circle.js) represents the generic point $(0)$ of Spec ℤ
 in this visualization. The reference growth calculation retains the
 planar marks so that a change of view preserves all branch histories,
-prime identities and sound weights.
+prime identities and collision weights.
 
 Initialize each root at longitude $\theta_p=\arg u_p$. Rank the primes by phase concentration,
 the magnitude of the mean unit phasor of their selected zeros. With $n$
@@ -939,9 +924,9 @@ $R_0/\sqrt{2}$ at full speed. Both directions produce the same radius.
 During a reversal the sphere expands as the camera brakes, then
 contracts as it speeds up again. A coast uses the remaining speed.
 Pause and reduced motion use $R_0$. Rescaling preserves each root's
-direction and moves the attached branches and outer focus boundary
-together. The [inner focus sphere](#spherical-focus) stays at
-$R_0/\sqrt{2}$ throughout, keeping the central note circle fixed.
+direction and moves the attached branches with the sphere.
+The [inner sphere](#projected-radius) stays at
+$R_0/\sqrt{2}$ throughout, keeping the central contact circle fixed.
 
 The [field](field.js) assigns a directed target $p\to q$ exclusively
 to the tree rooted at $p$. Each tree checks occupancy among its own
@@ -976,7 +961,7 @@ fluid displacement or camera projection. A sibling can reach a target
 that another branch voted for. The nearest capture differs from the
 last voter for 30 directed targets in this drawing.
 
-Join the two captured nodes once both have arrived. The connection
+Join the two captured nodes with a red curve once both have arrived. The connection
 carries $W_{pq}$, the number of pairs of distinct zeros selecting both
 primes. Exact ties divide that weight equally across all minimizing
 endpoint pairs. The six-million-row run has no ties. Its 1,653 connections
@@ -988,17 +973,17 @@ endpoints. Each Bézier handle averages the direction of the incoming
 branch and the direction toward the opposite endpoint, both scaled to
 one third of the span. The endpoints follow the flow and replay.
 For weight normalized to $u$ between the weakest and strongest links,
-resting opacity is $0.015+0.14u^3$. This keeps overlapping spans light.
+resting opacity is $0.11+0.24u^2$. This keeps overlapping spans light.
 A source-prime address emphasizes all its connections. A bud address,
-note or prediction emphasizes links meeting that tip.
-The links add no growth votes, forces, bud addresses or notes.
+contact or prediction emphasizes links meeting that tip.
+The links add no growth votes, forces or bud addresses.
 
 ## Prime identity of a bud
 
 The [public index](https://grwtsk.com/bud-primes.json) records the address,
 count, birth generation, counts on successive edges, terminal source
 primes and rest position of every mature bud. A source such as [233](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/233/)
-can sound at several tips. A bud address such as
+can contribute to several tips. A bud address such as
 [52374441367](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/52374441367/)
 selects just one. Opening either page is silent.
 
@@ -1083,7 +1068,7 @@ The [browser](bud-primes.js) uses the first twelve prime bases with
 exact BigInt modular arithmetic inside the safe integer range
 ([Sorenson and Webster, Theorem 1.1](https://arxiv.org/abs/1509.00864)).
 The independent trial division above suffices for the finite proof.
-The 58 source primes still determine the sounds and learned
+The 58 source primes still determine the growth weights and learned
 transitions. The larger primes encode these histories. The frequency
 selector does not search for the larger primes or certify the generated
 ordinates as isolated zeta zeros.
@@ -1101,7 +1086,7 @@ The [growth solver](model.js) records parent links and the directed
 contacts voting at each step. Its reference coordinates still determine
 these events. The [spatial trace](spatial.js) keeps this history and
 replaces all nonroot positions. The view pins the roots to the sphere. The
-renderers, picker, fluid, prediction and spatial audio use the same
+renderers, picker, fluid and predictor use the same
 embedded tree. The addresses above depend only on the recorded histories.
 
 ### Three axes
@@ -1276,20 +1261,12 @@ It neglects lensing shear across an individual bud. Equal buds at twice
 the depth appear half as wide.
 An orthographic view uses $d_v=D_v u$ at every depth. WebGL and Canvas
 use the same radius $d_v/2$ for drawing, picking and contact with the circle.
-Drawing a sounding bud in front leaves this radius and its optical
+Drawing a contacting bud in front leaves this radius and its optical
 depth unchanged.
 
-### Spherical focus
+### Projected radius
 
-The [camera](focus.js) keeps the origin sharp. For each bud, use the
-distance $d=\sqrt{x^2+y^2+z^2}$ of its moving center from the origin
-before [light deflection](#how-gravity-changes-the-view) and projection.
-The same distance rule applies along branches and connections. A bud
-directly in front of the [sphere of zeros](#from-the-shadow-to-the-tree)
-and one directly behind it can both appear at the center of the screen.
-Both have **87% blur** even while a bud at the origin stays sharp.
-
-The two focus spheres share the origin. Let $R_0$ be the
+Let $R_0$ be the
 [zero sphere's resting radius](#from-the-shadow-to-the-tree) for the full browser
 viewport, including the footer. The [root anchors](circle.js) follow
 the outer radius $S$ at speed fraction $\beta$. The inner radius $R$
@@ -1299,7 +1276,7 @@ $$
 S=\frac{R_0}{\sqrt{1+\beta^2}},\qquad R=\frac{R_0}{\sqrt{2}}.
 $$
 
-The ray through the edge of the [contact circle](#play-a-bud) is tangent
+The ray through the edge of the [contact circle](#contact-circle) is tangent
 to the inner sphere. With camera distance $D$ and focal length $F$ in
 CSS pixels, the projected radius in CSS pixels is
 
@@ -1311,65 +1288,9 @@ The renderer centers that projection on the canvas. A camera orbit
 can move a stationary bud across the circle while preserving its
 distance $d$ from the origin.
 
-For $h(t)=t^2(3-2t)$ on $[0,1]$, the blurred fraction is
-
-$$
-b(d)=
-\begin{cases}
-0.13\,h((d/R)^4) & 0\le d\le R\text{ and } d<S,\\
-0.13+0.74\,h((d-R)/(S-R)) & R<d<S,\\
-0.87 & d\ge S.
-\end{cases}
-$$
-
-The fourth power keeps the interior nearly sharp. Blur stays below
-0.15% at half the inner radius. While the surfaces are separate, blur
-reaches 13% at the inner surface, 50% halfway between them and 87% at
-the outer surface. Both transitions have zero slope at their endpoints.
-
-At light speed $R=S$. The transition between the spheres disappears.
-The shared surface has 87% blur and the interior stays nearly sharp.
-WebGL, Canvas and the audio fade use a relative tolerance of
-$4\times 2^{-23}$ at the outer surface. Checking that surface first
-keeps rounded root positions at full blur and avoids dividing by a
-zero transition width.
-
-The [signed recall](#interference-in-memory) $C_b$ modifies this base
-fraction for each bud. For a local contrast $C$ in $[-1,1]$ the result is
-
-$$
-b_C(d)=b(d)-C\,b(d)(1-b(d)/0.87).
-$$
-
-Constructive recall sharpens the bud and destructive recall softens it.
-Both preserve the sharp center and the 87% exterior. The renderer
-propagates these coefficients up the tree with weights proportional
-to revealed bud mass. A bridge interpolates between its endpoints
-without feeding values back into the tree.
-
-The [WebGL shader](focus.js) writes color and coverage-weighted blur
-in one geometry pass with a shared depth test. A bud carries its
-center's blur across its disc. WebGL interpolates physical positions
-and signed recall along wires. [Canvas 2D](canvas-focus.js) interpolates
-blur between the ends of a short branch and samples each projected
-subdivision of a long bridge. Overlapping translucent wires share a
-coverage-weighted blur value.
-
-For the visible blur fraction $f$ at each pixel, split the premultiplied
-image $L$ into $(1-f)L$ and $fL$. Only the second image passes through
-the blur filter $K$, giving $(1-f)L+K*(fL)$. In WebGL the first
-full-screen shader weights the image before reducing it to about one
-texel per four CSS pixels along each axis. A second shader filters
-the smaller image with a binomial kernel. The last shader combines it
-with the full-resolution sharp image. The depth attachment can be
-discarded after the geometry pass, saving bandwidth on tile-based
-GPUs such as Apple silicon. The pipeline requires no pixel readback.
-
-The footer and logo stay sharp. The physics and light calculations use
-the original scene. Contact between the apparent disc and the circle
-after light deflection controls when a bud holds a note and emits color.
-The [spatial fade](#spatial-audio) uses the bud's own blur fraction,
-independent of any other geometry at the same pixel.
+WebGL draws wires and bud silhouettes directly into the canvas. Canvas
+2D paints the same geometry without a filtering pass. In both cases,
+depth changes projection, occlusion and lighting. All lines stay sharp.
 
 ### Branch width and opacity
 
@@ -1412,15 +1333,16 @@ the original counts nor the geometry or bud sizes.
 For a bud's hue, subtract the smallest stretched channel from all three
 and divide by the channel span. Keep luminance at least 0.18 on charcoal
 and at most 0.24 on white. A flat mixture takes the contrasting ink.
-All buds illuminate the scene, including silent ones. The [renderer](render.js)
-uses the [invisible circle](#play-a-bud) to select which sources emit
-color on each frame. A bud uses its projected disc, exactly as for
-audio. A connection peak uses its projected half-power radius.
+All buds illuminate the scene. The [renderer](render.js)
+uses the [invisible circle](#contact-circle) to select which sources emit
+color on each frame. A bud uses its projected disc. A connection peak uses its projected half-power radius.
 Other sources emit grey at their original linear luminance. When a
 bud leaves, its own emission immediately returns to grey. It can still
 receive color from elsewhere in the [3D field](#ambient-illumination-from-the-scene).
-Received light never triggers a note. The camera can change the
-selection during silent or paused frames.
+The final palette depends on the type of connection. Local branches and
+buds use luminance. The red of a shared-zero bridge varies with the
+light reaching the wire. Moving peaks keep the same palette as the
+resting curve.
 
 ### Light from shared zeros
 
@@ -1611,8 +1533,7 @@ vertices, including each interval of a traveling wave. Wire opacity
 scales by $\sqrt{(0.18+Y(A))/(1+Y(A))}$ and ink in channel $c$ by
 $(0.18+A_c)/\max_k(0.18+A_k)$. The neutral floor keeps early growth
 visible. Both renderers apply the light only to the drawing. Lighting
-adds no halos to the paper between branches. [Spherical focus](#spherical-focus)
-softens geometry according to its distance from the origin.
+adds no halos to the paper between branches.
 
 At buds and short branch endpoints the direct diffuse term is
 $I_c/(4\pi)$. This averages the positive incidence cosine over a sphere,
@@ -1660,10 +1581,9 @@ $$
 T(y)=\min\left(1,\frac{y+(y/W)^2}{1+y}\right).
 $$
 
-The mapped color retains its hue and reduces chroma just enough to fit
-the display gamut. Since $T(W)=1$, the brightest core before blur reaches logo white
-(`#fff`). The shorter chords around it retain color and fade toward the
-rim. The white point affects display only. The ambient field keeps
+The mapped luminance sets all three display channels. Since $T(W)=1$,
+the brightest core reaches logo white (`#fff`). Shorter chords fade
+toward the rim. The white point affects display only. The ambient field keeps
 its fixed normalization.
 
 ## Supply a different point cloud
@@ -1728,8 +1648,7 @@ takes another iteration to detect a stall.
 All 58 roots grow. No targets are captured at generation zero.
 The run consumes all 3,306 targets by generation 45, with 11,603 nodes,
 11,545 tree curves, 1,653 connections between trees and 1,890 buds.
-Each bud has one source prime, which can
-contribute many pitches. All 58 sources reach playable tips.
+Each bud has one source prime. All 58 sources reach terminal tips.
 Previous bud addresses remain valid Spec Z pages. The
 [shared memory migration](../../README.md#collective-storage) preserves
 compatible evidence over the new graph.
@@ -1821,7 +1740,7 @@ The [clock](drive.js) caps each animation step at 0.1 model seconds.
 The [stage](../components/canvas-stage.js) discards time spent in a
 hidden tab. The full fluid
 velocity $\mathbf u$ combines the background $\mathbf U$ with the
-Navier–Stokes response to drag, sound and manual orbit. Tethered buds
+Navier–Stokes response to drag, pressure pulses and manual orbit. Tethered buds
 respond to all three velocity components.
 
 The [surface solver](sphere-flow.js) samples the normal component of
@@ -1884,8 +1803,7 @@ discards excess elapsed time. Hiding the page resets the estimates.
 The [frame graph](pipeline.js) resolves dependencies recursively from
 the requested output. Each pass runs at most once per accepted frame.
 For example, orbit and growth are shared across the motion and rendering
-passes. The audio path requests optical data only for active or changing
-contacts. A prediction made during projection feeds the *next* motion
+passes. A prediction made during projection feeds the *next* motion
 step. This one-frame delay prevents a circular dependency.
 
 The [clock](drive.js) takes the target frame rate $f=1/B$ for $B$ in
@@ -1904,9 +1822,7 @@ gives $6.25$ scene units per wall second. At 120 frames per second
 the value is $25$. The conversion leaves dimensionless quantities
 such as $\Phi/c_\ast^2$ unchanged. Exposure in memory uses wall seconds,
 so viscosity and slip are multiplied by $\lambda$ and the release time
-is divided by $\lambda$. The [audio delay](#spatial-audio) uses the
-same conversion. Gesture timing and oscillator frequencies remain
-in wall time.
+is divided by $\lambda$. Gesture timing remains in wall time.
 
 #### Manual orbit
 
@@ -2074,8 +1990,7 @@ The material spring offsets remain separate from this deformation.
 The [flow solver](flow.js) samples the grid and deposits mass at the
 mapped tips. It solves the junctions against the unchanged spherical
 anchor constraint. The same world positions supply volumetric light,
-projection, contact detection, focus and spatial sound. Wire opacity
-scales with $h$ in the color and blur passes. Tip opacity is unchanged.
+projection and contact detection. Wire opacity scales with $h$. Tip opacity is unchanged.
 
 #### Gravity from the buds
 
@@ -2226,8 +2141,7 @@ The lapse $\alpha$ maps coordinate time to a stationary observer's
 proper time. The spatial factor $\beta$ converts coordinate distances
 to proper lengths along all three axes. Their ratio converts local
 velocity to coordinate velocity for fluid advection and root motion.
-The same lapse scales [light intensity](#diffuse-3d-interference) and
-[audio gain](#spatial-audio), and $a$ sets the audio delay.
+The same lapse scales [light intensity](#diffuse-3d-interference).
 For diagnostics the model evaluates
 the linearized Riemann tensor from second differences in space and
 backward differences in time, including mixed derivatives. The
@@ -2262,8 +2176,7 @@ the field after the latest motion step. Pausing or enabling reduced
 motion holds the sources still while a manual orbit changes the rays.
 WebGL and Canvas apply the displacement to buds, branches and connections
 before projection. Contact with the circle uses these apparent positions
-for buds and connection peaks. [Spherical focus](#spherical-focus), the
-fluid, mass deposition, tethers and [spatial audio](#spatial-audio)
+for buds and connection peaks. The fluid, mass deposition and tethers
 use physical positions.
 
 #### Flow around the prescribed vortex
@@ -2399,7 +2312,7 @@ for the flat advection and pressure scheme.
 The same occupied pairs set inertia, drag scale, gravitational sources
 and the size of a bud. Both gravity solves use the same spectral filter.
 The delayed potential sets the clocks and distances used for fluid
-transport, viscosity, projection, tether motion, optics and sound.
+transport, viscosity, projection, tether motion and optics.
 These connections allow tests across the different parts of the drawing.
 
 Quantization here means integer mass occupations and discrete gravity
@@ -2414,7 +2327,10 @@ conservative variables and fluxes in [GRHydro, section 2](https://arxiv.org/pdf/
 The weak-field, low-speed approximation and coarse grid limit what
 one can infer from the motion.
 
-### Sound-driven vibrations
+### Offline sound-driven vibrations
+
+Only the [offline tests](../../test/colonization-flow.test.mjs) inject
+the resonance model into the flow solver.
 
 The [spectrum reader](resonance.js) measures the synthesized output after
 the per-bud delays, gains, directional filters and compressor. Changes in
@@ -2581,7 +2497,7 @@ default target in [Vite](../../vite.config.mjs). The `shell` mode builds
 a bare host in `.shell/` for verification.
 
 `host.clear()` releases the scene, GPU resources, observers, scheduled
-frames, audio context, input handlers and shadow stylesheet. The
+frames, input handlers and shadow stylesheet. The
 [canvas lifetime](../components/canvas-stage.js) also handles resize
 and cleanup for the optional helix. The logo and footer live outside
 every view.

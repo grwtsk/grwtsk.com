@@ -8,7 +8,7 @@ into a presentation.
 [Spec Z: the prime spectrum of the ring of integers](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/)
 is the permanent destination of [the homepage](https://grwtsk.com/).
 Each prime has its own address. For example, [the point (23)](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
-emphasizes the buds that sound 23. Each of the 1,890 terminal buds also
+emphasizes the buds of the tree rooted at 23. Each of the 1,890 terminal buds also
 has its own [prime derived from its collision history](source/web/src/colonization/README.md#prime-identity-of-a-bud).
 For example, [52374441367](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/52374441367/)
 opens facing a single tip. The [index](https://grwtsk.com/bud-primes.json)
@@ -37,12 +37,13 @@ The signed motion from each zero to the next sets the speed along the
 helix. The [rotational flow on the sphere](source/web/src/colonization/README.md#vortex-time-and-spherical-motion)
 carries each of the 58 transparent roots in both latitude and longitude. All 3,306 targets resolve in 45 generations.
 
-The 58 trees form one visible network. A [shared-zero connection](source/web/src/colonization/README.md#connections-between-trees)
+The 58 trees form one visible network. A red [shared-zero connection](source/web/src/colonization/README.md#connections-between-trees)
 joins the two branches that reach the reciprocal targets of a prime pair.
-All 1,653 pairs connect. Stronger collisions draw clearer curves. Open a
+All 1,653 pairs connect. Grey branches link each bud to its local
+neighborhood. Stronger collisions draw clearer curves. Open a
 [source prime](https://grwtsk.com/spec-z-the-prime-spectrum-of-the-ring-of-integers/23/)
 to emphasize its 57 connections. Each bud casts a steady glow
-on nearby buds and branches. Playing a bud sends light toward the
+on nearby buds and branches. Moving a bud through the center sends light toward the
 root and across its connections. The [phases of the shared zeros](source/web/src/colonization/README.md#light-from-shared-zeros)
 determine the positions, brightness and widths of the peaks along each
 connection. Each peak becomes a Three.js point light as the glow reaches it.
@@ -53,43 +54,22 @@ its path. Interior joints sit at the mean of their tree neighbors when at rest.
 
 The branches are one CSS pixel wide. Opacity increases from 13% to 87%
 with accumulated collision weight. A bud's volume is proportional to
-the weight of the targets that drove its final step. The drawing appears
-in grayscale, with brightness determined by the underlying RGB mixture.
+the weight of the targets that drove its final step. Buds appear in shades
+of grey determined by the underlying RGB mixture. The drawing is
+silent and stays sharp at every depth.
 
-**Buds brighten and hold notes as they cross the center.** The invisible
-note circle is the silhouette of a sphere centered on the canvas. Its
-radius in 3D equals the zero sphere's radius at the simulated speed of
-light. Each bud sustains its note while its silhouette touches the circle.
-When the bud leaves, the extra light fades back to its steady glow. Drag
-or use the arrow keys to steer the tree. If the browser blocks audio, the
-first interaction enables sound for subsequent crossings.
-
-[Focus follows distance from the center in 3D](source/web/src/colonization/README.md#spherical-focus).
-The center is sharp. Base blur rises to 13% at the inner sphere, then
-eases to 87% at the sphere of zeros. At light speed the two surfaces meet
-and the shared boundary has 87% blur. The sound fades logarithmically
-with blur. At 87% blur the spatial fade retains about 9.7% of the
-note's amplitude. As a bud comes back into focus while touching the
-circle, its held note grows louder without restarting.
-
-The browser [constructs each note](source/web/src/colonization/README.md#one-note-per-bud)
-from 88 pure tones spanning three octaves, 27.5–220 Hz. The zeros
-associated with each source prime set the strength and phase of each
-pitch. Collision weights mix the primes while preserving cancellation
-between zeros. At equal blur, a note gets louder toward the center of
-the circle.
-Overlapping notes can reinforce or cancel each other at shared pitches.
-Buds with the same source prime share a mix of tones. Each keeps its
-own volume, delay and spatial position. The sound drives the fluid.
-Larger buds resonate at lower frequencies. Only circle crossings
-trigger notes.
+**Buds brighten as they cross the center.** The invisible
+[contact circle](source/web/src/colonization/README.md#contact-circle)
+is the silhouette of a sphere centered on the canvas. Its radius in 3D
+equals the zero sphere's radius at the simulated speed of light.
+When the bud leaves, the extra light fades back to its steady glow.
+Drag or use the arrow keys to steer the tree.
 
 Direct pointer hits on buds and arrow presses teach the
 [local predictor](source/web/src/colonization/README.md#predict-the-next-prime).
-The phases and spacings of shared zeros let a gesture bring some buds
-into sharper focus and soften others. A prediction modulates the gain
-and motion of one bud touching the circle. Neither crossings nor
-predictions teach the model. Learned patterns stay in the browser.
+A prediction sends a pressure pulse to a bud touching the circle.
+Neither crossings nor predictions teach the model. Learned patterns
+stay in the browser.
 
 The vortex supplies the helical background flow. Each pair of shared
 observations adds one [mass quantum](source/web/src/colonization/README.md#gravity-from-the-buds)
@@ -102,13 +82,12 @@ impulses. The branches flex between the moving buds and the roots.
 Each bud has a [local curvature response](source/web/src/colonization/README.md#a-local-response-for-each-bud).
 Its terminal connections select the shared zeros. Their relative phases
 set the strength of the bud's contribution and their spacings set its
-timing. The combined weak field steers the vortex, bends and dims or
-brightens light, and changes the travel time and amplitude of sound.
-The resulting audio signal drives the fluid through the buds.
+timing. The combined weak field steers the vortex, bends light and
+changes its brightness.
 
 The camera stays at 3.6× magnification. Drag with a mouse or finger
 to orbit. A faster flick carries the view farther after release.
-Use one finger or the primary mouse button to pause motion and sound.
+Use one finger or the primary mouse button to pause motion.
 Drag to orbit. To accelerate, hold an arrow key or slide two fingers
 in the direction you want to turn and hold them there.
 Hold a third finger down to reverse acceleration, just like Shift.
@@ -120,14 +99,13 @@ estimates the medium's light speed from browser refresh intervals and
 sustainable rendering throughput. An embedded WebAssembly module skips
 early frames before drawing. The drive can reach its limit when the
 browser delivers the target frame rate.
-The roots and outer focus boundary contract
-together until the zero sphere meets the inner sphere.
+The roots contract with the zero sphere until it meets the inner sphere.
 As the buds settle into a [spiral disk](source/web/src/colonization/README.md#spiral-disk),
 their shared zero phases, spacings, masses and local flow determine
 how many arms appear and how tightly they wind.
 An orbit shows the same points face-on and edge-on. The visible buds' inertia and
 viscous drag determine how quickly the turn slows on release. Both
-axes allow full turns. A four-finger tap or Space stops motion and sound,
+axes allow full turns. A four-finger tap or Space stops motion,
 restores the sphere's resting radius and preserves the camera angle.
 Playback resumes from rest. Double-click the
 drawing or press R to replay growth.
@@ -161,7 +139,7 @@ npm --prefix source/web run dev
 
 The server uses one HTML shell for all points. Only `source/web/dist/` is deployed as static
 content. The build computes the spectrum and sends the browser
-compact growth, pitch and light data.
+compact growth, curvature and light data.
 The raw heights, reference bank and optional helix stay outside the public bundle. The
 [local monitor](source/web/monitor/README.md) builds separately.
 A passing build checks the source. Verify the served revision separately.

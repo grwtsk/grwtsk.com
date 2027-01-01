@@ -121,8 +121,8 @@ function collisionField(trace, responses) {
     power: node => tips.get(node)?.power ?? 0, at: node => tips.get(node)?.contrast ?? 0 };
 }
 
-// Only observe() admits evidence. A forecast can apply pressure and
-// modulate already sounding notes, but can never become the next input.
+// Only observe() admits evidence. A forecast can apply pressure without
+// becoming the next input.
 export function createRecall(trace, responses, { win, medium = () => undefined, store } = {}) {
   const local = store ?? (win && memoryStore(win, trace, medium));
   const prediction = primePredictor(trace, medium, local);
@@ -132,7 +132,7 @@ export function createRecall(trace, responses, { win, medium = () => undefined, 
     field ??= collisionField(trace, responses);
     if (!field.has(node) || !Number.isFinite(now)) return false;
     field.begin(node, prediction.observe(node, now));
-    // Provide the immediate response before the first playback frame.
+    // Provide the immediate response before the first animation frame.
     prediction.advance(now, [], still, field);
     return true;
   }

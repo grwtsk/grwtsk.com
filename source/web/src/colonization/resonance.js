@@ -1,3 +1,4 @@
+import { terminalDirection } from './curves.js';
 import { dragCoefficient, referenceMass, referenceRate, referenceTime } from './dynamics.js';
 
 // The model runs ten octaves below the audio signals. This conversion is
@@ -70,17 +71,6 @@ export function spectrumResponse() {
     return power;
   }
   return { read, response };
-}
-
-// Acoustic and predictive pressure act along the same undeformed tip.
-export function terminalDirection({ nodes, limbs, roots }, i, out, j = 0) {
-  const { position, parent } = nodes[i];
-  const from = limbs[i - roots]?.control2 ?? nodes[parent].position;
-  const x = position[0] - from[0], y = position[1] - from[1], z = position[2] - from[2];
-  const length = Math.hypot(x, y, z) || 1;
-  out[j] = x / length;
-  out[j + 1] = y / length;
-  out[j + 2] = z / length;
 }
 
 export function budResonance(trace, buds, viscosity) {

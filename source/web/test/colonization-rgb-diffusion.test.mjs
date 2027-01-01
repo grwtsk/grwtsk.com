@@ -197,7 +197,7 @@ test('optical depth follows the sphere chord and increases with physical diamete
   for (let i = 1; i < levels.length; i++) assert.ok(levels[i] > levels[i - 1]);
 });
 
-test('visible center luminance sets one white point, with a white core and colored interior', () => {
+test('visible center luminance sets one white point, with a white core and grey interior', () => {
   const rgb = (...values) => new BufferAttribute(Float32Array.from(values), 3);
   const attributes = {
     emission: rgb(0.5, 0.5, 0.5, 1, 0.25, 0, 40, 40, 40),
@@ -215,7 +215,7 @@ test('visible center luminance sets one white point, with a white core and color
   const ray = b => volumeColor(source, d, b, white, new Color());
   assert.equal(ray(0).getHexString(), 'ffffff');
   const inner = ray(0.8);
-  assert.ok(inner.r > inner.g && inner.g > inner.b);
+  assert.ok(inner.r === inner.g && inner.g === inner.b && inner.r > 0 && inner.r < 1);
   const levels = [0, 0.2, 0.5, 0.8, 0.95, 1].map(b => luminance(...ray(b).toArray()));
   for (let i = 1; i < levels.length; i++) assert.ok(levels[i] < levels[i - 1]);
   near(levels.at(-1), 0);

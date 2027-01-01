@@ -38,19 +38,19 @@ from the current data. It parses the resulting DOM with parse5.
 | [Volume integral](colonization-light-volume.test.mjs) and [spatial illumination](colonization-spatial-light.test.mjs) | Compare the phase-dependent overlap integral with direct integration. Swap reinforcing and opposing phases at fixed total energy and distinguish coincident projections at different depths. |
 | [RGB diffusion and bud transfer](colonization-rgb-diffusion.test.mjs) | Check color beyond the circle, independent channel interference, emission, extinction along sphere chords, the visible white point and display gamut. |
 | [Perspective sizing](colonization-picking.test.mjs) | Verify inverse-depth scaling, reversed near and far sizes after orbit, grazing circle contacts and exclusion of clipped buds. |
-| [Spherical focus](colonization-focus.test.mjs) | Check the sharp origin, the projected note circle and the transition from 13% to 87% base blur. Verify full blur on the shared boundary at light speed, including rounded root positions. Compare buds at different depths through orbit, resize and changes in pixel density. Check signed recall on buds, joints and bridges. |
+| [Contact geometry](colonization-focus.test.mjs) | Check direct, unfiltered rendering at different depths. Verify the projected circle and the contracting root sphere through orbit, resize and changes in pixel density. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Local responses](colonization-bud-spectrum.test.mjs) | Verify shared-zero unions, independent changes in phase and spacing, and separate mass histories when buds overlap and separate. Resolve all 1,890 buds by contact. |
 | [Fluid feedback](colonization-fluid-metric.test.mjs) | Check metric-dependent backtracing, transverse acceleration, a prescribed pressure solution, proper face masses and curved flux balance. |
 | [Curved viscosity](colonization-viscosity.test.mjs) | Check Fourier decay, the connection at periodic seams and kinetic energy in the proper-volume norm. |
 | [Quantized gravity](colonization-quantized-gravity.test.mjs) | Check whole collision counts, the dual mode filter, pair forces, local clock and tether balance, and the effect of filtering the full forest. |
 | [Light feedback](colonization-light-metric.test.mjs) | Check the local lapse at each source, intensity before diffusion, interference and the white point. |
-| [Acoustic feedback](colonization-piano.test.mjs) | Verify travel time, local lapse and logarithmic attenuation by the physical tip's blur. Check that 87% blur leaves a quiet signal, that the same carriers recover with focus and that buds with a common source prime retain independent gates. |
+| [Offline acoustic feedback](colonization-piano.test.mjs) | Verify travel time, local lapse and logarithmic attenuation with distance. Check that buds with a common source prime retain independent gates. |
 | [Gravity from the buds](colonization-gravity.test.mjs) | Check deposited mass, the periodic Poisson residual, analytic modes on each axis, zero self-force, equal and opposite pair forces, mass scaling, translation across seams and clearing on rewind. |
 | [Gravity and flow](colonization-gravity-flow.test.mjs) | Verify hydrostatic pressure at rest, attraction corrected for buoyancy, drag reactions, mass at growing Bézier tips, divergence after projection and agreement at 30 and 60 frames per second. |
 | [Weak-field spacetime](colonization-spacetime.test.mjs) | Check the flat metric, null rays, local clock rate and curvature symmetries in all six coordinate planes. Use synthetic gaps to verify the delayed response of the potential and lens acceleration. Test reset, clearing and a mass pulse at 30 and 60 Hz. |
 | [Weak gravitational lensing](colonization-lensing.test.mjs) | Check transverse foreground deflection, convergence for a softened point mass, symmetry, source depth, camera motion, clearing and trilinear interpolation of the displacement field. |
-| [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, sound-driven motion, equal and opposite impulses, tethering, growing tips and root attachment when the fixture holds the anchors fixed. |
+| [Bud motion](colonization-flow.test.mjs) | Check viscosity and volume in orbit decay, optional offline acoustic forcing, equal and opposite impulses, tethering, growing tips and root attachment when the fixture holds the anchors fixed. |
 | [Resonance](colonization-resonance.test.mjs) | Check every positive output FFT bin at 44.1 and 96 kHz, attack and release, volume-dependent peaks, viscosity, phase during growth and the full power sum against an independent calculation. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
@@ -69,7 +69,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Optional projection](primitive.test.mjs) | Check full-rank contributions, overlapping windows, threshold crossings and incomplete replies. |
 | [Trace](trace.test.mjs) and [convolution](convolution.test.mjs) | Compare spectral bands and folded contributions with direct calculations. |
 | [Piano](piano.test.mjs) and [meter](meter.test.mjs) | Check sample selection, playback offsets, expression, gain and silence using source fixtures. |
-| [Playable buds](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, circle entry and re-entry, distance-based gain, phase interference, sustain, independent releases, simultaneous arrivals, audio activation, visibility, chord color, shared sine and cosine oscillators, acoustic forcing and cleanup. |
+| [Offline bud synthesis](colonization-piano.test.mjs) and [hit testing](colonization-picking.test.mjs) | Check prime pitches, collision weights, circle entry and re-entry, distance-based gain, phase interference, sustain, independent releases, simultaneous arrivals, audio activation, visibility, chord color, shared sine and cosine oscillators, acoustic forcing and cleanup. |
 | [Predictions](colonization-predictor.test.mjs) | Check prime identity, retention over 500 intervening gestures, viscosity, measured slip, timing, player overrides, independent mounts and the feedback from forecast pressure to onset. |
 | [Signed recall](colonization-recall.test.mjs) | Check phase reversal, exact cancellation, spacing, collision weights, retention and prediction timing. Verify that only explicit observations teach the browser model. |
 | [Saved memory](colonization-storage.test.mjs) | Check the integrated decay at rest, recall after a day, timing across sessions, clock changes, blocked storage, invalid records and cleanup across tabs. |
@@ -88,7 +88,7 @@ from the current data. It parses the resulting DOM with parse5.
 | Invalid input | Raw HTML, dangerous destinations, duplicate metadata, invalid dates and inconsistent status fail before output |
 | JSON-LD | Valid JSON, linked WebSite/WebPage/Article identities, separate response Messages and safe escaping |
 | Shared data isolation | Organization and evidence catalogs are not generated as articles or served as source files. Response source links use the relocated article `in/` path, and outgoing `out/` drafts are neither rendered nor counted as sends or responses |
-| Real site | One HTML shell serves the Spec Z permalink and each prime with distinct metadata and source emphasis. Check slash redirects, composite rejection and the synthesized drawing audio. Piano recordings, the raw bank, archive paths and MCP routes are absent. |
+| Real site | One HTML shell serves the Spec Z permalink and each prime with distinct metadata and source emphasis. Check slash redirects, composite rejection and the absence of audio synthesis in every public chunk. Piano recordings, the raw bank, archive paths and MCP routes are absent. |
 | Visual layout | Verify the fixed footer and static logo across replacement, both color schemes and scriptless fallback. |
 | HTTP policy | GET/HEAD success, health endpoint, unknown path 404, unsupported method 405, security headers and no source-directory exposure |
 
@@ -127,7 +127,7 @@ Chromium exercises two builds through the same HTTP server.
   It requires a live WebGL2 context under SwiftShader and repeats with
   WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
   color before compositing, exposed paper in landscape, illumination
-  on buds and branches, grayscale output in both themes, motion and
+  on buds and branches, red bridges, grey branches and grey buds in both themes, motion and
   a fixed reduced-motion image.
   With the WebGL camera stationary, successive frames must show
   local changes in latitude while every root stays on the sphere.
@@ -137,33 +137,23 @@ Chromium exercises two builds through the same HTTP server.
   retain its original color. Space pauses playback for each
   screenshot and resumes it between motion samples. The WebGL test
   checks opposite turns with and without Shift, measures all root
-  positions against the changing focus radius and verifies that a held
+  positions against the changing sphere radius and verifies that a held
   arrow leaves no momentum across pause and resume. The root sphere,
   grid and center circle stay invisible in both themes. Buds touching
   the circle emit light that can reach geometry beyond the contact
   region. The projected bud silhouette after gravitational deflection
-  determines note contact. The reduced-motion fixture calculates this
+  determines contact. The reduced-motion fixture calculates this
   deflection from the masses of the resting buds at each camera angle.
   The circle matches the perspective projection of the zero sphere
   at light speed. It stays centered on the canvas even though the
   sphere's radius uses the full viewport, including the footer.
-  [Spherical focus](../src/colonization/README.md#spherical-focus)
-  depends on physical distance from the origin. Base blur reaches 13% at
-  the inner sphere and 87% at the sphere of zeros. When they coincide,
-  the shared surface has 87% blur. Foreground and
-  background buds beyond that surface stay 87% blurred even when they
-  overlap the center circle. The static footer and logo stay sharp.
+  WebGL draws directly to the canvas. Canvas 2D draws the same shapes
+  without a filtering pass. The static footer and logo stay sharp.
   Keyboard focus starts on the canvas without a visible outline and
   returns after a blur, a click or a tap on the logo.
-  Hover, click and tap stay silent. At known camera angles the test
-  compares all 88 logarithmically spaced frequencies from 27.5 to 220 Hz
-  and the signed sine and cosine gains with the calculated spectra of
-  the entering buds' source primes. Buds with the same source prime
-  share one mix of 176 components. The test checks
-  synchronization across overlapping buds, gain changes as held
-  buds move, sustain beyond four seconds, independent releases, shared
-  oscillators, color, HRTF position, output analysis, pause and visibility
-  cleanup. Only trusted pointer hits and arrow presses can teach the
+  The tests check for audio contexts, playback and media requests
+  during interaction, replay and changes in visibility. Only trusted
+  pointer hits and arrow presses can teach the
   local predictor. Crossings leave it untouched. No interaction should
   contact the shared memory endpoint.
   Pressing M and tapping or clicking the static logo must never request

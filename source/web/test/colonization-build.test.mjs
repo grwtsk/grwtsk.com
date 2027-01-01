@@ -4,7 +4,8 @@ import { basename } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build, createServer } from 'vite';
-import packed, { light } from '../.generated/zero-piano.js';
+import packed from '../.generated/zero-piano.js';
+import { light } from '../.generated/zero-light.js';
 import { budVoices } from '../src/colonization/piano.js';
 import { lightRows, projectLight } from '../src/colonization/zero-light.js';
 import { pianoRows } from '../src/colonization/zero-piano.js';
@@ -596,6 +597,7 @@ test('development selects the active view without changing the generated documen
   checkProjection(server.config);
   assert.ok(server.config.server.fs.deny.includes('colony.json'));
   assert.ok(server.config.server.fs.deny.includes('prime-ordinates.bin'));
+  assert.ok(server.config.server.fs.deny.includes('zero-piano.js'));
   const source = readFileSync(new URL('../.generated/index.html', import.meta.url), 'utf8');
   assert.match(source, /src="\/src\/main\.js"/);
   const page = await server.transformIndexHtml('/', source);
@@ -611,16 +613,16 @@ async function checkView(mode, directory, base) {
   assert.ok(modules.some(id => id.endsWith('/src/colonization/entry.js')));
   assert.ok(modules.some(id => id.includes('/node_modules/three/')));
   assert.ok(!modules.some(id => id.endsWith('/src/colonization/annotations.js')));
-  assert.ok(!modules.some(id => id.endsWith('/src/chamber/piano.js')));
+  assert.ok(modules.some(id => id.endsWith('/.generated/zero-light.js')));
+  assert.ok(!modules.some(id => /\/(?:zero-piano|piano|resonance)\.js$/.test(id)));
   for (const chunk of chunks) {
     assert.doesNotMatch(chunk.code, /__COLONY__/);
     assert.doesNotMatch(chunk.code, /getUserMedia|createMediaStreamSource|Ambient microphone/i);
-    assert.doesNotMatch(chunk.code, /decodeAudioData|createBufferSource|piano-samples|\.mp3/);
+    assert.doesNotMatch(chunk.code, /AudioContext|createOscillator|createAnalyser|decodeAudioData|createBufferSource|piano-samples|\.mp3/);
+    assert.ok(!chunk.code.includes(packed), 'the offline pitch table stays out of the visualization');
     for (const id of [...chunk.imports, ...chunk.dynamicImports]) assert.ok(files.has(id), id);
   }
   const entry = chunks.find(chunk => chunk.isEntry);
-  assert.match(entry.code, /createOscillator/);
-  assert.match(entry.code, /['"]sine['"]/);
   assert.ok(html.includes(`src="${base}${entry.fileName}"`));
   const sheets = [...files.keys()].filter(name => name.endsWith('.css'));
   assert.equal(sheets.length, 2);

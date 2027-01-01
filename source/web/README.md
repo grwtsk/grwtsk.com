@@ -14,8 +14,8 @@ makes the result independent of row order. The transparent roots lie
 on an invisible 3D sphere centered at $(0)$. [Local vorticity](src/colonization/README.md#vortex-time-and-spherical-motion)
 carries the roots over its surface. With the camera at rest the sphere’s
 projection covers 61.18% of the CSS viewport area before clipping at
-the canvas edges. As the camera accelerates, the roots and the 87%
-blur boundary contract together. The invisible note circle matches the
+the canvas edges. As the camera accelerates, the root sphere
+contracts. The invisible contact circle matches the
 projected silhouette of a fixed inner sphere. Its radius in 3D equals
 the zero sphere's radius at the simulated speed of light.
 Shared selections determine the
@@ -32,34 +32,24 @@ in three dimensions. Each bud's volume sets its inertia. The bud returns
 an equal and opposite drag impulse to the fluid. The [shared zeros of each bud](src/colonization/README.md#a-local-response-for-each-bud)
 shape how strongly its mass contributes to the metric and when.
 The combined field affects fluid advection, root motion, light deflection
-and brightness, and the delay and pressure gain of each note.
+and brightness.
 The ratio of rotational
 inertia to viscous drag sets the duration of a coast. The background matches the logo's
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
-all interaction. Every bud glows, even when silent. A bud brightens
-and holds a note while its silhouette touches the
-[invisible center circle](src/colonization/README.md#play-a-bud).
-[Focus](src/colonization/README.md#spherical-focus) depends on distance
-from the origin in three dimensions. The center stays sharp. Base blur
-reaches 13% at the inner sphere and eases to 87% at the sphere of zeros.
-At light speed the surfaces coincide. The shared boundary and all
-points beyond it have 87% blur.
-The sound fades logarithmically with that blur. At 87% blur the fade
-retains about 9.7% of the note's amplitude, in front or behind.
-The outer radius contracts as orbit speed increases. If focus returns
-during contact, the same note swells without a new attack.
-The footer and logo remain sharp.
+all interaction. The drawing is silent and stays sharp at every depth.
+Red curves join trees that share pairs of zeros. Grey branches connect
+each bud to its local neighborhood. Both renderers keep the buds grey.
 
-The drawing is grayscale. Light from a touching bud travels toward the
-root and across collision connections.
+When a bud touches the [invisible center circle](src/colonization/README.md#contact-circle),
+light travels toward the root and across its connections.
 The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
-As the glow reaches each peak, it illuminates nearby buds and branches
-without playing extra notes.
+As the glow reaches each peak, it illuminates nearby buds and branches.
+
 Press with the primary mouse button, one finger or a pen to pause
-motion and audio. Drag to orbit and release to resume. Hold an arrow key
+motion. Drag to orbit and release to resume. Hold an arrow key
 or slide two fingers in the desired direction and hold to accelerate.
 Hold a third finger down to reverse acceleration. Return to two fingers
 for forward acceleration or one to pause and orbit. The
@@ -71,35 +61,19 @@ that target rate. The drive can reach it when delivery keeps up.
 The [spiral disk](src/colonization/README.md#spiral-disk) takes its arm
 count and winding from the shared zero spectra, bud masses and vortex.
 Release to watch the cloud expand. Hold Shift to reverse acceleration.
-Where audio requires activation,
-the first interaction enables future crossings.
+Tap with four fingers or press Space to clear momentum and pause.
+Lift all fingers before tapping with four again. Either control resumes
+motion from rest.
 
-The browser [builds each note](src/colonization/README.md#one-note-per-bud)
-from 88 pure tones spaced logarithmically across three octaves,
-27.5–220 Hz. Each zero keeps its original rank and vortex phase, and
-the collision votes weight the resulting spectra. Buds with a common
-source prime share the same mix of sine and cosine tones while retaining
-independent delays, gains and positions. Shared pitches can reinforce
-or cancel each other. Distance from the center of the circle
-sets the screen gain independently of the 3D fade.
-Sound follows each playing bud in [three dimensions](src/colonization/README.md#spatial-audio)
-and drives the fluid. Tap with four fingers or press Space to clear
-momentum and stop sound. Lift all fingers before tapping with four
-again. Either control resumes playback from rest.
 Direct pointer hits on buds and arrow presses teach the
 [local predictor](src/colonization/README.md#predict-the-next-prime).
-Constructive recall sharpens the image and destructive recall softens
-it. The same response changes spatial gain. The predicted bud receives
-a pressure pulse and a gain adjustment while touching the circle.
-Playback and crossings never train the model. The drawing makes no
-requests to the [shared predictor](src/colonization/README.md#collective-memory).
+The predicted bud receives a pressure pulse while touching the circle.
+Crossings never train the model. The drawing makes no requests to the
+[shared predictor](src/colonization/README.md#collective-memory).
 
-Every positive frequency in the audio output contributes to
-[each bud's response](src/colonization/README.md#sound-driven-vibrations).
-The bud's volume sets its resonance, and the fluid receives the
-opposite impulse. Use the [host contract](src/README.md) to replace or
-clear it. The bare host builds separately for verification. A portable
-HTML export of the drawing is also available.
+Use the [host contract](src/README.md) to replace or clear the drawing.
+The bare host builds separately for verification. A portable HTML export
+of the drawing is also available.
 The [optional helix](src/chamber/README.md) keeps its sampled piano separate.
 The [MIDI monitor and stdio MCP tools](monitor/README.md) are local only.
 The public server has no MCP endpoint. Its `/healthz` and `/traffic.json`
@@ -121,10 +95,10 @@ tests unsigned 32-bit labels exactly. Larger labels through 2,048 bits
 use the asynchronous Node probable-prime test with 64 checks to bound
 work on public requests. The current drawing contains 58 source primes through
 271 and 1,890 [individual bud primes](src/colonization/README.md#prime-identity-of-a-bud).
-A source prime emphasizes all tips that sound it. A bud prime opens the mature
+A source prime emphasizes all tips in its tree. A bud prime opens the mature
 tree facing its tip in both renderers. The [collision Laplacian](src/colonization/README.md#spatial-distribution-from-the-collision-laplacian)
 determines the rest positions from the recorded histories. Other points keep their own metadata and show
-the unchanged drawing. No page visit triggers a note or training event.
+the unchanged drawing. No page visit trains the predictor.
 
 ## First-time setup
 
@@ -231,7 +205,7 @@ for local inspection of the Vite build. Use the Node server in production.
 | Command (from repository root) | Result |
 | --- | --- |
 | npm --prefix source/web ci | Install exactly the npm lockfile dependencies |
-| npm --prefix source/web run generate | Build the native tools, homepage shell, prime-ordinates.bin, colony.json, bud-primes.json, zero-piano.js, bud-responses.js and affine.wasm |
+| npm --prefix source/web run generate | Build the native tools, homepage shell, prime-ordinates.bin, colony.json, bud-primes.json, zero-light.js, zero-piano.js, bud-responses.js and affine.wasm |
 | npm --prefix source/web run dev | Generate and start local Vite |
 | npm --prefix source/web test | Build, run native tests for both Rust crates and run Node tests including optional instrument and HTTP checks |
 | npm --prefix source/web run build | Build the public drawing in `dist/` and the separate local monitor |
@@ -261,11 +235,12 @@ the live deployment separately.
 The [Dockerfile](../../Dockerfile) generates the shell with `--homepage`.
 Its generator stage builds the prime spectrum without copying the
 reference bank. The [colony compiler](scripts/compile-colony.mjs) writes
-`.generated/colony.json`, `zero-piano.js`, `bud-responses.js` and `bud-primes.json` from the same selections.
+`.generated/colony.json`, `zero-light.js`, `zero-piano.js`, `bud-responses.js` and `bud-primes.json` from the same selections.
 The [bud index](https://grwtsk.com/bud-primes.json) is a separate static
 asset with each address, its history totals and its rest position.
 Ordinary visits derive the addresses and solve the graph locally without fetching it.
-Vite bundles the growth, pitch, light and curvature tables with the active view.
+Vite bundles the growth, light and curvature tables with the active view.
+The pitch table in `zero-piano.js` stays in the offline test fixtures.
 The runtime serves the public distribution, the shared predictor and
 the independent traffic snapshot. Only `dist/` is served as static
 files. The server reconstructs the same buds from the private build
@@ -357,11 +332,11 @@ does not display or request this report.
 1. Check the deployment ID, build result and routing against the tested commit.
 2. Open the [homepage](https://grwtsk.com/) on desktop and mobile. Check
    that the drawing fills the space above the fixed footer. In both color
-   schemes, check that the entire drawing is grayscale, silent buds
-   illuminate nearby branches and no text overlays the drawing.
-   Drag with the primary mouse button, then repeat on a touchscreen.
-   Check that the camera turns, growth and roots hold still, and sound
-   stops. Release and check that motion and audio resume. Repeat after
+   schemes, check that red connections cross between trees, local branches
+   and buds are grey and no text overlays the drawing. Drag with the
+   primary mouse button, then repeat on a touchscreen. Check that the
+   camera turns and growth and roots hold still. Release and check that
+   motion resumes. The drawing should stay silent throughout. Repeat after
    pressing Space and check that the scene stays paused on release.
    Resume with Space and slide two fingers to the right. Hold them
    there and compare the turn and sphere contraction with ArrowRight.
@@ -369,7 +344,7 @@ does not display or request this report.
    slows through rest and reverses while playback continues. Lift any
    one finger to restore forward acceleration without a jump. Return
    to one finger to pause and orbit, then lift it to resume playback.
-   Accelerate again, then add a fourth finger. Check that sound stops
+   Accelerate again, then add a fourth finger. Check that motion stops
    and the sphere returns to its resting radius. Lift all fingers in
    any order. Check that the scene stays paused. Tap with four fingers
    again and check that playback resumes without a turn.
@@ -384,29 +359,23 @@ does not display or request this report.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Check that the sphere, grid and circle stay invisible
-   through orbit and resize. Check that the light and note boundaries
-   match the projected zero sphere at light speed and stay fixed as
-   the orbit slows. Pause and orbit to compare buds near the
-   origin with buds beyond the sphere of zeros. The latter should stay
-   blurred as they cross the center of the screen, both in front of the
-   sphere and behind it. The logo should stay sharp. Resume playback
-   and use the arrow keys to move a sharp bud toward the center and back.
-   Listen for the low
-   tones to swell and soften. Check that a fully blurred bud still
-   sounds quietly. As it comes into focus during the same contact, the
-   note should grow louder without restarting. Watch its glow spread along
-   its connections.
+   through orbit and resize. Check that the contact circle matches
+   the projected zero sphere at light speed and stays fixed as the orbit
+   slows. Pause and orbit to compare buds near the origin with those
+   beyond the sphere. Both should stay sharp. Resume and use the arrow
+   keys to move a bud toward the center and back. Watch its glow spread
+   along its connections.
    Check that bright spots vary in number, spacing, width and intensity
    across connections and cast a glow on nearby buds.
    With reduced motion, the glow should appear immediately. Hold the
    bud for at least five seconds, bring another in and let the first leave.
-   Only the first note should stop. Its bud should return to its steady
+   The first bud should return to its steady
    glow as the extra light fades from its connections.
    With local storage enabled, press two arrows in sequence and check
    that the browser stores transitions under `colonization.memory.v4`.
    Waiting through more crossings should add no new transitions.
    Pause with Space. Hovering, clicking or tapping alone should leave
-   the instrument silent. Check that no requests go to `/api/memory`.
+   the drawing silent. Check that no requests go to `/api/memory`.
    The frame controller runs from the bundle. There should be no requests
    for audio files, analytics, spectrum data, workers, external WebAssembly
    modules or the monitor.

@@ -4,7 +4,7 @@
 | --- | --- |
 | [generate.mjs](generate.mjs) | Compile the native tools and Wasm. Stage a fresh public document. |
 | [prime-ordinates.cpp](prime-ordinates.cpp) | Generate the positive ordinates numerically from multiplicative prime terms. Emit packed differences to standard output. |
-| [compile-colony.mjs](compile-colony.mjs) | Read `prime-ordinates.bin` and write the current, phase distribution, initial marks, loop bounds and contact data to `colony.json`, the weights and complex sums for 88 pitches per prime and [light profiles](../src/colonization/README.md#light-from-shared-zeros) for each prime pair to `zero-piano.js`, the [per-bud spectral responses](../src/colonization/bud-spectrum.js) to `bud-responses.js` and the bud index to `bud-primes.json`. |
+| [compile-colony.mjs](compile-colony.mjs) | Read `prime-ordinates.bin` and write the growth inputs to `colony.json`, the [light profiles](../src/colonization/README.md#light-from-shared-zeros) for each prime pair to `zero-light.js`, the [per-bud spectral responses](../src/colonization/bud-spectrum.js) to `bud-responses.js` and the bud index to `bud-primes.json`. Keep the offline pitch weights in `zero-piano.js`. |
 | [export-colonization.mjs](export-colonization.mjs) | Inline the portable build, logo, styles and licenses into `.colonization/Space-Colonization.html`. |
 | [mcp.mjs](mcp.mjs) | Provide headless state inspection, MIDI export and the isolated [local monitor](../monitor/README.md). |
 | [generate-clock.mjs](generate-clock.mjs) | Regenerate the optional instrument's block timing from the offline reference. |
@@ -67,7 +67,7 @@ separate fixtures. The C++ solver runs with no input files and writes
 six million heights to `prime-ordinates.bin` using 24-bit differences.
 The [rank test](../test/prime-ordinates.test.mjs) compares these heights
 with the reference bank after generation. The wrapper stages the document,
-binary stream, `colony.json`, `zero-piano.js`, `bud-responses.js` and `bud-primes.json` in
+binary stream, `colony.json`, `zero-light.js`, `zero-piano.js`, `bud-responses.js` and `bud-primes.json` in
 `.generation-*` and promotes them together to `.generated/` after success.
 The [Docker build](../../../Dockerfile) also runs the colony compiler
 before Vite. If promotion fails,
@@ -76,15 +76,15 @@ files outside both paths.
 
 The [public build](../vite.config.mjs) writes the active
 [wire drawing](../src/colonization/README.md) to `dist/`. It includes the
-renderer, shell and view styles, logo and compact growth, pitch and light tables
-from all six million ordinates. Web Audio generates each sine tone at
-playback. The piano recordings, raw heights, reference bank, WebAssembly
+renderer, shell and view styles, logo and compact growth, curvature and light tables
+from all six million ordinates. The offline pitch table,
+piano recordings, raw heights, reference bank, WebAssembly
 kernel and instrument workers stay outside the public output.
 
 Use `npm --prefix source/web run build:shell` to build the bare host in
 `.shell/` for verification. The `export:colonization` command builds the
 same drawing with relative asset paths and embeds the renderer, styles,
-logo, pitch and light tables in a standalone HTML file in `.colonization/`.
+logo, curvature and light tables in a standalone HTML file in `.colonization/`.
 The [monitor build](../monitor/vite.config.mjs) has its
 own HTML entry and writes `.monitor/`.
 

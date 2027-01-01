@@ -1,10 +1,9 @@
-import { junctions, mappedCurves, writeCurve } from './curves.js';
+import { junctions, mappedCurves, terminalDirection, writeCurve } from './curves.js';
 import { createFluid } from './fluid.js';
 import { gravityWindow } from './gravity.js';
 import { createSphereFlow } from './sphere-flow.js';
 import { createSpacetime } from './spacetime.js';
 import { branchSignals } from './signals.js';
-import { budResonance, terminalDirection } from './resonance.js';
 import { budVolume, displacedMass, dragCoefficient, referenceMass, referenceRate, referenceTime,
   referenceViscosity, rotationalDecay, transportBud } from './dynamics.js';
 
@@ -45,7 +44,7 @@ function integrate(offsets, velocity, j, u, d, tau, dt, viscosity, beta) {
 }
 
 export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity, spin, axialSpeed, marks, responses,
-  gravityStrength = 0, gravityFilter = trace.quantizedMass ? gravityWindow() : undefined,
+  createResonance, gravityStrength = 0, gravityFilter = trace.quantizedMass ? gravityWindow() : undefined,
   fluid = createFluid({ cells, viscosity, spin, axialSpeed, gravityStrength, gravityFilter }) } = {}) {
   // An injected grid owns its viscosity, including for the bud reactions.
   viscosity = fluid.viscosity ?? viscosity;
@@ -291,7 +290,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       if (sounding) resonance.excite(b, h, u);
       if (b === target) for (let k = 0; k < 3; k++) u[k] += pressure[k];
       // Subtract the pressure force on the displaced fluid volume.
-      // Gravity loads the tether but only drag and sound react on the grid.
+      // Gravity loads the tether. Drag and applied pressure react on the grid.
       const ux = u[0], uy = u[1], uz = u[2];
       if (gravity) {
         const q = 3 * b;
@@ -333,9 +332,10 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     stopped = false;
     const steps = Math.ceil(dt / fluid.maxStep), h = dt / steps;
     let changed = false, count, sounding = false, target = -1;
-    if (spectrum) {
+    // Only offline experiments inject a frequency response model.
+    if (spectrum && createResonance) {
       count = reveal(cut);
-      resonance ??= budResonance(trace, buds, viscosity);
+      resonance ??= createResonance(trace, buds, viscosity);
       sounding = resonance.tune(spectrum, diameter, count);
     } else {
       resonance = undefined;
@@ -345,8 +345,8 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       const b = slot[forecast.node];
       if (b < count) {
         target = b;
-        // Divide the predicted force by drag, just as for sound. Adding
-        // it before integration includes its reaction in the same impulse.
+        // Divide the predicted force by drag. Applying it before
+        // integration includes its reaction in the same impulse.
         const speed = referenceMass * diameter[b] ** 2 * Math.min(1, forecast.strength) / drag[b];
         terminalDirection(trace, forecast.node, pressure);
         for (let k = 0; k < 3; k++) pressure[k] *= speed;

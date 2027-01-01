@@ -305,9 +305,10 @@ test('production serves only the homepage and its assets', async t => {
   assert.equal(moduleResponse.status, 200);
   assert.match(moduleResponse.headers.get('content-type'), /(?:text|application)\/javascript/);
   const entryCode = await moduleResponse.text();
-  assert.match(entryCode, /getFloatFrequencyData/);
-  assert.match(entryCode, /createOscillator/);
-  assert.doesNotMatch(entryCode, /decodeAudioData|createBufferSource/);
+  for (const file of files.filter(file => file.endsWith('.js'))) {
+    const code = '/' + file === src ? entryCode : readFileSync(join(dist, file), 'utf8');
+    assert.doesNotMatch(code, /AudioContext|createOscillator|getFloatFrequencyData|decodeAudioData|createBufferSource/);
+  }
   assert.doesNotMatch(entryCode, /__COLONY__|requestMIDIAccess|MediaRecorder|\/spectrum\/freq-/);
   const sheets = files.filter(file => file.endsWith('.css'));
   assert.equal(sheets.length, 2);
@@ -319,7 +320,7 @@ test('production serves only the homepage and its assets', async t => {
   assert.deepEqual(Buffer.from(await catalog.arrayBuffer()),
     readFileSync(new URL('../.generated/bud-primes.json', import.meta.url)));
   for (const path of ['/colony.json', '/.generated/colony.json', '/affine.wasm', '/spectrum/scores.bin', '/spectrum/freq-00.bin',
-    '/spectrum/freq-05.bin', '/piano/21.mp3', '/piano/108.mp3', '/piano/LICENSE.txt', '/instrument', '/mcp']) {
+    '/spectrum/freq-05.bin', '/zero-piano.js', '/piano/21.mp3', '/piano/108.mp3', '/piano/LICENSE.txt', '/instrument', '/mcp']) {
     assert.equal((await fetch(origin + path, { method: 'HEAD' })).status, 404, path);
   }
   for (const path of ['/?instrument#instrument=expired', '/?play=1#prime=2', '/index.html?reading=dark']) {
@@ -343,6 +344,7 @@ test('production serves only the homepage and its assets', async t => {
     if ('/' + file === shell) assert.match(css, /\.footer-logo/);
     else {
       assert.match(css, /canvas/);
+      assert.doesNotMatch(css, /\b(?:blur|grayscale)\(/);
       assert.doesNotMatch(css, /footer|\.annotation\b|\b(?:svg|polyline)\b/);
     }
   }

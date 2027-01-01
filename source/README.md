@@ -21,8 +21,6 @@ flowchart TD
   G --> Mass["Moving bud masses"]
   Mass --> Metric
   Metric --> Rays["Light deflection and brightness"]
-  Metric --> Audio["Acoustic delay and gain"]
-  Audio --> Fluid
   Metric --> Fluid
   Metric --> Roots["Root motion on the sphere"]
   A1 --> Fluid["Fluid vorticity"]
@@ -37,6 +35,8 @@ flowchart TD
   D --> C["Counts by intersection size"]
   D --> Q["Shared zero pairs per prime pair"]
   Q --> T["Directed targets"]
+  Q --> Links["Red connections between trees"]
+  G --> Branches["Grey neighborhood branches"]
   C --> T
   A1 --> E["Nearest eligible roots"]
   T --> E
@@ -64,7 +64,7 @@ flowchart TD
 | [Dependency space](web/src/domain/dependency-space.js) | Reachability and readiness for finite inputs | This graph has its own topology |
 | [Space colonization](web/src/colonization/README.md) | Transparent roots, directed targets, growth and wire drawing | Generated phases initialize the roots. Shared selections drive branching. Fluid rotation and local clock rates move the roots. |
 | [Presentation host](web/src/presentation.js) | One fresh shadow root and lifetime per mount | Each view owns its own inputs and cleanup |
-| [Piano and optional helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | The drawing shares the pitch scale. Only the helix uses the piano recordings. |
+| [Piano and optional helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | The recordings belong to the optional helix. |
 | [Local monitor](web/monitor/README.md) | MIDI projection, export, loopback transport | Separate build and process |
 | [Generator](generator/README.md) | Static shell, metadata and offline document validation | Embedded templates, no application state |
 | [Web delivery](web/README.md) | Asset build, HTTP, health and the independent traffic report | One public HTML route |
@@ -80,13 +80,10 @@ same host without a view.
 The [web build](web/scripts/README.md) compiles the kernel for local use.
 It [generates the spectrum](web/scripts/prime-ordinates.cpp) and counts
 17,999,488 prime selections across the six million heights. The browser
-receives compact growth inputs, pitch weights and [light profiles](web/src/colonization/README.md#light-from-shared-zeros).
-It [synthesizes each note](web/src/colonization/README.md#one-note-per-bud) while a bud touches
-the [invisible circle](web/src/colonization/README.md#play-a-bud) at the
-center of the drawing. [Spherical focus](web/src/colonization/README.md#spherical-focus)
-uses each bud's physical position before light deflection. Blur rises
-from zero at the origin to 13% on the inner sphere and 87% on the sphere
-of zeros. Beyond it, even a bud aligned with the screen center stays 87% blurred.
+receives compact growth inputs, curvature data and [light profiles](web/src/colonization/README.md#light-from-shared-zeros).
+Red curves connect trees with shared zero pairs. Grey branches link each
+bud to its neighborhood. Buds crossing the [contact circle](web/src/colonization/README.md#contact-circle)
+light up the surrounding branches. The drawing is silent and sharp throughout.
 Raw heights, the reference bank, WebAssembly and workers stay separate.
 The [Docker build](../Dockerfile) skips the offline parser and local monitor.
 The [verification suite](web/test/README.md) exercises those boundaries.

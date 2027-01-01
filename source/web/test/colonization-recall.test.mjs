@@ -9,7 +9,7 @@ import { createRecall } from '../src/colonization/recall.js';
 import { growthTrace } from '../src/colonization/trace.js';
 import { lightRows } from '../src/colonization/zero-light.js';
 import local from '../.generated/bud-responses.js';
-import { light } from '../.generated/zero-piano.js';
+import { light } from '../.generated/zero-light.js';
 
 const close = (x, y) => assert.ok(Math.abs(x - y) < 1e-10, `${x} vs ${y}`);
 const visible = (...nodes) => nodes.map(node => ({ node }));

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { CubicBezierCurve3, OrthographicCamera, Vector3 } from 'three';
+import { Color, CubicBezierCurve3, OrthographicCamera, Vector3 } from 'three';
 import { ambientTint } from '../src/colonization/transfer.js';
 import { pointLights } from '../src/colonization/point-lights.js';
 import { lightRows, projectLight } from '../src/colonization/zero-light.js';
@@ -125,7 +125,7 @@ test('both ends stay welded to their own limb through replay, displacement and r
   assert.equal(points.drawRange.count, trace.buds.size);
 });
 
-test('source focus and piano highlights follow only the incident connections', t => {
+test('source focus and contact highlights follow only the incident connections', t => {
   const plain = drawingGeometry(trace), focused = drawingGeometry(trace, 23);
   t.after(plain.dispose);
   t.after(focused.dispose);
@@ -267,10 +267,12 @@ test('disk thickness fades plain and illuminated connections while buds stay opa
   }
 });
 
-test('Canvas tints the matching gradient stops and clears every tint on pause', t => {
+test('Canvas keeps bridges red and neighboring limbs grey at rest and during a light pulse', t => {
   const gradients = [];
+  const plain = [];
   const ctx = {
-    setTransform() {}, clearRect() { gradients.length = 0; }, stroke() {}, beginPath() {},
+    setTransform() {}, clearRect() { gradients.length = plain.length = 0; }, beginPath() {},
+    stroke() { if (typeof this.strokeStyle === 'string') plain.push(new Color(this.strokeStyle)); },
     moveTo() {}, fill() {}, bezierCurveTo() {}, arc() {},
     createLinearGradient() {
       const entries = [];
@@ -289,13 +291,20 @@ test('Canvas tints the matching gradient stops and clears every tint on pause', 
   assert.equal(draw(false), true);
   const [front, remainder, limb] = gradients;
   assert.deepEqual(front.map(([offset]) => offset), [0, 1]);
-  assert.equal(front[0][1], limb[1][1]);
+  const red = c => c.r > c.g && c.g === c.b;
+  const grey = c => c.r === c.g && c.g === c.b;
+  const rgb = ([, hex]) => new Color(hex.slice(0, 7));
+  assert.ok([...front, ...remainder].map(rgb).every(red));
+  assert.ok(limb.map(rgb).every(grey));
+  assert.equal(front[0][1].slice(-2), limb[1][1].slice(-2));
   assert.notEqual(front[0][1], front[1][1]);
   assert.equal(front[1][1], remainder[0][1]);
   assert.equal(remainder[0][1], remainder[1][1]);
   active.clear();
   assert.equal(draw(true), false);
   assert.deepEqual(gradients, []);
+  assert.ok(red(plain[0]));
+  assert.ok(plain.length > 1 && plain.slice(1).every(grey));
 });
 
 test('only reached constructive peaks emit, at the shared phases in either direction', t => {

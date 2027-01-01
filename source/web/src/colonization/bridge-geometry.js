@@ -44,7 +44,7 @@ export function bridgeCurves(trace, wires, focusPrime) {
     const strength = lo === hi ? 0.5 : (weight - lo) / (hi - lo);
     // The long spans overlap densely near the center. Give the strongest
     // contacts more contrast while retaining every supported pair.
-    opacity[i] = (focused(a) || focused(b) ? 0.32 : 0.015) + 0.14 * strength ** 3;
+    opacity[i] = (focused(a) || focused(b) ? 0.42 : 0.11) + 0.24 * strength ** 2;
   }
 
   // Bisect the incoming branch direction and the chord. Averaging the

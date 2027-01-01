@@ -1,5 +1,3 @@
-import { focusFragment } from './focus.js';
-
 // Linear RGB throughout transport. Albedo multiplies the illumination
 // received from the field. Emission has already been detected as |E|².
 export const referenceDiameter = 1.5;
@@ -49,23 +47,19 @@ export function whitePoint(attributes, dots) {
   return peak;
 }
 
-// Reinhard's white-point operator acts on luminance. Compress chroma
-// toward that luminance just enough to stay in gamut, keeping the hue.
+// Reinhard's white-point operator maps the transported RGB to a grey bud.
 export function volumeColor(source, diameter, b, white, out) {
   const [r, g, blue] = source;
   const y = luminance(r, g, blue);
   if (!(white > 0 && y > 0)) return out.setScalar(0);
   const light = y * absorbed(diameter, b);
   const value = Math.min(1, (light + (light / white) ** 2) / (1 + light));
-  const span = Math.max(r, g, blue) - y;
-  const scale = span > 0 ? Math.min(value / y, (1 - value) / span) : value / y;
-  return out.setRGB(value + scale * (r - y), value + scale * (g - y), value + scale * (blue - y));
+  return out.setScalar(value);
 }
 
 // The same homogeneous transfer solution evaluated per ray in WebGL.
 // The outer discard bounds the volume exactly, even at grazing angles.
 export const volumeFragment = `
-  ${focusFragment}
   varying vec3 source;
   varying float opticalDepth;
   varying float pixelDiameter;
@@ -74,20 +68,15 @@ export const volumeFragment = `
     vec2 p = 2.0 * gl_PointCoord - 1.0;
     float q = dot(p, p);
     if (q > 1.0) discard;
-    vec3 rgb = source;
+    float y = dot(source, vec3(0.2126, 0.7152, 0.0722));
     if (whitePoint > 0.0) {
       // Sample the axial ray in the pixel containing the axis.
       if (max(abs(p.x), abs(p.y)) * pixelDiameter <= 1.0) q = 0.0;
       float fraction = 1.0 - exp(-opticalDepth * sqrt(1.0 - q));
-      float y = dot(source, vec3(0.2126, 0.7152, 0.0722));
       float light = y * fraction;
       float w = light / whitePoint;
-      float value = min(1.0, (light + w * w) / (1.0 + light));
-      float span = max(max(source.r, source.g), source.b) - y;
-      float scale = value / max(y, 1e-20);
-      if (span > 0.0) scale = min(scale, (1.0 - value) / span);
-      rgb = vec3(value) + scale * (source - vec3(y));
+      y = min(1.0, (light + w * w) / (1.0 + light));
     }
-    emitFocus(vec4(rgb, 1.0));
+    gl_FragColor = sRGBTransferOETF(vec4(vec3(y), 1.0));
   }
 `;

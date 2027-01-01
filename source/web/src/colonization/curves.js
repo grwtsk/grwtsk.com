@@ -1,3 +1,14 @@
+// Pressure follows the tangent at the undeformed bud.
+export function terminalDirection({ nodes, limbs, roots }, i, out, j = 0) {
+  const { position, parent } = nodes[i];
+  const from = limbs[i - roots]?.control2 ?? nodes[parent].position;
+  const x = position[0] - from[0], y = position[1] - from[1], z = position[2] - from[2];
+  const length = Math.hypot(x, y, z) || 1;
+  out[j] = x / length;
+  out[j + 1] = y / length;
+  out[j + 2] = z / length;
+}
+
 // Minimize the sum of squared differences of neighboring displacements.
 // A tree admits exact elimination in reverse birth order and a forward
 // substitution. Root and bud positions are boundary data. The topology
