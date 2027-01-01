@@ -21,19 +21,26 @@ Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
 Each fork sums its children's raw RGB counts to set the base shade of grey.
 Each terminal collision pair contributes a [mass quantum](src/colonization/README.md#gravity-from-the-buds).
-The same count sets a bud's volume and inertia. The gravity filter
-attenuates short wavelengths in both the direct force and the delayed
-metric. Pressure balances the flow of proper volume, and viscosity
-damps differences in velocity measured along the curved grid.
+The same count sets a bud's volume and inertia. The
+[mutual gravity solver](src/colonization/mutual-gravity.js) computes
+nearby pairs directly and uses a tidal approximation for distant groups.
+The grid smooths the metric at short wavelengths. Pressure balances
+the flow of proper volume, and viscosity damps differences in velocity
+measured along the curved grid.
 Collision weights also set line opacity. Every branch is
-one CSS pixel wide. Gravity draws the buds together from rest. Each
-moving bud interacts with the [viscous flow](src/colonization/README.md#rotation-and-viscosity)
+one CSS pixel wide. The [initial rotation](src/colonization/README.md#initial-angular-momentum)
+comes from the prime phases and signed zero current. Gravity draws
+the buds together. Each bud interacts with the [viscous flow](src/colonization/README.md#rotation-and-viscosity)
 and returns an equal and opposite drag impulse to the fluid. The [shared zeros of each bud](src/colonization/README.md#a-local-response-for-each-bud)
 shape how strongly its mass contributes to the metric and when.
 The combined field affects fluid advection, root motion, light deflection
 and brightness.
-The ratio of rotational inertia to viscous drag sets the duration of
-a camera glide after a pointer flick. The background matches the logo's
+The buds can leave their original neighborhoods. Their branches
+follow the moving tips. [Inelastic contacts](src/colonization/accretion.js)
+transfer momentum between buds. The solver imposes no disk shape
+and supplies no further spin.
+The camera uses the reference viscosity for pointer flicks.
+The background matches the logo's
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
@@ -57,9 +64,9 @@ The [frame controller](src/colonization/README.md#frame-pacing) estimates
 the sustainable frame rate from browser callbacks, rendering time and
 GPU readiness. Its embedded WebAssembly module skips frames before
 simulation and submission. The simulation's light speed scales with
-that target rate. Tap with four fingers or press Space to clear momentum and pause.
-Lift all fingers before tapping with four again. Either control resumes
-motion from rest.
+that target rate. Tap with four fingers or press Space to pause.
+Lift all fingers before tapping with four again. Both controls preserve
+the momentum of the buds and fluid.
 
 Direct pointer hits on buds and arrow presses teach the
 [local predictor](src/colonization/README.md#predict-the-next-prime).

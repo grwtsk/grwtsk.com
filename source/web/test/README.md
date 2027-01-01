@@ -58,7 +58,9 @@ from the current data. It parses the resulting DOM with parse5.
 | [Frame pacing](colonization-cadence.test.mjs) | Compare the embedded WebAssembly gate with its JavaScript fallback. Check CPU load, GPU delays, changing refresh intervals, overload recovery and the absence of catch-up bursts. |
 | [Medium clock](colonization-drive.test.mjs) | Check the travel distance per sustainable frame and the time limit on long frames. |
 | [Frame graph](colonization-pipeline.test.mjs) | Check lazy dependencies, GPU fence polling and cleanup, trusted gestures and repeated selections. |
-| [Camera](colonization-camera.test.mjs) | Check full turns through both poles, steady camera steering, immediate release and Shift reversal, pause and restart from rest, batched pointer samples, cancellation, fixed zoom and reduced motion. |
+| [Mutual gravity](colonization-mutual-gravity.test.mjs) | Compare all 1,890 buds with direct summation. Check near pairs, distant tides, force and torque balance and coincident masses. |
+| [Free accretion](colonization-accretion.test.mjs) | Check radial infall, tidal deflection, phase-derived initial angular momentum and inelastic contacts. Measure the thickness, orbital energy and core mass of the evolving cloud. Reject external forcing and disk maps. |
+| [Camera](colonization-camera.test.mjs) | Check full turns through both poles, steady camera steering, immediate release and Shift reversal, pause and resume, batched pointer samples, cancellation, fixed zoom and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
 | [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Reconstruct the pitch coefficients and check the complex source of every connection against all six million ordinates. Verify bandwidth, [light peaks](../src/colonization/README.md#light-from-shared-zeros) and half-prominence crossings against analytic examples and direct summation for primes 2 and 3. Check each bud’s frequencies and coefficients. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
 | [Alternate presentation](presentation-build.test.mjs) | Mount a different view in memory and check that the wire renderer, instrument assets and monitor stay out of its bundle. |
@@ -137,8 +139,9 @@ Chromium exercises two builds through the same HTTP server.
   retain its original color. Space pauses playback for each
   screenshot and resumes it between motion samples. The WebGL test
   checks constant-speed turns in both directions, immediate stopping
-  and pause/resume. At equal simulation times all 58 roots and 1,890
-  buds must follow the same paths with and without steering.
+  and preservation of momentum through a pause. At equal simulation
+  times all 58 roots and 1,890 buds must follow the same paths with
+  and without steering.
   The root sphere, grid and center circle stay invisible in both themes.
   Buds touching the circle emit light that can reach geometry beyond
   the contact region. The projected bud silhouette after gravitational deflection

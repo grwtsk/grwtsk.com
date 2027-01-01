@@ -1,6 +1,8 @@
 import { junctions, mappedCurves, terminalDirection, writeCurve } from './curves.js';
 import { createFluid } from './fluid.js';
+import { cloudViscosity, createContacts, phaseVelocities, softening } from './accretion.js';
 import { gravityWindow } from './gravity.js';
+import { createMutualGravity } from './mutual-gravity.js';
 import { createSphereFlow } from './sphere-flow.js';
 import { createSpacetime } from './spacetime.js';
 import { branchSignals } from './signals.js';
@@ -43,11 +45,9 @@ function integrate(offsets, velocity, j, u, d, tau, dt, viscosity, beta) {
   return moving;
 }
 
-export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity, spin, axialSpeed, marks, responses,
+export function rotationFlow(trace, { cells = 16, viscosity, spin, axialSpeed, marks, responses, freeFall = false, phaseCurrent,
   createResonance, gravityStrength = 0, gravityFilter = trace.quantizedMass ? gravityWindow() : undefined,
-  fluid = createFluid({ cells, viscosity, spin, axialSpeed, gravityStrength, gravityFilter }) } = {}) {
-  // An injected grid owns its viscosity, including for the bud reactions.
-  viscosity = fluid.viscosity ?? viscosity;
+  fluid } = {}) {
   const { nodes, roots } = trace;
   const signals = branchSignals(trace);
   const buds = [], slot = new Int32Array(nodes.length).fill(-1);
@@ -55,6 +55,13 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     slot[i] = buds.length;
     buds.push(i);
   }
+  if (freeFall && (spin !== undefined || axialSpeed !== undefined)) throw new RangeError('Unexpected current');
+  if (freeFall && viscosity === undefined && gravityStrength > 0) {
+    const total = buds.reduce((sum, i) => sum + referenceMass * budVolume(trace, signals[i].weight), 0);
+    if (total) viscosity = cloudViscosity(total, gravityStrength);
+  }
+  fluid ??= createFluid({ cells, viscosity, spin, axialSpeed, gravityStrength, gravityFilter });
+  viscosity = fluid.viscosity ?? viscosity ?? referenceViscosity;
   const offsets = new Float64Array(3 * nodes.length);
   const velocity = new Float64Array(offsets.length);
   const solve = junctions(trace);
@@ -64,6 +71,16 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   const point = [0, 0, 0], u = [0, 0, 0], impulse = [0, 0, 0];
   const pressure = [0, 0, 0];
   const gravity = fluid.gravity, acceleration = [0, 0, 0];
+  // Keep the filtered grid for the metric and the fluid. The live
+  // mechanical force instead acts along actual pair separations, to
+  // avoid a torque from the preferred directions of the mesh.
+  const mutual = freeFall && gravity && createMutualGravity(buds.length, gravity.strength, softening);
+  const contacts = mutual && createContacts(buds, nodes);
+  const masses = mutual && new Float64Array(buds.length);
+  const pull = mutual && new Float64Array(3 * buds.length);
+  const initial = mutual && phaseCurrent !== undefined && phaseVelocities(trace, buds,
+    buds.map(i => referenceMass * budVolume(trace, signals[i].weight)), marks, phaseCurrent, mutual);
+  if (initial) velocity.set(initial);
   const sphere = marks && createSphereFlow(marks);
   const metric = gravity && (responses || trace.quantizedMass) &&
     createSpacetime(gravity, responses && buds.map(i => responses(trace.votes[i])));
@@ -101,7 +118,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     const j = 3 * node;
     let amplitude2 = 0;
     for (let k = j; k < j + 3; k++)
-      amplitude2 += (stretch[slot[node]] * offsets[k]) ** 2 + referenceDeflection * d * velocity[k] ** 2;
+      amplitude2 += (freeFall ? 0 : (stretch[slot[node]] * offsets[k]) ** 2) + referenceDeflection * d * velocity[k] ** 2;
     const amplitude = Math.sqrt(amplitude2);
     return amplitude / (amplitude + referenceDeflection);
   }
@@ -129,6 +146,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   // A map can capture the new orbit axis and speed in mutable state.
   // Reusing it still invalidates the previous geometry and mass field.
   function setDisk(map) {
+    if (freeFall && map) throw new RangeError('Unexpected disk deformation');
     if (!map && !disk) return;
     disk = map;
     version++;
@@ -169,13 +187,17 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     for (const i of buds) {
       const fraction = revealedFraction(i, cut);
       if (!fraction) {
+        // Only a rewind can hide an already active tip. Leave the birth
+        // velocities of future buds untouched between physics steps.
+        if (!diameter[slot[i]]) continue;
         const j = 3 * i;
         if (offsets[j] || offsets[j + 1] || offsets[j + 2]) cleared = true;
         offsets.fill(0, j, j + 3);
-        velocity.fill(0, j, j + 3);
+        for (let k = j; k < j + 3; k++) velocity[k] = initial ? initial[k] : 0;
         continue;
       }
       volume[count] = budVolume(trace, signals[i].weight, fraction);
+      if (masses) masses[count] = referenceMass * volume[count];
       const d = Math.cbrt(volume[count]);
       diameter[count] = d;
       drag[count] = dragCoefficient(viscosity) * d;
@@ -269,6 +291,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     moving = false;
     if (!gravity || !current(cut)) locate(count, cut);
     if (gravity) {
+      if (mutual) mutual(centers, masses, count, pull);
       for (let b = 0; b < count; b++) {
         for (let k = 0; k < 3; k++) point[k] = centers[3 * b + k];
         if (metric) {
@@ -290,7 +313,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       if (sounding) resonance.excite(b, h, u);
       if (b === target) for (let k = 0; k < 3; k++) u[k] += pressure[k];
       // Subtract the pressure force on the displaced fluid volume.
-      // Gravity loads the tether. Drag and applied pressure react on the grid.
+      // Drag and applied pressure react on the grid.
       const ux = u[0], uy = u[1], uz = u[2];
       if (gravity) {
         const q = 3 * b;
@@ -298,13 +321,21 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
           metric.sample(centers[q], centers[q + 1], centers[q + 2], acceleration);
           transportBud(velocity, j, acceleration, proper / stretch[b], stretch[b] ** 2);
         }
-        gravity.sample(centers[q], centers[q + 1], centers[q + 2], acceleration);
-        // Convert the coordinate gradient to a local force. The lapse
-        // already enters through the proper-time integration below.
-        const load = (mass - displacedMass * volume[b]) / (stretch[b] * drag[b]);
+        if (mutual) {
+          for (let k = 0; k < 3; k++) acceleration[k] = pull[q + k];
+        } else gravity.sample(centers[q], centers[q + 1], centers[q + 2], acceleration);
+        // The isolated tree gives a momentum kick per coordinate time.
+        // Apply both halves of a pair over the same interval. Drag uses
+        // proper time and pressure still accounts for displaced fluid.
+        const load = (mass - displacedMass * volume[b]) / ((mutual ? lapse[b] : stretch[b]) * drag[b]);
         for (let k = 0; k < 3; k++) u[k] += load * acceleration[k];
       }
-      if (integrate(offsets, velocity, j, u, d, mass / drag[b], proper, viscosity, stretch[b])) moving = true;
+      if (mutual) {
+        // Implicit Stokes drag on a freely moving bud. Delay the drift
+        // until contact impulses have been exchanged across the cloud.
+        const fraction = proper * drag[b] / (mass + proper * drag[b]);
+        for (let k = 0; k < 3; k++) velocity[j + k] += fraction * (u[k] - velocity[j + k]);
+      } else if (integrate(offsets, velocity, j, u, d, mass / drag[b], proper, viscosity, stretch[b])) moving = true;
       // Measure slip against the sampled fluid, before the pressure
       // terms. Weight by actual drag and time, including every substep.
       dissipated += proper * drag[b] * ((x - velocity[j]) ** 2 +
@@ -317,6 +348,13 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       impulse[2] = proper * drag[b] * (uz - velocity[j + 2]);
       exchange.react(b, impulse);
     }
+    if (mutual) {
+      contacts(centers, masses, diameter, stretch, lapse, velocity, count, h);
+      for (let b = 0; b < count; b++) {
+        const j = 3 * buds[b], travel = h * lapse[b] / stretch[b];
+        for (let k = j; k < j + 3; k++) offsets[k] += travel * velocity[k];
+      }
+    }
     // Exchange can subdivide one frame several times before publication.
     solved = mappedVersion = partialVersion = -1;
     exchange.commit(h);
@@ -324,6 +362,8 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   }
 
   function advance(dt, angularVelocity, cut, spectrum, forecast, running = true) {
+    if (freeFall && (angularVelocity !== undefined || spectrum || forecast))
+      throw new RangeError('Unexpected external drive');
     if (!Number.isFinite(dt) || dt < 0 || (angularVelocity !== undefined &&
         (angularVelocity?.length !== 3 || !angularVelocity.every(Number.isFinite))))
       throw new RangeError('Invalid rotation step');
@@ -384,6 +424,8 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     advance, stop, activity, pin, setSphere, setDisk, viscosity, gravityAt, opticalField,
     readOrbit, gridSpacing: fluid.spacing,
     releaseTime: rotationalDecay(trace, signals, viscosity),
+    // Camera flicks keep their original feel in the dilute medium.
+    cameraDecay: rotationalDecay(trace, signals, referenceViscosity),
     get slip() { return dragTime ? Math.sqrt(dissipated / dragTime) : 0; },
     get version() { return version; },
     get offsets() { return worldOffsets(true); },

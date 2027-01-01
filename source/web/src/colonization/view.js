@@ -46,20 +46,23 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
         canvas.setAttribute('aria-description', [
           'Red lines connect associated zeros. Grey lines connect zeros to their neighborhoods.',
           'Each bud gains mass in whole collision pairs. Its gravity bends light and changes the surrounding flow.',
-          'The fluid pulls on the buds as their branches flex. Nearer buds appear larger.',
+          'Buds fall freely, exchange momentum on contact and stir the fluid. Branches trace their motion.',
           'Buds touching the invisible central circle cast light on nearby buds and branches.',
           'The phases of shared zeros determine where the light brightens or dims along their connections.',
-          'Gravity drives the motion. Steering changes only the view. Predictions highlight buds.',
+          'Zero phases set the initial spin. Gravity drives accretion. Steering changes only the view.',
           'Use one finger or the primary mouse button to pause. Drag to orbit, then release to resume.',
           'Hold an arrow key or slide and hold two fingers to turn the camera at a steady speed.',
           'Hold a third finger or Shift to reverse the turn. Return to one finger to pause and orbit.',
-          'Tap with four fingers or press Space to stop motion. Repeat either gesture to resume from rest.',
+          'Tap with four fingers or press Space to pause. Repeat either gesture to resume.',
           'Double-click or press R to replay growth.',
         ].join(' '));
         const marks = input.circular && state.vortex.roots;
-        // The phase marks locate the roots. No prescribed current or
-        // disk deformation supplies energy to the live simulation.
-        const startFlow = () => rotationFlow(trace, { gravityStrength, marks, responses: state.responses });
+        // The phase current sets only the initial angular momentum.
+        // Neither the camera nor the fluid maintains that rotation.
+        const startFlow = () => rotationFlow(trace, {
+          freeFall: true, gravityStrength, marks, responses: state.responses,
+          phaseCurrent: marks ? state.vortex.zeros?.current : undefined,
+        });
         let flow = startFlow(), reduced = false;
         const win = canvas.ownerDocument.defaultView;
         const active = new Map(), illuminated = [];
@@ -90,14 +93,12 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
           canvas.addEventListener(type, inputEvent, { signal });
         const advance = orbit(canvas, signal, invalidate, trace.duration, {
           focus: trace.positions?.get(focusPrime),
-          releaseTime: time => flow.releaseTime(visibleAt(trace, time)),
+          releaseTime: time => flow.cameraDecay(visibleAt(trace, time)),
           onPause(value, temporary) {
             paused = value;
             inspecting = temporary && paused;
-            if (!temporary) {
-              if (paused) flow.stop();
-              recall.stop();
-            }
+            // Freeze the simulation clock without discarding orbital momentum.
+            if (!temporary) recall.stop();
             invalidate(true);
           },
         });

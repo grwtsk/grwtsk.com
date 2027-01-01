@@ -9,7 +9,8 @@ target attracts a branch. The [collision Laplacian](#spatial-distribution-from-t
 then maps each terminal history into three dimensions.
 
 The [zero phases](#how-the-zeros-drive-the-vortex) place the 58 branch
-starts relative to the [all-prime marks](#angular-distribution-of-the-roots).
+starts relative to the [all-prime marks](#angular-distribution-of-the-roots)
+and set the buds' [initial angular momentum](#initial-angular-momentum).
 Gravity draws the buds together. Their drag sets the surrounding fluid
 in motion. [Local rotation](#vortex-time-and-spherical-motion)
 carries the transparent roots over an invisible [sphere](#from-the-shadow-to-the-tree) centered at $(0)$.
@@ -30,8 +31,9 @@ The drawing stays sharp at every depth and runs silently.
 
 Each target votes for the nearest node descended from its source
 prime, including that prime's root. The targets themselves remain
-invisible. As the branches flex, the buds exchange momentum with a
-rotating fluid. Each bud's mass [pulls the other buds](#gravity-from-the-buds).
+invisible. Each bud's mass [pulls the other buds](#gravity-from-the-buds).
+The buds exchange momentum with the fluid and with each other on
+contact. Branches follow the moving tips without pulling them back.
 The phases and spacings of the [zeros shared at its tip](#a-local-response-for-each-bud)
 control how its mass contributes to curvature over time. The combined
 field steers the fluid, bends light and changes its brightness.
@@ -59,7 +61,7 @@ to the page restores canvas focus.
 | Orbit | Drag with a mouse, one finger or pen, then release to coast | Use the arrows |
 | Turn at constant speed | Slide two fingers in the desired direction and hold | Hold an arrow key |
 | Reverse the turn | Hold a third finger down while steering with two | Hold Shift with the arrows |
-| Pause and resume from rest | Tap with four fingers to stop, then tap with four again to resume | Press Space to stop, then press it again to resume |
+| Pause or resume | Tap with four fingers | Press Space |
 | Illuminate a bud | Drag a bud to the center of the drawing | Orbit a bud to the center with the arrows |
 | Teach a pattern | Press on a bud or drag over successive buds | Press arrows in sequence to select buds near the corresponding edges of the circle |
 | Replay from the roots | Double-click the drawing | R |
@@ -83,15 +85,14 @@ unless you paused with four fingers or Space.
 
 The [camera](#manual-orbit) turns at a constant speed while you hold
 an arrow key or steer with two fingers. Releasing the arrows stops the
-turn. A pointer flick can coast. The camera does not shrink the root
-sphere, flatten the cloud or exert forces on the buds or fluid.
+turn. A pointer flick can coast. Taps, held keys and camera movement
+leave the initial spin and subsequent forces unchanged.
 Both axes allow full turns through either pole.
 
-Tap with four fingers or press Space to clear the camera and fluid
-velocities and stop the buds. Growth,
-root directions, bud displacements and the curvature history stay
-in place. Lift all fingers. You can still orbit the paused scene.
-Tap with four fingers again or press Space to resume from rest.
+Tap with four fingers or press Space to stop the camera and freeze
+the simulation clock. You can still orbit the paused scene. Lift all
+fingers, then tap with four fingers again or press Space to resume.
+The buds and fluid retain their velocities through the pause.
 With reduced motion enabled the drawing opens
 fully grown, the fluid stays at rest and manual movement stops on release.
 The resting buds still bend the view as you orbit.
@@ -267,8 +268,8 @@ The displayed geometry continues to use the terminal growth votes.
 The [fluid solver](flow.js) measures slip speed $U$ as the root mean
 square of the velocity difference between each bud and the fluid at
 its location. Each coupling substep contributes in proportion to its
-duration and the bud's viscous drag. The sample excludes the added
-pressure terms. For reference diameter $D_0$, mass $m_0$ and unit-size
+duration and the bud's viscous drag. The solver measures slip before
+bud contacts. For reference diameter $D_0$, mass $m_0$ and unit-size
 drag $\gamma_0=3\pi\nu D_0$, the retained fraction over elapsed time is
 
 $$
@@ -301,16 +302,18 @@ The stored durations keep their original measurements.
 ### Motion and timing
 
 The [predictor](predictor.js) evaluates each bud's response after the
-motion step. For displacement $r$, velocity $v$ and
-[resonance](#offline-sound-driven-vibrations) $\omega$, its activity is
+motion step. The live activity depends on speed $v$ and relative
+diameter $d$. The [offline tether](#offline-tether-model) also counts
+the extension $r$. Set $r=0$ for freely falling buds and use the
+reference [frequency](#offline-sound-driven-vibrations) $\omega$ to scale speed.
 
 $$
 D=\sqrt{\|r\|^2+\|v\|^2/\omega^2},\qquad
 A=\frac{D}{D+0.08/3.5}.
 $$
 
-The reference displacement $0.08/3.5$ comes from the linear tether
-under unit pressure. A gesture adds its distribution to recent prime
+The reference displacement $0.08/3.5$ is a scale for prediction
+only. A gesture adds its distribution to recent prime
 mass $R_q$. This mass fades by the retention law at the source volume.
 The playback interval in wall seconds is $T=T_q/(1+0.25A)$.
 
@@ -472,9 +475,10 @@ F_*(t)=\exp\left[-\frac{\gamma_0 t}{m_0 d_*^2}
 $$
 
 This uses one calculation per stored statistic, with no background
-simulation or expiry timer. For the current six million ordinates the
-viscous time constant at unit clock rate ranges from 11.46 to 13.21 days across directed
-links. At one time constant, viscosity alone leaves about 37% of the
+simulation or expiry timer. With reference viscosity and unit clock
+rate, the viscous time constant ranges from 11.46 to 13.21 days across
+directed links. The live view saves its effective viscosity instead.
+At one time constant, viscosity alone leaves about 37% of the
 original weight. As this evidence fades the collision prior gains
 influence again.
 
@@ -872,7 +876,8 @@ The offline helical flow uses $J$ as its axial velocity and $\omega J$ as its an
 For this bank, $J\approx0.48321342$ and $\omega J\approx0.02224164$
 radians per active second. The [build verifier](bud-certificate.js)
 checks the sine sum against determinants of successive unit vectors.
-The live flow starts from rest and receives no prescribed current. The index records 2,450 angular sectors with 2,304 to
+The live solver uses $J$ only to [initialize bud velocities](#initial-angular-momentum).
+The index records 2,450 angular sectors with 2,304 to
 2,609 phases in each. This histogram measures coverage. All velocities
 and branch directions use the individual phases before binning.
 
@@ -1716,7 +1721,7 @@ $$
 
 The [clock](drive.js) caps each animation step at 0.1 model seconds.
 The [stage](../components/canvas-stage.js) discards time spent in a
-hidden tab. The live flow starts at rest. The mass of each bud sources
+hidden tab. The live fluid starts at rest. Each bud contributes to
 the gravity field. Moving buds transfer momentum to the grid through
 drag. The surface follows the vorticity of that flow.
 
@@ -1853,8 +1858,10 @@ keeps direct positioning with no inertial travel on release.
 Releasing the controls sets $\mathbf u=0$. Cancelling the gesture
 or losing focus clears the remaining motion.
 
-During a coast, [rotational decay](dynamics.js) uses the same masses
-$m_i$ and drag coefficients $\zeta_i=3\pi\nu D_i$ as the bud solver.
+During a coast, [camera decay](dynamics.js) uses the bud masses $m_i$
+and drag coefficients $\zeta_i=3\pi\nu_0 D_i$ at reference viscosity
+$\nu_0=0.035$. A change in [fluid viscosity](#gravity-driven-flow)
+leaves the camera response unchanged.
 For a bud at rest position $\mathbf X_i$, averaging the squared lever
 arm over the three axes gives $r_i^2=2\lVert\mathbf X_i\rVert^2/3$.
 The flick response is independent of the viewing angle. The rigid rotation approximation holds these reference
@@ -1869,9 +1876,8 @@ Only buds reached by growth contribute. A growing bud contributes
 $N_i(f)/W_i$ of its full mass and the cube root of this ratio of its
 full drag. The solver adds these terms to cumulative sums for the
 completed generations. With no lever arm it uses
-the mean bud's relaxation time $0.08(0.035/\nu)$ seconds. For a fixed
+the reference relaxation time of $0.08$ seconds. For a fixed
 tree the remaining turn is $\tau v_0$ radians at release speed $v_0$.
-Doubling the viscosity halves this distance.
 
 #### Offline spiral disk
 
@@ -1951,9 +1957,8 @@ projection and contact detection. Wire opacity scales with $h$. Tip opacity is u
 
 #### Gravity from the buds
 
-The [view](view.js) passes `gravityStrength = 1` to the flow solver,
-setting $G=1$ in [scene units](dynamics.js). The solver's default of
-zero lets callers run the fluid alone. Each bud contributes the same
+The [view](view.js) enables `freeFall` and sets `gravityStrength = 1`
+in [scene units](dynamics.js). Each bud contributes the same
 [mass](#two-way-momentum-exchange) $m_b$
 that sets its inertia. Its source follows the moving Bézier tip during
 growth and the displaced endpoint thereafter. Rewinding removes the
@@ -1976,8 +1981,52 @@ ancestors carry the same signal. Tip interpolation remains continuous.
 Rounding after distributing mass to cells would break that balance.
 Inputs without the spatial trace can still use continuous weights.
 
-The [particle-mesh solver](gravity.js) distributes each mass to the
-eight surrounding cell centers with trilinear weights $W_{ib}$.
+#### Initial angular momentum
+
+The [initializer](accretion.js) uses the full cloud's reference positions
+and mature masses. At each tip it averages the normalized phase marks
+of its source primes, weighted by the collision counts of their votes.
+The real and imaginary components of these marks are `x` and `y`.
+Each component weights a separate mass dipole about the cloud's center
+of mass. The cross product of the two dipoles sets the initial rotation
+axis. A common shift of all phases leaves that axis unchanged.
+
+The sign of the [zero current](#how-the-zeros-drive-the-vortex) $J$
+sets the direction of rotation. As a modeling choice, the initializer
+sets the rotational virial ratio to $|J|$, about 0.483 for this bank.
+It scales the initial angular speed so that twice the rotational kinetic
+energy is that fraction of the magnitude of the gravitational virial
+computed from the mutual forces. Zero current or a degenerate axis
+gives zero initial spin.
+
+The solver computes these velocities once when the scene loads. Each
+bud takes its tangential velocity at birth with no change to its
+position. Rewinding past a bud's birth
+restores that initial condition for replay. No later step drives the
+cloud toward a target speed or axis. Pausing preserves its momentum.
+
+#### Free fall and accretion
+
+The [mutual gravity solver](mutual-gravity.js) treats the buds as an
+isolated cloud. It computes nearby pairs directly with Plummer softening
+to limit the force at short distances. The softening length combines
+the reference radius and diffusion length in quadrature. Distant groups
+share a second-order approximation that includes the tidal gradient
+and its reaction on both group centers. This lets regions exchange
+angular momentum without the gravity calculation adding a net torque.
+
+Tidal torques redistribute the initial angular momentum, while drag
+and [inelastic contacts](#inertia-of-each-prime-bud)
+dissipate energy. A rotating accretion disk requires enough angular
+momentum to support orbits as material falls inward. A cloud can also
+collapse into clumps. The model prescribes no orbital plane,
+central mass or final shape. The branch geometry follows the buds.
+
+#### Filtered gravity on the grid
+
+For fluid pressure and the delayed metric, the [particle-mesh solver](gravity.js)
+distributes each mass to the eight surrounding cell centers with
+trilinear weights $W_{ib}$.
 On the fluid's periodic cube of side $B=2.5$ with spacing $h=B/16$,
 the density and potential satisfy
 
@@ -2011,11 +2060,13 @@ mode and 0.391 at the highest mode on the public grid. The potential's
 constant mode is fixed separately by its zero-mean gauge. The pressure
 inverse never uses this filter.
 
-Centered differences give
-$\mathbf g_i=-\nabla_h^{\rm c}\Phi_i$. Each bud samples
-$\mathbf g_b=\sum_i W_{ib}\mathbf g_i$. Using the same weights both ways
-with an antisymmetric derivative gives zero self-force and opposite pair
-forces to roundoff. The grid smooths encounters below a cell width.
+Centered differences give $\mathbf g_i=-\nabla_h^{\rm c}\Phi_i$.
+In the [offline tether model](#offline-tether-model), each bud samples
+$\mathbf g_b=\sum_i W_{ib}\mathbf g_i$. Matched weights and an
+antisymmetric derivative give zero self-force and opposite pair forces
+to roundoff. These forces can point away from the line between the
+buds, creating a grid-dependent torque. The live view uses
+[mutual gravity](#free-fall-and-accretion) for direct attraction.
 See [Teyssier on particle-mesh gravity](https://www.physics.unlv.edu/~rthompson/summerschools/HIPACC10/rteyssier/lecture_gravity.pdf#page=11).
 
 #### A local response for each bud
@@ -2074,9 +2125,8 @@ $$
 \Delta_h\overline\Phi=4\pi G\,F(-\Delta_h)(\rho^{\rm eff}-\langle\rho^{\rm eff}\rangle).
 $$
 
-The instantaneous potential $\Phi$ still governs the direct force on
-each bud and hydrostatic pressure. It retains the zero self-force
-property. A newly opened scene starts with a stationary history. Only
+The instantaneous grid potential $\Phi$ enters hydrostatic pressure.
+A newly opened scene starts with a stationary history. Only
 simulation time ages it. During a rewind the direct force follows the
 revealed mass immediately while the metric retains each bud's earlier
 contributions for its own response duration.
@@ -2133,19 +2183,21 @@ the field after the latest motion step. Pausing or enabling reduced
 motion holds the sources still while a manual orbit changes the rays.
 WebGL and Canvas apply the displacement to buds, branches and connections
 before projection. Contact with the circle uses these apparent positions
-for buds and connection peaks. The fluid, mass deposition and tethers
+for buds and connection peaks. The fluid, mass deposition and bud contacts
 use physical positions.
 
 #### Gravity-driven flow
 
-The [fluid](fluid.js) has unit density and normalized kinematic
-viscosity $\nu=0.035$. Its initial velocity and the imposed background
-are zero. The live solver omits rotational forcing entirely. Specifying
-a zero target velocity would still brake existing currents.
+The [fluid](fluid.js) has unit density and starts at rest. The live
+solver omits rotational forcing entirely. Specifying a zero target
+velocity would still brake existing currents.
 
-A single pointer suspends the solver while the camera moves. Space
-clears velocities and pending impulses, preserving the displaced geometry.
-On resume gravity and the tethers act on the buds from rest.
+The [viscosity scale](accretion.js) uses the orbital period at unit
+radius for the mature cloud's total mass. It sets the viscous diffusion
+length over that period to one reference bud diameter, keeping viscosity
+at or below $\nu_0=0.035$. Fluid diffusion and bud drag use the same
+effective viscosity throughout growth. The gravity filter and camera
+response retain the reference value.
 
 The spatial metric $\beta^2 I$ bends the moving fluid. For each snapshot,
 apply the [conformal connection](https://web.williams.edu/Mathematics/it3/texts/conformal.pdf#page=1)
@@ -2238,9 +2290,10 @@ for the flat advection and pressure scheme.
 #### What the model unifies
 
 The same occupied pairs set inertia, drag scale, gravitational sources
-and the size of a bud. Both gravity solves use the same spectral filter.
+and the size of a bud. Both periodic grid solves use the same spectral
+filter. Direct attraction uses the separate isolated gravity solver.
 The delayed potential sets the clocks and distances used for fluid
-transport, viscosity, projection, tether motion and optics.
+transport, viscosity, projection, bud motion and optics.
 These connections allow tests across the different parts of the drawing.
 
 Quantization here means integer mass occupations and discrete gravity
@@ -2323,18 +2376,35 @@ the volume has four times the relaxation time.
 
 The hydrostatic pressure gradient produces [buoyancy](https://courses.washington.edu/mengr537/Lecture_Notes/DynamicsParticlesNonHomogeneousFlow.pdf).
 For a spherical bud of model diameter $D_b$ in unit-density fluid, the
-displaced fluid has mass $m_{{\rm f},b}=\pi D_b^3/6$. The net gravitational
-load in the local frame is $(m_b-m_{{\rm f},b})\mathbf g_b/\beta_b$.
-The factor $1/\beta_b$ converts the coordinate gradient to a derivative
-per proper length. A neutrally buoyant bud would have zero load.
-Pair symmetry applies to the raw coordinate forces before local clock
-and length conversions.
+displaced fluid has mass $m_{{\rm f},b}=\pi D_b^3/6$. The solver reduces
+the gravitational load by the displaced mass fraction. It applies both
+sides of each mutual interaction over the same coordinate time interval.
+
+The [connection](dynamics.js) bends the bud's local velocity with a
+speed-preserving Cayley step. The solver combines the gravitational
+impulse with implicit drag, using the bud's proper time for drag.
+It records the drag reaction on the fluid. After contacts it converts
+local velocity to coordinate velocity using the lapse divided by the
+spatial stretch.
+
+The [contact solver](accretion.js) checks nearby pairs using their
+finite radii and predicted travel. Equal and opposite impulses along
+the line of centers limit how fast the buds can close the gap. Sliding
+remains free. The solver allows overlap already present at the reference
+positions and relaxes additional compression over a finite time.
+
+#### Offline tether model
+
+The original attachment experiment uses the grid gravity gradient and
+an elastic return force. The live view omits this spring and its
+extension limit.
 
 Use coordinate displacement $\mathbf s$ from the resting tip,
 local bud velocity $\mathbf v$ and sampled fluid velocity $\mathbf u_b$.
 For one exchange, hold the tip's lapse and stretch fixed.
 Proper time advances by $dT=\alpha_b\,dt$ and the local tether extension
-is $\mathbf r=\beta_b\mathbf s$. The optional test force $\mathbf F_b$ is zero in the live view. The local attachment model is
+is $\mathbf r=\beta_b\mathbf s$. With optional test force $\mathbf F_b$,
+the local attachment model is
 
 $$
 \frac{d\mathbf s}{dt}=a_b\mathbf v,\qquad
@@ -2363,29 +2433,25 @@ m_b=m_0 d_b^3,\qquad
 m_0=0.08\,(3\pi)(0.035)(0.025).
 $$
 
-This choice keeps the original relaxation time $\tau_b=m_b/\gamma_b$
-and makes mass proportional to the collision-weighted volume already
-revealed. These are normalized model parameters. A hidden bud has no
-mass or drag contribution.
+The relaxation time $\tau_b=m_b/\gamma_b$ varies with the effective
+viscosity. Mass follows the collision-weighted volume already revealed.
+A hidden bud has no mass or drag contribution.
 
 For a time increment $\delta t$, freeze the current bud positions
 $\mathbf x_b$ for the batch. A partially grown bud uses the moving
 Bézier tip. Use trilinear interpolation $I_b$ from the eight neighboring
 faces of each projected velocity component. The bud sees
 $\mathbf u_b=I_b\mathbf u$.
-The combined drag and pressure impulse on the bud and its reaction
-on the grid are
+The drag impulse on the bud and its reaction on the grid are
 
 $$
-\mathbf J_b=\alpha_b\left[\delta t\,\gamma_b (\mathbf u_b-\mathbf v_b^{+})
-+\int_t^{t+\delta t}\mathbf F_b(s)\,ds\right],\qquad
+\mathbf J_b=\alpha_b\delta t\,\gamma_b (\mathbf u_b-\mathbf v_b^{+}),\qquad
 \delta t\,\mathbf f_{\rm buds}=-\frac{M^{-1}}{h^3}\sum_b I_b^\top\mathbf J_b .
 $$
 
-Here $\mathbf v_b^{+}$ includes the gravitational load, pressure,
-implicit drag and elastic tension. Gravity affects the returned drag
-through this new velocity. Adding a separate gravitational impulse to
-the grid would count the load twice. The tether reacts on the branch.
+Here $\mathbf v_b^{+}$ is the velocity after gravity and implicit
+drag, before contacts. Contact impulses pass directly between buds.
+Only the offline experiments can add a pressure pulse to this exchange.
 All buds read the same fluid state.
 The [grid](fluid.js) accumulates the reactions before changing velocity.
 The same weights interpolate and distribute the force, including across
@@ -2396,7 +2462,7 @@ For each component, the weights sum to one. Multiplying by the unit-density
 face mass $\beta^3 h^3$ and summing therefore returns $-\sum_b\mathbf J_b$
 before projection. In flat space the periodic pressure gradient telescopes.
 In a curved slice the weighted gradient can exchange coordinate momentum
-with the prescribed geometry. The root constraints are also external.
+with the prescribed geometry.
 
 When the summed lapse-weighted drag assigned to a face exceeds its mass divided by the
 time step, subdivide the exchange. Recompute the stencils and the bound

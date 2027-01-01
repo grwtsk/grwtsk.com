@@ -70,12 +70,22 @@ A prediction highlights a bud touching the circle without pushing it.
 Neither crossings nor predictions teach the model. Learned patterns
 stay in the browser.
 
-**Gravity drives the motion.** The buds and fluid start at rest.
-As the buds attract each other, drag sets the fluid in motion.
+**Gravity drives accretion.** The cloud starts in its original 3D shape.
+The prime phases and the signed current of the zeros set the buds'
+[initial angular momentum](source/web/src/colonization/README.md#initial-angular-momentum).
+The fluid starts at rest. The buds fall freely under their
+[mutual gravity](source/web/src/colonization/mutual-gravity.js).
+Nearby buds can exchange angular momentum with the rest of the cloud.
+When two buds meet, their [contact](source/web/src/colonization/accretion.js)
+slows the approach while preserving tangential motion. The branches
+follow the buds without pulling them back. A rotating disk forms as
+the cloud loses energy and redistributes angular momentum. Its shape
+and rotation continue to evolve without a motor.
+
 Each pair of shared observations adds one
 [mass quantum](source/web/src/colonization/README.md#gravity-from-the-buds)
 to a growing bud. Its mass sets its inertia and gravitational pull.
-A filter smooths gravity over two lengths, the reference bud radius
+The gravity calculation smooths close encounters using the bud radius
 and the distance viscosity spreads momentum in one relaxation time.
 An incompressible Navier–Stokes solver moves the fluid on the resulting
 curved spatial slices. The fluid and each bud exchange opposite drag
@@ -97,12 +107,11 @@ physical motion unchanged.
 The [frame controller](source/web/src/colonization/README.md#frame-pacing)
 estimates the medium's light speed from browser refresh intervals and
 sustainable rendering throughput. An embedded WebAssembly module skips
-early frames before drawing. The visible buds' inertia and viscous drag
-determine how quickly a pointer flick slows on release. Both axes
-allow full turns.
-A four-finger tap or Space stops motion and preserves the camera angle.
-Playback resumes from rest. Double-click the
-drawing or press R to replay growth.
+early frames before drawing. The visible buds' inertia and the reference
+viscosity determine how quickly a pointer flick slows on release.
+Both axes allow full turns. A four-finger tap or Space pauses the
+simulation and preserves its momentum. Repeat to resume. Double-click
+the drawing or press R to replay growth.
 
 Only the original logo and its fixed footer persist across presentations.
 The arithmetic model can also run without a browser.

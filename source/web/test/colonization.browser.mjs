@@ -845,6 +845,7 @@ async function verifyShiftOrbit(page, canvas) {
     const resumed = await step();
     assert.ok(resumed.radialError < 1e-6);
     assert.deepEqual(resumed.view, previous.view, 'Space must clear held keys before resuming');
+    checkMotion(resumed, idle[5]); // Pausing must not erase orbital momentum.
   }
   console.log('Verified camera-only steering and matching gravity-driven root and bud trajectories.');
 }
