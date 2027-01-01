@@ -533,8 +533,8 @@ export function drawingGeometry(trace, focusPrime) {
       move(cut, flow);
       scale = frame.follow(camera, points, frame);
     }
-    projection.frame(frame.width, frame.height, camera, scale, metric, frame.focusCircle?.pixels);
-    return { metric, scale };
+    const unit = projection.frame(frame.width, frame.height, camera, scale, metric, frame.focusCircle?.pixels);
+    return { metric, scale, unit };
   }
   return { edges, quads, links, points, light, prepare, update, illuminate, casts, projection, position: budPosition,
     get contacts() { return projection.contacts; },
@@ -609,8 +609,8 @@ function branchMaterial(viewportCss, optics, bridge = false) {
   });
 }
 
-// A sphere projects to a point sprite. Integrate the volume within
-// its silhouette, using the true depth before contact draw priority.
+// The camera projects the center. The sprite diameter is in screen
+// pixels, while optical depth still uses the original bud diameter.
 function budMaterial(optics) {
   return new ShaderMaterial({
     vertexColors: true, transparent: true, depthWrite: true,
@@ -628,23 +628,13 @@ function budMaterial(optics) {
         opticalDepth = diameter / ${referenceDiameter};
         vec3 tangent = vec3(0.0);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(apparent(position, tangent), 1.0);
-        pixelDiameter = gl_Position.w > 0.0 ? diameter * unit / gl_Position.w : 0.0;
+        pixelDiameter = diameter * unit;
         gl_PointSize = pixelDiameter;
         if (priority > 0.0 && abs(gl_Position.z) <= gl_Position.w)
           gl_Position.z = priority == 2.0 ? -gl_Position.w : 0.5 * (gl_Position.z - gl_Position.w);
       }`,
     fragmentShader: volumeFragment,
   });
-}
-
-function unitSize(scale, camera, height) {
-  const atOrigin = Math.max(0.85, Math.min(3.4, scale / 118));
-  if (!camera.isPerspectiveCamera) return atOrigin;
-  // The scale is CSS pixels per world unit at the camera target.
-  // Convert that reference size to world units and multiply by the
-  // lens's focal length in CSS pixels. Both renderers divide by clip w.
-  const focalLength = height * camera.projectionMatrix.elements[5] / 2;
-  return atOrigin * focalLength / scale;
 }
 
 // Snapshot the camera at draw time. Canvas paints these same silhouettes,
@@ -665,9 +655,12 @@ function budProjection(points, indices) {
     height = h;
     triggerRadius = radius ?? circleRadius({ width, height }, camera, scale);
     contacts ??= new Set();
-    unit = unitSize(scale, camera, height);
+    // Keep the opening view's approximate size (3 CSS pixels for a
+    // mean bud on a 520px canvas). Only a resize changes this scale.
+    unit = Math.max(2, Math.min(3.4, Math.min(width, height) / 260));
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     changed = true;
+    return unit;
   }
   function project(out, array, offset) {
     const x = array[offset], y = array[offset + 1], z = array[offset + 2];
@@ -701,9 +694,8 @@ function budProjection(points, indices) {
       const { x, y, z, w } = point;
       // WebGL clips a point primitive at its center, before rasterization.
       if (w <= 0 || Math.abs(z) > w || x < 0 || y < 0 || x > width || y > height) continue;
-      // Perspective w is positive view depth, orthographic w is one.
-      // Priority can alter the depth test but never the contact radius.
-      const radius = diameter.getX(i) * unit / (2 * w);
+      // Use the same CSS silhouette for Canvas, picking and contact.
+      const radius = diameter.getX(i) * unit / 2;
       if (!(radius > 0)) continue;
       const dot = pool[dots.length] ??= {};
       dot.i = i;
@@ -783,8 +775,8 @@ function wireRenderer(canvas, context, trace, focusPrime) {
         optics.uniforms.pixelRatio.value = ratio;
       }
       optics.uniforms.diskThickness.value = frame.diskThickness ?? 1;
-      const { metric, scale: fitted } = drawing.prepare(frame, camera, cut, scale, flow);
-      buds.material.uniforms.unit.value = unitSize(fitted, camera, height) * ratio;
+      const { metric, unit } = drawing.prepare(frame, camera, cut, scale, flow);
+      buds.material.uniforms.unit.value = unit * ratio;
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
       if (spans) {
         spans.visible = spans.geometry.instanceCount > 0;

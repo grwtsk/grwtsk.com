@@ -265,7 +265,7 @@ test('the transparent zero leaves an opaque prime bud visible directly behind it
           new Vector3(0, 0, 0));
       }
       renderer.draw({ width: 400, height: 400, ratio: 1, dark }, camera, cut, scale);
-      const radius = 0.75 * 3.4 * camera.position.z / (camera.position.z + 0.25);
+      const radius = 1.5;
       assert.equal(dots.length, time);
       if (time) {
         const [x, y, actual] = dots.shift();
@@ -587,7 +587,8 @@ test('Canvas 2D moves the spherical bud with the curve and skips its root', () =
   renderer.draw({ width: 100, height: 100, ratio: 2, dark: false }, camera, visibleAt(curve, 0.5), 118, flow);
   assert.deepEqual(path, [[31.25, 50], [56.25, 31.25]]);
   assert.deepEqual(dots.map(dot => dot.slice(0, 2)), [path[1]]);
-  assert.ok(Math.abs((dots[0][2] / 0.75) ** 3 - 4) < 1e-6);
+  // With a 1.5 CSS pixel reference radius, half of eight units is visible.
+  assert.ok(Math.abs((dots[0][2] / 1.5) ** 3 - 4) < 1e-6);
   renderer.dispose();
 });
 

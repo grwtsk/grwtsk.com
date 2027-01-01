@@ -174,6 +174,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     }
     // Measure the physical center before lensing, using only drawn buds.
     const diameter = floats(gl, 'diameter', xyz.length / 3), unit = uniform('unit');
+    const cssUnit = unit * width / gl.drawingBufferWidth;
     let total = 0, mx = 0, my = 0, inFrame = true;
     for (let i = rootCount; i < diameter.length; ++i) {
       const mass = diameter[i] ** 3;
@@ -184,13 +185,15 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       total += mass;
       mx += mass * x;
       my += mass * y;
+      // Perspective divides the center coordinates. Point diameters are
+      // already in drawing-buffer pixels and do not shrink with depth.
       inFrame &&= depth > 0 && Math.abs(projection[14] - projection[10] * depth) < depth &&
-        Math.abs(x * projection[0]) + diameter[i] * unit / gl.drawingBufferWidth < depth &&
-        Math.abs(y * projection[5]) + diameter[i] * unit / gl.drawingBufferHeight < depth;
+        Math.abs(x * projection[0] / depth) + diameter[i] * unit / gl.drawingBufferWidth < 1 &&
+        Math.abs(y * projection[5] / depth) + diameter[i] * unit / gl.drawingBufferHeight < 1;
     }
     // Only the orientation stays fixed while the camera tracks moving buds.
     return { width, height, angle, error, radialError, positions: [...xyz],
-      offset: Math.hypot(mx, my) / total, inFrame, view: [...modelView.slice(0, 12)] };
+      offset: Math.hypot(mx, my) / total, cssUnit, inFrame, view: [...modelView.slice(0, 12)] };
   }
   // A crisp frame is drawn directly from points and instanced curves.
   // Extra geometry, offscreen blur passes and image blits are never needed.
@@ -548,9 +551,12 @@ async function verifyCanvasOnly(page) {
   assert.deepEqual(contents, { shadow: true, extra: [], text: '' });
 }
 
-function verifyFraming(draw) {
+function verifyFraming(draw, previous) {
   assert.ok(draw.offset < 1e-6, 'the optical axis must track the bud center of mass');
   assert.ok(draw.inFrame, 'the fitted camera must contain every drawn bud');
+  assert.ok(draw.cssUnit > 0);
+  if (previous) assert.equal(draw.cssUnit, previous.cssUnit,
+    'tracking and orbit must preserve the CSS diameter per point unit');
 }
 
 // Recover the fixed sphere from the viewport area, including the footer.
@@ -593,6 +599,7 @@ function projectedBuds(yaw, width = 800, height = 520, dark = false) {
   // Compare ambient-lit Canvas fills with the same unlit body colors.
   const color = new Color();
   for (const dot of dots) {
+    dot.diameter = geometry.points.attributes.diameter.getX(dot.i);
     color.fromBufferAttribute(geometry.points.attributes.color, dot.i);
     const gray = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
     dot.uncast = '#' + color.setScalar(gray).getHexString();
@@ -610,6 +617,8 @@ function verifyContacts(draw, dots) {
   // Emission remains spectral during transport. Displayed buds are neutral.
   if (draw.coloredSlots) {
     verifyFraming(draw);
+    assert.ok(dots.every(d => Math.abs(d.diameter * draw.cssUnit - 2 * d.radius) < 1e-5),
+      'WebGL sprite diameters must match the CSS contact silhouettes at every depth');
     const contacts = dots.filter(touching);
     assert.deepEqual(draw.coloredSlots, contacts.map(dot => dot.i), 'only touching buds emit spectral light');
     assert.ok(draw.white > 0 && draw.budLight.low >= 0 && draw.budLight.high > draw.budLight.low);
@@ -839,11 +848,12 @@ async function verifyShiftOrbit(page, canvas) {
   const rest = await fromRest(), idle = [];
   assert.equal(rest.positions.length, 3 * (rootCount + trace.buds.size));
   for (let i = 0; i < 6; i++) idle.push(await step());
-  for (const sample of [rest, ...idle]) verifyFraming(sample);
+  verifyFraming(rest);
+  for (const sample of idle) verifyFraming(sample, rest);
   assert.ok(idle.at(-1).positions.some((x, i) => i >= 3 * rootCount && Math.abs(x - rest.positions[i]) > 1e-5),
     'gravity must move the buds with no camera input');
   function checkMotion(draw, reference) {
-    verifyFraming(draw);
+    verifyFraming(draw, reference);
     assert.ok(draw.radialError < 1e-6, 'steering must preserve the full root sphere');
     assert.equal(draw.positions.length, reference.positions.length);
     assert.ok(draw.positions.every((x, i) => Math.abs(x - reference.positions[i]) < 1e-6),
@@ -1037,7 +1047,7 @@ async function verifyPresentation(browser, force2D) {
     });
     if (!force2D) {
       const current = await sample();
-      verifyFraming(current);
+      verifyFraming(current, prior);
       assert.deepEqual(current.view, prior.view, 'the idle camera keeps its orientation');
       assert.ok(current.radialError < 1e-6, 'fluid transport must keep every root on the sphere');
       assert.ok(current.error > 1e-6, 'local vorticity must break rigid rotation');

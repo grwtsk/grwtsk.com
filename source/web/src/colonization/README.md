@@ -1239,27 +1239,19 @@ counts straight through. At a fork, sum the children's integer vectors
 component by component. Each terminal vote contributes once along its path
 to its root. These sums remain raw integers throughout the tree.
 
-### Perspective sizing
+### Bud size on screen
 
-Let $s$ be the [camera scale](camera.js) in CSS pixels per world unit at
-the origin. The [renderer](render.js) sets the size of one point unit
-there to $u=\min(3.4,\max(0.85,s/118))$ CSS pixels. For canvas height
-$h$ and vertical projection coefficient $P_{yy}$, the focal length in
-CSS pixels is $F=hP_{yy}/2$. At positive view depth $z_v$, the projected
-diameter in CSS pixels is
+The [renderer](render.js) projects each center after
+[light deflection](#how-gravity-changes-the-view). Depth determines
+occlusion. Zoom and orbit leave each bud's on-screen diameter unchanged.
+Growth still changes the diameter as the bud gains mass.
 
-$$
-d_v=D_v\frac{u}{s}\frac{F}{z_v}.
-$$
-
-This small-sphere approximation uses a circular silhouette at the
-apparent center's depth after [light deflection](#how-gravity-changes-the-view).
-It neglects lensing shear across an individual bud. Equal buds at twice
-the depth appear half as wide.
-An orthographic view uses $d_v=D_v u$ at every depth. WebGL and Canvas
-use the same radius $d_v/2$ for drawing, picking and contact with the circle.
-Drawing a contacting bud in front leaves this radius and its optical
-depth unchanged.
+The renderer converts each point unit to CSS pixels by dividing the
+shorter canvas dimension by 260 and clamping the result between 2 and
+3.4. For example, a fully grown bud of mean weight spans 3 CSS pixels
+on an 800 by 520 canvas. WebGL converts this size to device pixels.
+Canvas, picking and circle contact use the same radius in CSS pixels.
+The display conversion leaves mass, inertia and optical depth unchanged.
 
 ### Projected radius
 

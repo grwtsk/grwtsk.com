@@ -3,6 +3,7 @@ import test from 'node:test';
 import { Color, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { drawingGeometry, projectedRenderer } from '../src/colonization/render.js';
 import { frameCamera } from '../src/colonization/camera.js';
+import { createDiskFraming } from '../src/colonization/framing.js';
 import { focusCircle } from '../src/colonization/circle.js';
 import { circleContacts, circleRadius } from '../src/colonization/circular-contact.js';
 import { visibleAt } from '../src/colonization/trace.js';
@@ -86,7 +87,7 @@ test('occlusion and clipping agree with the visible point pass', () => {
   renderer.dispose();
 });
 
-test('equal-volume buds scale with inverse view depth and reverse sizes across an orbit', t => {
+test('equal-volume buds keep their screen size across depths while orbit reverses occlusion', t => {
   const trace = tree([[0, 0, 1], [0, 0, 0], [0, 0, -1]]);
   trace.votes[2] = trace.votes[3];
   const drawing = drawingGeometry(trace), camera = new PerspectiveCamera(24, 1, 0.1, 16);
@@ -99,30 +100,49 @@ test('equal-volume buds scale with inverse view depth and reverse sizes across a
       drawing.update(visibleAt(trace, 2), true);
       const dots = visible();
       assert.equal(dots.length, 3);
-      const [near, middle, far] = yaw ? dots.toReversed() : dots;
-      assert.ok(near.radius > middle.radius && middle.radius > far.radius);
-      const atOrigin = 0.75 * Math.max(0.85, Math.min(3.4, scale / 118));
-      assert.ok(Math.abs(middle.radius - atOrigin) < 1e-10);
-      for (const dot of dots) {
-        const center = new Vector3(...trace.nodes[dot.node].position).applyMatrix4(camera.matrixWorldInverse);
-        assert.ok(Math.abs(dot.radius * -center.z - atOrigin * camera.position.length()) < 1e-10);
-      }
+      const near = yaw ? dots[2] : dots[0];
+      assert.ok(dots.every(dot => dot.radius === near.radius && dot.radius > 0));
       assert.equal(pick(near.x + near.radius - 0.01, near.y), near.node);
       assert.equal(pick(near.x + near.radius + 0.01, near.y), undefined);
     }
   }
 });
 
-test('perspective sizing controls grazing contacts and audio without reviving clipped buds', t => {
+test('automatic zoom keeps each grown bud at its own CSS diameter as a tip escapes', t => {
+  const trace = tree(), cut = visibleAt(trace, trace.duration);
+  const { renderer, frame, dots } = fixture(trace);
+  t.after(renderer.dispose);
+  const camera = new PerspectiveCamera(), flow = { version: 0, offsets: new Float64Array(12) };
+  frame.follow = createDiskFraming();
+  frame.delta = 1 / 60;
+  for (const [offset, ratio] of [[0, 1], [20, 2], [200, 1.5]]) {
+    frame.ratio = ratio;
+    flow.offsets[9] = offset;
+    flow.offsets[11] = offset / 2;
+    flow.version++;
+    const scale = frameCamera(camera, frame.width, frame.height, 0, 0);
+    renderer.draw(frame, camera, cut, scale, flow);
+    const visible = renderer.visible();
+    assert.deepEqual(visible.map(dot => dot.radius), [3, 1.5]);
+    assert.deepEqual(dots.map(dot => dot.radius).sort(), [1.5, 3]);
+    for (const { x, y, radius, node } of visible) {
+      assert.equal(renderer.pick(x + radius - 0.01, y), node);
+      assert.equal(renderer.pick(x + radius + 0.01, y), undefined);
+    }
+  }
+  assert.ok(camera.position.length() > 100, 'the camera must actually pull back');
+});
+
+test('grazing contacts use the fixed screen radius and exclude clipped buds', t => {
   const bounds = { width: 400, height: 400 }, camera = new PerspectiveCamera(24, 1, 0.1, 16);
   const scale = frameCamera(camera, bounds.width, bounds.height, 0, 0);
   bounds.focusCircle = focusCircle(bounds, camera, scale);
   const focal = camera.projectionMatrix.elements[5] * bounds.height / 2;
-  const offset = circleRadius(bounds) + 3;
+  const offset = i => circleRadius(bounds) + (i ? 1.51 : 1.49);
   // Project all tips along a 3-4-5 diagonal just beyond the circle.
   // The last three lie before the near plane, beyond the far plane, and behind us.
-  const trace = tree([3.8, 5.8, 7.8, 0.05, 17, -1].map(d =>
-    [0.6 * offset * d / focal, 0.8 * offset * d / focal, camera.position.z - d]));
+  const trace = tree([3.8, 5.8, 7.8, 0.05, 17, -1].map((d, i) =>
+    [0.6 * offset(i) * d / focal, 0.8 * offset(i) * d / focal, camera.position.z - d]));
   trace.votes[2] = trace.votes[3];
   const drawing = drawingGeometry(trace);
   t.after(drawing.dispose);
@@ -130,9 +150,9 @@ test('perspective sizing controls grazing contacts and audio without reviving cl
   drawing.update(visibleAt(trace, 2), true);
   const dots = drawing.projection.visible();
   assert.deepEqual(dots.map(dot => dot.node), [2, 3, 4]);
-  assert.ok(dots.every(dot =>
-    Math.abs(Math.hypot(dot.x - bounds.width / 2, dot.y - bounds.height / 2) - offset) < 1e-5));
-  assert.ok(dots[0].radius > 3 && dots.slice(1).every(dot => dot.radius < 3));
+  assert.ok(dots.every((dot, i) =>
+    Math.abs(Math.hypot(dot.x - bounds.width / 2, dot.y - bounds.height / 2) - offset(i)) < 1e-5));
+  assert.ok(dots.every(dot => dot.radius === 1.5));
   assert.deepEqual(drawing.contacts, new Set([dots[0].i]));
   const contacts = circleContacts();
   assert.deepEqual([...contacts(bounds, dots).levels.keys()], [2]);
