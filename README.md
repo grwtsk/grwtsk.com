@@ -33,8 +33,7 @@ place the branch starts on an invisible [sphere](source/web/src/colonization/REA
 centered at $(0)$ in Spec ℤ. For each prime, phase concentration sets
 the initial latitude and the mean phase rotates the
 [all-prime mark](source/web/src/colonization/README.md#angular-distribution-of-the-roots).
-The signed motion from each zero to the next sets the speed along the
-helix. The [rotational flow on the sphere](source/web/src/colonization/README.md#vortex-time-and-spherical-motion)
+The [rotational flow on the sphere](source/web/src/colonization/README.md#vortex-time-and-spherical-motion)
 carries each of the 58 transparent roots in both latitude and longitude. All 3,306 targets resolve in 45 generations.
 
 The 58 trees form one visible network. A red [shared-zero connection](source/web/src/colonization/README.md#connections-between-trees)
@@ -61,18 +60,20 @@ silent and stays sharp at every depth.
 **Buds brighten as they cross the center.** The invisible
 [contact circle](source/web/src/colonization/README.md#contact-circle)
 is the silhouette of a sphere centered on the canvas. Its radius in 3D
-equals the zero sphere's radius at the simulated speed of light.
+equals the zero sphere's radius divided by the square root of two.
 When the bud leaves, the extra light fades back to its steady glow.
-Drag or use the arrow keys to steer the tree.
+Drag or use the arrow keys to turn the camera.
 
 Direct pointer hits on buds and arrow presses teach the
 [local predictor](source/web/src/colonization/README.md#predict-the-next-prime).
-A prediction sends a pressure pulse to a bud touching the circle.
+A prediction highlights a bud touching the circle without pushing it.
 Neither crossings nor predictions teach the model. Learned patterns
 stay in the browser.
 
-The vortex supplies the helical background flow. Each pair of shared
-observations adds one [mass quantum](source/web/src/colonization/README.md#gravity-from-the-buds)
+**Gravity drives the motion.** The buds and fluid start at rest.
+As the buds attract each other, drag sets the fluid in motion.
+Each pair of shared observations adds one
+[mass quantum](source/web/src/colonization/README.md#gravity-from-the-buds)
 to a growing bud. Its mass sets its inertia and gravitational pull.
 A filter smooths gravity over two lengths, the reference bud radius
 and the distance viscosity spreads momentum in one relaxation time.
@@ -82,31 +83,24 @@ impulses. The branches flex between the moving buds and the roots.
 Each bud has a [local curvature response](source/web/src/colonization/README.md#a-local-response-for-each-bud).
 Its terminal connections select the shared zeros. Their relative phases
 set the strength of the bud's contribution and their spacings set its
-timing. The combined weak field steers the vortex, bends light and
+timing. The combined weak field steers the fluid, bends light and
 changes its brightness.
 
-The camera stays at 3.6× magnification. Drag with a mouse or finger
-to orbit. A faster flick carries the view farther after release.
-Use one finger or the primary mouse button to pause motion.
-Drag to orbit. To accelerate, hold an arrow key or slide two fingers
-in the direction you want to turn and hold them there.
-Hold a third finger down to reverse acceleration, just like Shift.
-Return to two fingers to accelerate forward, one to pause and orbit,
-or none to resume playback. Tap with four fingers or press Space to
-pause until you repeat either action. The
-[frame controller](source/web/src/colonization/README.md#frame-pacing)
+The camera stays at 3.6× magnification. Press with one finger or the
+primary mouse button to pause motion, then drag to orbit. A faster
+flick carries the view farther after release. Hold an arrow key or
+slide and hold two fingers to turn the camera at a constant speed.
+Shift or a third finger reverses the turn. Releasing the arrows stops
+the turn immediately. Steering leaves the cloud's shape, radius and
+physical motion unchanged.
+
+The [frame controller](source/web/src/colonization/README.md#frame-pacing)
 estimates the medium's light speed from browser refresh intervals and
 sustainable rendering throughput. An embedded WebAssembly module skips
-early frames before drawing. The drive can reach its limit when the
-browser delivers the target frame rate.
-The roots contract with the zero sphere until it meets the inner sphere.
-As the buds settle into a [spiral disk](source/web/src/colonization/README.md#spiral-disk),
-their shared zero phases, spacings, masses and local flow determine
-how many arms appear and how tightly they wind.
-An orbit shows the same points face-on and edge-on. The visible buds' inertia and
-viscous drag determine how quickly the turn slows on release. Both
-axes allow full turns. A four-finger tap or Space stops motion,
-restores the sphere's resting radius and preserves the camera angle.
+early frames before drawing. The visible buds' inertia and viscous drag
+determine how quickly a pointer flick slows on release. Both axes
+allow full turns.
+A four-finger tap or Space stops motion and preserves the camera angle.
 Playback resumes from rest. Double-click the
 drawing or press R to replay growth.
 

@@ -196,6 +196,25 @@ test('invalid inputs are rejected and an undriven fluid stays at rest', () => {
   assert.equal(fluid.diagnostics().energy, 0);
 });
 
+test('an unforced periodic fluid keeps a uniform drift without a rotational brake', () => {
+  const cells = 4, fluid = createFluid({ cells }), h = fluid.spacing;
+  const batch = fluid.exchange(cells ** 3);
+  const drift = [0.18, -0.12, 0.04], impulse = drift.map(v => -v * h ** 3);
+  // Equal impulses at every cell center sum to the same velocity on
+  // every face. Advection, viscosity and pressure all vanish here.
+  for (let i = 0; i < cells ** 3; i++) {
+    const p = [0, 1, 2].map(k => (Math.floor(i / cells ** k) % cells + 0.5 - cells / 2) * h);
+    batch.place(i, p, 0);
+    batch.react(i, impulse);
+  }
+  batch.commit(dt);
+  assert.ok(distance(fluid.sample(point, []), drift) < 1e-14);
+  fluid.step(0.25);
+  assert.ok(distance(fluid.sample(point, []), drift) < 1e-14);
+  fluid.step(dt, still);
+  assert.ok(distance(fluid.sample(point, []), drift) > 1e-4, 'an explicit stationary target applies drag');
+});
+
 test('batched reactions preserve impulse and use the transpose of the velocity sampler', () => {
   const cells = 8, h = 2.5 / cells;
   const points = [point, [-1.24, 1.247, -1.2], [1.26, -1.253, 1.3]];

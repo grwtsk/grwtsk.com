@@ -101,9 +101,9 @@ test('an individual address opens with its mature tip in the center', () => {
   for (const prime of [addresses[0], addresses[Math.floor(addresses.length / 2)], addresses.at(-1)]) {
     const life = new AbortController(), focus = trace.positions.get(prime);
     const tick = orbit(new EventTarget(), life.signal, () => {}, trace.duration, { focus });
-    const { camera, time, angularVelocity, scale } = tick({ width: 390, height: 740, delta: 0, reduced: false });
+    const { camera, time, scale } = tick({ width: 390, height: 740, delta: 0, reduced: false });
     assert.equal(time, trace.duration);
-    near(Math.hypot(...angularVelocity), 0);
+    near(camera.position.length(), 5.8);
     const { x, y } = new Vector3(...focus).project(camera);
     near(Math.hypot(x, y), 0);
     const drawing = drawingGeometry(trace, prime);

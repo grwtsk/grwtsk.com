@@ -614,7 +614,7 @@ async function checkView(mode, directory, base) {
   assert.ok(modules.some(id => id.includes('/node_modules/three/')));
   assert.ok(!modules.some(id => id.endsWith('/src/colonization/annotations.js')));
   assert.ok(modules.some(id => id.endsWith('/.generated/zero-light.js')));
-  assert.ok(!modules.some(id => /\/(?:zero-piano|piano|resonance)\.js$/.test(id)));
+  assert.ok(!modules.some(id => /\/(?:zero-piano|piano|resonance|galaxy)\.js$/.test(id)));
   for (const chunk of chunks) {
     assert.doesNotMatch(chunk.code, /__COLONY__/);
     assert.doesNotMatch(chunk.code, /getUserMedia|createMediaStreamSource|Ambient microphone/i);

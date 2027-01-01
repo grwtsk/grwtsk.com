@@ -5,7 +5,6 @@ import { spatialTrace } from './spatial.js';
 import { focusCircle, zeroSphereRadius } from './circle.js';
 import { gravityStrength } from './dynamics.js';
 import { rotationFlow } from './flow.js';
-import { createGalaxy } from './galaxy.js';
 import { createCadence } from './cadence.js';
 import { mediumClock } from './drive.js';
 import { gestureReader } from './gestures.js';
@@ -50,23 +49,23 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
           'The fluid pulls on the buds as their branches flex. Nearer buds appear larger.',
           'Buds touching the invisible central circle cast light on nearby buds and branches.',
           'The phases of shared zeros determine where the light brightens or dims along their connections.',
-          'Pointer strokes and arrow presses teach local memory. Predictions influence motion.',
+          'Gravity drives the motion. Steering changes only the view. Predictions highlight buds.',
           'Use one finger or the primary mouse button to pause. Drag to orbit, then release to resume.',
-          'Slide two fingers in the desired direction and hold to accelerate, or hold an arrow key.',
-          'Hold a third finger or Shift to reverse acceleration. Return to one finger to pause and orbit.',
+          'Hold an arrow key or slide and hold two fingers to turn the camera at a steady speed.',
+          'Hold a third finger or Shift to reverse the turn. Return to one finger to pause and orbit.',
           'Tap with four fingers or press Space to stop motion. Repeat either gesture to resume from rest.',
           'Double-click or press R to replay growth.',
         ].join(' '));
-        const { spin, axialSpeed } = input;
         const marks = input.circular && state.vortex.roots;
-        const galaxy = marks && createGalaxy(trace, state.responses);
-        const startFlow = () => rotationFlow(trace, { spin, axialSpeed, gravityStrength, marks, responses: state.responses });
+        // The phase marks locate the roots. No prescribed current or
+        // disk deformation supplies energy to the live simulation.
+        const startFlow = () => rotationFlow(trace, { gravityStrength, marks, responses: state.responses });
         let flow = startFlow(), reduced = false;
         const win = canvas.ownerDocument.defaultView;
         const active = new Map(), illuminated = [];
         const renderer = createRenderer(canvas, trace, focusPrime);
         const fence = gpuFence(renderer.gl);
-        let paused = false, inspecting = false, rate = 1, projection;
+        let paused = false, inspecting = false, rate = 1, projection, viewport;
         const now = () => win.performance.now() / 1000;
         // Evidence is timestamped in wall seconds. Transform rates into
         // those units too, including away-time decay in a saved snapshot.
@@ -116,30 +115,25 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
             return advance(frame);
           },
           growth(frame, read) {
-            const { time, camera, scale, orbitFraction } = read('orbit');
-            const cut = visibleAt(trace, time);
+            const { time, camera, scale } = read('orbit');
             if (marks) {
-              const viewport = { width: win.innerWidth || frame.width, height: win.innerHeight || frame.height };
-              frame.focusCircle = focusCircle(viewport, camera, scale);
-              if (inspecting && projection && !frame.modeChanged) {
-                frame.sphereRadius = projection.sphereRadius;
-                frame.diskThickness = projection.diskThickness;
-                return cut;
+              const width = win.innerWidth || frame.width, height = win.innerHeight || frame.height;
+              // Orbit changes orientation only. Refitting on each turn would
+              // feed camera roundoff back into the physical root positions.
+              if (!viewport || viewport.width !== width || viewport.height !== height || viewport.scale !== scale) {
+                viewport = { width, height, scale };
+                viewport.circle = focusCircle(viewport, camera, scale);
+                viewport.radius = zeroSphereRadius(viewport, camera, scale);
               }
-              frame.sphereRadius = zeroSphereRadius(viewport, camera, scale, orbitFraction);
-              flow.setSphere(frame.sphereRadius);
-              const disk = galaxy.update(orbitFraction, frame.sphereRadius, flow, cut, frame.delta);
-              frame.diskThickness = disk.thickness;
-              flow.setDisk(disk.map);
+              frame.focusCircle = viewport.circle;
+              flow.setSphere(viewport.radius);
             }
-            return cut;
+            return visibleAt(trace, time);
           },
           motion(frame, read) {
-            const { angularVelocity, running } = read('orbit');
-            // The last projected declaration drives the next integration.
-            // The render pass will evaluate its successor exactly once.
-            return !paused && !reduced && flow.advance(frame.delta, angularVelocity,
-              read('growth'), undefined, recall.pressure, running);
+            // Gestures and predictions may change the camera and highlights,
+            // never the fluid velocity, mass field or applied forces.
+            return read('orbit').running && flow.advance(frame.delta, undefined, read('growth'));
           },
           submit(frame, read) {
             const { camera, scale, moving } = read('orbit');

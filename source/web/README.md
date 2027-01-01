@@ -7,17 +7,16 @@ The [prime range](src/colonization/README.md#the-prime-range) is the shortest pr
 frequency shares a constructive phase crossing with another frequency.
 Each height selects the primes in its [balanced phase arc](src/colonization/README.md#the-phase-rule).
 The [all-prime circulation](src/colonization/README.md#angular-distribution-of-the-roots)
-sets the reference marks and the rotation per unit of axial travel.
+sets the reference marks.
 The [zero phases](src/colonization/README.md#how-the-zeros-drive-the-vortex)
-position the roots and set the speed along the helix. Sorting by height
+position the roots. Sorting by height
 makes the result independent of row order. The transparent roots lie
 on an invisible 3D sphere centered at $(0)$. [Local vorticity](src/colonization/README.md#vortex-time-and-spherical-motion)
-carries the roots over its surface. With the camera at rest the sphere’s
+carries the roots over its surface. The sphere’s
 projection covers 61.18% of the CSS viewport area before clipping at
-the canvas edges. As the camera accelerates, the root sphere
-contracts. The invisible contact circle matches the
-projected silhouette of a fixed inner sphere. Its radius in 3D equals
-the zero sphere's radius at the simulated speed of light.
+the canvas edges. Steering leaves that radius fixed. The invisible contact
+circle is the projected silhouette of an inner sphere whose radius
+is the outer radius divided by the square root of two.
 Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
 Each fork sums its children's raw RGB counts to set the base shade of grey.
@@ -27,14 +26,14 @@ attenuates short wavelengths in both the direct force and the delayed
 metric. Pressure balances the flow of proper volume, and viscosity
 damps differences in velocity measured along the curved grid.
 Collision weights also set line opacity. Every branch is
-one CSS pixel wide. Manual orbit perturbs the [viscous flow](src/colonization/README.md#rotation-and-viscosity)
-in three dimensions. Each bud's volume sets its inertia. The bud returns
-an equal and opposite drag impulse to the fluid. The [shared zeros of each bud](src/colonization/README.md#a-local-response-for-each-bud)
+one CSS pixel wide. Gravity draws the buds together from rest. Each
+moving bud interacts with the [viscous flow](src/colonization/README.md#rotation-and-viscosity)
+and returns an equal and opposite drag impulse to the fluid. The [shared zeros of each bud](src/colonization/README.md#a-local-response-for-each-bud)
 shape how strongly its mass contributes to the metric and when.
 The combined field affects fluid advection, root motion, light deflection
 and brightness.
-The ratio of rotational
-inertia to viscous drag sets the duration of a coast. The background matches the logo's
+The ratio of rotational inertia to viscous drag sets the duration of
+a camera glide after a pointer flick. The background matches the logo's
 white or charcoal according to the system color scheme.
 
 The original logo stays centered in the fixed footer. The drawing owns
@@ -49,25 +48,22 @@ set the position, brightness and width of each peak along a connection.
 As the glow reaches each peak, it illuminates nearby buds and branches.
 
 Press with the primary mouse button, one finger or a pen to pause
-motion. Drag to orbit and release to resume. Hold an arrow key
-or slide two fingers in the desired direction and hold to accelerate.
-Hold a third finger down to reverse acceleration. Return to two fingers
-for forward acceleration or one to pause and orbit. The
-[frame controller](src/colonization/README.md#frame-pacing) estimates
+motion. Drag to orbit and release to resume. Hold an arrow key or slide and hold
+two fingers to turn the camera at constant speed. Shift or a third finger
+reverses the turn. Returning to one finger pauses motion for inspection.
+The camera can orbit without changing the cloud's size or stirring the fluid.
+
+The [frame controller](src/colonization/README.md#frame-pacing) estimates
 the sustainable frame rate from browser callbacks, rendering time and
 GPU readiness. Its embedded WebAssembly module skips frames before
 simulation and submission. The simulation's light speed scales with
-that target rate. The drive can reach it when delivery keeps up.
-The [spiral disk](src/colonization/README.md#spiral-disk) takes its arm
-count and winding from the shared zero spectra, bud masses and vortex.
-Release to watch the cloud expand. Hold Shift to reverse acceleration.
-Tap with four fingers or press Space to clear momentum and pause.
+that target rate. Tap with four fingers or press Space to clear momentum and pause.
 Lift all fingers before tapping with four again. Either control resumes
 motion from rest.
 
 Direct pointer hits on buds and arrow presses teach the
 [local predictor](src/colonization/README.md#predict-the-next-prime).
-The predicted bud receives a pressure pulse while touching the circle.
+A prediction highlights a bud in the circle without exerting force.
 Crossings never train the model. The drawing makes no requests to the
 [shared predictor](src/colonization/README.md#collective-memory).
 
@@ -339,29 +335,26 @@ does not display or request this report.
    motion resumes. The drawing should stay silent throughout. Repeat after
    pressing Space and check that the scene stays paused on release.
    Resume with Space and slide two fingers to the right. Hold them
-   there and compare the turn and sphere contraction with ArrowRight.
-   Add a third finger without moving the first two. Check that the view
-   slows through rest and reverses while playback continues. Lift any
-   one finger to restore forward acceleration without a jump. Return
-   to one finger to pause and orbit, then lift it to resume playback.
-   Accelerate again, then add a fourth finger. Check that motion stops
-   and the sphere returns to its resting radius. Lift all fingers in
-   any order. Check that the scene stays paused. Tap with four fingers
-   again and check that playback resumes without a turn.
-   Try slow and fast drags with a mouse and with one finger. The faster flick should
-   coast farther. Let the view settle before lifting to check that it
-   stays still. Hold Up through both
-   poles, then release. Check that the camera speeds up, turns without
-   flipping and slows to rest. Repeat with Right. Enable reduced motion
-   and check that the mature model holds still. The original logo should
+   there and compare the steady turn with ArrowRight. The cloud should
+   keep its shape and the roots should stay on the same sphere. Add a third
+   finger to reverse the camera immediately. Lift one to turn forward,
+   then return to one finger to pause and orbit. Lift it to resume.
+   Start steering again, then add a fourth finger. Motion should stop.
+   Lift all fingers in any order. Check that the scene stays paused.
+   Tap with four fingers again and check that playback resumes without
+   a turn. Try slow and fast drags with a mouse and with one finger.
+   The faster flick should coast farther. Let the view settle before lifting to check that it
+   stays still. Hold Up through both poles, then release. Check that the
+   camera turns uniformly without flipping and stops immediately on
+   release. Repeat with Right. Enable reduced motion and check that
+   the mature model holds still. The original logo should
    stay centered and static throughout. Check that the Spec Z page and
    individual prime pages send `microphone=()` in `Permissions-Policy`.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Check that the sphere, grid and circle stay invisible
-   through orbit and resize. Check that the contact circle matches
-   the projected zero sphere at light speed and stays fixed as the orbit
-   slows. Pause and orbit to compare buds near the origin with those
+   through orbit and resize. Check that the contact circle stays fixed
+   while turning. Pause and orbit to compare buds near the origin with those
    beyond the sphere. Both should stay sharp. Resume and use the arrow
    keys to move a bud toward the center and back. Watch its glow spread
    along its connections.

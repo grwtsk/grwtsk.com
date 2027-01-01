@@ -21,15 +21,15 @@ export function worldRadius(pixels, camera, scale) {
   return d * pixels / Math.hypot(pixels, d * scale);
 }
 
-// A spherical visual response to orbit speed. Scale the physical area
-// by 1/(1 + v²/c²), preserving a finite surface even at the speed limit.
+// The live root sphere always uses the full radius. The optional fraction
+// parameterizes test geometries and the fixed inner contact sphere.
 export function zeroSphereRadius({ width, height }, camera, scale, orbitFraction = 0) {
   const rest = worldRadius(shadowRadius(width, height), camera, scale);
   return rest / Math.hypot(1, orbitFraction);
 }
 
-// The focus sphere stays at the contracted radius even at rest. Project
-// its tangent cone back to CSS pixels for sound and color. Scaling the
+// The inner radius is fixed at 1/sqrt(2) of the root radius. Project
+// its tangent cone back to CSS pixels for lighting and picking. Scaling the
 // apparent rest radius directly would miss perspective foreshortening.
 export function focusCircle(viewport, camera, scale = 1) {
   const radius = zeroSphereRadius(viewport, camera, scale, 1);

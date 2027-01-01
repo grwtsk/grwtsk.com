@@ -38,7 +38,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Volume integral](colonization-light-volume.test.mjs) and [spatial illumination](colonization-spatial-light.test.mjs) | Compare the phase-dependent overlap integral with direct integration. Swap reinforcing and opposing phases at fixed total energy and distinguish coincident projections at different depths. |
 | [RGB diffusion and bud transfer](colonization-rgb-diffusion.test.mjs) | Check color beyond the circle, independent channel interference, emission, extinction along sphere chords, the visible white point and display gamut. |
 | [Perspective sizing](colonization-picking.test.mjs) | Verify inverse-depth scaling, reversed near and far sizes after orbit, grazing circle contacts and exclusion of clipped buds. |
-| [Contact geometry](colonization-focus.test.mjs) | Check direct, unfiltered rendering at different depths. Verify the projected circle and the contracting root sphere through orbit, resize and changes in pixel density. |
+| [Contact geometry](colonization-focus.test.mjs) | Check direct, unfiltered rendering at different depths. Verify the projected circle and the root sphere through orbit, resize and changes in pixel density. |
 | [Incompressible flow](colonization-fluid.test.mjs) | Check helical background flow, 3D advection, mixed-axis coupling, pressure projection, periodic flux balance, velocity interpolation and force spreading, refinement, viscosity and reversal. |
 | [Local responses](colonization-bud-spectrum.test.mjs) | Verify shared-zero unions, independent changes in phase and spacing, and separate mass histories when buds overlap and separate. Resolve all 1,890 buds by contact. |
 | [Fluid feedback](colonization-fluid-metric.test.mjs) | Check metric-dependent backtracing, transverse acceleration, a prescribed pressure solution, proper face masses and curved flux balance. |
@@ -54,11 +54,11 @@ from the current data. It parses the resulting DOM with parse5.
 | [Resonance](colonization-resonance.test.mjs) | Check every positive output FFT bin at 44.1 and 96 kHz, attack and release, volume-dependent peaks, viscosity, phase during growth and the full power sum against an independent calculation. |
 | [Collision categories](colonization-collisions.test.mjs) | Compare subset counts with direct pair enumeration across all five overlap sizes. Check that each prime’s RGB sum equals its full pair count. |
 | [Greyscale and inheritance](colonization-signals.test.mjs) | Check exact collision sums, weight conservation and neutral grey levels in both themes. |
-| [Spiral disk](colonization-galaxy.test.mjs) | Recover known arm counts and pitches. Vary the revealed masses, phases, gap delays, grid spacing and local shear. Check angular order, finite height, cancellation and signed rotation at multiple frame rates. |
+| [Offline spiral disk](colonization-galaxy.test.mjs) | Recover known arm counts and pitches. Vary the revealed masses, phases, gap delays, grid spacing and local shear. Check angular order, finite height, cancellation and signed rotation at multiple frame rates. |
 | [Frame pacing](colonization-cadence.test.mjs) | Compare the embedded WebAssembly gate with its JavaScript fallback. Check CPU load, GPU delays, changing refresh intervals, overload recovery and the absence of catch-up bursts. |
-| [Drive](colonization-drive.test.mjs) | Check the travel distance per sustainable frame, startup and overload limits, reversal and viscous release. |
+| [Medium clock](colonization-drive.test.mjs) | Check the travel distance per sustainable frame and the time limit on long frames. |
 | [Frame graph](colonization-pipeline.test.mjs) | Check lazy dependencies, GPU fence polling and cleanup, trusted gestures and repeated selections. |
-| [Camera](colonization-camera.test.mjs) | Check full turns through both poles, the shared orbital speed limit, Shift reversal, pause and restart from rest, batched pointer samples, cancellation, fixed zoom and reduced motion. |
+| [Camera](colonization-camera.test.mjs) | Check full turns through both poles, steady camera steering, immediate release and Shift reversal, pause and restart from rest, batched pointer samples, cancellation, fixed zoom and reduced motion. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
 | [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Reconstruct the pitch coefficients and check the complex source of every connection against all six million ordinates. Verify bandwidth, [light peaks](../src/colonization/README.md#light-from-shared-zeros) and half-prominence crossings against analytic examples and direct summation for primes 2 and 3. Check each bud’s frequencies and coefficients. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
 | [Alternate presentation](presentation-build.test.mjs) | Mount a different view in memory and check that the wire renderer, instrument assets and monitor stay out of its bundle. |
@@ -136,17 +136,17 @@ Chromium exercises two builds through the same HTTP server.
   directions. Exposed paper away from the drawing must
   retain its original color. Space pauses playback for each
   screenshot and resumes it between motion samples. The WebGL test
-  checks opposite turns with and without Shift, measures all root
-  positions against the changing sphere radius and verifies that a held
-  arrow leaves no momentum across pause and resume. The root sphere,
-  grid and center circle stay invisible in both themes. Buds touching
-  the circle emit light that can reach geometry beyond the contact
-  region. The projected bud silhouette after gravitational deflection
+  checks constant-speed turns in both directions, immediate stopping
+  and pause/resume. At equal simulation times all 58 roots and 1,890
+  buds must follow the same paths with and without steering.
+  The root sphere, grid and center circle stay invisible in both themes.
+  Buds touching the circle emit light that can reach geometry beyond
+  the contact region. The projected bud silhouette after gravitational deflection
   determines contact. The reduced-motion fixture calculates this
   deflection from the masses of the resting buds at each camera angle.
-  The circle matches the perspective projection of the zero sphere
-  at light speed. It stays centered on the canvas even though the
-  sphere's radius uses the full viewport, including the footer.
+  The circle matches the perspective projection of the fixed inner
+  sphere. It stays centered on the canvas even though the sphere's
+  radius uses the full viewport, including the footer.
   WebGL draws directly to the canvas. Canvas 2D draws the same shapes
   without a filtering pass. The static footer and logo stay sharp.
   Keyboard focus starts on the canvas without a visible outline and

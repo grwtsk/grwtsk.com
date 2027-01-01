@@ -170,8 +170,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
         xyz[3 * i + 2] - radius * z,
       ));
     }
-    return { width, height, angle, error, radialError, positions: [...xyz], view: [...modelView], radius,
-      rim: Math.hypot(xyz[0], xyz[1], xyz[2]) };
+    return { width, height, angle, error, radialError, positions: [...xyz], view: [...modelView] };
   }
   // A crisp frame is drawn directly from points and instanced curves.
   // Extra geometry, offscreen blur passes and image blits are never needed.
@@ -204,8 +203,9 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       overlays.add(this.canvas);
     // Read one frame at each stationary sample of the test clock.
     if (mode === this.POINTS && (reduced.matches || window.probe.measureRoot)) {
+      const slots = window.probe.measureRoot === 'orbit' ? first + count : rootCount;
       window.probe.measureRoot = false;
-      const xyz = floats(this, 'position', 3 * rootCount);
+      const xyz = floats(this, 'position', 3 * slots);
       const draw = { first, count, ...sphereRoots(this, xyz), ...wires.get(this.canvas) };
       wires.delete(this.canvas);
       if (reduced.matches) {
@@ -527,8 +527,8 @@ async function verifyCanvasOnly(page) {
   assert.deepEqual(contents, { shadow: true, extra: [], text: '' });
 }
 
-// Recover the resting radius from the viewport area, including the footer.
-// Project its contraction at c back onto the canvas as a tangent circle.
+// Recover the fixed sphere from the viewport area, including the footer.
+// Project the inner sphere back onto the canvas as a tangent circle.
 function expectedCircle(width, height) {
   const camera = new PerspectiveCamera();
   const scale = frameCamera(camera, width, height, 0, 0), d = camera.position.length();
@@ -767,44 +767,62 @@ async function verifyReplacement(page, baseline) {
   console.log('Verified the static logo and clean replacement without media capture.');
 }
 
-// Advance the browser's local wall clock independently of the short
-// animation steps. The two US transition dates span 23 and 25 hours.
+// Compare the entire physical trajectory with and without steering.
+// The point buffer contains world positions before lensing or projection.
 async function verifyShiftOrbit(page, canvas) {
   const dt = 1 / 60;
   const step = () => canvas.evaluate(async (el, dt) => {
     const probe = window.probe;
     probe.motionTime += 1000 * dt;
-    probe.measureRoot = true;
+    probe.measureRoot = 'orbit';
     for (let n = 0; n < 120 && probe.measureRoot; n++) await probe.frames(1);
     if (probe.measureRoot) throw new Error('Missing orbit frame');
     return probe.points(el);
   }, dt);
   const yaw = ({ view }) => Math.atan2(-view[8], view[0]);
-  function checkSphere({ positions, rim, radius }, beta) {
-    assert.ok(Math.abs(rim - radius / Math.hypot(1, beta)) < 1e-6,
-      `the zero sphere radius at beta=${beta} must be ${radius / Math.hypot(1, beta)}, got ${rim}`);
-    assert.equal(positions.length, 3 * rootCount);
-    for (let i = 0; i < positions.length; i += 3) {
-      const norm = Math.hypot(positions[i], positions[i + 1], positions[i + 2]);
-      assert.ok(Math.abs(norm - rim) < 1e-6, 'root ' + i / 3 + ' must stay on the zero sphere');
-    }
+  async function fromRest() {
+    // Reduced motion resets the mature tree, fluid and metric history.
+    // Give each run exactly the same sequence of integration intervals.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(async () => {
+      await window.probe.frames(2);
+      window.probe.motionTime = 0;
+    });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.evaluate(() => window.probe.frames(2));
+    return step();
   }
-  let rest = await step();
-  checkSphere(rest, 0);
+  const rest = await fromRest(), idle = [];
+  assert.equal(rest.positions.length, 3 * (rootCount + trace.buds.size));
+  for (let i = 0; i < 6; i++) idle.push(await step());
+  assert.ok(idle.at(-1).positions.some((x, i) => i >= 3 * rootCount && Math.abs(x - rest.positions[i]) > 1e-5),
+    'gravity must move the buds with no camera input');
+  function checkMotion(draw, reference) {
+    assert.ok(draw.radialError < 1e-6, 'steering must preserve the full root sphere');
+    assert.equal(draw.positions.length, reference.positions.length);
+    assert.ok(draw.positions.every((x, i) => Math.abs(x - reference.positions[i]) < 1e-6),
+      'steering must leave every root and bud on its unforced trajectory');
+  }
   for (const shifted of [false, true]) {
-    // Six completed submissions establish the sustainable slot budget.
-    for (let i = 0; i < 7; i++) await step();
+    let previous = await fromRest();
+    checkMotion(previous, rest);
     if (shifted) await page.keyboard.down('Shift');
     await page.keyboard.down('ArrowRight');
-    const moving = await step();
-    const turn = yaw(moving) - yaw(rest);
-    assert.ok(shifted ? turn < -1e-6 : turn > 1e-6,
-      'Shift must reverse the direction of ArrowRight from rest');
-    assert.ok(moving.rim < rest.rim, 'either direction of acceleration contracts the zero sphere');
-    checkSphere(moving, dt / 0.08);
-    let limit;
-    for (let i = 0; i < 4; i++) limit = await step();
-    checkSphere(limit, 1);
+    for (let i = 0; i < 5; i++) {
+      const moving = await step();
+      const turn = yaw(moving) - yaw(previous);
+      assert.ok(Math.abs(turn - (shifted ? -1 : 1) * 0.8 * dt) < 1e-6,
+        'the camera must turn at constant speed from the first frame, reversed by Shift');
+      checkMotion(moving, idle[i]);
+      previous = moving;
+    }
+    if (!shifted) {
+      await page.keyboard.up('ArrowRight');
+      const released = await step();
+      checkMotion(released, idle[5]);
+      assert.deepEqual(released.view, previous.view, 'releasing the arrow stops the camera immediately');
+      continue;
+    }
 
     // Pause while the key is still down. A missed release or leftover
     // velocity would keep scheduling frames or move the camera on resume.
@@ -818,16 +836,17 @@ async function verifyShiftOrbit(page, canvas) {
       if (window.probe.measureRoot) throw new Error('Missing pause frame');
       return window.probe.points(el);
     });
-    checkSphere(paused, 0);
+    assert.ok(paused.radialError < 1e-6);
     assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
     await page.keyboard.up('ArrowRight');
-    if (shifted) await page.keyboard.up('Shift');
+    await page.keyboard.up('Shift');
     await page.keyboard.press('Space');
     await page.evaluate(() => window.probe.frames(1)); // Resume starts at zero delta.
-    rest = await step();
-    checkSphere(rest, 0);
-    assert.deepEqual(rest.view, limit.view, 'Space must clear keyboard momentum before resuming');
+    const resumed = await step();
+    assert.ok(resumed.radialError < 1e-6);
+    assert.deepEqual(resumed.view, previous.view, 'Space must clear held keys before resuming');
   }
+  console.log('Verified camera-only steering and matching gravity-driven root and bud trajectories.');
 }
 
 // Hold the vortex and growth still while measuring the manual camera orbit.

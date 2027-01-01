@@ -4,7 +4,7 @@ import { rotationFlow } from '../src/colonization/flow.js';
 import { budResonance } from '../src/colonization/resonance.js';
 import { Vector3 } from 'three';
 import { createFluid } from '../src/colonization/fluid.js';
-import { lightSpeed, referenceMass, referenceRate, referenceTime } from '../src/colonization/dynamics.js';
+import { referenceMass, referenceRate, referenceTime } from '../src/colonization/dynamics.js';
 import { orbit } from '../src/colonization/camera.js';
 import { drawingGeometry } from '../src/colonization/render.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
@@ -538,7 +538,7 @@ test('the signed current reverses the first bud impulse and zero current leaves 
   positive.offsets.forEach((x, i) => near(x, -negative.offsets[i]));
 });
 
-test('pointer orbit pauses the fluid and only the arrow drive supplies the ramp and coast', () => {
+test('pointer inspection pauses the fluid and camera steering supplies no forcing data', () => {
   const canvas = Object.assign(new EventTarget(), {
     clientWidth: 800, clientHeight: 600, setPointerCapture() {},
   });
@@ -553,37 +553,33 @@ test('pointer orbit pauses the fluid and only the arrow drive supplies the ramp 
     }
     canvas.dispatchEvent(e);
   };
-  const radius = tick(0).camera.position.length();
-  near(Math.hypot(...tick(0.1).angularVelocity), 0);
+  const start = tick(0).camera.position.clone();
   event('pointerdown', { isPrimary: true, button: 0, pointerId: 1, clientX: 400, clientY: 300 }, 100);
   event('pointermove', { pointerId: 1, clientX: 325, clientY: 380 }, 200);
-  const drag = tick(0);
-  assert.equal(drag.orbitFraction, 0, 'a redraw at the same time cannot move the drive');
-  near(Math.hypot(...drag.angularVelocity), 0);
+  assert.deepEqual(tick(0).camera.position, start);
   const inspection = tick(referenceTime);
   assert.ok(inspection.paused && !inspection.running);
-  assert.equal(inspection.orbitFraction, 0);
-  const [x, y, z] = inspection.angularVelocity;
-  assert.ok(x < 0 && y > 0 && z > 0);
+  assert.ok(inspection.camera.position.distanceTo(start) > 0);
   event('pointerup', { pointerId: 1, clientX: 325, clientY: 380 }, 200 + 1000 * referenceTime);
   const resumed = tick(0.05);
   assert.ok(resumed.running);
-  near(Math.hypot(...resumed.angularVelocity), 0);
+  const before = resumed.camera.position.clone();
   event('keydown', { key: 'ArrowRight' });
   event('keydown', { key: 'ArrowUp' });
-  const ramp = tick(referenceTime);
-  const speed = lightSpeed / radius;
-  const component = speed / Math.SQRT2;
-  near(ramp.angularVelocity[1], component / 2); // Average over a linear ramp from rest.
-  near(Math.hypot(ramp.angularVelocity[0], ramp.angularVelocity[2]), component / 2);
+  const turn = tick(referenceTime);
+  const end = turn.camera.position.clone();
+  assert.ok(end.distanceTo(before) > 0);
+  near(end.length(), start.length());
   event('keyup', { key: 'ArrowRight' });
   event('keyup', { key: 'ArrowUp' });
-  const tau = releaseTime();
-  near(Math.hypot(...tick(0.05).angularVelocity), tau * speed * (1 - Math.exp(-0.05 / tau)) / 0.05);
+  const released = tick(0.05);
+  assert.deepEqual(released.camera.position, end);
   event('keydown', { key: ' ' });
   const still = tick(0.05);
   assert.ok(still.paused);
-  assert.equal(still.orbitFraction, 0);
-  near(Math.hypot(...still.angularVelocity), 0);
+  for (const frame of [inspection, resumed, turn, released, still]) {
+    assert.ok(!('angularVelocity' in frame));
+    assert.ok(!('orbitFraction' in frame));
+  }
   controller.abort();
 });

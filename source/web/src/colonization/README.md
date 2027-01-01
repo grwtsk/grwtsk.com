@@ -10,7 +10,8 @@ then maps each terminal history into three dimensions.
 
 The [zero phases](#how-the-zeros-drive-the-vortex) place the 58 branch
 starts relative to the [all-prime marks](#angular-distribution-of-the-roots).
-Consecutive phases set the background spin. [Local rotation](#vortex-time-and-spherical-motion)
+Gravity draws the buds together. Their drag sets the surrounding fluid
+in motion. [Local rotation](#vortex-time-and-spherical-motion)
 carries the transparent roots over an invisible [sphere](#from-the-shadow-to-the-tree) centered at $(0)$.
 Orbiting reveals the depth of the tree on both sides of its surface.
 
@@ -33,7 +34,7 @@ invisible. As the branches flex, the buds exchange momentum with a
 rotating fluid. Each bud's mass [pulls the other buds](#gravity-from-the-buds).
 The phases and spacings of the [zeros shared at its tip](#a-local-response-for-each-bud)
 control how its mass contributes to curvature over time. The combined
-field steers the vortex, bends light and changes its brightness.
+field steers the fluid, bends light and changes its brightness.
 
 The drawing has no visible labels or controls. Its background matches
 the [logo](../../../generator/assets/mark.webp) in light mode
@@ -56,8 +57,8 @@ to the page restores canvas focus.
 | Action | Pointer | Keyboard |
 | --- | --- | --- |
 | Orbit | Drag with a mouse, one finger or pen, then release to coast | Use the arrows |
-| Accelerate | Slide two fingers in the desired direction and hold | Hold an arrow key |
-| Reverse acceleration | Hold a third finger down while steering with two | Hold Shift with the arrows |
+| Turn at constant speed | Slide two fingers in the desired direction and hold | Hold an arrow key |
+| Reverse the turn | Hold a third finger down while steering with two | Hold Shift with the arrows |
 | Pause and resume from rest | Tap with four fingers to stop, then tap with four again to resume | Press Space to stop, then press it again to resume |
 | Illuminate a bud | Drag a bud to the center of the drawing | Orbit a bud to the center with the arrows |
 | Teach a pattern | Press on a bud or drag over successive buds | Press arrows in sequence to select buds near the corresponding edges of the circle |
@@ -67,31 +68,27 @@ The [camera](camera.js) holds a centered 3.6× close-up, including
 during orbit, resize and replay. The edges of the tree extend beyond
 the frame. The main view opens 74% of the way through the recorded
 generations. The remaining growth takes 12 seconds of animation time.
-The vortex keeps turning the roots and driving the fluid after growth
-ends. Replay rewinds the growth for 1.5 seconds, then shows the whole
-trace over 12 seconds. The vortex continues forward through the rewind.
+Gravity and the fluid keep evolving after growth ends. Replay rewinds the growth for 1.5 seconds, then shows the whole
+trace over 12 seconds. The fluid continues forward through the rewind.
 A link to an individual bud opens the mature tree facing that tip.
 Its silhouette stays in front of overlapping resting buds.
 
 Press the primary mouse button or use one finger or a pen to pause
 growth and the fluid. Drag to orbit the frozen scene.
-Adding a second finger resumes playback. Slide both fingers in the
-direction of an arrow key and hold them there to keep accelerating.
-Add a third finger to brake through rest and turn in reverse. Its
-position does not affect steering. Lift any one of the three fingers
-to restore forward acceleration. Return to one finger to pause and orbit.
-Releasing the last pointer resumes playback from the new view
+Adding a second finger resumes the simulation. Slide both fingers in
+the direction you want to look, then hold them there to turn. Add a
+third finger to reverse direction. Return to one finger to pause and
+orbit. Releasing the last pointer resumes motion from the new view
 unless you paused with four fingers or Space.
 
-Both the arrows and two-finger gestures control acceleration. The [drive](#manual-orbit) approaches light speed as
-the browser sustains its [target frame rate](#frame-pacing). Sustained acceleration winds
-the cloud into a [spiral disk](#spiral-disk). The branches fade as the
-disk thins. Release to unwind the cloud. Both axes allow full turns,
-and the screen basis follows the camera through either pole. A faster
-drag carries the view farther on release. The arrows or two fingers steer the drive,
-which stirs the fluid and turns the roots.
+The [camera](#manual-orbit) turns at a constant speed while you hold
+an arrow key or steer with two fingers. Releasing the arrows stops the
+turn. A pointer flick can coast. The camera does not shrink the root
+sphere, flatten the cloud or exert forces on the buds or fluid.
+Both axes allow full turns through either pole.
+
 Tap with four fingers or press Space to clear the camera and fluid
-velocities and stop the buds. The zero sphere returns to its resting radius. Growth,
+velocities and stop the buds. Growth,
 root directions, bud displacements and the curvature history stay
 in place. Lift all fingers. You can still orbit the paused scene.
 Tap with four fingers again or press Space to resume from rest.
@@ -104,8 +101,8 @@ The resting buds still bend the view as you orbit.
 An [invisible circle](circular-contact.js) stays at the center of the
 drawing above the fixed footer. Its radius $R$ in CSS pixels comes from
 the projected silhouette of the [inner sphere](#projected-radius).
-Its physical radius equals the zero sphere's radius at light speed.
-Resizing the viewport changes the circle. Accelerating the camera
+Its physical radius equals the zero sphere's radius divided by the square root of two.
+Resizing the viewport changes the circle. Turning the camera
 leaves it fixed. Both renderers use the same circle for lighting and prediction.
 
 The [renderer](render.js) tests each bud's apparent disc after light
@@ -227,7 +224,7 @@ no time limit.
 ### Predict the next prime
 
 The [predictor](predictor.js) uses the [recall field](recall.js)
-to choose a bud touching the circle for a pressure pulse.
+to highlight a bud touching the circle. The prediction affects draw priority only.
 
 The [gesture reader](gestures.js) takes observations from the latest
 displayed positions. A primary press or drag selects the frontmost
@@ -363,10 +360,9 @@ clock rate $1/T$. Integrating this rate over elapsed wall seconds
 gives a playback phase $u$ from zero to one. At phase one the clock
 resets without adding any evidence.
 
-The dimensionless pulse is $p_b=P_b\sin^2(\pi u)$ on the winning bud
-and zero on all others. On the next step the [solver](flow.js) applies a force
-of magnitude $m_0d^2p_b$ along the bud's terminal tangent and returns
-the opposite impulse to the fluid. Activity and slip can change the
+The [offline pressure tests](../../test/colonization-flow.test.mjs) can
+apply a pulse $p_b=P_b\sin^2(\pi u)$ to the selected bud. In the live
+view the solver takes no pulse input. Activity and slip can change the
 next prediction. Only another direct gesture changes the phrase.
 
 Space, replay, hiding the page and a change of motion preference end
@@ -872,12 +868,11 @@ J=\frac{1}{N-1}\sum_{j=1}^{N-1}\operatorname{Im}(\overline{z_j}z_{j+1})
  =\frac{1}{N-1}\sum_{j=1}^{N-1}\sin(\gamma_{j+1}-\gamma_j).
 $$
 
-We use $J$ as the axial velocity and $\omega J$ as the angular velocity.
+The offline helical flow uses $J$ as its axial velocity and $\omega J$ as its angular velocity.
 For this bank, $J\approx0.48321342$ and $\omega J\approx0.02224164$
 radians per active second. The [build verifier](bud-certificate.js)
 checks the sine sum against determinants of successive unit vectors.
-The phase projection and choice of clock are modeling decisions for
-the drawing. The index records 2,450 angular sectors with 2,304 to
+The live flow starts from rest and receives no prescribed current. The index records 2,450 angular sectors with 2,304 to
 2,609 phases in each. This histogram measures coverage. All velocities
 and branch directions use the individual phases before binning.
 
@@ -911,22 +906,10 @@ in pixels, its resting world radius is $R_0=dr/\sqrt{r^2+f^2}$. At
 rest, before light deflection and clipping, the projected silhouette
 covers 61.18% of the viewport.
 
-The [orbit controls](#manual-orbit) supply the magnitude $\beta$
-of the signed drive speed as a fraction of the angular speed limit.
-The drawing scales the sphere's physical area by $1/(1+\beta^2)$, so
-
-$$
-R=\frac{R_0}{\sqrt{1+\beta^2}}.
-$$
-
-This visual rule keeps the surface spherical with a finite radius
-$R_0/\sqrt{2}$ at full speed. Both directions produce the same radius.
-During a reversal the sphere expands as the camera brakes, then
-contracts as it speeds up again. A coast uses the remaining speed.
-Pause and reduced motion use $R_0$. Rescaling preserves each root's
-direction and moves the attached branches with the sphere.
-The [inner sphere](#projected-radius) stays at
-$R_0/\sqrt{2}$ throughout, keeping the central contact circle fixed.
+For a fixed viewport, [orbit controls](#manual-orbit) preserve the
+radius $R_0$. Resizing changes the radius while preserving each
+root's direction. The [inner sphere](#projected-radius) has radius
+$R_0/\sqrt{2}$.
 
 The [field](field.js) assigns a directed target $p\to q$ exclusively
 to the tree rooted at $p$. Each tree checks occupancy among its own
@@ -1268,13 +1251,8 @@ depth unchanged.
 
 Let $R_0$ be the
 [zero sphere's resting radius](#from-the-shadow-to-the-tree) for the full browser
-viewport, including the footer. The [root anchors](circle.js) follow
-the outer radius $S$ at speed fraction $\beta$. The inner radius $R$
-stays at the value $S$ reaches at light speed.
-
-$$
-S=\frac{R_0}{\sqrt{1+\beta^2}},\qquad R=\frac{R_0}{\sqrt{2}}.
-$$
+viewport, including the footer. The [root anchors](circle.js) stay on
+the outer sphere. The inner sphere has radius $R=R_0/\sqrt{2}$.
 
 The ray through the edge of the [contact circle](#contact-circle) is tangent
 to the inner sphere. With camera distance $D$ and focal length $F$ in
@@ -1726,7 +1704,7 @@ Replay restores the previous partial curves before evaluating a new cut.
 
 #### Vortex time and spherical motion
 
-The [prime loop sum](vortex.js) gives the rotation per axial unit
+For the offline helix, the [prime loop sum](vortex.js) gives the rotation per axial unit
 $\omega=\operatorname{Im}Z/\operatorname{Re}Z$. The [zero current](#how-the-zeros-drive-the-vortex)
 sets the signed axial displacement $s=Jt$ in active time $t$.
 Writing $w=x+iy$, a free trajectory and its velocity per active second are
@@ -1738,16 +1716,15 @@ $$
 
 The [clock](drive.js) caps each animation step at 0.1 model seconds.
 The [stage](../components/canvas-stage.js) discards time spent in a
-hidden tab. The full fluid
-velocity $\mathbf u$ combines the background $\mathbf U$ with the
-Navier–Stokes response to drag, pressure pulses and manual orbit. Tethered buds
-respond to all three velocity components.
+hidden tab. The live flow starts at rest. The mass of each bud sources
+the gravity field. Moving buds transfer momentum to the grid through
+drag. The surface follows the vorticity of that flow.
 
 The [surface solver](sphere-flow.js) samples the normal component of
 vorticity with centered differences at the fluid mesh spacing $h$.
 For a unit direction $\mathbf n$ and radius $R$, it uses a
 [stream function on the unit sphere](https://arxiv.org/pdf/2412.08182#page=3)
-with sign chosen to reproduce the background helix,
+with sign checked against the offline helix,
 
 $$
 -\Delta_{S^2}\chi=\mathbf n\cdot(\nabla\times\mathbf u)(R\mathbf n),\qquad
@@ -1803,8 +1780,8 @@ discards excess elapsed time. Hiding the page resets the estimates.
 The [frame graph](pipeline.js) resolves dependencies recursively from
 the requested output. Each pass runs at most once per accepted frame.
 For example, orbit and growth are shared across the motion and rendering
-passes. A prediction made during projection feeds the *next* motion
-step. This one-frame delay prevents a circular dependency.
+passes. The motion pass reads the growth cut and simulation time.
+Predictions and projected contacts affect only the rendering pass.
 
 The [clock](drive.js) takes the target frame rate $f=1/B$ for $B$ in
 seconds. At that rate one frame advances one reference fluid interval
@@ -1826,45 +1803,28 @@ is divided by $\lambda$. Gesture timing remains in wall time.
 
 #### Manual orbit
 
-At orbit radius $r=5.8$ the common angular limit is
-$\Omega_{\max}=c_\ast/r\approx2.155$ radians per model second.
-The [drive](drive.js) measures delivered cadence over recent
-submissions. With estimated refresh rate $h=1/P$ and delivered rate
-$f_d$, the number of slots per delivered frame is
-$n=\max(1,\operatorname{round}(h/f_d))$. The available fraction is
-$\eta=\min(1,h/(nf))$. During calibration the controller limits
-this fraction to the share of the first six timing samples collected
-so far. Once the six samples arrive the measured throughput sets the limit.
-
-For acceleration sign $s=\pm1$, the signed drive fraction $v$
-moves toward $s\eta$ by at most $\Delta t/\tau_0$ per step of
-$\Delta t$ model seconds. At steady full throughput the ramp from
-rest takes one reference crossing time. The sphere and disk use
-$\beta=|v|$. The camera integrates the linear ramp and its saturated
-part separately. The fluid receives the mean angular velocity over
-each displayed interval.
-
+Held arrows rotate the camera at $0.8$ radians per wall second. A
+brief press released between frames turns it by $0.05$ radians.
 Opposite arrows cancel. Perpendicular arrows share one unit heading.
 The first arrow press ends any remaining camera glide. Shift reverses
-the acceleration, so the drive brakes through zero before reversing.
-Releasing the arrows starts a viscous coast. Space, visibility loss
-and loss of keyboard focus clear the drive.
+the turn immediately. Releasing the arrow keys ends the turn.
+Space, visibility loss and loss of keyboard focus clear held inputs.
 
 With two touches, the controller takes the displacement of their
 midpoint from where the second finger landed, with positive axes
 right and up. It normalizes this vector to obtain the same heading
 as the corresponding arrow combination. A stationary midpoint at the
-starting position supplies no drive. Moving the fingers equally in
+starting position leaves the camera still. Moving the fingers equally in
 opposite directions leaves the midpoint unchanged. The arrow keys
 take precedence while held.
 
-A third finger sets the same negative acceleration sign as Shift.
+A third finger reverses the turn just like Shift.
 The first two contacts still determine the heading. When either of
 them lifts, the controller shifts the midpoint origin by the change
 in midpoint between the old and new pairs. This preserves the steering
 vector and the current speed as the sign returns to positive.
-Returning to one finger freezes the current speed and sets a fresh
-orbit origin at the remaining finger.
+Returning to one finger ends the turn and sets a fresh orbit origin
+at the remaining finger.
 
 The fourth touch triggers the same pause or resume as Space. The
 controller ignores movement and changes in finger count until all
@@ -1873,24 +1833,22 @@ pause the scene again.
 
 Direct pointing and paused camera inspection retain their own
 response $\dot{\mathbf v}=(\mathbf u-\mathbf v)/\tau$ with
-$\tau=0.32$ model seconds. A tap between frames still gives a small
-turn. For a pointer moving by $(\Delta x,\Delta y)$ CSS pixels over
-$\Delta t$ model seconds, the uncapped target is
+$\tau=0.32$ wall seconds. For a pointer moving by $(\Delta x,\Delta y)$ CSS pixels over
+$\Delta t$ wall seconds, the uncapped target is
 
 $$
 \mathbf u=\frac{\pi}{\min(W,H)\Delta t}(-\Delta x,\Delta y).
 $$
 
-The camera limits the vector length while keeping its direction.
+At orbit radius $r=5.8$ the pointer speed limit is
+$\Omega_{\max}=c_\ast/r\approx2.155$ radians per wall second.
 Holding Shift negates the pointing target. Shift alone leaves a coast unchanged.
 
 The camera integrates the timestamped segments, including samples
 batched by the browser. For constant $\mathbf u$, the velocity change
 is $\Delta\mathbf v=(\mathbf u-\mathbf v)(1-e^{-\Delta t/\tau})$ and
 the angle changes by $\mathbf u\Delta t-\tau\Delta\mathbf v$.
-The same speed limit applies to combined frame travel when input
-methods overlap. A one-finger drag changes the view while the
-drive supplies the fluid impulse during playback. Reduced motion
+Only the camera receives the pointer motion. Reduced motion
 keeps direct positioning with no inertial travel on release.
 Releasing the controls sets $\mathbf u=0$. Cancelling the gesture
 or losing focus clears the remaining motion.
@@ -1899,8 +1857,7 @@ During a coast, [rotational decay](dynamics.js) uses the same masses
 $m_i$ and drag coefficients $\zeta_i=3\pi\nu D_i$ as the bud solver.
 For a bud at rest position $\mathbf X_i$, averaging the squared lever
 arm over the three axes gives $r_i^2=2\lVert\mathbf X_i\rVert^2/3$.
-This gives the same response on both controls, independent of the
-viewing angle. The rigid rotation approximation holds these reference
+The flick response is independent of the viewing angle. The rigid rotation approximation holds these reference
 positions fixed while the fluid moves the branch tips.
 
 $$
@@ -1916,12 +1873,12 @@ the mean bud's relaxation time $0.08(0.035/\nu)$ seconds. For a fixed
 tree the remaining turn is $\tau v_0$ radians at release speed $v_0$.
 Doubling the viscosity halves this distance.
 
-#### Spiral disk
+#### Offline spiral disk
 
-The [disk model](galaxy.js) fits a rotating density wave to the
-existing buds. This is a kinematic visualization of their spectrum.
-The velocity ceiling belongs to the simulated medium. The model
-makes no claim that a relativistic speed limit causes galaxy formation.
+The [disk experiment](galaxy.js) tests a kinematic density wave at
+a supplied speed fraction $\beta$. The site and portable export
+exclude this module. In the live scene, gravity and the coupled fluid
+determine any clustering. The solver imposes no disk or spiral pattern.
 
 Let $q=\beta^2$, $R$ be the current [zero sphere radius](#from-the-shadow-to-the-tree),
 $D_0$ the reference bud diameter and $a=D_0/R$. In units of the
@@ -2179,35 +2136,16 @@ before projection. Contact with the circle uses these apparent positions
 for buds and connection peaks. The fluid, mass deposition and tethers
 use physical positions.
 
-#### Flow around the prescribed vortex
+#### Gravity-driven flow
 
-The [camera](camera.js) reports the signed angular velocity
-$\boldsymbol\Omega$ of the drive and its coast during playback. It is
-zero at rest. The [fluid](fluid.js) has unit density and normalized
-kinematic viscosity $\nu=0.035$. It stores a perturbation $\mathbf a$
-to the prescribed background, giving total velocity
-$\mathbf u=\mathbf U+\mathbf a$. The perturbation starts at zero.
-A single pointer suspends the solver and preserves both velocity
-fields while the camera moves. Space zeros the background,
-the perturbation, pending impulses, bud velocities and acoustic drive.
-It preserves the displaced geometry so the tethers can relax when play
-resumes. The axial and rotational components of the background return
-together with factor $1-e^{-t/\tau_0}$, where $t$ counts running time
-since the stop and $\tau_0=0.08$ seconds is the reference drag time.
+The [fluid](fluid.js) has unit density and normalized kinematic
+viscosity $\nu=0.035$. Its initial velocity and the imposed background
+are zero. The live solver omits rotational forcing entirely. Specifying
+a zero target velocity would still brake existing currents.
 
-In flat space the free helix solves the steady equations in the unit ball with
-pressure $(\omega J)^2(x^2+y^2)/2$. To fit a periodic cube of side 2.5,
-the solver extends the background outside the ball. In each transverse
-coordinate separately it wraps $r$ into $[-1.25,1.25)$ and replaces it by
-
-$$
-r(1-3t^2+2t^3),\qquad t=\max(0,(|r|-1)/0.25).
-$$
-
-Each transverse component still depends only on the other coordinate.
-This gives a continuously differentiable, divergence-free periodic
-background. The axial component remains constant. The solver maintains
-this extension as a prescribed flow.
+A single pointer suspends the solver while the camera moves. Space
+clears velocities and pending impulses, preserving the displaced geometry.
+On resume gravity and the tethers act on the buds from rest.
 
 The spatial metric $\beta^2 I$ bends the moving fluid. For each snapshot,
 apply the [conformal connection](https://web.williams.edu/Mathematics/it3/texts/conformal.pdf#page=1)
@@ -2221,17 +2159,14 @@ $$
 $$
 
 This acceleration is perpendicular to the local flow, so it changes
-direction without directly doing work. The solver applies it to the
-total velocity, including the background helix. With speed factor
-$a=\alpha/\beta$, perturbation pressure $p$ and instantaneous potential
-$\Phi$, the resulting approximation to the Navier–Stokes equation is
+direction without directly doing work. With speed factor $a=\alpha/\beta$,
+pressure $p$ and instantaneous potential $\Phi$, the live solver uses
+the following approximation to the Navier–Stokes equation.
 
 $$
 \begin{aligned}
-\partial_t\mathbf a+a(\mathbf u\cdot\nabla)\mathbf a
-+a(\mathbf a\cdot\nabla)\mathbf U
-&=a\mathbf B(\mathbf u)-a\nabla(p+\Phi) + \nu\mathcal L_{\alpha,\beta}\mathbf a\\
-&\quad+8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf a)
+\partial_t\mathbf u+a(\mathbf u\cdot\nabla)\mathbf u
+&=a\mathbf B(\mathbf u)-a\nabla(p+\Phi) + \nu\mathcal L_{\alpha,\beta}\mathbf u
 +\mathbf f_{\rm buds},\\
 \nabla\cdot(\alpha\beta^2\mathbf u)&=0.
 \end{aligned}
@@ -2240,8 +2175,7 @@ $$
 On each frozen spatial slice, a coordinate cell has proper volume
 $\beta^3 h^3$. Local velocity $\mathbf u$ transports material at
 coordinate velocity $a\mathbf u$. Their product gives the flux weight
-$H=\beta^3a=\alpha\beta^2$. Include the prescribed background in this
-constraint because opposite faces can have different weights.
+$H=\beta^3a=\alpha\beta^2$.
 At constant unit density the pressure force and gravity share the
 same weighted gradient. In hydrostatic balance $p=-\Phi$ up to a constant. Even as
 the buds move, the pressure projection absorbs the conservative field.
@@ -2250,23 +2184,17 @@ spatial variation in the metric can change its vorticity. Moving buds
 also stir the fluid through drag. See [Raymond on pressure and hydrostatic
 balance](https://kestrel.nmt.edu/~raymond/classes/ph536/continuum.pdf#page=116).
 
-The radial weight $\chi$ of the manual drive is one through radius 0.9,
-decreases by cubic smoothstep to zero at 1.2 and stays zero near the
-periodic seams. At rest this term damps disturbances while leaving the
-background intact.
-
 On a staggered $16^3$ grid, pressure lives at cell centers and the three
-perturbation components on their corresponding faces. At each face,
+velocity components on their corresponding faces. At each face,
 average the potential of the two adjacent cells before computing $a$
 and $\beta$. The normal derivative uses their difference and the two
 transverse derivatives average their centered slopes. Backtrace along
-$a\mathbf u$ and interpolate the transported perturbation trilinearly.
-Include background shear and the connection term, then apply
-viscous diffusion and the manual drive to obtain
-$\mathbf a^*$. For grid spacing $h$ the time
+$a\mathbf u$ and interpolate the transported velocity trilinearly.
+Include the connection term, then apply viscous diffusion to obtain
+$\mathbf u^*$. For grid spacing $h$ the time
 step is at most $\min(1/60,h^2/(6\nu))$ seconds.
 
-The [viscous operator](viscosity.js) acts on the perturbation.
+The [viscous operator](viscosity.js) acts on the velocity.
 For local components $v_i$, the dimensionless staggered difference
 $K$ approximates the connection in the coordinate direction $j$,
 
@@ -2277,8 +2205,8 @@ $$
 $$
 
 Here $M$ contains face values of $\beta^3$ and $C$ averages $\alpha\beta$
-where differences meet. This choice dissipates perturbation energy
-at rate $\nu h\sum C|K\mathbf a|^2$ on a frozen grid. The explicit
+where differences meet. This choice dissipates kinetic energy
+at rate $\nu h\sum C|K\mathbf u|^2$ on a frozen grid. The explicit
 step subdivides using a bound on the largest weighted eigenvalue.
 At $\alpha=\beta=1$ it reduces to the six-neighbor Laplacian.
 This connection Laplacian is one possible closure. A viscous stress
@@ -2319,7 +2247,7 @@ Quantization here means integer mass occupations and discrete gravity
 modes. The reciprocal levels constrain a classical filter. They provide
 no microscopic derivation, quantum states or quantized gravitational
 field. The scalar potential uses a flat periodic reference mesh, and
-the prescribed vortex, constraints and delayed sources can exchange
+constraints and delayed sources can exchange
 energy and momentum with the scene. The simulation freezes the metric
 during a step and omits the time derivative of proper cell volume,
 relativistic inertia and the Einstein evolution equations. Compare the
@@ -2381,8 +2309,8 @@ $$
 
 Integrate the cosine over each coupling substep. The phase stays
 continuous as the branch grows. The fluid receives the opposite impulse
-at the moving tip. When both sources fall silent, viscosity damps
-acoustic disturbances and the vortex continues driving the buds.
+at the moving tip. When both sources fall silent in this offline
+experiment, viscosity damps the acoustic disturbances.
 
 ### Inertia of each prime bud
 
@@ -2406,8 +2334,7 @@ Use coordinate displacement $\mathbf s$ from the resting tip,
 local bud velocity $\mathbf v$ and sampled fluid velocity $\mathbf u_b$.
 For one exchange, hold the tip's lapse and stretch fixed.
 Proper time advances by $dT=\alpha_b\,dt$ and the local tether extension
-is $\mathbf r=\beta_b\mathbf s$. Write $\mathbf F_b$ for acoustic and
-predictor forces. The local attachment model is
+is $\mathbf r=\beta_b\mathbf s$. The optional test force $\mathbf F_b$ is zero in the live view. The local attachment model is
 
 $$
 \frac{d\mathbf s}{dt}=a_b\mathbf v,\qquad
@@ -2443,10 +2370,9 @@ mass or drag contribution.
 
 For a time increment $\delta t$, freeze the current bud positions
 $\mathbf x_b$ for the batch. A partially grown bud uses the moving
-Bézier tip. Sample the background analytically there and use trilinear
-interpolation $I_b$ from the eight neighboring faces of each projected
-perturbation component. The bud sees
-$\mathbf u_b=\mathbf U(\mathbf x_b)+I_b\mathbf a$.
+Bézier tip. Use trilinear interpolation $I_b$ from the eight neighboring
+faces of each projected velocity component. The bud sees
+$\mathbf u_b=I_b\mathbf u$.
 The combined drag and pressure impulse on the bud and its reaction
 on the grid are
 
@@ -2470,8 +2396,7 @@ For each component, the weights sum to one. Multiplying by the unit-density
 face mass $\beta^3 h^3$ and summing therefore returns $-\sum_b\mathbf J_b$
 before projection. In flat space the periodic pressure gradient telescopes.
 In a curved slice the weighted gradient can exchange coordinate momentum
-with the prescribed geometry. The vortex, manual drive and root
-constraints are also external.
+with the prescribed geometry. The root constraints are also external.
 
 When the summed lapse-weighted drag assigned to a face exceeds its mass divided by the
 time step, subdivide the exchange. Recompute the stencils and the bound

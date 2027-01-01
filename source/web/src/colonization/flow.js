@@ -324,8 +324,9 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   }
 
   function advance(dt, angularVelocity, cut, spectrum, forecast, running = true) {
-    if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
-        !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid rotation step');
+    if (!Number.isFinite(dt) || dt < 0 || (angularVelocity !== undefined &&
+        (angularVelocity?.length !== 3 || !angularVelocity.every(Number.isFinite))))
+      throw new RangeError('Invalid rotation step');
     latestCut = cut;
     dissipated = dragTime = 0;
     if (!dt) return false;

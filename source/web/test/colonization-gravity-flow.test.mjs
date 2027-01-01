@@ -38,6 +38,21 @@ test('a static gravitational potential changes pressure without accelerating the
   }
 });
 
+test('with no imposed current or stirring only gravity can set the coupled system in motion', () => {
+  const trace = { ...pair(), quantizedMass: true }, cut = visibleAt(trace, 1);
+  for (const gravityStrength of [0, 1]) {
+    const flow = rotationFlow(trace, { cells: 8, gravityStrength });
+    for (let frame = 0; frame < 12; frame++) flow.advance(dt, undefined, cut);
+    if (!gravityStrength) {
+      assert.ok(flow.offsets.every(x => x === 0));
+      assert.equal(flow.slip, 0);
+    } else {
+      assert.ok(flow.offsets[3] > 0 && flow.offsets[6] < 0);
+      assert.ok(flow.slip > 0);
+    }
+  }
+});
+
 test('unequal buds attract from rest and only their drag impulse enters the fluid', () => {
   const trace = pair(), cut = visibleAt(trace, 1);
   const fluid = createFluid({ cells: 8, gravityStrength: 1 });

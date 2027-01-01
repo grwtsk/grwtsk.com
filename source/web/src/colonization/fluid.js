@@ -138,18 +138,26 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     }
   }
 
-  function diffuseAndForce(dt, omega) {
+  function diffuse(dt) {
     const alpha = viscosity * dt / (h * h);
+    if (geometry) return diffuseMetric(advected, velocity, alpha, geometry, prev, next);
     const [xm, ym, zm] = prev, [xp, yp, zp] = next;
-    if (geometry) diffuseMetric(advected, velocity, alpha, geometry, prev, next);
+    for (let k = 0; k < 3; k++) {
+      const v = advected[k], dest = velocity[k];
+      for (let i = 0; i < size; i++)
+        dest[i] = v[i] + alpha * (v[xm[i]] + v[xp[i]] + v[ym[i]] + v[yp[i]] + v[zm[i]] + v[zp[i]] - 6 * v[i]);
+    }
+  }
+
+  // Only an explicitly prescribed rotation couples the grid to a motor.
+  // Even a zero target brakes the fluid, so omit this term for free flow.
+  function stir(dt, omega) {
     for (let k = 0; k < 3; k++) {
       const a = (k + 1) % 3, b = (k + 2) % 3;
-      const v = advected[k], dest = velocity[k], rate = drive[k];
+      const dest = velocity[k], rate = drive[k];
       for (let i = 0; i < size; i++) {
-        const diffused = geometry ? dest[i] : v[i] + alpha *
-          (v[xm[i]] + v[xp[i]] + v[ym[i]] + v[yp[i]] + v[zm[i]] + v[zp[i]] - 6 * v[i]);
         const target = omega[a] * center[b][i] - omega[b] * center[a][i];
-        dest[i] = diffused + dt * rate[i] * (target - diffused);
+        dest[i] += dt * rate[i] * (target - dest[i]);
       }
     }
   }
@@ -199,17 +207,18 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   }
 
   function step(dt, angularVelocity, running = true, metric) {
-    if (!Number.isFinite(dt) || dt < 0 || angularVelocity?.length !== 3 ||
-        !angularVelocity.every(Number.isFinite)) throw new RangeError('Invalid fluid step');
+    if (!Number.isFinite(dt) || dt < 0 || (angularVelocity !== undefined &&
+        (angularVelocity?.length !== 3 || !angularVelocity.every(Number.isFinite))))
+      throw new RangeError('Invalid fluid step');
     if (!dt) return false;
-    // A drag holds the vortex but still stirs the perturbation.
+    // Prescribed background and stirring are independent test inputs.
     const enabled = running && driven;
     const values = metric?.potential;
     // The metric stays fixed through transport, projection and all the
     // following batched drag reactions, including on an idle grid.
     if (values) grid ??= metricGrid(h, prev, next, mid, axialSpeed, solve);
     geometry = values ? grid.freeze(values) : null;
-    const evolve = active || angularVelocity.some(Boolean) || Boolean(enabled && values);
+    const evolve = active || angularVelocity?.some(Boolean) || Boolean(enabled && values);
     const steps = evolve ? Math.ceil(dt / limit) : 1;
     elapsed = dt / steps;
     for (let s = 0; s < steps; s++) {
@@ -217,7 +226,8 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
       gate = enabled ? -Math.expm1(-restart / referenceTime) : 0;
       if (!evolve) return enabled;
       transport(elapsed, geometry && values);
-      diffuseAndForce(elapsed, angularVelocity);
+      diffuse(elapsed);
+      if (angularVelocity) stir(elapsed, angularVelocity);
       project();
     }
     return true;
