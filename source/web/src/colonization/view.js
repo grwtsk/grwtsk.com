@@ -1,3 +1,4 @@
+import { PerspectiveCamera } from 'three';
 import { canvasStage } from '../components/canvas-stage.js';
 import { bankField } from './field.js';
 import { growthTrace, visibleAt } from './trace.js';
@@ -12,6 +13,7 @@ import { frameGraph, gpuFence } from './pipeline.js';
 import { createRecall } from './recall.js';
 import { circleRadius } from './circular-contact.js';
 import { orbit } from './camera.js';
+import { createDiskFraming } from './framing.js';
 import { createRenderer } from './render.js';
 
 // The canvas is the only interactive element in the presentation.
@@ -50,6 +52,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
           'Buds touching the invisible central circle cast light on nearby buds and branches.',
           'The phases of shared zeros determine where the light brightens or dims along their connections.',
           'Zero phases set the initial spin. Gravity drives accretion. Steering changes only the view.',
+          'The camera follows the buds’ center of mass and adjusts to keep the disk in view.',
           'Use one finger or the primary mouse button to pause. Drag to orbit, then release to resume.',
           'Hold an arrow key or slide and hold two fingers to turn the camera at a steady speed.',
           'Hold a third finger or Shift to reverse the turn. Return to one finger to pause and orbit.',
@@ -67,6 +70,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
         const win = canvas.ownerDocument.defaultView;
         const active = new Map(), illuminated = [];
         const renderer = createRenderer(canvas, trace, focusPrime);
+        const display = new PerspectiveCamera(), follow = createDiskFraming();
         const fence = gpuFence(renderer.gl);
         let paused = false, inspecting = false, rate = 1, projection, viewport;
         const now = () => win.performance.now() / 1000;
@@ -139,7 +143,11 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
           submit(frame, read) {
             const { camera, scale, moving } = read('orbit');
             const cut = read('growth'), settling = read('motion');
-            const tweening = renderer.draw(frame, camera, cut, scale, flow, active, (dots, contacts) => {
+            // The root geometry always sees the original reference camera.
+            // Only the display copy follows the cloud after the physics step.
+            frame.follow = follow;
+            frame.paused = paused;
+            const tweening = renderer.draw(frame, display.copy(camera), cut, scale, flow, active, (dots, contacts) => {
               // Use the rendered silhouettes for both illumination and prediction.
               active.clear();
               illuminated.length = 0;

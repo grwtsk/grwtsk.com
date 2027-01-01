@@ -525,7 +525,18 @@ export function drawingGeometry(trace, focusPrime) {
     projection.invalidate();
     last = current;
   }
-  return { edges, quads, links, points, light, update, illuminate, casts, projection, position: budPosition,
+  // Both renderers use the same camera for lensing, picking, contact,
+  // lighting and drawing. move() caches this geometry for update().
+  function prepare(frame, camera, cut, scale, flow) {
+    const metric = flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut);
+    if (frame.follow) {
+      move(cut, flow);
+      scale = frame.follow(camera, points, frame);
+    }
+    projection.frame(frame.width, frame.height, camera, scale, metric, frame.focusCircle?.pixels);
+    return { metric, scale };
+  }
+  return { edges, quads, links, points, light, prepare, update, illuminate, casts, projection, position: budPosition,
     get contacts() { return projection.contacts; },
     get contrast() { return contrast; },
     dispose() { edges.dispose(); quads.dispose(); links?.dispose(); points.dispose(); } };
@@ -629,7 +640,7 @@ function budMaterial(optics) {
 function unitSize(scale, camera, height) {
   const atOrigin = Math.max(0.85, Math.min(3.4, scale / 118));
   if (!camera.isPerspectiveCamera) return atOrigin;
-  // The existing scale is CSS pixels per world unit at the origin.
+  // The scale is CSS pixels per world unit at the camera target.
   // Convert that reference size to world units and multiply by the
   // lens's focal length in CSS pixels. Both renderers divide by clip w.
   const focalLength = height * camera.projectionMatrix.elements[5] / 2;
@@ -772,9 +783,8 @@ function wireRenderer(canvas, context, trace, focusPrime) {
         optics.uniforms.pixelRatio.value = ratio;
       }
       optics.uniforms.diskThickness.value = frame.diskThickness ?? 1;
-      buds.material.uniforms.unit.value = unitSize(scale, camera, height) * ratio;
-      const metric = flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut);
-      drawing.projection.frame(width, height, camera, scale, metric, frame.focusCircle?.pixels);
+      const { metric, scale: fitted } = drawing.prepare(frame, camera, cut, scale, flow);
+      buds.material.uniforms.unit.value = unitSize(fitted, camera, height) * ratio;
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
       if (spans) {
         spans.visible = spans.geometry.instanceCount > 0;
@@ -836,8 +846,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      const metric = flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut);
-      drawing.projection.frame(width, height, camera, scale, metric, frame.focusCircle?.pixels);
+      const { metric } = drawing.prepare(frame, camera, cut, scale, flow);
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       emitters.update(drawing, dark, width, height, camera, metric);
       const spatial = drawing.light.restingVolume > 0;

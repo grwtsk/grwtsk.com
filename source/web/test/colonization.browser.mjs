@@ -10,6 +10,7 @@ import { Color, PerspectiveCamera } from 'three';
 import { gravityStrength } from '../src/colonization/dynamics.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { frameCamera } from '../src/colonization/camera.js';
+import { createDiskFraming } from '../src/colonization/framing.js';
 import { drawingGeometry } from '../src/colonization/render.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { spatialTrace } from '../src/colonization/spatial.js';
@@ -154,8 +155,9 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     const uniform = name => gl.getUniform(program, gl.getUniformLocation(program, name));
     const modelView = uniform('modelViewMatrix'), projection = uniform('projectionMatrix');
     const { clientWidth: width, clientHeight: height } = gl.canvas;
-    // A perspective ray tangent to the sphere determines the apparent radius.
-    const d = 5.8, r = silhouette(), scale = projection[5] * height / (2 * d);
+    // The root sphere retains the reference scale, independent of the fitted view.
+    const d = 5.8, r = silhouette();
+    const scale = 0.5 * Math.min(0.77 * height, 0.72 * width) * 3.6 * Math.sqrt(1 - 1 / d ** 2);
     const radius = d * r / Math.hypot(r, d * scale);
     const angle = Math.atan2(xyz[1], xyz[0]) - Math.atan2(unitRoots[0][1], unitRoots[0][0]);
     const cos = Math.cos(angle), sin = Math.sin(angle);
@@ -170,7 +172,25 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
         xyz[3 * i + 2] - radius * z,
       ));
     }
-    return { width, height, angle, error, radialError, positions: [...xyz], view: [...modelView] };
+    // Measure the physical center before lensing, using only drawn buds.
+    const diameter = floats(gl, 'diameter', xyz.length / 3), unit = uniform('unit');
+    let total = 0, mx = 0, my = 0, inFrame = true;
+    for (let i = rootCount; i < diameter.length; ++i) {
+      const mass = diameter[i] ** 3;
+      if (!mass) continue;
+      const component = k => modelView[k] * xyz[3 * i] + modelView[k + 4] * xyz[3 * i + 1] +
+        modelView[k + 8] * xyz[3 * i + 2] + modelView[k + 12];
+      const x = component(0), y = component(1), depth = -component(2);
+      total += mass;
+      mx += mass * x;
+      my += mass * y;
+      inFrame &&= depth > 0 && Math.abs(projection[14] - projection[10] * depth) < depth &&
+        Math.abs(x * projection[0]) + diameter[i] * unit / gl.drawingBufferWidth < depth &&
+        Math.abs(y * projection[5]) + diameter[i] * unit / gl.drawingBufferHeight < depth;
+    }
+    // Only the orientation stays fixed while the camera tracks moving buds.
+    return { width, height, angle, error, radialError, positions: [...xyz],
+      offset: Math.hypot(mx, my) / total, inFrame, view: [...modelView.slice(0, 12)] };
   }
   // A crisp frame is drawn directly from points and instanced curves.
   // Extra geometry, offscreen blur passes and image blits are never needed.
@@ -203,10 +223,11 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       overlays.add(this.canvas);
     // Read one frame at each stationary sample of the test clock.
     if (mode === this.POINTS && (reduced.matches || window.probe.measureRoot)) {
-      const slots = window.probe.measureRoot === 'orbit' ? first + count : rootCount;
+      const orbit = window.probe.measureRoot === 'orbit';
       window.probe.measureRoot = false;
-      const xyz = floats(this, 'position', 3 * slots);
+      const xyz = floats(this, 'position', 3 * (first + count));
       const draw = { first, count, ...sphereRoots(this, xyz), ...wires.get(this.canvas) };
+      if (!orbit) draw.positions.length = 3 * rootCount;
       wires.delete(this.canvas);
       if (reduced.matches) {
         const ambient = floats(this, 'ambient', 3 * (first + count));
@@ -496,7 +517,7 @@ async function capture(page, dark, moving = false) {
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
     window.probe.pixels = { pixels, tiles, width, height, paper };
     return { red, offPalette, distant, shades: shades.size, background, foreground, quadrants, changed, center, drift };
-  }, { encoded: png.toString('base64'), paper: dark ? 30 : 255, radius: expectedCircle(clip.width, clip.height).pixels });
+  }, { encoded: png.toString('base64'), paper: dark ? 30 : 255, radius: expectedRadius(clip.width, clip.height) });
   assert.equal(stats.offPalette, 0, 'only red and neutral ink may appear');
   assert.ok(stats.red > 0, 'associated zeros must have visible red connections');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
@@ -527,27 +548,46 @@ async function verifyCanvasOnly(page) {
   assert.deepEqual(contents, { shadow: true, extra: [], text: '' });
 }
 
+function verifyFraming(draw) {
+  assert.ok(draw.offset < 1e-6, 'the optical axis must track the bud center of mass');
+  assert.ok(draw.inFrame, 'the fitted camera must contain every drawn bud');
+}
+
 // Recover the fixed sphere from the viewport area, including the footer.
-// Project the inner sphere back onto the canvas as a tangent circle.
-function expectedCircle(width, height) {
+// Only its apparent radius changes when fitting the mature disk.
+function stationaryCamera(geometry, width, height, yaw) {
   const camera = new PerspectiveCamera();
-  const scale = frameCamera(camera, width, height, 0, 0), d = camera.position.length();
+  const scale = frameCamera(camera, width, height, yaw, 0.075), d = camera.position.length();
   const viewportHeight = height + (width <= 560 ? 62 : 80);
   const silhouette = Math.sqrt(0.6118 * width * viewportHeight / Math.PI);
   const outer = d * silhouette / Math.hypot(silhouette, d * scale);
   const inner = outer / Math.SQRT2;
-  return { inner, outer, pixels: inner * scale / Math.sqrt(1 - (inner / d) ** 2) };
+  const frame = { width, height, reduced: true, focusCircle: { radius: inner } };
+  const fitted = createDiskFraming()(camera, geometry.points, frame);
+  return { camera, scale: fitted, pixels: frame.focusCircle.pixels };
+}
+
+const circleRadii = new Map();
+function expectedRadius(width, height) {
+  const key = width + 'x' + height;
+  if (!circleRadii.has(key)) {
+    const geometry = drawingGeometry(trace);
+    geometry.update(visibleAt(trace, trace.duration), false);
+    circleRadii.set(key, stationaryCamera(geometry, width, height, 0.22).pixels);
+    geometry.dispose();
+  }
+  return circleRadii.get(key);
 }
 
 // Compute the entering buds independently of the contact tracker at
 // stationary camera angles. Use the mature geometry without fluid motion.
 function projectedBuds(yaw, width = 800, height = 520, dark = false) {
-  const geometry = drawingGeometry(trace), camera = new PerspectiveCamera();
-  const scale = frameCamera(camera, width, height, yaw, 0.075);
+  const geometry = drawingGeometry(trace);
   const cut = visibleAt(trace, trace.duration);
   const field = rotationFlow(trace, { gravityStrength, responses }).opticalField(cut);
-  const bounds = expectedCircle(width, height);
-  geometry.projection.frame(width, height, camera, scale, field, bounds.pixels);
+  geometry.update(cut, dark);
+  const { camera, scale, pixels } = stationaryCamera(geometry, width, height, yaw);
+  geometry.projection.frame(width, height, camera, scale, field, pixels);
   geometry.update(cut, dark);
   const dots = geometry.projection.visible();
   // Compare ambient-lit Canvas fills with the same unlit body colors.
@@ -562,10 +602,14 @@ function projectedBuds(yaw, width = 800, height = 520, dark = false) {
 }
 
 function verifyContacts(draw, dots) {
-  const trigger = expectedCircle(draw.width, draw.height).pixels;
+  const trigger = expectedRadius(draw.width, draw.height);
+  assert.equal(dots.length, trace.buds.size, 'the entire mature disk must be visible');
+  assert.ok(dots.every(({ x, y, radius }) => x >= radius && x + radius <= draw.width &&
+    y >= radius && y + radius <= draw.height), 'lensed silhouettes must fit inside the canvas');
   const touching = ({ x, y, radius }) => Math.hypot(x - draw.width / 2, y - draw.height / 2) <= trigger + radius;
   // Emission remains spectral during transport. Displayed buds are neutral.
   if (draw.coloredSlots) {
+    verifyFraming(draw);
     const contacts = dots.filter(touching);
     assert.deepEqual(draw.coloredSlots, contacts.map(dot => dot.i), 'only touching buds emit spectral light');
     assert.ok(draw.white > 0 && draw.budLight.low >= 0 && draw.budLight.high > draw.budLight.low);
@@ -598,7 +642,7 @@ async function verifySilentOrbit(page, canvas, touch) {
   await page.reload();
   await verifyLayout(page, false);
   const frames = () => page.evaluate(() => window.probe.frames(3));
-  const trigger = expectedCircle(800, 520).pixels;
+  const trigger = expectedRadius(800, 520);
   const inside = d => Math.hypot(d.x - 400, d.y - 260) <= trigger + d.radius;
   let dots = projectedBuds(0.22);
   // A trusted tap on empty paper should neither play nor train the model.
@@ -795,9 +839,11 @@ async function verifyShiftOrbit(page, canvas) {
   const rest = await fromRest(), idle = [];
   assert.equal(rest.positions.length, 3 * (rootCount + trace.buds.size));
   for (let i = 0; i < 6; i++) idle.push(await step());
+  for (const sample of [rest, ...idle]) verifyFraming(sample);
   assert.ok(idle.at(-1).positions.some((x, i) => i >= 3 * rootCount && Math.abs(x - rest.positions[i]) > 1e-5),
     'gravity must move the buds with no camera input');
   function checkMotion(draw, reference) {
+    verifyFraming(draw);
     assert.ok(draw.radialError < 1e-6, 'steering must preserve the full root sphere');
     assert.equal(draw.positions.length, reference.positions.length);
     assert.ok(draw.positions.every((x, i) => Math.abs(x - reference.positions[i]) < 1e-6),
@@ -820,7 +866,7 @@ async function verifyShiftOrbit(page, canvas) {
       await page.keyboard.up('ArrowRight');
       const released = await step();
       checkMotion(released, idle[5]);
-      assert.deepEqual(released.view, previous.view, 'releasing the arrow stops the camera immediately');
+      assert.deepEqual(released.view, previous.view, 'releasing the arrow stops rotation immediately');
       continue;
     }
 
@@ -837,6 +883,7 @@ async function verifyShiftOrbit(page, canvas) {
       return window.probe.points(el);
     });
     assert.ok(paused.radialError < 1e-6);
+    assert.deepEqual(paused.view, previous.view, 'pausing preserves the camera orientation');
     assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
     await page.keyboard.up('ArrowRight');
     await page.keyboard.up('Shift');
@@ -942,7 +989,7 @@ async function verifyPresentation(browser, force2D) {
   // Measure browser automation on the same document with no application
   // script. Playwright may install its own observer on the document.
   await page.addInitScript(observePage, { force2D, rootCount, unitRoots, limbCount: trace.limbs.length,
-    squareRadius: expectedCircle(800, 800).pixels });
+    squareRadius: expectedRadius(800, 800) });
   assert.equal((await page.goto(origin)).status(), 200);
   assert.equal(page.url(), origin + '/spec-z-the-prime-spectrum-of-the-ring-of-integers/');
   await page.screenshot();
@@ -990,7 +1037,8 @@ async function verifyPresentation(browser, force2D) {
     });
     if (!force2D) {
       const current = await sample();
-      assert.deepEqual(current.view, prior.view, 'the idle camera stays fixed');
+      verifyFraming(current);
+      assert.deepEqual(current.view, prior.view, 'the idle camera keeps its orientation');
       assert.ok(current.radialError < 1e-6, 'fluid transport must keep every root on the sphere');
       assert.ok(current.error > 1e-6, 'local vorticity must break rigid rotation');
       const travel = current.positions.map((value, i) => value - prior.positions[i]);

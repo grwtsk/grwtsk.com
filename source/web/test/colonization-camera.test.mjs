@@ -53,7 +53,7 @@ test('growth advances without an idle orbit and holds the vortex during drag, pa
   assert.deepEqual(resumed.position, start.position);
 });
 
-test('the camera holds the maximum 3.6× magnification in landscape and portrait', () => {
+test('the reference projection preserves 3.6× magnification in landscape and portrait', () => {
   const camera = new PerspectiveCamera();
   for (const [width, height] of [[1440, 820], [390, 740], [800, 800]]) {
     frameCamera(camera, width, height, 0, 0);
@@ -82,7 +82,7 @@ test('the camera frame crosses both poles continuously and closes after a full t
   }
 });
 
-test('wheel and keyboard cannot change the fixed zoom, including during replay', () => {
+test('wheel and keyboard preserve the reference scale, including during replay', () => {
   const { event, tick, press } = controls();
   const { scale } = tick(0);
   near(scale, 0.5 * 3.6 * 0.77 * 600 * Math.sqrt(1 - 1 / 5.8 ** 2));

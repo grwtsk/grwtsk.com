@@ -66,9 +66,19 @@ to the page restores canvas focus.
 | Teach a pattern | Press on a bud or drag over successive buds | Press arrows in sequence to select buds near the corresponding edges of the circle |
 | Replay from the roots | Double-click the drawing | R |
 
-The [camera](camera.js) holds a centered 3.6× close-up, including
-during orbit, resize and replay. The edges of the tree extend beyond
-the frame. The main view opens 74% of the way through the recorded
+The [camera](camera.js) orbits the center of mass of the revealed buds.
+After each simulation step, [automatic framing](framing.js) weights each
+moving tip by its volume, including partially grown tips and buds beyond
+the canvas. It fits a sphere around this center to 84% of the shorter
+canvas dimension. The camera pulls back immediately when the disk expands
+and eases closer as it contracts. Pausing freezes the zoom.
+
+To keep distant ejecta from shrinking the disk to a point, the fit extends
+to the farthest bud up to the greater of half the field width and four
+times the median bud distance from the center. This limit affects only
+the view. Every bud keeps its mass and trajectory.
+
+The main view opens 74% of the way through the recorded
 generations. The remaining growth takes 12 seconds of animation time.
 Gravity and the fluid keep evolving after growth ends. Replay rewinds the growth for 1.5 seconds, then shows the whole
 trace over 12 seconds. The fluid continues forward through the rewind.
@@ -905,11 +915,12 @@ constrains the branch starts in three dimensions. Both renderers omit
 the surface, grid and root markers.
 
 For viewport dimensions $W,H$, let $r=\sqrt{0.6118\,WH/\pi}$ be the
-desired radius in CSS pixels. The ray through the silhouette touches
+reference radius in CSS pixels. The ray through the silhouette touches
 the sphere tangentially. At camera distance $d$ and focal length $f$
-in pixels, its resting world radius is $R_0=dr/\sqrt{r^2+f^2}$. At
-rest, before light deflection and clipping, the projected silhouette
-covers 61.18% of the viewport.
+in pixels, its resting world radius is $R_0=dr/\sqrt{r^2+f^2}$. The
+reference projection at 3.6× magnification covers 61.18% of the viewport
+before light deflection and clipping. Only the display copy of the camera
+tracks the mass center and adjusts its zoom.
 
 For a fixed viewport, [orbit controls](#manual-orbit) preserve the
 radius $R_0$. Resizing changes the radius while preserving each
@@ -1267,7 +1278,8 @@ $$
 r=\frac{F R}{\sqrt{D^2-R^2}}.
 $$
 
-The renderer centers that projection on the canvas. A camera orbit
+The renderer uses the display camera's distance to the mass center and
+its current focal length to center that projection on the canvas. A camera orbit
 can move a stationary bud across the circle while preserving its
 distance $d$ from the origin.
 
@@ -1845,7 +1857,7 @@ $$
 \mathbf u=\frac{\pi}{\min(W,H)\Delta t}(-\Delta x,\Delta y).
 $$
 
-At orbit radius $r=5.8$ the pointer speed limit is
+At the reference orbit radius $r=5.8$ the pointer speed limit is
 $\Omega_{\max}=c_\ast/r\approx2.155$ radians per wall second.
 Holding Shift negates the pointing target. Shift alone leaves a coast unchanged.
 

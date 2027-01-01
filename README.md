@@ -96,7 +96,9 @@ set the strength of the bud's contribution and their spacings set its
 timing. The combined weak field steers the fluid, bends light and
 changes its brightness.
 
-The camera stays at 3.6× magnification. Press with one finger or the
+The camera follows the buds' center of mass and zooms out as the disk
+expands. Distant buds can leave the frame and still contribute to the
+center of mass. Press with one finger or the
 primary mouse button to pause motion, then drag to orbit. A faster
 flick carries the view farther after release. Hold an arrow key or
 slide and hold two fingers to turn the camera at a constant speed.

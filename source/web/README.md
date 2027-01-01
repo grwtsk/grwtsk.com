@@ -13,8 +13,10 @@ position the roots. Sorting by height
 makes the result independent of row order. The transparent roots lie
 on an invisible 3D sphere centered at $(0)$. [Local vorticity](src/colonization/README.md#vortex-time-and-spherical-motion)
 carries the roots over its surface. The sphere’s
-projection covers 61.18% of the CSS viewport area before clipping at
-the canvas edges. Steering leaves that radius fixed. The invisible contact
+reference projection covers 61.18% of the CSS viewport area before
+clipping. After each simulation step, the [display camera](src/colonization/framing.js)
+centers on the buds' combined mass and fits the disk to the canvas.
+Tracking leaves the physical radius fixed. The invisible contact
 circle is the projected silhouette of an inner sphere whose radius
 is the outer radius divided by the square root of two.
 Shared selections determine the
@@ -360,8 +362,9 @@ does not display or request this report.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Check that the sphere, grid and circle stay invisible
-   through orbit and resize. Check that the contact circle stays fixed
-   while turning. Pause and orbit to compare buds near the origin with those
+   through orbit and resize. Check that the disk stays in view as it expands
+   and the contact circle stays centered while turning. Pause and orbit to
+   compare buds near the origin with those
    beyond the sphere. Both should stay sharp. Resume and use the arrow
    keys to move a bud toward the center and back. Watch its glow spread
    along its connections.

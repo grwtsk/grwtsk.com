@@ -60,7 +60,8 @@ from the current data. It parses the resulting DOM with parse5.
 | [Frame graph](colonization-pipeline.test.mjs) | Check lazy dependencies, GPU fence polling and cleanup, trusted gestures and repeated selections. |
 | [Mutual gravity](colonization-mutual-gravity.test.mjs) | Compare all 1,890 buds with direct summation. Check near pairs, distant tides, force and torque balance and coincident masses. |
 | [Free accretion](colonization-accretion.test.mjs) | Check radial infall, tidal deflection, phase-derived initial angular momentum and inelastic contacts. Measure the thickness, orbital energy and core mass of the evolving cloud. Reject external forcing and disk maps. |
-| [Camera](colonization-camera.test.mjs) | Check full turns through both poles, steady camera steering, immediate release and Shift reversal, pause and resume, batched pointer samples, cancellation, fixed zoom and reduced motion. |
+| [Camera](colonization-camera.test.mjs) | Check full turns through both poles, steady camera steering, immediate release and Shift reversal, pause and resume, batched pointer samples, cancellation, the reference scale and reduced motion. |
+| [Disk framing](colonization-framing.test.mjs) | Check the center of mass, viewport fit, pause, escaping buds and matching trajectories and gravitational fields with and without tracking. |
 | [Canvas](canvas-stage.test.mjs) | Coalesce frames, pause when hidden and release pending callbacks and the backing buffer on abort. |
 | [Build modes](colonization-build.test.mjs) | Verify the active entry, Three.js, scoped CSS and compiled growth inputs in public and portable builds. Reconstruct the pitch coefficients and check the complex source of every connection against all six million ordinates. Verify bandwidth, [light peaks](../src/colonization/README.md#light-from-shared-zeros) and half-prominence crossings against analytic examples and direct summation for primes 2 and 3. Check each bud’s frequencies and coefficients. Require all 3,306 targets to be captured. Exclude them from `.shell/`. |
 | [Alternate presentation](presentation-build.test.mjs) | Mount a different view in memory and check that the wire renderer, instrument assets and monitor stay out of its bundle. |
@@ -131,7 +132,7 @@ Chromium exercises two builds through the same HTTP server.
   color before compositing, exposed paper in landscape, illumination
   on buds and branches, red bridges, grey branches and grey buds in both themes, motion and
   a fixed reduced-motion image.
-  With the WebGL camera stationary, successive frames must show
+  With the WebGL camera orientation fixed, successive frames must show
   local changes in latitude while every root stays on the sphere.
   A single rotation about the vortex axis cannot account for the
   measured positions. Reduced motion restores the initial root
@@ -141,7 +142,8 @@ Chromium exercises two builds through the same HTTP server.
   checks constant-speed turns in both directions, immediate stopping
   and preservation of momentum through a pause. At equal simulation
   times all 58 roots and 1,890 buds must follow the same paths with
-  and without steering.
+  and without steering. The mass center must stay on the optical axis
+  and all resting bud silhouettes must fit inside the canvas.
   The root sphere, grid and center circle stay invisible in both themes.
   Buds touching the circle emit light that can reach geometry beyond
   the contact region. The projected bud silhouette after gravitational deflection

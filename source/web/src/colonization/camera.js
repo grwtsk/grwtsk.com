@@ -1,29 +1,29 @@
 import { PerspectiveCamera, Vector2 } from 'three';
 import { lightSpeed, referenceTime } from './dynamics.js';
 
-const distance = 5.8;
+export const orbitDistance = 5.8;
 // Held steering turns the camera at a fixed rate in radians per wall
 // second. Only a pointer flick can coast after release.
 const orbitRate = 0.8;
 const tapAngle = 0.05;
 // Limit the speed of a pointer stroke at the camera radius.
-const maxRate = lightSpeed / distance;
+const maxRate = lightSpeed / orbitDistance;
 const magnification = 3.6;
 const growthSeconds = 12;
 const rewindSeconds = 1.5;
 const ease = t => t * t * (3 - 2 * t);
 
-// Magnify the same unit-sphere framing on each viewport. Its tangent
-// circle projects slightly larger than the equator at the center.
+// Reference projection for the root sphere and the manual orbit pose.
+// Only a copy is reframed around the moving buds, after simulation.
 export function frameCamera(camera, width, height, yaw, elevation) {
   const diameter = Math.min(0.77 * height, 0.72 * width) * magnification;
-  const scale = 0.5 * diameter * Math.sqrt(1 - 1 / distance ** 2);
+  const scale = 0.5 * diameter * Math.sqrt(1 - 1 / orbitDistance ** 2);
   camera.aspect = width / height;
-  camera.fov = 360 / Math.PI * Math.atan(height / (2 * scale * distance));
+  camera.fov = 360 / Math.PI * Math.atan(height / (2 * scale * orbitDistance));
   // Carry the screen basis through both poles. Reconstructing it with
   // lookAt and a fixed world-up axis would flip the image by half a turn.
   camera.rotation.set(-elevation, yaw, 0, 'YXZ');
-  camera.position.set(0, 0, distance).applyQuaternion(camera.quaternion);
+  camera.position.set(0, 0, orbitDistance).applyQuaternion(camera.quaternion);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
   return scale;
