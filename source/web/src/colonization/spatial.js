@@ -108,5 +108,6 @@ export function spatialTrace(history) {
   const nodes = history.nodes.map((node, i) => ({
     ...node, position: Array.from(xyz.subarray(3 * i, 3 * i + 3)),
   }));
-  return { ...history, nodes, buds, positions, laplacian, bridges, limbs: jointedCurves(nodes, roots) };
+  return { ...history, nodes, buds, positions, laplacian, bridges, quantizedMass: true,
+    limbs: jointedCurves(nodes, roots) };
 }

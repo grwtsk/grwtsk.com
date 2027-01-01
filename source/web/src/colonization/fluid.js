@@ -1,11 +1,13 @@
 import { fluidStep, lightSpeed, referenceTime, referenceViscosity } from './dynamics.js';
+import { metricGrid } from './fluid-projection.js';
 import { createGravity } from './gravity.js';
 import { poisson, width } from './poisson.js';
+import { diffuseMetric } from './viscosity.js';
 
 // Unit-density incompressible Navier–Stokes on a periodic MAC grid.
 // Pressure is at each cell center. u, v, w live on its low x, y, z faces.
 export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spin,
-  axialSpeed = spin === undefined ? 0 : 1, gravityStrength = 0 } = {}) {
+  axialSpeed = spin === undefined ? 0 : 1, gravityStrength = 0, gravityFilter } = {}) {
   if (!Number.isInteger(n) || n < 4 || n > 64 || !Number.isFinite(viscosity) || viscosity <= 0)
     throw new RangeError('Expected 4 to 64 cells per axis and positive viscosity');
   if (spin !== undefined && !Number.isFinite(spin)) throw new RangeError('Expected a finite spin');
@@ -38,11 +40,13 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   const prev = vectors(Int32Array), next = vectors(Int32Array), center = vectors();
   const velocity = vectors(), advected = vectors(), drive = vectors();
   const potential = new Float64Array(size), solve = poisson(n, h);
-  // Separate scalar fields reuse one periodic inverse Laplacian.
+  let grid, geometry;
+  // The gravity window applies only to its own inverse Laplacian.
   // At unit fluid density, -grad(p) - grad(Phi) = -grad(p + Phi).
   // Project in that combined pressure. No standalone gradient survives
   // the incompressibility constraint, even when the sources move.
-  const gravity = gravityStrength === 0 ? undefined : createGravity(n, gravityStrength, solve);
+  const gravity = gravityStrength === 0 ? undefined :
+    createGravity(n, gravityStrength, gravityFilter ? poisson(n, h, gravityFilter) : solve);
   const limit = Math.min(fluidStep, h * h / (6 * viscosity));
   let active = false, before = 0, elapsed = 0;
 
@@ -119,8 +123,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
           // Covariant transport of W/β adds |W|²∇logβ − W(W·∇logβ)
           // to the local acceleration. This is transverse to W.
           const twice = (values[i] + values[j]) * invC2, beta2 = 1 - twice;
-          if (!(Math.abs(twice) < 1)) throw new RangeError('Invalid fluid metric signature');
-          local *= Math.sqrt((1 + twice) / beta2);
+          local *= geometry.rate[k][i];
           const gx = gradient(values, i, j, 0, k), gy = gradient(values, i, j, 1, k);
           const gz = gradient(values, i, j, 2, k);
           const along = ux * gx + uy * gy + uz * gz, speed2 = ux * ux + uy * uy + uz * uz;
@@ -138,12 +141,13 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   function diffuseAndForce(dt, omega) {
     const alpha = viscosity * dt / (h * h);
     const [xm, ym, zm] = prev, [xp, yp, zp] = next;
+    if (geometry) diffuseMetric(advected, velocity, alpha, geometry, prev, next);
     for (let k = 0; k < 3; k++) {
       const a = (k + 1) % 3, b = (k + 2) % 3;
       const v = advected[k], dest = velocity[k], rate = drive[k];
       for (let i = 0; i < size; i++) {
-        const neighbors = v[xm[i]] + v[xp[i]] + v[ym[i]] + v[yp[i]] + v[zm[i]] + v[zp[i]];
-        const diffused = v[i] + alpha * (neighbors - 6 * v[i]);
+        const diffused = geometry ? dest[i] : v[i] + alpha *
+          (v[xm[i]] + v[xp[i]] + v[ym[i]] + v[yp[i]] + v[zm[i]] + v[zp[i]] - 6 * v[i]);
         const target = omega[a] * center[b][i] - omega[b] * center[a][i];
         dest[i] = diffused + dt * rate[i] * (target - diffused);
       }
@@ -156,8 +160,15 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
       velocity[2][next[2][i]] - velocity[2][i]) / h;
   }
 
-  // Solve Δ(dt p) = div(u*) and subtract the matching face gradient.
+  // Enforce the flux constraint with its matching pressure gradient.
+  // The flat limit uses a single solve of Δ(dt p) = div(u*).
   function project() {
+    if (geometry) {
+      const state = geometry.project(velocity, gate, potential);
+      before = state.before;
+      active = state.speed > 1e-10;
+      return;
+    }
     before = 0;
     for (let i = 0; i < size; i++) {
       potential[i] = divergence(i);
@@ -194,7 +205,10 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     // A drag holds the vortex but still stirs the perturbation.
     const enabled = running && driven;
     const values = metric?.potential;
-    if (values && values.length !== size) throw new RangeError('Mismatched fluid and metric grids');
+    // The metric stays fixed through transport, projection and all the
+    // following batched drag reactions, including on an idle grid.
+    if (values) grid ??= metricGrid(h, prev, next, mid, axialSpeed, solve);
+    geometry = values ? grid.freeze(values) : null;
     const evolve = active || angularVelocity.some(Boolean) || Boolean(enabled && values);
     const steps = evolve ? Math.ceil(dt / limit) : 1;
     elapsed = dt / steps;
@@ -202,7 +216,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
       if (enabled) restart += elapsed;
       gate = enabled ? -Math.expm1(-restart / referenceTime) : 0;
       if (!evolve) return enabled;
-      transport(elapsed, values);
+      transport(elapsed, geometry && values);
       diffuseAndForce(elapsed, angularVelocity);
       project();
     }
@@ -216,9 +230,10 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   function exchange(capacity) {
     const index = new Int32Array(24 * capacity);
     const weight = new Float64Array(index.length);
+    const scatter = new Float64Array(index.length);
     const drift = new Float64Array(3 * capacity);
     const load = vectors(), delta = vectors();
-    const invMass = 1 / (h ** 3); // unit-density face control volume
+    const invMass = 1 / (h ** 3);
     let peak = 0, batchEpoch = epoch;
 
     // A pending exchange cannot return cached drift or apply an
@@ -228,6 +243,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
       batchEpoch = epoch;
       drift.fill(0);
       weight.fill(0);
+      scatter.fill(0);
       for (const field of [load, delta]) for (const axis of field) axis.fill(0);
       peak = 0;
     }
@@ -253,7 +269,10 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
           const w = (m & 1 ? dx : 1 - dx) * (m & 2 ? dy : 1 - dy) * (m & 4 ? dz : 1 - dz);
           index[start + m] = face;
           weight[start + m] = w;
-          load[k][face] += drag * w * invMass;
+          // The same inverse proper face mass bounds the explicit drag
+          // and turns its equal and opposite impulse into local velocity.
+          scatter[start + m] = geometry ? w / geometry.volume[k][face] : w;
+          load[k][face] += drag * scatter[start + m] * invMass;
           peak = Math.max(peak, load[k][face]);
         }
       }
@@ -275,7 +294,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
       for (let k = 0; k < 3; k++) {
         const start = 24 * slot + 8 * k;
         const change = -budImpulse[k] * invMass;
-        for (let m = start; m < start + 8; m++) delta[k][index[m]] += weight[m] * change;
+        for (let m = start; m < start + 8; m++) delta[k][index[m]] += scatter[m] * change;
       }
     }
 
@@ -288,7 +307,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
       }
       peak = 0;
       elapsed = dt;
-      // The periodic pressure gradient sums to zero on each axis.
+      // The projection is orthogonal in the proper-volume inner product.
       project();
     }
 
@@ -299,16 +318,21 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
 
   function diagnostics() {
     const axial = gate * axialSpeed;
-    let after = 0, energy = 0, pressure = 0, combined = 0;
+    let after = geometry ? geometry.residual(velocity, gate) : 0;
+    let energy = 0, volume = 0, pressure = 0, combined = 0;
     for (let i = 0; i < size; i++) {
-      after = Math.max(after, Math.abs(divergence(i)));
-      energy += (velocity[0][i] - gate * mid[Math.floor(i / n) % n]) ** 2 +
-        (velocity[1][i] + gate * mid[i % n]) ** 2 + (velocity[2][i] + axial) ** 2;
+      if (!geometry) after = Math.max(after, Math.abs(divergence(i)));
+      const x = geometry ? geometry.volume[0][i] : 1;
+      const y = geometry ? geometry.volume[1][i] : 1;
+      const z = geometry ? geometry.volume[2][i] : 1;
+      volume += (x + y + z) / 3;
+      energy += x * (velocity[0][i] - gate * mid[Math.floor(i / n) % n]) ** 2 +
+        y * (velocity[1][i] + gate * mid[i % n]) ** 2 + z * (velocity[2][i] + axial) ** 2;
       const effective = elapsed ? potential[i] / elapsed : 0;
       combined += effective ** 2;
       pressure += (effective - (gravity?.potential[i] ?? 0)) ** 2;
     }
-    return { before, after, energy: energy / (2 * size),
+    return { before, after, energy: energy / (2 * volume),
       rmsPressure: Math.sqrt(pressure / size), rmsProjectionPressure: Math.sqrt(combined / size) };
   }
   return { step, stop, sample, exchange, diagnostics, viscosity, gravity, spacing: h, maxStep: limit };

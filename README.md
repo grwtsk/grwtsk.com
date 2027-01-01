@@ -91,11 +91,14 @@ into sharper focus and soften others. A prediction modulates the gain
 and motion of one bud touching the circle. Neither crossings nor
 predictions teach the model. Learned patterns stay in the browser.
 
-The vortex supplies the helical background flow. Manual orbit and
-bud reactions perturb it through an incompressible Navier–Stokes solver.
-A bud's collision-weighted volume determines its mass. The fluid and
-each bud exchange equal and opposite drag impulses. The branches flex
-between the moving buds and the roots on the sphere.
+The vortex supplies the helical background flow. Each pair of shared
+observations adds one [mass quantum](source/web/src/colonization/README.md#gravity-from-the-buds)
+to a growing bud. Its mass sets its inertia and gravitational pull.
+A filter smooths gravity over two lengths, the reference bud radius
+and the distance viscosity spreads momentum in one relaxation time.
+An incompressible Navier–Stokes solver moves the fluid on the resulting
+curved spatial slices. The fluid and each bud exchange opposite drag
+impulses. The branches flex between the moving buds and the roots.
 Each bud has a [local curvature response](source/web/src/colonization/README.md#a-local-response-for-each-bud).
 Its terminal connections select the shared zeros. Their relative phases
 set the strength of the bud's contribution and their spacings set its

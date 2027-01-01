@@ -1113,8 +1113,14 @@ async function verifyTouchCoast(page, canvas) {
     await touch('touchMove', 2, 400);
     await touch('touchEnd', 3);
     const angles = await page.evaluate(async () => {
-      await window.probe.frames(8);
-      return window.probe.touchCoast;
+      // Measure the mass-dependent coast on the same 60 Hz clock as
+      // keyboard steering. A slow readback must not consume the coast.
+      const probe = window.probe;
+      for (let step = 0; step < 8; step++) {
+        probe.motionTime += 1000 / 60;
+        await probe.frames(1);
+      }
+      return probe.touchCoast;
     });
     assert.ok(angles.length >= 4, 'expected frames after touch release');
     const travel = angles.at(-1) - angles[0];
@@ -1222,9 +1228,11 @@ async function verifyPresentation(browser, force2D) {
     assert.ok(drift !== null && drift < 0.25, 'the projected branches must stay locally continuous');
     await verifyCanvasOnly(page);
   }
-  if (!force2D) await verifyShiftOrbit(page, canvas);
+  if (!force2D) {
+    await verifyShiftOrbit(page, canvas);
+    await verifyTouchCoast(page, canvas);
+  }
   await page.evaluate(() => { delete window.probe.motionTime; });
-  if (!force2D) await verifyTouchCoast(page, canvas);
   await verifyTones(page, canvas, !force2D);
   await verifyNoCapture(page, canvas, !force2D);
   await verifyReplacement(page, baseline);

@@ -1,4 +1,20 @@
 import { poisson, width } from './poisson.js';
+import { referenceDiameter, referenceTime, referenceViscosity } from './dynamics.js';
+
+// Pair the bud radius with the distance viscosity diffuses during one
+// relaxation time. The imaginary levels i s and i/s exchange the two
+// resolvents. Neither the order of the scales nor a rotation of the
+// lattice changes the gain on a Laplacian eigenspace.
+const radius = referenceDiameter / 2;
+const diffusionLength = Math.sqrt(referenceViscosity * referenceTime);
+export function gravityWindow(scale2 = radius * diffusionLength, s = diffusionLength / radius) {
+  if (!Number.isFinite(scale2) || scale2 < 0 || !Number.isFinite(s) || s <= 0)
+    throw new RangeError('Expected a nonnegative squared length and a positive level');
+  return lambda => {
+    const z = scale2 * lambda;
+    return 1 / ((1 + z * s) * (1 + z / s));
+  };
+}
 
 // Particle-mesh gravity shares the periodic pressure grid and its Laplacian.
 // The density, gravitational potential and acceleration stay separate from

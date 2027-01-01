@@ -5,7 +5,7 @@ import {
 } from 'three';
 import { bridgeCurves } from './bridge-geometry.js';
 import { connectionLight } from './connection-light.js';
-import { lightSpeed } from './dynamics.js';
+import { budVolume, lightSpeed } from './dynamics.js';
 import { focusFragment, webGLFocus } from './focus.js';
 import { canvasFocus } from './canvas-focus.js';
 import { createLens } from './lensing.js';
@@ -294,7 +294,7 @@ export function drawingGeometry(trace, focusPrime) {
   const projection = budProjection(points, indices);
   // A sphere's volume is proportional to the cube of its diameter.
   const size = (i, growth = 1) => i < trace.roots ? referenceDiameter
-    : referenceDiameter * Math.cbrt(growth * signals[i].weight / trace.weightUnit);
+    : referenceDiameter * Math.cbrt(budVolume(trace, signals[i].weight, growth));
   indices.forEach((i, j) => {
     slots[i] = j;
     position.array.set(trace.nodes[i].position, j * 3);
@@ -431,7 +431,7 @@ export function drawingGeometry(trace, focusPrime) {
       const i = indices[j];
       const response = memory.at(i);
       recall.setX(j, response);
-      mass[i] = signals[i].weight * (j < last.begin ? 1 : cut.growth);
+      mass[i] = budVolume(trace, signals[i].weight, j < last.begin ? 1 : cut.growth);
       signed[i] = response * mass[i];
     }
     recall.needsUpdate = true;

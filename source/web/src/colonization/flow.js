@@ -1,10 +1,12 @@
 import { junctions, mappedCurves, writeCurve } from './curves.js';
 import { createFluid } from './fluid.js';
+import { gravityWindow } from './gravity.js';
 import { createSphereFlow } from './sphere-flow.js';
 import { createSpacetime } from './spacetime.js';
 import { branchSignals } from './signals.js';
 import { budResonance, terminalDirection } from './resonance.js';
-import { displacedMass, dragCoefficient, referenceMass, referenceRate, referenceTime, referenceViscosity, rotationalDecay } from './dynamics.js';
+import { budVolume, displacedMass, dragCoefficient, referenceMass, referenceRate, referenceTime,
+  referenceViscosity, rotationalDecay, transportBud } from './dynamics.js';
 
 // With fixed density the mass scales as diameter cubed, Stokes drag
 // as diameter and the tether's cross section as diameter squared.
@@ -17,22 +19,25 @@ const referenceDeflection = referenceTime / referenceRate;
 
 // Implicit drag and a spring that stiffens as its extension approaches L.
 // Solve |b| = r(1 + a/(1-r/L)) for r < L, without subtractive cancellation.
-function integrate(offsets, velocity, j, u, d, tau, dt, viscosity) {
+function integrate(offsets, velocity, j, u, d, tau, dt, viscosity, beta) {
   const rate = referenceRate * d * (referenceViscosity / viscosity);
   const fraction = dt / (tau + dt);
   const a = dt * fraction * rate;
+  // dt is proper time. Offset is a coordinate length, β times it is the
+  // local length used by the spring. Velocity is measured locally.
+  const travel = dt / beta;
   let r2 = 0;
   for (let k = j; k < j + 3; k++) {
-    const b = offsets[k] + dt * (velocity[k] + fraction * (u[k - j] - velocity[k]));
+    const b = offsets[k] + travel * (velocity[k] + fraction * (u[k - j] - velocity[k]));
     velocity[k] = b;
     r2 += b * b;
   }
-  const q = Math.sqrt(r2) / maxExtension;
+  const q = beta * Math.sqrt(r2) / maxExtension;
   const factor = 2 / (1 + q + a + Math.sqrt((1 - q + a) ** 2 + 4 * q * a));
   let moving = false;
   for (let k = j; k < j + 3; k++) {
     const next = velocity[k] * factor;
-    velocity[k] = (next - offsets[k]) / dt;
+    velocity[k] = (next - offsets[k]) / travel;
     offsets[k] = next;
     if (Math.abs(next) > 1e-9 || Math.abs(velocity[k]) > 1e-9) moving = true;
   }
@@ -40,10 +45,11 @@ function integrate(offsets, velocity, j, u, d, tau, dt, viscosity) {
 }
 
 export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity, spin, axialSpeed, marks, responses,
-  gravityStrength = 0, fluid = createFluid({ cells, viscosity, spin, axialSpeed, gravityStrength }) } = {}) {
+  gravityStrength = 0, gravityFilter = trace.quantizedMass ? gravityWindow() : undefined,
+  fluid = createFluid({ cells, viscosity, spin, axialSpeed, gravityStrength, gravityFilter }) } = {}) {
   // An injected grid owns its viscosity, including for the bud reactions.
   viscosity = fluid.viscosity ?? viscosity;
-  const { nodes, roots, weightUnit } = trace;
+  const { nodes, roots } = trace;
   const signals = branchSignals(trace);
   const buds = [], slot = new Int32Array(nodes.length).fill(-1);
   for (let i = roots; i < nodes.length; i++) if (signals[i].leaf) {
@@ -55,11 +61,15 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
   const solve = junctions(trace);
   const exchange = fluid.exchange(buds.length);
   const diameter = new Float64Array(buds.length), drag = new Float64Array(buds.length);
+  const volume = new Float64Array(buds.length);
   const point = [0, 0, 0], u = [0, 0, 0], impulse = [0, 0, 0];
   const pressure = [0, 0, 0];
   const gravity = fluid.gravity, acceleration = [0, 0, 0];
   const sphere = marks && createSphereFlow(marks);
-  const metric = gravity && responses && createSpacetime(gravity, buds.map(i => responses(trace.votes[i])));
+  const metric = gravity && (responses || trace.quantizedMass) &&
+    createSpacetime(gravity, responses && buds.map(i => responses(trace.votes[i])));
+  const diagonal = [0, 0, 0, 0], lapse = new Float64Array(buds.length).fill(1);
+  const stretch = new Float64Array(buds.length).fill(1);
   const source = metric ?? gravity;
   let initialized = false, surface;
   const centers = gravity && new Float64Array(3 * buds.length);
@@ -92,7 +102,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     const j = 3 * node;
     let amplitude2 = 0;
     for (let k = j; k < j + 3; k++)
-      amplitude2 += offsets[k] ** 2 + referenceDeflection * d * velocity[k] ** 2;
+      amplitude2 += (stretch[slot[node]] * offsets[k]) ** 2 + referenceDeflection * d * velocity[k] ** 2;
     const amplitude = Math.sqrt(amplitude2);
     return amplitude / (amplitude + referenceDeflection);
   }
@@ -166,7 +176,8 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
         velocity.fill(0, j, j + 3);
         continue;
       }
-      const d = Math.cbrt(fraction * signals[i].weight / weightUnit);
+      volume[count] = budVolume(trace, signals[i].weight, fraction);
+      const d = Math.cbrt(volume[count]);
       diameter[count] = d;
       drag[count] = dragCoefficient(viscosity) * d;
       count++;
@@ -208,7 +219,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       out[k] = point[k];
       out[k + 3] = u[k];
     }
-    return referenceMass * (fraction * signals[i].weight / weightUnit);
+    return referenceMass * budVolume(trace, signals[i].weight, fraction);
   }
 
   // The same moving positions supply mass, sample gravity, and
@@ -221,7 +232,7 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       tipPosition(buds[b], cut, world);
       if (gravity) {
         centers.set(point, 3 * b);
-        source.deposit(point[0], point[1], point[2], referenceMass * diameter[b] ** 3);
+        source.deposit(point[0], point[1], point[2], referenceMass * volume[b]);
       } else exchange.place(b, point, drag[b]);
     }
     if (gravity) {
@@ -261,14 +272,20 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
     if (gravity) {
       for (let b = 0; b < count; b++) {
         for (let k = 0; k < 3; k++) point[k] = centers[3 * b + k];
-        exchange.place(b, point, drag[b]);
+        if (metric) {
+          metric.tensor(point[0], point[1], point[2], diagonal);
+          if (!(diagonal[0] < 0 && diagonal[1] > 0)) throw new RangeError('Invalid bud metric signature');
+          lapse[b] = Math.sqrt(-diagonal[0]);
+          stretch[b] = Math.sqrt(diagonal[1]);
+        }
+        exchange.place(b, point, lapse[b] * drag[b]);
       }
       fieldVersion = -1;
     }
     const h = Math.min(dt, exchange.limit);
     for (let b = 0; b < count; b++) {
       const j = 3 * buds[b], d = diameter[b];
-      const mass = referenceMass * d ** 3;
+      const mass = referenceMass * volume[b], proper = h * lapse[b];
       exchange.gather(b, u);
       const x = u[0], y = u[1], z = u[2];
       if (sounding) resonance.excite(b, h, u);
@@ -278,21 +295,27 @@ export function rotationFlow(trace, { cells = 16, viscosity = referenceViscosity
       const ux = u[0], uy = u[1], uz = u[2];
       if (gravity) {
         const q = 3 * b;
+        if (metric) {
+          metric.sample(centers[q], centers[q + 1], centers[q + 2], acceleration);
+          transportBud(velocity, j, acceleration, proper / stretch[b], stretch[b] ** 2);
+        }
         gravity.sample(centers[q], centers[q + 1], centers[q + 2], acceleration);
-        const load = (referenceMass - displacedMass) * d ** 3 / drag[b];
+        // Convert the coordinate gradient to a local force. The lapse
+        // already enters through the proper-time integration below.
+        const load = (mass - displacedMass * volume[b]) / (stretch[b] * drag[b]);
         for (let k = 0; k < 3; k++) u[k] += load * acceleration[k];
       }
-      if (integrate(offsets, velocity, j, u, d, mass / drag[b], h, viscosity)) moving = true;
+      if (integrate(offsets, velocity, j, u, d, mass / drag[b], proper, viscosity, stretch[b])) moving = true;
       // Measure slip against the sampled fluid, before the pressure
       // terms. Weight by actual drag and time, including every substep.
-      dissipated += h * drag[b] * ((x - velocity[j]) ** 2 +
+      dissipated += proper * drag[b] * ((x - velocity[j]) ** 2 +
         (y - velocity[j + 1]) ** 2 + (z - velocity[j + 2]) ** 2);
-      dragTime += h * drag[b];
+      dragTime += proper * drag[b];
       // Pressure and drag act equally and oppositely on the fluid.
       // The elastic force belongs to the branch.
-      impulse[0] = h * drag[b] * (ux - velocity[j]);
-      impulse[1] = h * drag[b] * (uy - velocity[j + 1]);
-      impulse[2] = h * drag[b] * (uz - velocity[j + 2]);
+      impulse[0] = proper * drag[b] * (ux - velocity[j]);
+      impulse[1] = proper * drag[b] * (uy - velocity[j + 1]);
+      impulse[2] = proper * drag[b] * (uz - velocity[j + 2]);
       exchange.react(b, impulse);
     }
     // Exchange can subdivide one frame several times before publication.

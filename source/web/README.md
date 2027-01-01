@@ -21,7 +21,12 @@ the zero sphere's radius at the simulated speed of light.
 Shared selections determine the
 [directed targets](src/colonization/README.md#directed-targets).
 Each fork sums its children's raw RGB counts to set the base shade of grey.
-Collision weights set bud volume and line opacity. Every branch is
+Each terminal collision pair contributes a [mass quantum](src/colonization/README.md#gravity-from-the-buds).
+The same count sets a bud's volume and inertia. The gravity filter
+attenuates short wavelengths in both the direct force and the delayed
+metric. Pressure balances the flow of proper volume, and viscosity
+damps differences in velocity measured along the curved grid.
+Collision weights also set line opacity. Every branch is
 one CSS pixel wide. Manual orbit perturbs the [viscous flow](src/colonization/README.md#rotation-and-viscosity)
 in three dimensions. Each bud's volume sets its inertia. The bud returns
 an equal and opposite drag impulse to the fluid. The [shared zeros of each bud](src/colonization/README.md#a-local-response-for-each-bud)

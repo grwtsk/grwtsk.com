@@ -1240,14 +1240,15 @@ $$
 
 A missing, null or all-zero vector contributes no counts. Let $\bar w$
 be the mean target weight and $f$ the fraction of the last growth step
-already displayed. The sphere diameter in point units is
+already displayed. Count the revealed collision pairs as $N_v(f)$.
+The sphere diameter in point units is
 
 $$
-D_v=1.5\sqrt[3]{f W_v/\bar w}.
+N_v(f)=\lceil fW_v\rceil,\qquad D_v=1.5\sqrt[3]{N_v(f)/\bar w}.
 $$
 
-Thus the volume $\pi D_v^3/6$ grows linearly with collision weight and
-with the revealed fraction. Doubling the weight multiplies the diameter
+Thus the volume $\pi D_v^3/6$ grows in whole collision units.
+Doubling the occupied count multiplies the diameter
 by $\sqrt[3]{2}$. Both renderers skip the roots in the point pass.
 They write neither color nor depth at those points.
 
@@ -1991,9 +1992,10 @@ I=\sum_i m_i r_i^2,\quad B=\sum_i\zeta_i r_i^2,\quad
 I\dot v=-Bv,\qquad \tau=I/B.
 $$
 
-Only buds reached by growth contribute. A growing bud contributes its revealed
-fraction $f$ of full mass and $f^{1/3}$ of full drag. The solver updates
-the ratio each frame from cumulative sums. With no lever arm it uses
+Only buds reached by growth contribute. A growing bud contributes
+$N_i(f)/W_i$ of its full mass and the cube root of this ratio of its
+full drag. The solver adds these terms to cumulative sums for the
+completed generations. With no lever arm it uses
 the mean bud's relaxation time $0.08(0.035/\nu)$ seconds. For a fixed
 tree the remaining turn is $\tau v_0$ radians at release speed $v_0$.
 Doubling the viscosity halves this distance.
@@ -2085,6 +2087,23 @@ that sets its inertia. Its source follows the moving Bézier tip during
 growth and the displaced endpoint thereafter. Rewinding removes the
 unrevealed mass. A bud outside the frame or the circle still gravitates.
 
+Each terminal vote carries the number of unordered pairs of observations
+shared by its two primes. Add these integers over the votes to get $W_b$.
+In the [spatial trace](spatial.js), the first pair arrives as the tip
+emerges. The [mass rule](dynamics.js) is
+
+$$
+\mu=\frac{m_0}{\bar w},\qquad
+N_b(f)=\lceil fW_b\rceil,\qquad m_b=\mu N_b(f).
+$$
+
+The full scene has 1,890 buds with 224,177,354,731 occupied units in
+total. Each unit contributes about $6.25749\times10^{-12}$ in scene
+mass units. A vote counts once at its tip, regardless of how many
+ancestors carry the same signal. Tip interpolation remains continuous.
+Rounding after distributing mass to cells would break that balance.
+Inputs without the spatial trace can still use continuous weights.
+
 The [particle-mesh solver](gravity.js) distributes each mass to the
 eight surrounding cell centers with trilinear weights $W_{ib}$.
 On the fluid's periodic cube of side $B=2.5$ with spacing $h=B/16$,
@@ -2092,14 +2111,35 @@ the density and potential satisfy
 
 $$
 \rho_i=\frac{1}{h^3}\sum_b W_{ib}m_b,\qquad
-\Delta_h\Phi_i=4\pi G\left(\rho_i-\frac{\sum_b m_b}{B^3}\right),
+\Delta_h\Phi=4\pi G\,F(-\Delta_h)\left(\rho-\frac{\sum_b m_b}{B^3}\right),
 \qquad \langle\Phi\rangle=0.
 $$
 
 The periodic Laplacian sums to zero, so the solver subtracts the
 mean density. This also removes the uniform fluid's contribution.
-The [Poisson solver](poisson.js) inverts the same discrete
-Laplacian used for pressure. Centered differences give
+The [Poisson solver](poisson.js) labels a mode by its three periodic
+integer indices $k$. On a grid with $n$ cells per side the eigenvalue
+of $-\Delta_h$ is $\lambda_k=4\sum_j\sin^2(\pi k_j/n)/h^2$.
+The [gravity filter](gravity.js) pairs the reference radius $R=D_0/2$
+with the viscous diffusion length $L_\nu=\sqrt{\nu_0\tau_0}$.
+Let $s=L_\nu/R$ and $z=\lambda R L_\nu$. The reciprocal map
+$\kappa\mapsto-1/\kappa$ exchanges the levels $is$ and $i/s$.
+Exchanging the levels leaves the response unchanged,
+
+$$
+F(\lambda)=\frac{1}{(1+zs)(1+z/s)}
+=\frac{1}{(1+\lambda L_\nu^2)(1+\lambda R^2)}.
+$$
+
+This is a choice of two smoothing scales. The operator acts identically
+on every vector in a given eigenspace, so rotating a degenerate basis
+cannot change the result. It commutes with lattice translations.
+The gain is one at zero frequency, about 0.982 at the first nonconstant
+mode and 0.391 at the highest mode on the public grid. The potential's
+constant mode is fixed separately by its zero-mean gauge. The pressure
+inverse never uses this filter.
+
+Centered differences give
 $\mathbf g_i=-\nabla_h^{\rm c}\Phi_i$. Each bud samples
 $\mathbf g_b=\sum_i W_{ib}\mathbf g_i$. Using the same weights both ways
 with an antisymmetric derivative gives zero self-force and opposite pair
@@ -2159,7 +2199,7 @@ The [metric](spacetime.js) uses a second periodic Poisson solve on
 the combined density,
 
 $$
-\Delta_h\overline\Phi=4\pi G(\rho^{\rm eff}-\langle\rho^{\rm eff}\rangle).
+\Delta_h\overline\Phi=4\pi G\,F(-\Delta_h)(\rho^{\rm eff}-\langle\rho^{\rm eff}\rangle).
 $$
 
 The instantaneous potential $\Phi$ still governs the direct force on
@@ -2277,15 +2317,20 @@ $$
 \begin{aligned}
 \partial_t\mathbf a+a(\mathbf u\cdot\nabla)\mathbf a
 +a(\mathbf a\cdot\nabla)\mathbf U
-&=a\mathbf B(\mathbf u)-\nabla(p+\Phi) + \nu\Delta\mathbf a\\
+&=a\mathbf B(\mathbf u)-a\nabla(p+\Phi) + \nu\mathcal L_{\alpha,\beta}\mathbf a\\
 &\quad+8\chi(\lVert\mathbf x\rVert)(\boldsymbol\Omega\times\mathbf x-\mathbf a)
 +\mathbf f_{\rm buds},\\
-\nabla\cdot\mathbf a&=0.
+\nabla\cdot(\alpha\beta^2\mathbf u)&=0.
 \end{aligned}
 $$
 
-At constant unit density the pressure force and gravity form a single
-gradient. In hydrostatic balance $p=-\Phi$ up to a constant. Even as
+On each frozen spatial slice, a coordinate cell has proper volume
+$\beta^3 h^3$. Local velocity $\mathbf u$ transports material at
+coordinate velocity $a\mathbf u$. Their product gives the flux weight
+$H=\beta^3a=\alpha\beta^2$. Include the prescribed background in this
+constraint because opposite faces can have different weights.
+At constant unit density the pressure force and gravity share the
+same weighted gradient. In hydrostatic balance $p=-\Phi$ up to a constant. Even as
 the buds move, the pressure projection absorbs the conservative field.
 The connection term vanishes at zero velocity. Once fluid is moving,
 spatial variation in the metric can change its vorticity. Moving buds
@@ -2304,26 +2349,70 @@ and $\beta$. The normal derivative uses their difference and the two
 transverse derivatives average their centered slopes. Backtrace along
 $a\mathbf u$ and interpolate the transported perturbation trilinearly.
 Include background shear and the connection term, then apply
-six-neighbor diffusion and the manual drive to obtain
+viscous diffusion and the manual drive to obtain
 $\mathbf a^*$. For grid spacing $h$ the time
 step is at most $\min(1/60,h^2/(6\nu))$ seconds.
+
+The [viscous operator](viscosity.js) acts on the perturbation.
+For local components $v_i$, the dimensionless staggered difference
+$K$ approximates the connection in the coordinate direction $j$,
+
+$$
+(Kv)_{ji}\simeq h\left(\partial_jv_i+
+\delta_{ij}\,\mathbf v\cdot\nabla\log\beta-v_j\partial_i\log\beta\right),
+\qquad \mathcal L_{\alpha,\beta}=-h^{-2}M^{-1}K^\top C K.
+$$
+
+Here $M$ contains face values of $\beta^3$ and $C$ averages $\alpha\beta$
+where differences meet. This choice dissipates perturbation energy
+at rate $\nu h\sum C|K\mathbf a|^2$ on a frozen grid. The explicit
+step subdivides using a bound on the largest weighted eigenvalue.
+At $\alpha=\beta=1$ it reduces to the six-neighbor Laplacian.
+This connection Laplacian is one possible closure. A viscous stress
+based on the symmetric deformation tensor generally gives different
+curvature terms, as discussed by [Chan, Czubak and Disconzi](https://arxiv.org/abs/1608.05114).
 
 Advection uses the last completed metric. Each [substep](flow.js)
 updates the fluid and bud motion, advances the metric history and
 uses the refreshed metric for [surface motion](#vortex-time-and-spherical-motion).
 First project the fluid without the bud reactions. After the buds
-exchange momentum with the fluid, project again. Each projection solves
-$\Delta_h q=\nabla_h\cdot\mathbf a^*$ for
-$q=\Delta t\,(p+\Phi)$ using separable discrete Hartley transforms
-with zero mean. The pressure diagnostic recovers $p=q/\Delta t-\Phi$.
-Subtract $\nabla_h q$ at the faces. The matched
-divergence and gradient make the projected flux balance hold to
-roundoff. See [Bridson and Müller-Fischer, chapters 3 and 4](https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf)
-for advection and pressure projection. The solver retains the Cartesian
-diffusion, divergence and pressure operators. It approximates curvature
-in the transport step only and omits a fully relativistic fluid stress
-tensor. The coarse grid and first-order time integration limit the
-scales it resolves.
+exchange momentum with the fluid, project again. Write $D$ for the
+face-to-cell divergence and $G_h$ for the cell-to-face gradient.
+Each [pressure projection](fluid-projection.js) solves
+
+$$
+D(Ha\,G_h q)=D(H\mathbf u^*),\qquad
+\mathbf u^+=\mathbf u^*-aG_h q,\qquad q=\Delta t\,(p+\Phi).
+$$
+
+The pressure diagnostic recovers $p=q/\Delta t-\Phi$ for the last
+projection. Each residual correction uses a zero-mean periodic Hartley
+solve scaled by the inverse midpoint of the range of $Ha=\alpha^2\beta$.
+The solve checks the maximum residual of the weighted flux and fails
+explicitly if 64 passes do not converge. The matched gradient and
+divergence make this an orthogonal projection in the proper-volume
+inner product. See [Bridson and Müller-Fischer, chapters 3 and 4](https://www.cs.ubc.ca/~rbridson/fluidsimulation/fluids_notes.pdf)
+for the flat advection and pressure scheme.
+
+#### What the model unifies
+
+The same occupied pairs set inertia, drag scale, gravitational sources
+and the size of a bud. Both gravity solves use the same spectral filter.
+The delayed potential sets the clocks and distances used for fluid
+transport, viscosity, projection, tether motion, optics and sound.
+These connections allow tests across the different parts of the drawing.
+
+Quantization here means integer mass occupations and discrete gravity
+modes. The reciprocal levels constrain a classical filter. They provide
+no microscopic derivation, quantum states or quantized gravitational
+field. The scalar potential uses a flat periodic reference mesh, and
+the prescribed vortex, constraints and delayed sources can exchange
+energy and momentum with the scene. The simulation freezes the metric
+during a step and omits the time derivative of proper cell volume,
+relativistic inertia and the Einstein evolution equations. Compare the
+conservative variables and fluxes in [GRHydro, section 2](https://arxiv.org/pdf/1304.5544#page=6).
+The weak-field, low-speed approximation and coarse grid limit what
+one can infer from the motion.
 
 ### Sound-driven vibrations
 
@@ -2339,7 +2428,7 @@ Convert each measured level from decibels to linear power $P_j$ and
 smooth it independently with a 60 ms attack and a 240 ms release.
 
 The [resonance model](resonance.js) uses the revealed volume
-$V=fW_v/\bar w$ and relative diameter $d=V^{1/3}$. The linearized
+$V=N_v(f)/\bar w$ and relative diameter $d=V^{1/3}$. The linearized
 tether stiffness scales as $d^2$ and mass scales as $d^3$. The peak
 of the bud's velocity response therefore occurs at
 
@@ -2381,7 +2470,7 @@ acoustic disturbances and the vortex continues driving the buds.
 
 ### Inertia of each prime bud
 
-Let $d=(f W_v/\bar w)^{1/3}$ be the diameter relative to a bud of mean
+Let $d=(N_v(f)/\bar w)^{1/3}$ be the diameter relative to a bud of mean
 weight. The [bud dynamics](flow.js) assume constant density, mass
 proportional to $d^3$ and linear drag proportional to $\nu d$. The
 resulting [Stokes relaxation time](https://pure.tue.nl/ws/portalfiles/portal/3658357/729780.pdf#page=23)
@@ -2391,25 +2480,33 @@ the volume has four times the relaxation time.
 The hydrostatic pressure gradient produces [buoyancy](https://courses.washington.edu/mengr537/Lecture_Notes/DynamicsParticlesNonHomogeneousFlow.pdf).
 For a spherical bud of model diameter $D_b$ in unit-density fluid, the
 displaced fluid has mass $m_{{\rm f},b}=\pi D_b^3/6$. The net gravitational
-load is $(m_b-m_{{\rm f},b})\mathbf g_b$. A neutrally buoyant bud would
-have zero load.
+load in the local frame is $(m_b-m_{{\rm f},b})\mathbf g_b/\beta_b$.
+The factor $1/\beta_b$ converts the coordinate gradient to a derivative
+per proper length. A neutrally buoyant bud would have zero load.
+Pair symmetry applies to the raw coordinate forces before local clock
+and length conversions.
 
-For displacement $\mathbf s$ from the resting tip and bud velocity
-$\mathbf v$, let $\mathbf u_b$ denote the velocity sampled at the
-moving tip. Write $\mathbf F_b$ for acoustic and predictor pressure
-forces. The normalized attachment model is
+Use coordinate displacement $\mathbf s$ from the resting tip,
+local bud velocity $\mathbf v$ and sampled fluid velocity $\mathbf u_b$.
+For one exchange, hold the tip's lapse and stretch fixed.
+Proper time advances by $dT=\alpha_b\,dt$ and the local tether extension
+is $\mathbf r=\beta_b\mathbf s$. Write $\mathbf F_b$ for acoustic and
+predictor forces. The local attachment model is
 
 $$
-\dot{\mathbf s}=\mathbf v,\qquad
-\tau\dot{\mathbf v}=\mathbf u_b-\mathbf v
-+\frac{\mathbf F_b+(m_b-m_{{\rm f},b})\mathbf g_b}{\gamma_b}
--\frac{k\mathbf s}{1-\lVert\mathbf s\rVert/L}.
+\frac{d\mathbf s}{dt}=a_b\mathbf v,\qquad
+\tau\frac{d\mathbf v}{dT}=\frac{\tau}{\beta_b}\mathbf B(\mathbf v)+\mathbf u_b-\mathbf v
++\frac{\mathbf F_b+(m_b-m_{{\rm f},b})\mathbf g_b/\beta_b}{\gamma_b}
+-\frac{k\mathbf r}{1-\lVert\mathbf r\rVert/L}.
 $$
 
 Use $\tau=0.08d^2(0.035/\nu)$, $k=3.5d(0.035/\nu)$ and $L=0.2$.
 The tether's stiffness before division by drag scales with its cross
-section. Its force increases as displacement approaches four solver
-steps. Implicit integration keeps the displacement below that limit.
+section. First rotate the velocity around $\mathbf v\times\nabla\log\beta$
+with a norm-preserving Cayley step. Then integrate drag and the tether
+implicitly over the local time interval. The updated proper extension
+stays below $L$. This local spring approximation uses one metric sample
+along the entire tether.
 
 ### Two-way momentum exchange
 
@@ -2438,9 +2535,9 @@ The combined drag and pressure impulse on the bud and its reaction
 on the grid are
 
 $$
-\mathbf J_b=\delta t\,\gamma_b (\mathbf u_b-\mathbf v_b^{+})
-+\int_t^{t+\delta t}\mathbf F_b(s)\,ds,\qquad
-\delta t\,\mathbf f_{\rm buds}=-\frac{1}{h^3}\sum_b I_b^\top\mathbf J_b .
+\mathbf J_b=\alpha_b\left[\delta t\,\gamma_b (\mathbf u_b-\mathbf v_b^{+})
++\int_t^{t+\delta t}\mathbf F_b(s)\,ds\right],\qquad
+\delta t\,\mathbf f_{\rm buds}=-\frac{M^{-1}}{h^3}\sum_b I_b^\top\mathbf J_b .
 $$
 
 Here $\mathbf v_b^{+}$ includes the gravitational load, pressure,
@@ -2454,13 +2551,13 @@ the periodic seams. See [Horwitz, chapter 4](https://web.stanford.edu/group/tfsa
 for the consistency condition on these weights.
 
 For each component, the weights sum to one. Multiplying by the unit-density
-face mass $h^3$ and summing therefore returns $-\sum_b\mathbf J_b$.
-Reprojection preserves this sum because the periodic pressure gradient
-telescopes. The momentum balance applies to the exchange itself. The
-prescribed vortex, manual drive and root constraints can supply
-external momentum.
+face mass $\beta^3 h^3$ and summing therefore returns $-\sum_b\mathbf J_b$
+before projection. In flat space the periodic pressure gradient telescopes.
+In a curved slice the weighted gradient can exchange coordinate momentum
+with the prescribed geometry. The vortex, manual drive and root
+constraints are also external.
 
-When the summed drag assigned to a face exceeds its mass divided by the
+When the summed lapse-weighted drag assigned to a face exceeds its mass divided by the
 time step, subdivide the exchange. Recompute the stencils and the bound
 after each substep. This keeps the explicit fluid reaction stable even
 when several buds pass through the same cell.
