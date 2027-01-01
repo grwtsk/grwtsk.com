@@ -533,8 +533,10 @@ export function drawingGeometry(trace, focusPrime) {
       move(cut, flow);
       scale = frame.follow(camera, points, frame);
     }
-    const unit = projection.frame(frame.width, frame.height, camera, scale, metric, frame.focusCircle?.pixels);
-    return { metric, scale, unit };
+    // Use at most half a CSS pixel and at most one physical pixel.
+    const wireWidth = 1 / Math.max(2, frame.devicePixelRatio ?? frame.ratio ?? 1);
+    const unit = projection.frame(frame.width, frame.height, camera, scale, metric, frame.focusCircle?.pixels, wireWidth);
+    return { metric, scale, unit, wireWidth };
   }
   return { edges, quads, links, points, light, prepare, update, illuminate, casts, projection, position: budPosition,
     get contacts() { return projection.contacts; },
@@ -542,20 +544,19 @@ export function drawingGeometry(trace, focusPrime) {
     dispose() { edges.dispose(); quads.dispose(); links?.dispose(); points.dispose(); } };
 }
 
-// A one-CSS-pixel wire plus half a device pixel on both sides for
-// analytic edge coverage. Differentiate the perspective divide to find
-// the normal. The pair clip.w and gl_FragCoord.w keeps screen distance
-// linear across the strip without multisampling.
-function branchMaterial(viewportCss, optics, bridge = false) {
+// Expand the projected curve in drawing-buffer pixels, adding half a
+// pixel on either side for edge coverage. clip.w and gl_FragCoord.w
+// keep the distance linear across the strip at every camera depth.
+function branchMaterial(viewportPixels, optics, bridge = false) {
   return new ShaderMaterial({
     defines: bridge ? { BRIDGE: bridgeDivisions } : {},
     vertexColors: true, transparent: true, depthWrite: false,
-    uniforms: { ...optics.uniforms, viewportCss: { value: viewportCss }, profile: { value: null } },
+    uniforms: { ...optics.uniforms, viewportPixels: { value: viewportPixels }, profile: { value: null } },
     vertexShader: `
       ${lensVertex}
       varying float wireDistance;
-      uniform vec2 viewportCss;
-      uniform float diskThickness, pixelRatio;
+      uniform vec2 viewportPixels;
+      uniform float diskThickness, wireWidth;
       attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
       #ifdef BRIDGE
@@ -574,10 +575,10 @@ function branchMaterial(viewportCss, optics, bridge = false) {
         vec3 vertex = apparent(mix(a, b, t), tangent);
         vec4 clip = projectionMatrix * modelViewMatrix * vec4(vertex, 1.0);
         vec4 delta = projectionMatrix * modelViewMatrix * vec4(tangent, 0.0);
-        vec2 axis = (delta.xy * clip.w - clip.xy * delta.w) * viewportCss;
+        vec2 axis = (delta.xy * clip.w - clip.xy * delta.w) * viewportPixels;
         vec2 side = vec2(-axis.y, axis.x) / max(length(axis), 1e-7);
-        wireDistance = position.y * .5 * (pixelRatio + 1.) * clip.w;
-        clip.xy += 2. * wireDistance * side / (pixelRatio * viewportCss);
+        wireDistance = position.y * .5 * (wireWidth + 1.) * clip.w;
+        clip.xy += 2. * wireDistance * side / viewportPixels;
         gl_Position = clip;
         ink = mix(color, endColor, t);
         #ifdef BRIDGE
@@ -600,10 +601,11 @@ function branchMaterial(viewportCss, optics, bridge = false) {
     fragmentShader: `
       varying vec4 ink;
       varying float wireDistance;
-      uniform float pixelRatio;
+      uniform float wireWidth;
       void main() {
         float d = abs(wireDistance * gl_FragCoord.w);
-        float coverage = clamp(.5 * (pixelRatio + 1.) - d, 0., 1.);
+        // A subpixel line can cover only its own width of a pixel.
+        float coverage = clamp(.5 * (wireWidth + 1.) - d, 0., wireWidth);
         gl_FragColor = sRGBTransferOETF(vec4(ink.rgb, ink.a * coverage));
       }`,
   });
@@ -642,10 +644,10 @@ function budMaterial(optics) {
 function budProjection(points, indices) {
   const matrix = new Matrix4(), point = new Vector4();
   const dots = [], pool = [];
-  let width, height, unit, triggerRadius, contacts, changed = false;
+  let width, height, unit, wireRadius, triggerRadius, contacts, changed = false;
   let field, lens;
   const shift = [0, 0, 0];
-  function frame(w, h, camera, scale, gravity, radius) {
+  function frame(w, h, camera, scale, gravity, radius, wireWidth = 0.5) {
     if (field !== gravity) {
       field = gravity;
       lens = field && createLens(field, lightSpeed);
@@ -654,6 +656,7 @@ function budProjection(points, indices) {
     width = w;
     height = h;
     triggerRadius = radius ?? circleRadius({ width, height }, camera, scale);
+    wireRadius = wireWidth / 2;
     contacts ??= new Set();
     // Keep the opening view's approximate size (3 CSS pixels for a
     // mean bud on a 520px canvas). Only a resize changes this scale.
@@ -675,12 +678,12 @@ function budProjection(points, indices) {
   function invalidate() {
     if (contacts) changed = true;
   }
-  // Evaluate endpoints of the one-CSS-pixel wires after interference.
+  // Evaluate endpoints using the visible stroke radius after interference.
   // Both renderers consume the same masked buffers.
   function maskWire(xyz, j, rgba, k) {
     project(point, xyz, j);
     if (!triggerRadius || point.w <= 0 || Math.abs(point.z) > point.w ||
-        !touches(point.x - width / 2, point.y - height / 2, 0.5, triggerRadius)) neutral(rgba, k);
+        !touches(point.x - width / 2, point.y - height / 2, wireRadius, triggerRadius)) neutral(rgba, k);
   }
   function visible() {
     if (!changed) return dots;
@@ -739,10 +742,10 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   const drawing = drawingGeometry(trace, focusPrime);
   // Use straight vertex alpha. A translucent wire must not occlude
   // the other wires passing behind it.
-  const viewportCss = new Vector2(), optics = lensMaterial();
-  optics.uniforms.pixelRatio = { value: 1 };
+  const viewportPixels = new Vector2(), optics = lensMaterial();
+  optics.uniforms.wireWidth = { value: 1 };
   optics.uniforms.diskThickness = { value: 1 };
-  const edges = new Mesh(drawing.quads, branchMaterial(viewportCss, optics));
+  const edges = new Mesh(drawing.quads, branchMaterial(viewportPixels, optics));
   const buds = new Points(drawing.points, budMaterial(optics));
   // Composite the transparent filaments before the luminous volumes,
   // as in Canvas. Keep the depth buffer for overlapping bud silhouettes.
@@ -751,8 +754,8 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   edges.frustumCulled = buds.frustumCulled = false;
   let links, spans;
   if (drawing.links) {
-    links = new Mesh(drawing.links.quads, branchMaterial(viewportCss, optics, true));
-    spans = new Mesh(drawing.links.spans, branchMaterial(viewportCss, optics, true));
+    links = new Mesh(drawing.links.quads, branchMaterial(viewportPixels, optics, true));
+    spans = new Mesh(drawing.links.spans, branchMaterial(viewportPixels, optics, true));
     links.material.uniforms.profile.value = links.geometry.userData.profile;
     links.frustumCulled = spans.frustumCulled = false;
     links.renderOrder = spans.renderOrder = -1;
@@ -771,11 +774,11 @@ function wireRenderer(canvas, context, trace, focusPrime) {
         ({ width, height, ratio } = frame);
         renderer.setPixelRatio(ratio);
         renderer.setSize(width, height, false);
-        viewportCss.set(width, height);
-        optics.uniforms.pixelRatio.value = ratio;
+        viewportPixels.set(context.drawingBufferWidth, context.drawingBufferHeight);
       }
       optics.uniforms.diskThickness.value = frame.diskThickness ?? 1;
-      const { metric, unit } = drawing.prepare(frame, camera, cut, scale, flow);
+      const { metric, unit, wireWidth } = drawing.prepare(frame, camera, cut, scale, flow);
+      optics.uniforms.wireWidth.value = wireWidth * ratio;
       buds.material.uniforms.unit.value = unit * ratio;
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
       if (spans) {
@@ -838,7 +841,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      const { metric } = drawing.prepare(frame, camera, cut, scale, flow);
+      const { metric, wireWidth } = drawing.prepare(frame, camera, cut, scale, flow);
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       emitters.update(drawing, dark, width, height, camera, metric);
       const spatial = drawing.light.restingVolume > 0;
@@ -847,8 +850,8 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         theme = dark;
         paint = paintGroups(drawing);
       }
-      ctx.lineWidth = 1;
-      const pad = 0.5 + 1 / ratio;
+      ctx.lineWidth = wireWidth;
+      const pad = wireWidth / 2 + 1 / ratio;
       function curve(xyz, handles, offset, mesh = quads) {
         project(a, xyz, offset);
         if (mesh !== quads && drawing.projection.lens) {

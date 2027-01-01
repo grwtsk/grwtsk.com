@@ -32,7 +32,7 @@ from the current data. It parses the resulting DOM with parse5.
 | [Root projection](colonization-projection.test.mjs) | Check every selection count and directed target against an exhaustive fixture. Verify identical output and growth after shuffling the zeros, eligibility, complete capture and invariance under column permutations. |
 | [Bud primes](colonization-bud-primes.test.mjs) | Replay all 1,890 certified histories, reverse growth inputs and node numbering, reject duplicate successors and verify single-tip focus and shared playback. |
 | [Collision Laplacian](colonization-laplacian.test.mjs) | Check [integer bounds](colonization-laplacian-certificate.mjs) for all eigenvalues and all pairs of tips, recompute the three mode equations, permute histories and labels, check all rest positions and harmonic joints, and pick linked tips across the address range. |
-| [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, shared tangents, uniform width, collision opacity and bud volume in both renderers. |
+| [Wire geometry](colonization-render.test.mjs) | Check Bézier endpoints, shared tangents, hairline widths across zoom and display densities, collision opacity and bud volume. |
 | [Connections between trees](colonization-bridges.test.mjs) | Reconstruct both first captures for every prime pair, unpack shared counts and check order independence, ties, replay, flow, highlighting and Canvas output. |
 | [Point lights](colonization-point-lights.test.mjs) | Check 3D falloff at buds and branch endpoints, moving peaks, source color selection, replay and resource cleanup. Require the light group to remain free of halo geometry. |
 | [Volume integral](colonization-light-volume.test.mjs) and [spatial illumination](colonization-spatial-light.test.mjs) | Compare the phase-dependent overlap integral with direct integration. Swap reinforcing and opposing phases at fixed total energy and distinguish coincident projections at different depths. |
@@ -131,7 +131,9 @@ Chromium exercises two builds through the same HTTP server.
   WebGL2 disabled to exercise CPU Canvas 2D. It checks the background
   color before compositing, exposed paper in landscape, illumination
   on buds and branches, red bridges, grey branches and grey buds in both themes, motion and
-  a fixed reduced-motion image.
+  a fixed reduced-motion image. It checks red and grey stroke widths in
+  the WebGL shaders and on the Canvas 2D context. To compare motion,
+  each pixel contributes to the four nearest samples of a 32-pixel grid.
   With the WebGL camera orientation fixed, successive frames must show
   local changes in latitude while every root stays on the sphere.
   A single rotation about the vortex axis cannot account for the

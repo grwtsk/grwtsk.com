@@ -51,7 +51,9 @@ The three lowest positive modes of the [collision graph Laplacian](source/web/sr
 give the axes. Each bud takes its position from the directed votes along
 its path. Interior joints sit at the mean of their tree neighbors when at rest.
 
-The branches are one CSS pixel wide. Opacity increases from 13% to 87%
+Red and grey lines stay equally thin as the camera zooms. Each line is
+at most half a CSS pixel and at most one physical pixel wide.
+Opacity increases from 13% to 87%
 with accumulated collision weight. A bud's volume is proportional to
 the weight of the targets that drove its final step. Buds appear in shades
 of grey determined by the underlying RGB mixture. The drawing is

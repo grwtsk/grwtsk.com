@@ -508,7 +508,7 @@ test('bud volume follows collision weight and growth while forks inherit collisi
   drawing.dispose();
 });
 
-test('Canvas 2D keeps one CSS pixel at every opacity and restores opaque buds over transparent paper', () => {
+test('Canvas 2D keeps hairlines through zoom and density changes while buds stay opaque', () => {
   const pair = growthTrace({
     roots: [[-1, 0, 0], [1, 0, 0]], step: 0.25, kill: 0.1,
     attractors: [
@@ -527,14 +527,17 @@ test('Canvas 2D keeps one CSS pixel at every opacity and restores opaque buds ov
   };
   const renderer = projectedRenderer({ getContext: () => ctx }, pair);
   const camera = new PerspectiveCamera();
-  camera.zoom = 0.3; // Both roots and both buds must be in the viewport.
-  const scale = frameCamera(camera, 640, 480, 0, 0);
-  for (const dark of [true, false]) {
-    for (const ratio of [1, 1.5, 2]) {
-      renderer.draw({ width: 640, height: 480, ratio, dark },
-        camera, visibleAt(pair, pair.duration), scale);
-      assert.deepEqual(strokes.splice(0), [[Math.fround(0.13), ratio], [Math.fround(0.87), ratio]]);
-      assert.deepEqual(fills.splice(0), [1, 1]);
+  for (const zoom of [0.3, 0.03]) {
+    camera.zoom = zoom;
+    const scale = frameCamera(camera, 640, 480, 0, 0);
+    for (const dark of [true, false]) {
+      for (const [devicePixelRatio, expected] of [[1, 0.5], [1.5, 0.75], [2, 1], [3, 2 / 3]]) {
+        const ratio = Math.min(2, devicePixelRatio);
+        renderer.draw({ width: 640, height: 480, ratio, devicePixelRatio, dark },
+          camera, visibleAt(pair, pair.duration), scale);
+        assert.deepEqual(strokes.splice(0), [[Math.fround(0.13), expected], [Math.fround(0.87), expected]]);
+        assert.deepEqual(fills.splice(0), [1, 1]);
+      }
     }
   }
   renderer.dispose();

@@ -272,7 +272,10 @@ test('Canvas keeps bridges red and neighboring limbs grey at rest and during a l
   const plain = [];
   const ctx = {
     setTransform() {}, clearRect() { gradients.length = plain.length = 0; }, beginPath() {},
-    stroke() { if (typeof this.strokeStyle === 'string') plain.push(new Color(this.strokeStyle)); },
+    stroke() {
+      assert.equal(this.lineWidth, 0.5, 'plain and illuminated red and grey strokes share one width');
+      if (typeof this.strokeStyle === 'string') plain.push(new Color(this.strokeStyle));
+    },
     moveTo() {}, fill() {}, bezierCurveTo() {}, arc() {},
     createLinearGradient() {
       const entries = [];

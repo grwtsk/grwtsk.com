@@ -1289,10 +1289,15 @@ u=\frac{W-W_{\min}}{W_{\max}-W_{\min}},\qquad
 \alpha=0.13+0.74u.
 $$
 
-If all weights coincide, use $u=0.5$. Every curve has width one CSS
-pixel. This resting opacity stays fixed during growth, replay,
-orbit and theme changes. Active connections carry extra light.
-Overlapping lines can appear denser as they blend.
+If all weights coincide, use $u=0.5$. The resting opacity stays fixed
+during growth, replay, orbit and theme changes.
+
+Red bridges and grey branches share a screen width of half a CSS pixel
+or one physical pixel, whichever is thinner. WebGL expands each projected
+curve in drawing-buffer pixels. Canvas 2D sets the equivalent stroke
+width in CSS pixels. Zoom, depth and lighting leave that width unchanged.
+Active connections carry extra light. Overlapping lines can appear denser
+as they blend.
 
 ### Make small differences visible
 

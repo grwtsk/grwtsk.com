@@ -262,6 +262,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     }
     return result;
   };
+  const hairline = () => Math.min(0.5, 1 / devicePixelRatio);
   const instanced = WebGL2RenderingContext.prototype.drawElementsInstanced;
   WebGL2RenderingContext.prototype.drawElementsInstanced = function (mode, count, type, offset, instances) {
     if (instances && this.getParameter(this.DRAW_FRAMEBUFFER_BINDING)) overlays.add(this.canvas);
@@ -269,11 +270,17 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     wires.set(this.canvas, draw);
     const wire = this.getAttribLocation(this.getParameter(this.CURRENT_PROGRAM), 'branchStart') >= 0;
     if (!wire && instances) checkTriangles(this, mode);
-    if (wire && draw && reduced.matches && instances) {
+    if (wire && instances && (reduced.matches || window.probe.measureRoot)) {
       const program = this.getParameter(this.CURRENT_PROGRAM);
-      checkLens(this, program);
-      const viewport = this.getUniform(program, this.getUniformLocation(program, 'viewportCss'));
-      if (!(viewport[0] > 0 && viewport[1] > 0)) throw new Error('Missing curve viewport');
+      if (reduced.matches) checkLens(this, program);
+      // Both bridge batches and the local limbs use drawing-buffer pixels.
+      // Check the same width during camera motion and at rest.
+      const viewport = this.getUniform(program, this.getUniformLocation(program, 'viewportPixels'));
+      if (viewport?.[0] !== this.drawingBufferWidth || viewport[1] !== this.drawingBufferHeight)
+        throw new Error('Curve viewport must match the drawing buffer');
+      const width = this.getUniform(program, this.getUniformLocation(program, 'wireWidth'));
+      if (!(Math.abs(width - hairline() * Math.min(2, devicePixelRatio)) < 1e-6))
+        throw new Error('Unexpected WebGL hairline width ' + width);
       if (this.getUniformLocation(program, 'profile') !== null) draw.bridgeLight = true;
     }
     if (wire && draw && reduced.matches && instances === limbCount) {
@@ -369,6 +376,8 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     CanvasRenderingContext2D.prototype[name] = function (...args) {
       if (name === 'drawImage' || name === 'putImageData' || this.filter !== 'none' || this.shadowBlur)
         overlays.add(this.canvas);
+      if (name === 'stroke' && draws.has(this.canvas) && Math.abs(this.lineWidth - hairline()) > 1e-6)
+        throw new Error('Unexpected Canvas hairline width ' + this.lineWidth);
       return draw.apply(this, args);
     };
   }
@@ -483,10 +492,11 @@ async function capture(page, dark, moving = false) {
     const pixels = ctx.getImageData(0, 0, width, height).data;
     const prior = window.probe.pixels;
     const comparable = prior && prior.width === width && prior.height === height && prior.paper === paper;
-    // Moving a thin wire by a pixel can change both its old and new pixels.
-    // Compare the amount of ink in each 32px square to detect a discontinuity.
-    const columns = Math.ceil(width / 32);
-    const tiles = new Float64Array(columns * Math.ceil(height / 32));
+    // Compare ink on a 32px grid. Split each pixel among its four nearest
+    // samples so crossing a grid line by a fraction of a pixel doesn't
+    // transfer a whole bud or hairline to a different bin in one frame.
+    const columns = Math.ceil(width / 32) + 1;
+    const tiles = new Float64Array(columns * (Math.ceil(height / 32) + 1));
     const shades = new Set();
     const quadrants = [0, 0, 0, 0];
     let red = 0, offPalette = 0, distant = 0, background = 0, foreground = 0, changed = 0, center = 0;
@@ -505,7 +515,12 @@ async function capture(page, dark, moving = false) {
         if (x < width / 4 || x >= 3 * width / 4 || y < height / 6 || y >= 5 * height / 6) continue;
         center++;
         const ink = (Math.abs(r - paper) + Math.abs(g - paper) + Math.abs(b - paper)) / 3;
-        tiles[(y >> 5) * columns + (x >> 5)] += ink;
+        const tile = (y >> 5) * columns + (x >> 5);
+        const u = ((x & 31) + 0.5) / 32, v = ((y & 31) + 0.5) / 32;
+        tiles[tile] += ink * (1 - u) * (1 - v);
+        tiles[tile + 1] += ink * u * (1 - v);
+        tiles[tile + columns] += ink * (1 - u) * v;
+        tiles[tile + columns + 1] += ink * u * v;
         // Count a half-covered pixel on a 13% opaque, antialiased wire.
         if (ink > 6) {
           foreground++;
@@ -526,7 +541,7 @@ async function capture(page, dark, moving = false) {
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
   assert.ok(stats.background > 0, 'bare paper must retain its original color');
   assert.ok(stats.distant > 0, 'geometry beyond the circle must remain visible');
-  // One-pixel curves cover a smaller fraction on larger displays.
+  // Hairlines cover a smaller fraction on larger displays.
   assert.ok(stats.quadrants.every(n => n > stats.center / 80), 'expected growth in each quadrant');
   return { png, ...stats };
 }

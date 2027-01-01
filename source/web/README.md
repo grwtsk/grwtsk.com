@@ -29,8 +29,9 @@ nearby pairs directly and uses a tidal approximation for distant groups.
 The grid smooths the metric at short wavelengths. Pressure balances
 the flow of proper volume, and viscosity damps differences in velocity
 measured along the curved grid.
-Collision weights also set line opacity. Every branch is
-one CSS pixel wide. The [initial rotation](src/colonization/README.md#initial-angular-momentum)
+Collision weights also set line opacity. Red and grey connections keep
+the same [hairline width](src/colonization/README.md#branch-width-and-opacity)
+throughout zoom and orbit. The [initial rotation](src/colonization/README.md#initial-angular-momentum)
 comes from the prime phases and signed zero current. Gravity draws
 the buds together. Each bud interacts with the [viscous flow](src/colonization/README.md#rotation-and-viscosity)
 and returns an equal and opposite drag impulse to the fluid. The [shared zeros of each bud](src/colonization/README.md#a-local-response-for-each-bud)

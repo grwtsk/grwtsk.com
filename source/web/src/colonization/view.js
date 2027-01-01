@@ -147,6 +147,8 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
             // Only the display copy follows the cloud after the physics step.
             frame.follow = follow;
             frame.paused = paused;
+            // The drawing buffer is capped at 2× even on denser screens.
+            frame.devicePixelRatio = win.devicePixelRatio;
             const tweening = renderer.draw(frame, display.copy(camera), cut, scale, flow, active, (dots, contacts) => {
               // Use the rendered silhouettes for both illumination and prediction.
               active.clear();
