@@ -5,6 +5,12 @@ pub struct Stencil {
     pub weights: [f64; 8],
 }
 
+#[inline]
+pub fn weights([x, y, z]: [f64; 3]) -> [f64; 8] {
+    let xy = [(1. - x) * (1. - y), x * (1. - y), (1. - x) * y, x * y];
+    std::array::from_fn(|m| xy[m & 3] * if m < 4 { 1. - z } else { z })
+}
+
 impl Stencil {
     #[inline]
     pub fn new(position: [f64; 3]) -> Self {
@@ -18,18 +24,18 @@ impl Stencil {
                 (q - 16. * (q / 16.).floor()) as usize
             }
         });
-        let [x, y, z] = std::array::from_fn(|n| position[n] - cell[n]);
+        let fraction = std::array::from_fn(|n| position[n] - cell[n]);
         let a = [i, (i + 1) & 15];
         let b = [j * 16, ((j + 1) & 15) * 16];
         let c = [k * 256, ((k + 1) & 15) * 256];
-        let xy = [(1. - x) * (1. - y), x * (1. - y), (1. - x) * y, x * y];
         Self {
             indices: std::array::from_fn(|m| a[m & 1] + b[(m >> 1) & 1] + c[m >> 2]),
-            weights: std::array::from_fn(|m| xy[m & 3] * if m < 4 { 1. - z } else { z }),
+            weights: weights(fraction),
         }
     }
 
     #[inline]
+    #[allow(dead_code)] // Used by the surface and exchange kernels.
     pub fn sample(&self, values: &[f64; 4096]) -> f64 {
         let mut sum = 0.;
         for m in 0..8 {

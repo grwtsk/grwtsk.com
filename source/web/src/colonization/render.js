@@ -1,12 +1,14 @@
 import {
-  BufferAttribute, BufferGeometry, Color, DataTexture, DynamicDrawUsage, FloatType, InstancedBufferGeometry,
+  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferGeometry,
   InstancedInterleavedBuffer, InterleavedBufferAttribute,
-  Matrix4, Mesh, Points, RGBAFormat, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
+  Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
+import { wireReceivers, wireShading } from './wire-shading.js';
 import { framePool } from './frame-pool.js';
 import { snapshot, unpack, project as projectFrame } from './frame-data.js';
 import { bridgeCurves } from './bridge-geometry.js';
 import { bridgeLighting, bridgeVertex } from './bridge-light.js';
+import { installProfiles, profileInputs, uploadProfiles } from './bridge-profiles.js';
 import { connectionLight } from './connection-light.js';
 import { budVolume, lightSpeed } from './dynamics.js';
 import { createLens } from './lensing.js';
@@ -124,16 +126,7 @@ function branchQuads({ endpoints, controls }, colors, divisions = 5, geometry = 
   for (let j = 0; j < ambient.array.length; j += 4) ambient.array[j] = 1;
   geometry.setAttribute('ambientStart', new InterleavedBufferAttribute(ambient, 4, 0));
   geometry.setAttribute('ambientEnd', new InterleavedBufferAttribute(ambient, 4, stride - 4));
-  if (bridge) {
-    const texture = new DataTexture(ambient.array, columns * steps, rows, RGBAFormat, FloatType);
-    geometry.userData.profile = texture;
-    texture.needsUpdate = true;
-    function release() {
-      texture.dispose();
-      geometry.removeEventListener('dispose', release);
-    }
-    geometry.addEventListener('dispose', release);
-  }
+  if (bridge) installProfiles(geometry, columns, rows);
   geometry.instanceCount = 0;
   return geometry;
 }
@@ -345,6 +338,7 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
   // each short limb. Preserve the original ink for unlit geometry and
   // the signed interference along any limb carrying a traveling wave.
   const casts = new Set();
+  const indirect = bridgeGrid?.gpuWires && wireReceivers(trace.limbs.length);
   edges.setAttribute('radiance', new BufferAttribute(new Float32Array(6 * trace.limbs.length), 3));
   // Evaluate before projection. Neither camera depth nor a selected
   // bud's draw priority can move a receiver into another neighborhood.
@@ -373,23 +367,15 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
   }
   function shadeCurves(mesh, sample, interior = 0, shade) {
     if (!mesh?.instanceCount) return;
-    const { branchStart, control1, ambientStart } = mesh.attributes;
-    const xyz = branchStart.data.array, handles = control1.data.array;
-    const buffer = ambientStart.data, values = buffer.array, n = buffer.stride / 4 - 1;
+    const { xyz, handles, count } = profileInputs(mesh, interior, bridgeGrid?.gpuWires);
+    const buffer = mesh.attributes.ambientStart.data, values = buffer.array, n = buffer.stride / 4 - 1;
     if (shade) {
-      shade(xyz, handles, values, mesh.instanceCount, n, interior, light.restingVolume);
-      mesh.userData.profile.needsUpdate = true;
+      if (count) shade(xyz, handles, values, count, n, 0, light.restingVolume);
+      uploadProfiles(mesh, count);
       return;
     }
-    for (let i = 0; i < mesh.instanceCount; i++) {
+    for (let i = 0; i < count; i++) {
       const j = 6 * i, at = i * buffer.stride;
-      // The entire cubic lies inside its control hull. Only curves that
-      // can encounter a sparse exterior deposit need a CPU profile.
-      if (interior) {
-        let k = j;
-        while (k < j + 6 && Math.abs(xyz[k]) < interior && Math.abs(handles[k]) < interior) k++;
-        if (k === j + 6) continue;
-      }
       for (let k = 0; k <= n; k++) {
         const t = k / n, u = 1 - t;
         const a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
@@ -399,7 +385,7 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
         fieldAt(sample, values, at + 4 * k, x, y, z);
       }
     }
-    mesh.userData.profile.needsUpdate = true;
+    uploadProfiles(mesh, count);
   }
   function illuminate(receive, ambient, field) {
     contrast = ambientContrast(ambient?.intensity ?? 0);
@@ -424,6 +410,7 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
       }
     }
     budAmbient.needsUpdate = true;
+    if (indirect) return indirect(edges, light.lit, receive);
     receive(edges);
     const incoming = edges.attributes.radiance.array, rgba = edgeColors.array;
     for (let j = 0; j < edges.drawRange.count; j++) {
@@ -510,10 +497,10 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
       }
       if (dirty) pointColors.needsUpdate = priority.needsUpdate = true;
     }
-    const { changed, animating } = fronts ? light.restore(fronts, hue, themeChanged)
+    const { changed, animating } = fronts ? light.restore(fronts, hue, themeChanged, !!indirect)
       : light.update(levels, hue, themeChanged, reduced ? Infinity : delta, last.end, Boolean(contacts), defer);
     if (defer) return animating;
-    const mask = contacts && projection.maskWire;
+    const mask = !indirect && contacts && projection.maskWire;
     if (mask) for (const i of light.lit) {
       mask(edges.attributes.position.array, 6 * i, edgeColors.array, 8 * i);
       mask(edges.attributes.position.array, 6 * i + 3, edgeColors.array, 8 * i + 4);
@@ -605,12 +592,14 @@ function branchMaterial(viewportPixels, optics, bridge) {
     uniforms: { ...optics.uniforms, ...bridge?.uniforms, viewportPixels: { value: viewportPixels }, profile: { value: null } },
     vertexShader: `
       ${lensVertex}
+      ${wireShading}
       varying float wireDistance;
       uniform vec2 viewportPixels;
       uniform float wireOpacity, wireWidth;
       attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
       #ifdef BRIDGE
+        attribute float profileIndex;
         uniform highp sampler2D profile;
         ${bridgeVertex}
       #else
@@ -618,6 +607,16 @@ function branchMaterial(viewportPixels, optics, bridge) {
       #endif
       varying vec4 ink;
       void main() {
+        #ifdef BRIDGE
+          // Lit bridges are drawn by their spans. Cull transparent
+          // parents before evaluating the lens or ambient light.
+          if (color.a == 0.0 && endColor.a == 0.0) {
+            gl_Position = vec4(2., 2., 2., 1.);
+            wireDistance = 0.0;
+            ink = vec4(0.0);
+            return;
+          }
+        #endif
         float t = position.x;
         vec3 middle = mix(control1, control2, t);
         vec3 a = mix(mix(branchStart, control1, t), middle, t);
@@ -633,9 +632,11 @@ function branchMaterial(viewportPixels, optics, bridge) {
         wireDistance = position.y * .5 * (wireWidth + 1.) * clip.w;
         clip.xy += 2. * wireDistance * side / viewportPixels;
         gl_Position = clip;
-        ink = mix(color, endColor, t);
+        if (aperture.w > 0.0)
+          ink = mix(endpointInk(color, branchStart), endpointInk(endColor, branchEnd), t);
+        else ink = mix(color, endColor, t);
         #ifdef BRIDGE
-          int k = gl_InstanceID * (BRIDGE + 1) + int(t * float(BRIDGE) + 0.5);
+          int k = int(profileIndex) * (BRIDGE + 1) + int(t * float(BRIDGE) + 0.5);
           int width = textureSize(profile, 0).x;
           vec3 extent = max(max(abs(branchStart), abs(branchEnd)), max(abs(control1), abs(control2)));
           bool local = lattice.w > 0.0 && all(lessThan(extent, vec3(interior)));
@@ -735,7 +736,7 @@ function budProjection(points, indices) {
     if (contacts) changed = true;
   }
   // Evaluate endpoints using the visible stroke radius after interference.
-  // Both renderers consume the same masked buffers.
+  // Worker frames perform this color-only test in the vertex shader.
   function maskWire(xyz, j, rgba, k) {
     project(point, xyz, j);
     if (!triggerRadius || point.w <= 0 || Math.abs(point.z) > point.w ||
@@ -800,6 +801,11 @@ function wireRenderer(canvas, context, trace, focusPrime, FrameWorker) {
   // Use straight vertex alpha. A translucent wire must not occlude
   // the other wires passing behind it.
   const viewportPixels = new Vector2(), optics = lensMaterial();
+  // Both geometry buffers share the immutable pigment for the current theme.
+  const pigment = new InstancedInterleavedBuffer(drawing.light.rest, 8);
+  const baseInk = new InterleavedBufferAttribute(pigment, 4, 0);
+  drawing.quads.setAttribute('baseInk', baseInk);
+  optics.uniforms.aperture = { value: new Vector4() };
   optics.uniforms.wireWidth = { value: 1 };
   optics.uniforms.wireOpacity = { value: 1 };
   const edges = new Mesh(drawing.quads, branchMaterial(viewportPixels, optics));
@@ -836,6 +842,9 @@ function wireRenderer(canvas, context, trace, focusPrime, FrameWorker) {
     buds.geometry = model.points;
     optics.uniforms.wireOpacity.value = wireOpacity;
     optics.uniforms.wireWidth.value = wireWidth * ratio;
+    const radius = model.projection.triggerRadius;
+    optics.uniforms.aperture.value.set(width / 2, height / 2, radius ? (radius + wireWidth / 2) ** 2 : 0,
+      Number(model === output));
     buds.material.uniforms.unit.value = unit * ratio;
     if (spans) {
       links.geometry = model.links.quads;
@@ -866,6 +875,7 @@ function wireRenderer(canvas, context, trace, focusPrime, FrameWorker) {
     const continuous = !resized && !paused && !frame.reduced && theme === frame.dark &&
       frame.delta > 0 && (!rewind || rewinding) && flow?.opticalField;
     rewinding = rewind;
+    if (theme !== frame.dark) pigment.needsUpdate = true;
     theme = frame.dark;
     time = cut.time;
     if (continuous && !pool && FrameWorker && count >= 2 && grid.limit) startPool();
@@ -874,7 +884,10 @@ function wireRenderer(canvas, context, trace, focusPrime, FrameWorker) {
     else {
       const next = pool.take();
       if (next) {
-        output ??= drawingGeometry(trace, focusPrime);
+        if (!output) {
+          output = drawingGeometry(trace, focusPrime);
+          output.quads.setAttribute('baseInk', baseInk);
+        }
         unpack(output, next.packet, grid);
         projectFrame(output, next.camera, next.settings.metric, next.packet);
         present(output, next.camera, next.settings, next.packet.peak);

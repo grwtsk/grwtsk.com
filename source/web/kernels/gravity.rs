@@ -7,7 +7,7 @@ type Vector = [f64; 3];
 // Symmetric tensor in the order xx, yy, zz, xy, yz, zx.
 type Tensor = [f64; 6];
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct Mass {
     position: Vector,
     weight: f64,
@@ -197,13 +197,16 @@ impl Tree<'_> {
         for i in left.start..left.end {
             let start = if a == b { i + 1 } else { right.start };
             let (l, r) = self.particles.split_at_mut(start);
-            let p = &mut l[i].mass;
+            // The left particle is disjoint from this entire run. Keep
+            // its three running sums local, still adding each pair in order.
+            let mut p = l[i].mass;
             for particle in &mut r[..right.end - start] {
                 let q = &mut particle.mass;
-                let (delta, r2) = displacement(p, q);
+                let (delta, r2) = displacement(&p, q);
                 let d2 = r2 + self.eps2;
-                pair(p, q, delta, self.strength / (d2 * d2.sqrt()));
+                pair(&mut p, q, delta, self.strength / (d2 * d2.sqrt()));
             }
+            l[i].mass.acceleration = p.acceleration;
         }
     }
 
@@ -315,7 +318,14 @@ struct Contact {
 
 #[inline]
 fn hash([x, y, z]: [i32; 3], mask: usize) -> usize {
-    let h = x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ z.wrapping_mul(83492791);
+    // Store adjacent z buckets together for each scan through the dense
+    // cloud. A full 16³ tile needs 12 bits. Smaller tables mix all axes.
+    // The exact grid comparison below rejects aliases from distant tiles.
+    let h = if mask >= 4095 {
+        (x << 8) | ((y & 15) << 4) | (z & 15)
+    } else {
+        x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ z.wrapping_mul(83492791)
+    };
     h as usize & mask
 }
 
@@ -437,7 +447,7 @@ pub unsafe extern "C" fn contacts(
                         let offset = difference(entry.xyz, xyz[i]);
                         let r2 = dot(offset, offset);
                         let max = probes[i].reach + entry.reach;
-                        if r2 == 0. || r2 > max * max {
+                        if r2 > max * max || r2 == 0. {
                             continue;
                         }
                         let j = entry.index;

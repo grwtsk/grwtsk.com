@@ -1,3 +1,4 @@
+import { propagated } from './wire-shading.js';
 import { addWave, budField, exposure, illuminate } from './interference.js';
 
 // One front per bud, measured in seconds on the animation clock. For a
@@ -75,8 +76,8 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
     return path;
   }
 
-  function paint() {
-    if (lit.size) {
+  function paint(shader = false) {
+    if (lit.size || shader) {
       rgba.set(rest);
       sums.fill(0);
       if (waves) waves.fill(0);
@@ -119,7 +120,12 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
       for (let j = 8 * limb; j < 8 * limb + 8; j += 4) {
         const weight = sums[j + 3];
         if (!weight) {
-          if (waves) illuminate(waves, j * 1.5, rgba, j, rest[j], rest[j + 3]);
+          if (shader && waves) {
+            const k = j * 1.5;
+            for (let c = 0; c < 3; c++)
+              rgba[j + c] = waves[k + 2 * c] ** 2 + waves[k + 2 * c + 1] ** 2;
+            rgba[j + 3] = propagated;
+          } else if (waves) illuminate(waves, j * 1.5, rgba, j, rest[j], rest[j + 3]);
           continue;
         }
         // Contact-only drawings without zero ordinates retain their ink.
@@ -158,7 +164,7 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
   }
 
   const cached = [];
-  function restore(data, hue, themeChanged) {
+  function restore(data, hue, themeChanged, shader) {
     palette(hue, themeChanged);
     if (themeChanged) cached.length = 0;
     for (const { slot } of lights.values()) {
@@ -177,7 +183,7 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
       const emitter = emitters[slot];
       if (emitter) emitter.power = emitter.steady + light.power;
     }
-    paint();
+    paint(shader);
     return { changed: true };
   }
 

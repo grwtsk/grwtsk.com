@@ -196,9 +196,12 @@ uses double-precision WebAssembly for the fluid step and WebGL2 shaders
 for drawing. To measure throughput, build the production site, set
 `PLAYWRIGHT_MODULE` to the absolute path to `playwright-core/index.mjs`
 and run `node source/web/test/colonization-performance.browser.mjs`.
+Add `--stress` to run four competing CPU threads for the duration of the test.
 The benchmark counts full 1,890-bud WebGL draws for 15 seconds at each
-of two viewport sizes. It leaves the browser clock untouched. The result
-measures draw submissions. The browser cannot confirm physical panel scanout.
+of two viewport sizes. It reports how many use the wire shader, the median
+and 95th percentile frame intervals and gaps over 25 ms. It leaves the
+browser clock untouched. These timings measure draw submissions. The browser
+cannot confirm physical panel scanout.
 
 Keep generated binaries out of Git. Open the
 address Vite prints in the terminal (normally http://localhost:5173/).

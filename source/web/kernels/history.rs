@@ -1,6 +1,6 @@
 //! Delayed mass field, its centered gradient and the observed lens.
 mod stencil;
-use std::slice;
+use std::{arch::wasm32::*, slice};
 use stencil::Stencil;
 
 type Grid = [f64; 4096];
@@ -141,10 +141,50 @@ fn dot(a: Vec3, b: Vec3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+type Padded = [Vec3; 17 * 17 * 17];
+
+// Mirror cell zero at the upper edge on each axis once per update.
+// A trilinear stencil then has eight constant offsets, including at
+// the periodic seam. Keep the three acceleration components together.
+fn pad(acceleration: &Axes, grid: &mut Padded) {
+    for (i, v) in grid.iter_mut().enumerate() {
+        let [x, y, z] = [i % 17, (i / 17) % 17, i / 289].map(|q| q & 15);
+        let cell = x + 16 * y + 256 * z;
+        *v = std::array::from_fn(|c| acceleration[c][cell]);
+    }
+}
+
+// Rays stop at the observed box, so floor runs from -1 to 15.
+// Interpolate x and y together, keeping the same eight additions in
+// each component as the scalar periodic stencil.
+#[inline(always)]
+fn sample(grid: &Padded, pos: v128, z: f64) -> (v128, f64) {
+    let cell = f64x2_floor(pos);
+    let ij = i32x4_trunc_sat_f64x2_zero(cell);
+    let i = i32x4_extract_lane::<0>(ij) as usize & 15;
+    let j = i32x4_extract_lane::<1>(ij) as usize & 15;
+    let k = z.floor() as i32 as usize & 15;
+    let base = i + 17 * j + 289 * k;
+    let fraction = f64x2_sub(pos, cell);
+    let x = f64x2_extract_lane::<0>(fraction);
+    let y = f64x2_extract_lane::<1>(fraction);
+    let w = stencil::weights([x, y, z - z.floor()]);
+    let mut xy = f64x2_splat(0.);
+    let mut vertical = 0.;
+    for (offset, weight) in [0, 1, 17, 18, 289, 290, 306, 307].into_iter().zip(w) {
+        let [gx, gy, gz] = grid[base + offset];
+        xy = f64x2_add(xy, f64x2_mul(f64x2_splat(weight), f64x2(gx, gy)));
+        vertical += weight * gz;
+    }
+    (xy, vertical)
+}
+
 // Trace the same midpoint samples as the scalar Born integrator, retaining
 // a shorter final step when a ray exits the observed box between grid faces.
 #[no_mangle]
 pub extern "C" fn lens(field: &mut Lens, ortho: bool, axis: f64, h: f64, r: f64, factor: f64) {
+    let mut grid = [[0.; 3]; 17 * 17 * 17];
+    pad(&field.acceleration, &mut grid);
     let m = &field.camera;
     let forward = [m[8], m[9], m[10]];
     for (index, dest) in field.data.iter_mut().enumerate() {
@@ -165,24 +205,32 @@ pub extern "C" fn lens(field: &mut Lens, ortho: bool, axis: f64, h: f64, r: f64,
         };
         let mut limit = d;
         for k in 0..3 {
-            limit = limit.min(exit(p[k], n[k], r));
+            let edge = exit(p[k], n[k], r);
+            if edge < limit {
+                limit = edge;
+            }
         }
         if limit <= 0. {
             continue;
         }
-        let mut a = [0.; 3];
+        let origin = f64x2(p[0], p[1]);
+        let direction = f64x2(n[0], n[1]);
+        let mut xy = f64x2_splat(0.);
+        let mut z = 0.;
         let mut t = 0.;
         while t < limit {
-            let step = h.min(limit - t);
+            let remaining = limit - t;
+            let step = if remaining < h { remaining } else { h };
             let mid = t + step / 2.;
-            let point = std::array::from_fn(|k| (p[k] + n[k] * mid) / h + 7.5);
-            let stencil = Stencil::new(point);
+            let at = f64x2_add(origin, f64x2_mul(direction, f64x2_splat(mid)));
+            let pos = f64x2_add(f64x2_div(at, f64x2_splat(h)), f64x2_splat(7.5));
+            let (gxy, gz) = sample(&grid, pos, (p[2] + n[2] * mid) / h + 7.5);
             let weight = step * mid;
-            for k in 0..3 {
-                a[k] += weight * stencil.sample(&field.acceleration[k]);
-            }
+            xy = f64x2_add(xy, f64x2_mul(f64x2_splat(weight), gxy));
+            z += weight * gz;
             t += h;
         }
+        let a = [f64x2_extract_lane::<0>(xy), f64x2_extract_lane::<1>(xy), z];
         let along = dot(a, n);
         for k in 0..3 {
             dest[k] = (factor * (a[k] - n[k] * along)) as f32;

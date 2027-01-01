@@ -1,4 +1,5 @@
 import { textureExtent, writeTexture } from './bridge-light.js';
+import { uploadProfiles } from './bridge-profiles.js';
 
 // Only transfer storage owned by the frame. Solver memory, Three.js buffers
 // and the lens backing the live contact test must remain attached.
@@ -28,7 +29,7 @@ export function project(drawing, camera, metric, packet) {
     packet.radius, packet.wireWidth, packet.buffers.deflection);
 }
 
-function attributes(drawing, { counts, lattice }, visit) {
+function attributes(drawing, { counts, profiles }, visit) {
   const { points, quads, links } = drawing;
   for (const key of ['position', 'diameter', 'emission', 'radiance', 'ambient'])
     visit(key, points.attributes[key], points.attributes[key].array.length);
@@ -36,9 +37,13 @@ function attributes(drawing, { counts, lattice }, visit) {
   for (let i = 0; i < meshes.length; i++) {
     if (!counts[i]) continue;
     for (const key of ['branchStart', 'control1', 'color', 'ambientStart']) {
-      if (key === 'ambientStart' && i && lattice?.interior === Infinity) continue;
       const buffer = meshes[i].attributes[key].data;
-      visit(i + key, buffer, counts[i] * buffer.stride);
+      if (i && key === 'ambientStart') {
+        if (!profiles[i]) continue;
+        visit(i + 'profileIndex', meshes[i].attributes.profileIndex, counts[i]);
+        // This array backs the texture. It is not a bridge vertex input.
+        visit(i + key, buffer, profiles[i] * buffer.stride, true);
+      } else visit(i + key, buffer, counts[i] * buffer.stride);
     }
   }
 }
@@ -46,6 +51,11 @@ function attributes(drawing, { counts, lattice }, visit) {
 export function pack(drawing, packet, field) {
   const { points, quads, links } = drawing;
   packet.counts = [quads.instanceCount, links?.quads.instanceCount, links?.spans.instanceCount];
+  packet.profiles = [0, 0, 0];
+  if (links && field?.interior !== Infinity) {
+    if (packet.counts[1]) packet.profiles[1] = links.quads.userData.atlas.count;
+    if (packet.counts[2]) packet.profiles[2] = links.spans.userData.atlas.count;
+  }
   packet.range = points.drawRange;
   if (field) {
     const { nx, ny, nz, ox, oy, oz, scale, interior, size } = field;
@@ -69,15 +79,15 @@ export function unpack(drawing, packet, grid) {
     links.quads.instanceCount = counts[1];
     links.resize(counts[2]);
   }
-  function upload(key, buffer, length) {
+  function upload(key, buffer, length, texture = false) {
     buffer.array.set(buffers[key].subarray(0, length));
-    buffer.needsUpdate = true;
+    if (!texture) buffer.needsUpdate = true;
   }
   for (const key of ['color', 'priority']) upload(key, points.attributes[key], buffers[key].length);
   attributes(drawing, packet, upload);
-  if (lattice?.interior !== Infinity && links) {
-    links.quads.userData.profile.needsUpdate = true;
-    if (counts[2]) links.spans.userData.profile.needsUpdate = true;
+  if (links) {
+    uploadProfiles(links.quads, packet.profiles[1]);
+    if (counts[2]) uploadProfiles(links.spans, packet.profiles[2]);
   }
   grid.update(lattice && { ...lattice, rgba: buffers.rgba });
 }

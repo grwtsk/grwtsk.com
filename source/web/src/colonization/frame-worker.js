@@ -12,6 +12,7 @@ let drawing, emitters, metric, lattice;
 self.onmessage = ({ data }) => {
   if (data.trace) {
     const grid = {
+      gpuWires: true,
       update(field) {
         if (!field) return false;
         const { nx, ny, nz, size } = field;

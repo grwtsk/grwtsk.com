@@ -1785,7 +1785,10 @@ advances positions and solves for branch junctions. The
 [gravity solver](../../kernels/gravity.rs) builds the mutual tree and
 resolves contacts. The [metric kernel](../../kernels/history.rs) uses
 the same deposits for instantaneous and delayed density, computes
-the gradient and integrates the lens. The [surface kernel](../../kernels/surface.rs)
+the gradient and integrates the lens. Padding the periodic grid with
+its first plane along each axis lets the lens sample across seams with
+fixed offsets. SIMD evaluates the first two components together with
+the same eight weights and addition order. The [surface kernel](../../kernels/surface.rs)
 transports the roots using the same fluid and local clock.
 
 The [direct light pass](../../kernels/receivers.rs) bins receivers at the
@@ -1803,6 +1806,9 @@ On WebGL2 with linear float filtering, the [bridge vertex shader](bridge-light.j
 samples the spatial field with eight trilinear reads per vertex. Curves
 that can receive exterior light, Canvas and devices without float
 filtering use [batched light profiles](../../kernels/diffusion.rs).
+When the lattice is available, only curves whose control hulls reach
+the exterior need [profile texture rows](bridge-profiles.js). An instance
+attribute maps each curve to its row without reordering translucent lines.
 
 On WebGL2 devices with linear float filtering and at least four logical
 processors, a [bounded worker pool](frame-pool.js) prepares geometry,
@@ -1815,6 +1821,16 @@ frames is the smaller of seven and the processor count minus two.
 Pause, replay, resize and reduced motion clear pending work and draw
 synchronously. Canvas and browsers without workers use the synchronous
 renderer throughout.
+
+In the worker path, [wire shading](wire-shading.js) runs in the WebGL2
+vertex shader. Workers sum signed waves in double precision and send
+the three detected powers per endpoint. Only limbs without a wave need
+the separate direct light pass. The shader computes exposure, reflected
+light, coverage, highlight color and the circular color mask before
+interpolating the endpoint colors. These display operations use GPU
+floating point and can differ slightly in rounding from the synchronous
+renderer. The solver, picking and contact triggers use their original
+precision and never read these colors back.
 
 #### Frame pacing
 
