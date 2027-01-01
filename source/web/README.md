@@ -29,7 +29,8 @@ nearby pairs directly and uses a tidal approximation for distant groups.
 The grid smooths the metric at short wavelengths. Pressure balances
 the flow of proper volume, and viscosity damps differences in velocity
 measured along the curved grid.
-Collision weights also set line opacity. Red and grey connections keep
+Collision weights also set base line opacity. The camera fades red and
+grey connections as it pulls back so buds stay visible. Both colors keep
 the same [hairline width](src/colonization/README.md#branch-width-and-opacity)
 throughout zoom and orbit. The [initial rotation](src/colonization/README.md#initial-angular-momentum)
 comes from the prime phases and signed zero current. Gravity draws

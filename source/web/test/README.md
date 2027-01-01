@@ -132,8 +132,10 @@ Chromium exercises two builds through the same HTTP server.
   color before compositing, exposed paper in landscape, illumination
   on buds and branches, red bridges, grey branches and grey buds in both themes, motion and
   a fixed reduced-motion image. It checks red and grey stroke widths in
-  the WebGL shaders and on the Canvas 2D context. To compare motion,
-  each pixel contributes to the four nearest samples of a 32-pixel grid.
+  the WebGL shaders and on the Canvas 2D context. The WebGL checks also
+  verify that both line colors fade together and the bud shader is unaffected.
+  To compare motion every 50 ms, each pixel contributes to the four
+  nearest samples of a 32-pixel grid.
   With the WebGL camera orientation fixed, successive frames must show
   local changes in latitude while every root stays on the sphere.
   A single rotation about the vortex axis cannot account for the

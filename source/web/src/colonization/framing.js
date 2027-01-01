@@ -37,6 +37,9 @@ export function createDiskFraming() {
     // Fit the tangent cone inside the shorter canvas dimension, leaving
     // an 8% border on each side for the silhouettes and light bending.
     const pullback = Math.max(1, envelope);
+    // More connections overlap as the camera recedes. Fade only the
+    // strokes and retain a faint trace even when a bud escapes far away.
+    frame.wireOpacity = 0.15 + 0.35 / pullback;
     const distance = orbitDistance * pullback;
     const scale = 0.42 * Math.min(width, height) * Math.sqrt(1 - (envelope / distance) ** 2) / envelope;
     camera.position.set(0, 0, distance).applyQuaternion(camera.quaternion).add(center);

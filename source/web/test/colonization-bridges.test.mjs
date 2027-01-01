@@ -232,7 +232,7 @@ test('a colored front travels from each lit tip over its branch and bridge, blen
   }
 });
 
-test('disk thickness fades plain and illuminated connections while buds stay opaque', t => {
+test('zoom fades plain and illuminated connections while buds stay opaque', t => {
   const strokes = [], fills = [];
   const ctx = {
     setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, bezierCurveTo() {}, arc() {},
@@ -251,14 +251,18 @@ test('disk thickness fades plain and illuminated connections while buds stay opa
   camera.position.z = 3;
   camera.updateMatrixWorld();
   for (const active of [new Map(), new Map([[4, 1]])]) {
-    const draw = diskThickness => {
-      renderer.draw({ width: 240, height: 240, ratio: 1, dark: true, reduced: true, diskThickness },
+    const draw = (diskThickness, wireOpacity) => {
+      renderer.draw({ width: 240, height: 240, ratio: 1, dark: true, reduced: true, diskThickness, wireOpacity },
         camera, cut, 150, undefined, active);
       assert.deepEqual(fills.splice(0), [1, 1]);
       return strokes.splice(0);
     };
     const original = draw();
     assert.ok(original.length >= 2 && original.some(a => a > 0));
+    assert.deepEqual(draw(1, 0.5), original);
+    const distant = draw(1, 0.15);
+    assert.equal(distant.length, original.length);
+    distant.forEach((a, i) => assert.ok(Math.abs(a - original[i] * 0.3) < 1e-7));
     const faded = draw(0.25);
     assert.equal(faded.length, original.length);
     faded.forEach((a, i) => assert.ok(Math.abs(a - original[i] * 0.25) < 1 / 255));

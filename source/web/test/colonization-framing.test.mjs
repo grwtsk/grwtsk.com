@@ -65,6 +65,26 @@ test('expansion fits immediately, contraction eases, and inspecting freezes the 
   assert.equal(follow(camera, close, { ...frame, modeChanged: true }), tight);
 });
 
+test('automatic pullback fades connections equally at every angle and stops fading on pause', () => {
+  const follow = createDiskFraming(), camera = new PerspectiveCamera();
+  const frame = { width: 900, height: 600, delta: 0.1 };
+  const observe = (r, yaw = 0) => {
+    frameCamera(camera, frame.width, frame.height, yaw, 0);
+    follow(camera, cloud([-r, 0, 0, 1], [r, 0, 0, 1]), frame);
+    return frame.wireOpacity;
+  };
+  assert.equal(observe(1), 0.5);
+  const wide = observe(3);
+  assert.ok(0.15 < wide && wide < 0.5);
+  assert.equal(observe(3, Math.PI / 2), wide);
+  frame.paused = true;
+  assert.equal(observe(1), wide);
+  frame.paused = false;
+  assert.ok(observe(1) > wide);
+  const distant = observe(10000);
+  assert.ok(distant >= 0.15 && distant < wide);
+});
+
 test('the farthest escaping bud stays in frame as it recedes and the camera orbits', () => {
   const camera = new PerspectiveCamera(), follow = createDiskFraming();
   const points = cloud([-0.9, 0, 0, 2], [0.9, 0, 0, 2], [0, 0.1, 0, 2], [0, -0.1, 0, 2],

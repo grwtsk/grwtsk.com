@@ -535,8 +535,9 @@ export function drawingGeometry(trace, focusPrime) {
     }
     // Use at most half a CSS pixel and at most one physical pixel.
     const wireWidth = 1 / Math.max(2, frame.devicePixelRatio ?? frame.ratio ?? 1);
+    const wireOpacity = (frame.wireOpacity ?? 0.5) * (frame.diskThickness ?? 1);
     const unit = projection.frame(frame.width, frame.height, camera, scale, metric, frame.focusCircle?.pixels, wireWidth);
-    return { metric, scale, unit, wireWidth };
+    return { metric, scale, unit, wireWidth, wireOpacity };
   }
   return { edges, quads, links, points, light, prepare, update, illuminate, casts, projection, position: budPosition,
     get contacts() { return projection.contacts; },
@@ -556,7 +557,7 @@ function branchMaterial(viewportPixels, optics, bridge = false) {
       ${lensVertex}
       varying float wireDistance;
       uniform vec2 viewportPixels;
-      uniform float diskThickness, wireWidth;
+      uniform float wireOpacity, wireWidth;
       attribute vec3 branchStart, control1, control2, branchEnd;
       attribute vec4 endColor;
       #ifdef BRIDGE
@@ -596,7 +597,7 @@ function branchMaterial(viewportPixels, optics, bridge = false) {
         #else
           ink.rgb = vec3(y);
         #endif
-        ink.a *= ambient.x * diskThickness;
+        ink.a *= ambient.x * wireOpacity;
       }`,
     fragmentShader: `
       varying vec4 ink;
@@ -744,7 +745,7 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   // the other wires passing behind it.
   const viewportPixels = new Vector2(), optics = lensMaterial();
   optics.uniforms.wireWidth = { value: 1 };
-  optics.uniforms.diskThickness = { value: 1 };
+  optics.uniforms.wireOpacity = { value: 1 };
   const edges = new Mesh(drawing.quads, branchMaterial(viewportPixels, optics));
   const buds = new Points(drawing.points, budMaterial(optics));
   // Composite the transparent filaments before the luminous volumes,
@@ -776,8 +777,8 @@ function wireRenderer(canvas, context, trace, focusPrime) {
         renderer.setSize(width, height, false);
         viewportPixels.set(context.drawingBufferWidth, context.drawingBufferHeight);
       }
-      optics.uniforms.diskThickness.value = frame.diskThickness ?? 1;
-      const { metric, unit, wireWidth } = drawing.prepare(frame, camera, cut, scale, flow);
+      const { metric, unit, wireWidth, wireOpacity } = drawing.prepare(frame, camera, cut, scale, flow);
+      optics.uniforms.wireOpacity.value = wireOpacity;
       optics.uniforms.wireWidth.value = wireWidth * ratio;
       buds.material.uniforms.unit.value = unit * ratio;
       const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
@@ -836,12 +837,11 @@ export function projectedRenderer(canvas, trace, focusPrime) {
     pick, visible, position: drawing.position,
     draw(frame, camera, cut, scale, flow, active, onProject, paused) {
       const { width, height, ratio, dark, reduced } = frame;
-      const diskThickness = frame.diskThickness ?? 1;
       const w = Math.round(width * ratio), h = Math.round(height * ratio);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      const { metric, wireWidth } = drawing.prepare(frame, camera, cut, scale, flow);
+      const { metric, wireWidth, wireOpacity } = drawing.prepare(frame, camera, cut, scale, flow);
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       emitters.update(drawing, dark, width, height, camera, metric);
       const spatial = drawing.light.restingVolume > 0;
@@ -885,7 +885,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         const light = mesh.attributes.ambientStart.data;
         const at = i * light.stride, steps = spatial ? light.stride / 4 - 1 : 1;
         const j = 8 * i;
-        const lo = rgba[j + 3] * diskThickness, hi = rgba[j + 7] * diskThickness;
+        const lo = rgba[j + 3], hi = rgba[j + 7];
         const ink = k => {
           const t = k / steps, u = 1 - t;
           const m = at + 4 * k, f = light.array;
@@ -898,7 +898,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
           return '#' + wireInk(color, mesh !== quads).getHexString() +
             Math.round(255 * alpha).toString(16).padStart(2, '0');
         };
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = wireOpacity;
         if (a.x === d.x && a.y === d.y) ctx.strokeStyle = ink(0);
         else {
           const ramp = ctx.createLinearGradient(a.x, a.y, d.x, d.y);
@@ -915,7 +915,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
           if (spatial) paintLight(i, links.rgba, links.quads);
           else {
             ctx.strokeStyle = wireInk(color.fromArray(links.rgba, 8 * i), true).getStyle();
-            ctx.globalAlpha = links.rgba[8 * i + 3] * diskThickness;
+            ctx.globalAlpha = links.rgba[8 * i + 3] * wireOpacity;
             ctx.stroke();
           }
         }
@@ -928,7 +928,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       }
       for (const { ink, alpha: baseAlpha, indices } of paint.values()) {
         if (indices[0] >= edges.drawRange.count) break;
-        const alpha = baseAlpha * diskThickness;
+        const alpha = baseAlpha * wireOpacity;
         ctx.strokeStyle = ink;
         ctx.globalAlpha = alpha;
         if (spatial) {

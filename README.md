@@ -53,8 +53,8 @@ its path. Interior joints sit at the mean of their tree neighbors when at rest.
 
 Red and grey lines stay equally thin as the camera zooms. Each line is
 at most half a CSS pixel and at most one physical pixel wide.
-Opacity increases from 13% to 87%
-with accumulated collision weight. A bud's volume is proportional to
+Both colors start at half their base opacity and fade further as the
+camera pulls back. Buds stay opaque. A bud's volume is proportional to
 the weight of the targets that drove its final step. Buds appear in shades
 of grey determined by the underlying RGB mixture. The drawing is
 silent and stays sharp at every depth.

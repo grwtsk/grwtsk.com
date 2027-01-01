@@ -970,7 +970,7 @@ endpoints. Each Bézier handle averages the direction of the incoming
 branch and the direction toward the opposite endpoint, both scaled to
 one third of the span. The endpoints follow the flow and replay.
 For weight normalized to $u$ between the weakest and strongest links,
-resting opacity is $0.11+0.24u^2$. This keeps overlapping spans light.
+base opacity is $0.11+0.24u^2$ before the [camera fade](#branch-width-and-opacity).
 A source-prime address emphasizes all its connections. A bud address,
 contact or prediction emphasizes links meeting that tip.
 The links add no growth votes, forces or bud addresses.
@@ -1289,8 +1289,11 @@ u=\frac{W-W_{\min}}{W_{\max}-W_{\min}},\qquad
 \alpha=0.13+0.74u.
 $$
 
-If all weights coincide, use $u=0.5$. The resting opacity stays fixed
-during growth, replay, orbit and theme changes.
+If all weights coincide, use $u=0.5$. This sets the base opacity.
+The [camera](framing.js) halves the opacity of both red bridges and grey
+branches at the reference distance. As it pulls back, the multiplier
+falls toward 0.15 so overlapping lines leave the buds visible.
+The fade applies equally to lit and unlit strokes. Buds stay opaque.
 
 Red bridges and grey branches share a screen width of half a CSS pixel
 or one physical pixel, whichever is thinner. WebGL expands each projected

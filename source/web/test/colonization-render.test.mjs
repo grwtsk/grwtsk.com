@@ -535,7 +535,7 @@ test('Canvas 2D keeps hairlines through zoom and density changes while buds stay
         const ratio = Math.min(2, devicePixelRatio);
         renderer.draw({ width: 640, height: 480, ratio, devicePixelRatio, dark },
           camera, visibleAt(pair, pair.duration), scale);
-        assert.deepEqual(strokes.splice(0), [[Math.fround(0.13), expected], [Math.fround(0.87), expected]]);
+        assert.deepEqual(strokes.splice(0), [[Math.fround(0.13) / 2, expected], [Math.fround(0.87) / 2, expected]]);
         assert.deepEqual(fills.splice(0), [1, 1]);
       }
     }

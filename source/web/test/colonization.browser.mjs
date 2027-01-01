@@ -152,6 +152,8 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
   }
   function sphereRoots(gl, xyz) {
     const program = gl.getParameter(gl.CURRENT_PROGRAM);
+    if (gl.getUniformLocation(program, 'wireOpacity') !== null)
+      throw new Error('Wire opacity must not affect the bud shader');
     const uniform = name => gl.getUniform(program, gl.getUniformLocation(program, name));
     const modelView = uniform('modelViewMatrix'), projection = uniform('projectionMatrix');
     const { clientWidth: width, clientHeight: height } = gl.canvas;
@@ -281,6 +283,12 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       const width = this.getUniform(program, this.getUniformLocation(program, 'wireWidth'));
       if (!(Math.abs(width - hairline() * Math.min(2, devicePixelRatio)) < 1e-6))
         throw new Error('Unexpected WebGL hairline width ' + width);
+      const opacity = this.getUniform(program, this.getUniformLocation(program, 'wireOpacity'));
+      if (!(opacity >= 0.15 && opacity <= 0.5) || (reduced.matches && opacity !== 0.5))
+        throw new Error('Unexpected WebGL wire opacity ' + opacity);
+      if (draw.wireOpacity !== undefined && draw.wireOpacity !== opacity)
+        throw new Error('Red bridges and grey limbs must share the same opacity multiplier');
+      draw.wireOpacity = opacity;
       if (this.getUniformLocation(program, 'profile') !== null) draw.bridgeLight = true;
     }
     if (wire && draw && reduced.matches && instances === limbCount) {
@@ -521,7 +529,7 @@ async function capture(page, dark, moving = false) {
         tiles[tile + 1] += ink * u * (1 - v);
         tiles[tile + columns] += ink * (1 - u) * v;
         tiles[tile + columns + 1] += ink * u * v;
-        // Count a half-covered pixel on a 13% opaque, antialiased wire.
+        // Count visible ink above the faintest antialiased edges.
         if (ink > 6) {
           foreground++;
           quadrants[2 * Number(y >= height / 2) + Number(x >= width / 2)]++;
@@ -1035,7 +1043,9 @@ async function verifyPresentation(browser, force2D) {
   const context = await canvas.evaluate(el => window.probe.context(el));
   assert.equal(context, force2D ? '2d' : 'webgl2');
   assert.ok(await page.evaluate(() => window.probe.paced()), 'WASM pacing active under the site policy');
-  // Compare the same 100 ms of physical motion on both renderers.
+  // Sample the same 200 ms of motion on both renderers. The fainter
+  // wires give moving buds more weight in the ink comparison, so check
+  // continuity every 50 ms while keeping the same 60 Hz simulation steps.
   // Compositing and decoding screenshots can cost several extra frames
   // on a software GPU. Do not count that time as motion of the tree.
   await page.evaluate(async () => {
@@ -1051,11 +1061,11 @@ async function verifyPresentation(browser, force2D) {
   });
   let prior = force2D ? undefined : await sample();
   await capture(page, false, true);
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 4; i++) {
     await page.evaluate(async () => {
       const probe = window.probe;
       await probe.frames(1); // The first frame after resume has zero delta.
-      for (let step = 0; step < 6; step++) {
+      for (let step = 0; step < 3; step++) {
         probe.motionTime += 1000 / 60;
         await probe.frames(1);
       }
