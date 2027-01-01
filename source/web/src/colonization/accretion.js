@@ -108,10 +108,10 @@ function contactKernel({ exports, memory, base }, buds, nodes, buckets, capacity
 export function createContacts(buds, nodes) {
   const n = buds.length;
   const mask = (1 << Math.ceil(Math.log2(8 * n + 1))) - 1;
-  // Per bud: 13 doubles of state, a 32-byte probe, a 4-byte sort index.
-  // Each contact takes 56 bytes. The hash table stores one index per bucket.
+  // Per bud: 13 doubles, a 32-byte probe, a 40-byte candidate and a sort index.
+  // Each contact takes 56 bytes. Each hash bucket stores two indices.
   const capacity = Math.max(1, 6 * n);
-  const kernel = createKernel('gravity', 140 * n + 56 * capacity + 4 * (mask + 1));
+  const kernel = createKernel('gravity', 180 * n + 56 * capacity + 8 * (mask + 1));
   if (kernel) return contactKernel(kernel, buds, nodes, mask + 1, capacity);
   const next = new Int32Array(n);
   const head = new Int32Array(mask + 1);

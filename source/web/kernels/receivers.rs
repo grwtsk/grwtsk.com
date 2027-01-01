@@ -14,8 +14,10 @@ pub struct Lamp {
     wave: Wave,
 }
 
+// Promote each distinct receiver once during binning. Reuse its exact f64
+// coordinates in every overlapping lamp's distance and phase evaluation.
 struct Target {
-    point: Point,
+    point: [f64; 3],
     id: usize,
 }
 
@@ -63,11 +65,10 @@ fn illuminate(lamp: &Lamp, cells: &[usize], targets: &[Target], sums: &mut [Wave
     let r = lamp.radius;
     let limit = r * r;
     let mut visit = |start: usize, end: usize| {
-        for k in start..end {
-            let t = &targets[k];
-            let dx = t.point[0] as f64 - x;
-            let dy = t.point[1] as f64 - y;
-            let dz = t.point[2] as f64 - z;
+        for (t, channels) in targets[start..end].iter().zip(&mut sums[start..end]) {
+            let dx = t.point[0] - x;
+            let dy = t.point[1] - y;
+            let dz = t.point[2] - z;
             let d2 = dx * dx + dy * dy + dz * dz;
             if d2 >= limit || t.id as f64 == lamp.slot {
                 continue;
@@ -76,7 +77,7 @@ fn illuminate(lamp: &Lamp, cells: &[usize], targets: &[Target], sums: &mut [Wave
             let gain = (1.0 - q * q) / (1.0 + (97.0 / 32.0) * q).sqrt();
             let (sin, cos) = phase(q);
             let (re, im) = (gain * cos, gain * sin);
-            for (sum, &[a, b]) in sums[k].iter_mut().zip(&lamp.wave) {
+            for (sum, &[a, b]) in channels.iter_mut().zip(&lamp.wave) {
                 sum[0] += re * a - im * b;
                 sum[1] += im * a + re * b;
             }
@@ -136,10 +137,10 @@ fn joints(
     n
 }
 
-const _: () = assert!(size_of::<Lamp>() == 88 && size_of::<Target>() == 16);
+const _: () = assert!(size_of::<Lamp>() == 88 && size_of::<Target>() == 32);
 
 /// # Safety
-/// JS provides count packed lamps, 88 bytes per visible receiver and a
+/// JS provides count packed lamps, 104 bytes per visible receiver and a
 /// table of CELLS + 1 u32 offsets. The first 12 bytes per receiver hold
 /// contiguous xyz on entry and contiguous RGB on return.
 #[no_mangle]
@@ -150,8 +151,8 @@ pub unsafe extern "C" fn receive(base: *mut Lamp, count: usize, len: usize, buds
     let links = slice::from_raw_parts_mut(ptr.add(3 * len), len);
     let cache = slice::from_raw_parts_mut(ptr.add(4 * len), 2 * len);
     let targets = slice::from_raw_parts_mut(ptr.add(6 * len).cast::<Target>(), len);
-    let sums = slice::from_raw_parts_mut(ptr.add(10 * len).cast::<Wave>(), len);
-    let cells = slice::from_raw_parts_mut(ptr.add(22 * len), CELLS + 1);
+    let sums = slice::from_raw_parts_mut(ptr.add(14 * len).cast::<Wave>(), len);
+    let cells = slice::from_raw_parts_mut(ptr.add(26 * len), CELLS + 1);
     let scale = count as f64 / (lamps.iter().map(|l| l.radius).sum::<f64>() * 2.0);
     cells.fill(0);
     let n = joints(points, cells, scale, links, cache, buds);
@@ -166,7 +167,10 @@ pub unsafe extern "C" fn receive(base: *mut Lamp, count: usize, len: usize, buds
         }
         let key = place(point, scale);
         cells[key] -= 1;
-        targets[cells[key]] = Target { point, id };
+        targets[cells[key]] = Target {
+            point: point.map(f64::from),
+            id,
+        };
     }
     sums[..n].fill([[0.0; 2]; 3]);
     // Keep the original source order. Square only after all signed waves arrive.

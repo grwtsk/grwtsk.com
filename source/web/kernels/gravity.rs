@@ -287,7 +287,21 @@ struct Probe {
     radius: f64,
     reach: f64,
     grid: [i32; 3],
-    next: usize,
+    bucket: usize,
+}
+
+// The collapsed cloud can put many buds into a single hash cell. Keep
+// each bucket contiguous so a scan for nearby buds reads in order.
+struct Candidate {
+    xyz: Vector,
+    reach: f64,
+    index: usize,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Bucket {
+    start: usize,
+    end: usize,
 }
 
 struct Contact {
@@ -344,10 +358,15 @@ fn impulses(pairs: &[Contact], velocity: &mut [Vector]) {
     }
 }
 
-const _: () = assert!(size_of::<Probe>() == 32 && size_of::<Contact>() == 56);
+const _: () = assert!(
+    size_of::<Probe>() == 32
+        && size_of::<Contact>() == 56
+        && size_of::<Candidate>() == 40
+        && size_of::<Bucket>() == 8
+);
 
 /// # Safety
-/// Caller provides aligned memory for 13 doubles, a probe and a sort index
+/// Caller provides aligned memory for 13 doubles, a probe, a candidate and a sort index
 /// per bud, followed by sufficient space for pair and bucket storage.
 #[no_mangle]
 pub unsafe extern "C" fn contacts(
@@ -369,28 +388,42 @@ pub unsafe extern "C" fn contacts(
     let velocity = slice::from_raw_parts_mut(base.add(10 * n).cast::<Vector>(), count);
     let probe_ptr = base.add(13 * n).cast::<Probe>();
     let probes = slice::from_raw_parts_mut(probe_ptr, count);
-    let pair_ptr = probe_ptr.add(n).cast::<Contact>();
+    let candidate_ptr = probe_ptr.add(n).cast::<Candidate>();
+    let candidates = slice::from_raw_parts_mut(candidate_ptr, count);
+    let pair_ptr = candidate_ptr.add(n).cast::<Contact>();
     let pairs = slice::from_raw_parts_mut(pair_ptr, capacity);
     let order_ptr = pair_ptr.add(capacity).cast::<usize>();
     let order = slice::from_raw_parts_mut(order_ptr, count);
-    let head = slice::from_raw_parts_mut(order_ptr.add(n), buckets);
+    let head = slice::from_raw_parts_mut(order_ptr.add(n).cast::<Bucket>(), buckets);
     let cell = 2. * diameter_unit;
     let grid = |p: Vector| p.map(|x| (x / cell).floor() as i32);
 
+    head.fill(Bucket::default());
     for i in 0..count {
         let radius = 0.5 * diameter_unit * diameter[i] / stretch[i];
         let reach = radius + dt * dot(velocity[i], velocity[i]).sqrt();
+        let location = grid(xyz[i]);
+        let bucket = hash(location, buckets - 1);
+        head[bucket].end += 1;
         probes[i] = Probe {
             radius,
             reach,
-            grid: grid(xyz[i]),
-            next: usize::MAX,
+            grid: location,
+            bucket,
         };
         order[i] = i;
     }
     // Tie-break by insertion order to match the stable JavaScript sort.
     order.sort_unstable_by(|&i, &j| probes[i].reach.total_cmp(&probes[j].reach).then(i.cmp(&j)));
-    head.fill(usize::MAX);
+    // Count first, then fill each range backwards in reach order. The
+    // active suffix matches the original newest-first linked list,
+    // including ties and hash aliases. This preserves impulse order.
+    let mut cursor = 0;
+    for bucket in head.iter_mut() {
+        cursor += bucket.end;
+        bucket.start = cursor;
+        bucket.end = cursor;
+    }
     let mut end = 0;
     for (rank, &i) in order.iter().enumerate() {
         let span = probes[i].reach + probes[order[rank.saturating_sub(1)]].reach;
@@ -399,17 +432,16 @@ pub unsafe extern "C" fn contacts(
         for x in sx..=ex {
             for y in sy..=ey {
                 for z in sz..=ez {
-                    let mut next = head[hash([x, y, z], buckets - 1)];
-                    while next != usize::MAX {
-                        let j = next;
-                        next = probes[j].next;
-                        if probes[j].grid != [x, y, z] {
+                    let range = head[hash([x, y, z], buckets - 1)];
+                    for entry in &candidates[range.start..range.end] {
+                        let offset = difference(entry.xyz, xyz[i]);
+                        let r2 = dot(offset, offset);
+                        let max = probes[i].reach + entry.reach;
+                        if r2 == 0. || r2 > max * max {
                             continue;
                         }
-                        let offset = difference(xyz[j], xyz[i]);
-                        let r2 = dot(offset, offset);
-                        let max = probes[i].reach + probes[j].reach;
-                        if r2 == 0. || r2 > max * max {
+                        let j = entry.index;
+                        if probes[j].grid != [x, y, z] {
                             continue;
                         }
                         let d = r2.sqrt();
@@ -447,9 +479,13 @@ pub unsafe extern "C" fn contacts(
                 }
             }
         }
-        let bucket = hash(probes[i].grid, buckets - 1);
-        probes[i].next = head[bucket];
-        head[bucket] = i;
+        let bucket = &mut head[probes[i].bucket];
+        bucket.start -= 1;
+        candidates[bucket.start] = Candidate {
+            xyz: xyz[i],
+            reach: probes[i].reach,
+            index: i,
+        };
     }
     impulses(&pairs[..end], velocity);
     true

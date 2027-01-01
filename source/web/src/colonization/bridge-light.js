@@ -32,6 +32,22 @@ export const bridgeVertex = `
   }
 `;
 
+// Preserve the order of normalization and Float32 conversion on either
+// thread. Padding rows here allows a single copy on the rendering thread.
+export const textureExtent = n => Math.ceil(n / 8) * 8;
+export function writeTexture({ grid, reference, nx, ny, nz }, data, width, height) {
+  data.fill(0);
+  let j = 0;
+  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) {
+    let k = 4 * width * (z * height + y);
+    for (let x = 0; x < nx; x++, k += 4) {
+      data[k] = grid[j++] / reference;
+      data[k + 1] = grid[j++] / reference;
+      data[k + 2] = grid[j++] / reference;
+    }
+  }
+}
+
 export function bridgeLighting(gl) {
   const limit = gl.getExtension('OES_texture_float_linear') ? gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) : 0;
   const lattice = new Vector4(0, 0, 0, 0);
@@ -40,13 +56,13 @@ export function bridgeLighting(gl) {
   function update(field) {
     lattice.w = 0;
     if (!limit || !field) return false;
-    const { grid, nx, ny, nz, ox, oy, oz, scale, reference, size } = field;
+    const { rgba, nx, ny, nz, ox, oy, oz, scale, size } = field;
     if (!size || Math.max(nx, ny, nz) > limit) return false;
     // Grow in blocks. Reuse the texture across frames as the bounds move.
     const old = texture?.image;
     if (!old || nx > old.width || ny > old.height || nz > old.depth) {
       texture?.dispose();
-      const extent = (n, previous = 0) => Math.min(limit, Math.max(previous, Math.ceil(n / 8) * 8));
+      const extent = (n, previous = 0) => Math.min(limit, Math.max(previous, textureExtent(n)));
       const x = extent(nx, old?.width), y = extent(ny, old?.height), z = extent(nz, old?.depth);
       texture = new Data3DTexture(new Float32Array(4 * x * y * z), x, y, z);
       texture.type = FloatType;
@@ -54,14 +70,17 @@ export function bridgeLighting(gl) {
       uniforms.lightGrid.value = texture;
     }
     const { data, width, height } = texture.image;
-    data.fill(0);
-    let j = 0;
-    for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) {
-      let k = 4 * width * (z * height + y);
-      for (let x = 0; x < nx; x++, k += 4) {
-        data[k] = grid[j++] / reference;
-        data[k + 1] = grid[j++] / reference;
-        data[k + 2] = grid[j++] / reference;
+    if (!rgba) writeTexture(field, data, width, height);
+    else if (width === field.width && height === field.height) {
+      const used = 4 * width * height * nz;
+      data.set(rgba.subarray(0, used));
+      data.fill(0, used);
+    } else {
+      // The texture can retain a larger extent from an earlier frame.
+      data.fill(0);
+      for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) {
+        const at = 4 * field.width * (z * field.height + y);
+        data.set(rgba.subarray(at, at + 4 * nx), 4 * width * (z * height + y));
       }
     }
     lattice.set(ox, oy, oz, scale);
@@ -69,5 +88,5 @@ export function bridgeLighting(gl) {
     texture.needsUpdate = true;
     return true;
   }
-  return { uniforms, update, dispose() { texture?.dispose(); } };
+  return { limit, uniforms, update, dispose() { texture?.dispose(); } };
 }

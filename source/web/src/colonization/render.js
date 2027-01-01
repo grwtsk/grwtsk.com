@@ -3,6 +3,8 @@ import {
   InstancedInterleavedBuffer, InterleavedBufferAttribute,
   Matrix4, Mesh, Points, RGBAFormat, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
+import { framePool } from './frame-pool.js';
+import { snapshot, unpack, project as projectFrame } from './frame-data.js';
 import { bridgeCurves } from './bridge-geometry.js';
 import { bridgeLighting, bridgeVertex } from './bridge-light.js';
 import { connectionLight } from './connection-light.js';
@@ -185,6 +187,15 @@ function bridgeDrawing(trace, wires, focusPrime) {
   const ink = new Color();
   let dirty, moved, capacity = 0;
 
+  function resize(count) {
+    if (count > capacity) {
+      if (capacity) spans.dispose();
+      capacity = Math.max(count, 2 * capacity);
+      const allocate = size => dynamic(new Float32Array(capacity * size), size);
+      branchQuads({ endpoints: allocate(6), controls: allocate(6) }, allocate(8), bridgeDivisions, spans);
+    }
+    spans.instanceCount = count;
+  }
   function updateSpans(mask) {
     let count = 0;
     for (let i = 0; i < quads.instanceCount; i++) {
@@ -193,13 +204,7 @@ function bridgeDrawing(trace, wires, focusPrime) {
       colors.array[8 * i + 3] = colors.array[8 * i + 7] = 0;
       count += profile.length / knotStride - 1;
     }
-    if (count > capacity) {
-      if (capacity) spans.dispose();
-      capacity = Math.max(count, 2 * capacity);
-      const allocate = size => dynamic(new Float32Array(capacity * size), size);
-      branchQuads({ endpoints: allocate(6), controls: allocate(6) }, allocate(8), bridgeDivisions, spans);
-    }
-    spans.instanceCount = count;
+    resize(count);
     if (!count) return;
     let offset = 0;
     for (let i = 0; i < quads.instanceCount; i++) {
@@ -212,7 +217,7 @@ function bridgeDrawing(trace, wires, focusPrime) {
     branchStart.data.needsUpdate = control1.data.needsUpdate = color.data.needsUpdate = true;
   }
   return {
-    ...curves, quads, spans,
+    ...curves, quads, spans, resize,
     move(time, changed, rootPositions) {
       const count = curves.move(time, changed, rootPositions);
       dirty = count !== quads.instanceCount;
@@ -350,9 +355,14 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
     sample(x, y, z, values, at + 1);
     values[at] = ambientContrast(ambientTint(values, at + 1));
   }
-  function shadeBranches(sample) {
+  function shadeBranches(sample, shade) {
     // Read each growth joint once, then reuse it at every incident limb.
     const xyz = edges.attributes.position.array, values = limbLight.array;
+    if (shade) {
+      shade(xyz, trace, values, quads.instanceCount, 1, 0, light.restingVolume);
+      limbLight.needsUpdate = true;
+      return;
+    }
     for (let i = 0; i < quads.instanceCount; i++) {
       const j = 6 * i, parent = trace.nodes[trace.roots + i].parent - trace.roots;
       if (parent < 0) fieldAt(sample, values, 8 * i, xyz[j], xyz[j + 1], xyz[j + 2]);
@@ -361,11 +371,16 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
     }
     limbLight.needsUpdate = true;
   }
-  function shadeCurves(mesh, sample, interior = 0) {
+  function shadeCurves(mesh, sample, interior = 0, shade) {
     if (!mesh?.instanceCount) return;
     const { branchStart, control1, ambientStart } = mesh.attributes;
     const xyz = branchStart.data.array, handles = control1.data.array;
     const buffer = ambientStart.data, values = buffer.array, n = buffer.stride / 4 - 1;
+    if (shade) {
+      shade(xyz, handles, values, mesh.instanceCount, n, interior, light.restingVolume);
+      mesh.userData.profile.needsUpdate = true;
+      return;
+    }
     for (let i = 0; i < mesh.instanceCount; i++) {
       const j = 6 * i, at = i * buffer.stride;
       // The entire cubic lies inside its control hull. Only curves that
@@ -390,12 +405,13 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
     contrast = ambientContrast(ambient?.intensity ?? 0);
     const sample = ambient?.userData?.sampleRGB;
     if (sample) {
-      shadeBranches(sample);
+      const shade = field?.sampleRGB === sample && field.profiles?.();
+      shadeBranches(sample, shade);
       const lattice = field?.lattice;
       const interior = bridgeGrid?.update(lattice) ? lattice.interior : 0;
       if (interior < Infinity) {
-        shadeCurves(links?.quads, sample, interior);
-        shadeCurves(links?.spans, sample, interior);
+        shadeCurves(links?.quads, sample, interior, shade);
+        shadeCurves(links?.spans, sample, interior, shade);
       }
     }
     const budLight = points.attributes.radiance.array;
@@ -422,14 +438,14 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
     if (casts.size) colors.needsUpdate = edgeColors.needsUpdate = true;
   }
 
-  function update(cut, isDark, flow, active, onProject, reduced, delta = Infinity) {
+  function update(cut, isDark, flow, active, onProject, reduced, delta = Infinity, defer = false, fronts) {
     if (casts.size) {
       for (const i of casts)
         for (let k = 8 * i; k < 8 * i + 8; k++) edgeColors.array[k] = light.rest[k];
       colors.needsUpdate = edgeColors.needsUpdate = true;
       casts.clear();
     }
-    move(cut, flow);
+    move(cut, flow, defer);
     // Resolve contacts and any forecast against this frame before painting.
     // A forecast brightens gradually as the predicted contact approaches.
     const { contacts } = projection;
@@ -449,7 +465,7 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
     }
     // A forecast can change even when camera and growth are stationary.
     const recolor = contacts || themeChanged || playing || active?.size || next;
-    if (recolor) {
+    if (recolor && !fronts) {
       playing = Boolean(active?.size || next);
       let dirty = false;
       for (let j = 0; j < indices.length; j++) {
@@ -494,8 +510,9 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
       }
       if (dirty) pointColors.needsUpdate = priority.needsUpdate = true;
     }
-    const { changed, animating } = light.update(levels, hue, themeChanged,
-      reduced ? Infinity : delta, last.end, Boolean(contacts));
+    const { changed, animating } = fronts ? light.restore(fronts, hue, themeChanged)
+      : light.update(levels, hue, themeChanged, reduced ? Infinity : delta, last.end, Boolean(contacts), defer);
+    if (defer) return animating;
     const mask = contacts && projection.maskWire;
     if (mask) for (const i of light.lit) {
       mask(edges.attributes.position.array, 6 * i, edgeColors.array, 8 * i);
@@ -505,25 +522,46 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
     links?.shade(dark, light.lights, changed, mask);
     return animating;
   }
-  function move(cut, flow) {
-    const changed = flow !== last?.flow || flow?.version !== last?.version;
+  const tip = new Float32Array(6), handles = new Float32Array(6);
+  function move(cut, flow, defer) {
+    const changed = defer !== last?.defer || flow !== last?.flow || flow?.version !== last?.version;
     if (!changed && cut.time === last?.time) return;
-    if (changed && flow) (mapped ??= mappedCurves(trace)).refresh(flow);
-    wires.update(cut, flow ? mapped.read : undefined, changed);
+    const direct = defer && cut.complete === cut.edges && flow.offsets;
+    if (changed && flow && !direct) (mapped ??= mappedCurves(trace)).refresh(flow);
+    if (!defer) wires.update(cut, flow ? mapped.read : undefined, changed);
     quads.instanceCount = cut.edges;
     const current = { begin: pointCount(cut.complete), end: pointCount(cut.edges),
-      time: cut.time, flow, version: flow?.version };
+      time: cut.time, flow, defer, version: flow?.version };
     if (changed) {
-      if (flow) position.array.set(mapped.positions.subarray(0, 3 * trace.roots));
+      if (direct) {
+        for (let j = 0; j < trace.roots; j++) {
+          const p = trace.nodes[j].position, k = 3 * j;
+          position.setXYZ(j, p[0] + direct[k], p[1] + direct[k + 1], p[2] + direct[k + 2]);
+        }
+      } else if (flow) position.array.set(mapped.positions.subarray(0, 3 * trace.roots));
       else for (let j = 0; j < trace.roots; j++) position.array.set(trace.nodes[j].position, 3 * j);
     }
-    links?.move(cut.time, changed, position.array);
+    if (!defer) links?.move(cut.time, changed, position.array);
     // Read terminal points directly from the final (possibly cut) curves.
     function attach(begin, end) {
       for (let j = begin; j < end; j++)
         position.copyAt(j, edges.attributes.position, 2 * (indices[j] - trace.roots) + 1);
     }
-    if (changed) attach(trace.roots, indices.length);
+    // During parallel shading the simulation only needs the actual terminal
+    // positions for framing and contact. Cut partial cubics identically.
+    if (defer) {
+      for (let j = trace.roots; j < current.end; j++) {
+        const k = 3 * indices[j];
+        if (direct) {
+          const p = trace.nodes[indices[j]].position;
+          position.setXYZ(j, p[0] + direct[k], p[1] + direct[k + 1], p[2] + direct[k + 2]);
+        } else if (j < current.begin) position.setXYZ(j, mapped.positions[k], mapped.positions[k + 1], mapped.positions[k + 2]);
+        else {
+          writeCurve(mapped.read(indices[j] - trace.roots), cut.growth, tip, handles, 0);
+          position.setXYZ(j, tip[3], tip[4], tip[5]);
+        }
+      }
+    } else if (changed) attach(trace.roots, indices.length);
     else {
       if (last) attach(last.begin, last.end);
       attach(current.begin, current.end);
@@ -533,16 +571,16 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
     // Skipping roots entirely keeps them transparent in both color and depth.
     points.setDrawRange(trace.roots, current.end - trace.roots);
     markChanges(position, 3, last, current, changed);
-    markChanges(diameter, 1, last, current);
+    markChanges(diameter, 1, last, current, last?.defer && !defer);
     projection.invalidate();
     last = current;
   }
   // Both renderers use the same camera for lensing, picking, contact,
   // lighting and drawing. move() caches this geometry for update().
-  function prepare(frame, camera, cut, scale, flow) {
+  function prepare(frame, camera, cut, scale, flow, defer = false) {
     const metric = flow?.opticalField?.(cut) ?? flow?.gravityAt?.(cut);
     if (frame.follow) {
-      move(cut, flow);
+      move(cut, flow, defer);
       scale = frame.follow(camera, points, frame);
     }
     // Use at most half a CSS pixel and at most one physical pixel.
@@ -664,12 +702,13 @@ function budProjection(points, indices) {
   let width, height, unit, wireRadius, triggerRadius, contacts, changed = false;
   let field, lens;
   const shift = [0, 0, 0];
-  function frame(w, h, camera, scale, gravity, radius, wireWidth = 0.5) {
+  function frame(w, h, camera, scale, gravity, radius, wireWidth = 0.5, deflection) {
     if (field !== gravity) {
       field = gravity;
       lens = field && createLens(field, lightSpeed);
     }
-    lens?.update(camera);
+    if (deflection) lens.data.set(deflection);
+    else lens?.update(camera);
     width = w;
     height = h;
     triggerRadius = radius ?? circleRadius({ width, height }, camera, scale);
@@ -751,7 +790,7 @@ function budProjection(points, indices) {
     get triggerRadius() { return triggerRadius; }, get lens() { return lens; }, get contacts() { return contacts; } };
 }
 
-function wireRenderer(canvas, context, trace, focusPrime) {
+function wireRenderer(canvas, context, trace, focusPrime, FrameWorker) {
   const renderer = new WebGLRenderer({ canvas, context });
   // Both renderers leave the paper visible between branches.
   renderer.setClearColor(0, 0);
@@ -783,35 +822,93 @@ function wireRenderer(canvas, context, trace, focusPrime) {
   // The custom materials already consume the integrated light. Traversing
   // thousands of PointLights again in Three's standard lighting pass is redundant.
   scene.add(edges, buds);
-  let width, height, ratio;
+  let width, height, ratio, theme, time, pool, output, submitted, displayed = drawing;
+  let rewinding = false;
+  const count = Math.min(7, (globalThis.navigator?.hardwareConcurrency ?? 2) - 2);
+  function startPool() {
+    const { nodes, limbs, votes, bridges, roots, weightUnit, quantizedMass, colorRange, buds, positions } = trace;
+    pool = framePool(FrameWorker, count, { focusPrime, limit: grid.limit,
+      trace: { nodes, limbs, votes, bridges, roots, weightUnit, quantizedMass, colorRange, buds, positions } });
+  }
+  function present(model, camera, { unit, wireWidth, wireOpacity }, peak) {
+    displayed = model;
+    edges.geometry = model.quads;
+    buds.geometry = model.points;
+    optics.uniforms.wireOpacity.value = wireOpacity;
+    optics.uniforms.wireWidth.value = wireWidth * ratio;
+    buds.material.uniforms.unit.value = unit * ratio;
+    if (spans) {
+      links.geometry = model.links.quads;
+      spans.geometry = model.links.spans;
+      links.material.uniforms.profile.value = links.geometry.userData.profile;
+      spans.visible = spans.geometry.instanceCount > 0;
+      if (spans.visible) spans.material.uniforms.profile.value = spans.geometry.userData.profile;
+    }
+    buds.material.uniforms.whitePoint.value = peak ?? whitePoint(model.points.attributes, model.projection.visible());
+    optics.update(model.projection.lens);
+    renderer.render(scene, camera);
+    submitted = true;
+  }
+  // Submit the last completed image before starting the next fluid step
+  // so the GPU and solver can run concurrently within this refresh.
+  function begin(frame, cut, flow, paused) {
+    submitted = false;
+    const resized = width !== frame.width || height !== frame.height || ratio !== frame.ratio;
+    if (resized) {
+      ({ width, height, ratio } = frame);
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(width, height, false);
+      viewportPixels.set(context.drawingBufferWidth, context.drawingBufferHeight);
+    }
+    // An inspection, replay or resize must take effect immediately. A
+    // reply from before the interruption cannot overwrite that frame.
+    const rewind = cut.time < time;
+    const continuous = !resized && !paused && !frame.reduced && theme === frame.dark &&
+      frame.delta > 0 && (!rewind || rewinding) && flow?.opticalField;
+    rewinding = rewind;
+    theme = frame.dark;
+    time = cut.time;
+    if (continuous && !pool && FrameWorker && count >= 2 && grid.limit) startPool();
+    const parallel = Boolean(continuous && pool?.ready && !pool.busy());
+    if (!parallel) pool?.clear();
+    else {
+      const next = pool.take();
+      if (next) {
+        output ??= drawingGeometry(trace, focusPrime);
+        unpack(output, next.packet, grid);
+        projectFrame(output, next.camera, next.settings.metric, next.packet);
+        present(output, next.camera, next.settings, next.packet.peak);
+      }
+    }
+    return parallel;
+  }
   return {
-    gl: context,
-    pick: drawing.projection.pick,
-    visible: drawing.projection.visible,
-    position: drawing.position,
-    draw(frame, camera, cut, scale, flow, active, onProject, paused) {
-      if (width !== frame.width || height !== frame.height || ratio !== frame.ratio) {
-        ({ width, height, ratio } = frame);
-        renderer.setPixelRatio(ratio);
-        renderer.setSize(width, height, false);
-        viewportPixels.set(context.drawingBufferWidth, context.drawingBufferHeight);
+    gl: context, begin,
+    get submitted() { return submitted; },
+    get pipelined() { return pool?.ready; },
+    busy: () => pool?.busy(),
+    pick: (...args) => displayed.projection.pick(...args),
+    visible: () => displayed.projection.visible(),
+    position: (...args) => displayed.position(...args),
+    draw(frame, camera, cut, scale, flow, active, onProject, paused, parallel = begin(frame, cut, flow, paused)) {
+      const settings = drawing.prepare(frame, camera, cut, scale, flow, parallel);
+      let forecast;
+      const contacts = parallel && onProject ? (dots, mask) => (forecast = onProject(dots, mask)) : onProject;
+      const animating = drawing.update(cut, frame.dark, flow, active, contacts,
+        frame.reduced || paused, frame.delta, parallel);
+      if (parallel) {
+        if (pool.submit({ camera: camera.clone(), settings },
+          buffers => snapshot(drawing, frame, camera, cut, flow, settings, buffers))) return true;
+        // Worker startup or transfer failure. Rebuild without advancing time.
+        drawing.update(cut, frame.dark, flow, active, () => forecast, false, 0);
       }
-      const { metric, unit, wireWidth, wireOpacity } = drawing.prepare(frame, camera, cut, scale, flow);
-      optics.uniforms.wireOpacity.value = wireOpacity;
-      optics.uniforms.wireWidth.value = wireWidth * ratio;
-      buds.material.uniforms.unit.value = unit * ratio;
-      const animating = drawing.update(cut, frame.dark, flow, active, onProject, frame.reduced || paused, frame.delta);
-      if (spans) {
-        spans.visible = spans.geometry.instanceCount > 0;
-        if (spans.visible) spans.material.uniforms.profile.value = spans.geometry.userData.profile;
-      }
-      emitters.update(drawing, frame.dark, width, height, camera, metric);
-      buds.material.uniforms.whitePoint.value = whitePoint(drawing.points.attributes, drawing.projection.visible());
-      optics.update(drawing.projection.lens);
-      renderer.render(scene, camera);
+      emitters.update(drawing, frame.dark, width, height, camera, settings.metric);
+      present(drawing, camera, settings);
       return animating;
     },
     dispose() {
+      pool?.dispose();
+      output?.dispose();
       emitters.dispose();
       drawing.dispose();
       edges.material.dispose();
@@ -1023,7 +1120,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
   };
 }
 
-export function createRenderer(canvas, trace, focusPrime) {
+export function createRenderer(canvas, trace, focusPrime, FrameWorker) {
   const context = canvas.getContext('webgl2', { antialias: false, alpha: true, depth: true });
-  return context ? wireRenderer(canvas, context, trace, focusPrime) : projectedRenderer(canvas, trace, focusPrime);
+  return context ? wireRenderer(canvas, context, trace, focusPrime, FrameWorker) : projectedRenderer(canvas, trace, focusPrime);
 }

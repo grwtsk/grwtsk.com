@@ -1,5 +1,6 @@
 import { junctions, mappedCurves, terminalDirection, writeCurve } from './curves.js';
 import { createFluid } from './fluid.js';
+import { createBudExchange } from './bud-exchange.js';
 import { cloudViscosity, createContacts, phaseVelocities, softening } from './accretion.js';
 import { gravityWindow } from './gravity.js';
 import { createMutualGravity } from './mutual-gravity.js';
@@ -62,12 +63,7 @@ export function rotationFlow(trace, { cells = 16, viscosity, spin, axialSpeed, m
   }
   fluid ??= createFluid({ cells, viscosity, spin, axialSpeed, gravityStrength, gravityFilter });
   viscosity = fluid.viscosity ?? viscosity ?? referenceViscosity;
-  const offsets = new Float64Array(3 * nodes.length);
-  const velocity = new Float64Array(offsets.length);
-  const solve = junctions(trace);
   const exchange = fluid.exchange(buds.length);
-  const diameter = new Float64Array(buds.length), drag = new Float64Array(buds.length);
-  const volume = new Float64Array(buds.length);
   const point = [0, 0, 0], u = [0, 0, 0], impulse = [0, 0, 0];
   const pressure = [0, 0, 0];
   const gravity = fluid.gravity, acceleration = [0, 0, 0];
@@ -76,23 +72,30 @@ export function rotationFlow(trace, { cells = 16, viscosity, spin, axialSpeed, m
   // avoid a torque from the preferred directions of the mesh.
   const mutual = freeFall && gravity && createMutualGravity(buds.length, gravity.strength, softening);
   const contacts = mutual && createContacts(buds, nodes);
+  const metric = gravity && (responses || trace.quantizedMass) &&
+    createSpacetime(gravity, responses && buds.map(i => responses(trace.votes[i])));
+  const batch = mutual && exchange.grid &&
+    createBudExchange(exchange.grid, buds, nodes.length, fluid.spacing, metric);
+  const solve = junctions(trace, batch?.junctions);
+  const offsets = batch?.offsets ?? new Float64Array(3 * nodes.length);
+  const velocity = batch?.velocity ?? new Float64Array(offsets.length);
+  const diameter = new Float64Array(buds.length), drag = batch?.drag ?? new Float64Array(buds.length);
+  const volume = batch?.volume ?? new Float64Array(buds.length);
   const masses = mutual && new Float64Array(buds.length);
-  const pull = mutual && new Float64Array(3 * buds.length);
+  const pull = mutual && (batch?.pull ?? new Float64Array(3 * buds.length));
   const initial = mutual && phaseCurrent !== undefined && phaseVelocities(trace, buds,
     buds.map(i => referenceMass * budVolume(trace, signals[i].weight)), marks, phaseCurrent, mutual);
   if (initial) velocity.set(initial);
   const sphere = marks && createSphereFlow(marks);
-  const metric = gravity && (responses || trace.quantizedMass) &&
-    createSpacetime(gravity, responses && buds.map(i => responses(trace.votes[i])));
-  const diagonal = [0, 0, 0, 0], lapse = new Float64Array(buds.length).fill(1);
-  const stretch = new Float64Array(buds.length).fill(1);
+  const diagonal = [0, 0, 0, 0], lapse = batch?.lapse ?? new Float64Array(buds.length).fill(1);
+  const stretch = batch?.stretch ?? new Float64Array(buds.length).fill(1);
   const source = metric ?? gravity;
   let initialized = false, surface;
-  const centers = gravity && new Float64Array(3 * buds.length);
+  const centers = gravity && (batch?.centers ?? new Float64Array(3 * buds.length));
   let fieldVersion = -1, fieldComplete, fieldEdges, fieldGrowth;
   const tip = new Float64Array(6), handles = new Float64Array(6);
   let version = 0, solved = 0, moving = false, partial, partialVersion = -1, resonance;
-  let latestCut;
+  let latestCut, advancedCut, advancedVersion;
   let disk, mapped, mappedVersion = -1;
   let dissipated = 0, dragTime = 0, stopped = false;
 
@@ -182,7 +185,12 @@ export function rotationFlow(trace, { cells = 16, viscosity, spin, axialSpeed, m
 
   // The birth order makes the visible buds a prefix. Set their masses
   // from the same revealed volume as the drawn silhouettes.
+  let grown = false;
   function reveal(cut) {
+    // After growth the same diameters, masses and drag apply until rewind.
+    const full = !cut || cut.complete >= nodes.length - roots;
+    if (grown && full) return buds.length;
+    grown = false;
     let count = 0, cleared = false;
     for (const i of buds) {
       const fraction = revealedFraction(i, cut);
@@ -205,6 +213,7 @@ export function rotationFlow(trace, { cells = 16, viscosity, spin, axialSpeed, m
     }
     if (cleared) version++;
     diameter.fill(0, count);
+    grown = full;
     return count;
   }
 
@@ -249,14 +258,18 @@ export function rotationFlow(trace, { cells = 16, viscosity, spin, axialSpeed, m
     source?.begin();
     const growing = count && cut && buds[count - 1] - roots >= cut.complete;
     const world = count && worldOffsets(growing);
+    const cloud = masses && source.cloud;
     for (let b = 0; b < count; b++) {
       tipPosition(buds[b], cut, world);
       if (gravity) {
-        centers.set(point, 3 * b);
-        source.deposit(point[0], point[1], point[2], referenceMass * volume[b]);
+        centers[3 * b] = point[0];
+        centers[3 * b + 1] = point[1];
+        centers[3 * b + 2] = point[2];
+        if (!cloud) source.deposit(point[0], point[1], point[2], referenceMass * volume[b]);
       } else exchange.place(b, point, drag[b]);
     }
     if (gravity) {
+      if (cloud) cloud(centers, masses, count);
       gravity.solve();
       if (metric && !initialized) {
         metric.reset();
@@ -283,15 +296,16 @@ export function rotationFlow(trace, { cells = 16, viscosity, spin, axialSpeed, m
   }
 
   function opticalField(cut) {
+    // The optical metric has already advanced for this exact cut. Do not
+    // redeposit every particle into the instantaneous grid just to return
+    // the delayed field. The next force solve still locates its own mass.
+    if (metric && cut === advancedCut && version === advancedVersion) return metric;
     const field = gravityAt(cut);
     return metric ?? field;
   }
 
-  function couple(dt, count, cut, sounding, target) {
-    moving = false;
-    if (!gravity || !current(cut)) locate(count, cut);
+  function react(dt, count, sounding, target) {
     if (gravity) {
-      if (mutual) mutual(centers, masses, count, pull);
       for (let b = 0; b < count; b++) {
         for (let k = 0; k < 3; k++) point[k] = centers[3 * b + k];
         if (metric) {
@@ -302,7 +316,6 @@ export function rotationFlow(trace, { cells = 16, viscosity, spin, axialSpeed, m
         }
         exchange.place(b, point, lapse[b] * drag[b]);
       }
-      fieldVersion = -1;
     }
     const h = Math.min(dt, exchange.limit);
     for (let b = 0; b < count; b++) {
@@ -348,15 +361,30 @@ export function rotationFlow(trace, { cells = 16, viscosity, spin, axialSpeed, m
       impulse[2] = proper * drag[b] * (uz - velocity[j + 2]);
       exchange.react(b, impulse);
     }
+    return h;
+  }
+
+  function couple(dt, count, cut, sounding, target) {
+    moving = false;
+    if (!gravity || !current(cut)) locate(count, cut);
+    if (mutual) mutual(centers, masses, count, pull);
+    if (gravity) fieldVersion = -1;
+    const h = batch ? batch.react(dt, count, dissipated, dragTime) : react(dt, count, sounding, target);
+    if (mutual) contacts(centers, masses, diameter, stretch, lapse, velocity, count, h);
+    // Exchange can subdivide one frame several times before publication.
+    solved = mappedVersion = partialVersion = -1;
+    if (batch) {
+      dissipated = batch.totals[0];
+      dragTime = batch.totals[1];
+      batch.drift(count, h);
+      return h;
+    }
     if (mutual) {
-      contacts(centers, masses, diameter, stretch, lapse, velocity, count, h);
       for (let b = 0; b < count; b++) {
         const j = 3 * buds[b], travel = h * lapse[b] / stretch[b];
         for (let k = j; k < j + 3; k++) offsets[k] += travel * velocity[k];
       }
     }
-    // Exchange can subdivide one frame several times before publication.
-    solved = mappedVersion = partialVersion = -1;
     exchange.commit(h);
     return h;
   }
@@ -416,7 +444,10 @@ export function rotationFlow(trace, { cells = 16, viscosity, spin, axialSpeed, m
       }
       changed = true;
     }
-    if (changed) version++;
+    if (changed) {
+      advancedCut = cut;
+      advancedVersion = ++version;
+    }
     return changed;
   }
 

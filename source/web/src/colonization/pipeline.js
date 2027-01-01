@@ -25,22 +25,23 @@ export function frameGraph(passes, output) {
 
 // Observe command completion at the next presentation opportunity.
 // Never wait on the graphics thread or read pixels back into JavaScript.
-export function gpuFence(gl) {
-  let sync;
+export function gpuFence(gl, depth = 1) {
+  const pending = [];
+  const release = () => gl.deleteSync(pending.shift());
   function clear() {
-    if (sync) gl.deleteSync(sync);
-    sync = undefined;
+    while (pending.length) release();
   }
   return {
     submit() {
       if (!gl?.fenceSync) return;
-      clear();
-      sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (pending.length === depth) release();
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (sync) pending.push(sync);
     },
     busy() {
-      if (!sync) return false;
-      if (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) return true;
-      clear();
+      if (pending.length < depth) return false;
+      if (gl.clientWaitSync(pending[0], 0, 0) === gl.TIMEOUT_EXPIRED) return true;
+      release();
       return false;
     },
     clear,

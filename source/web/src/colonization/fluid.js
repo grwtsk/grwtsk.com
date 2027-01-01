@@ -1,6 +1,7 @@
 import { fluidStep, lightSpeed, referenceTime, referenceViscosity } from './dynamics.js';
 import { metricGrid } from './fluid-projection.js';
 import { createGravity } from './gravity.js';
+import { macGrid } from './mac-grid.js';
 import { poisson, width } from './poisson.js';
 import { diffuseMetric } from './viscosity.js';
 
@@ -38,9 +39,10 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
 
   const vectors = (Type = Float64Array) => Array.from({ length: 3 }, () => new Type(size));
   const prev = vectors(Int32Array), next = vectors(Int32Array), center = vectors();
-  const velocity = vectors(), advected = vectors(), drive = vectors();
-  const potential = new Float64Array(size), solve = poisson(n, h);
-  let grid, geometry;
+  const mac = n === 16 && !driven ? macGrid(h, viscosity) : null;
+  const velocity = mac?.velocity ?? vectors(), advected = mac?.advected ?? vectors(), drive = vectors();
+  const potential = mac?.potential ?? new Float64Array(size), solve = mac?.solve ?? poisson(n, h);
+  let grid = mac, geometry;
   // The gravity window applies only to its own inverse Laplacian.
   // At unit fluid density, -grad(p) - grad(Phi) = -grad(p + Phi).
   // Project in that combined pressure. No standalone gradient survives
@@ -79,6 +81,7 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
   }
 
   function sample(point, out) {
+    if (mac) return mac.sample(point, out);
     const x = point[0] / h + (n - 1) / 2;
     const y = point[1] / h + (n - 1) / 2;
     const z = point[2] / h + (n - 1) / 2;
@@ -170,7 +173,14 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
 
   // Enforce the flux constraint with its matching pressure gradient.
   // The flat limit uses a single solve of Δ(dt p) = div(u*).
-  function project() {
+  function project(delta) {
+    if (mac) {
+      active = mac.project(Boolean(geometry), delta) > 1e-10;
+      before = mac.before;
+      return;
+    }
+    if (delta) for (let k = 0; k < 3; k++)
+      for (let i = 0; i < size; i++) velocity[k][i] += delta[k][i];
     if (geometry) {
       const state = geometry.project(velocity, gate, potential);
       before = state.before;
@@ -225,8 +235,11 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
       if (enabled) restart += elapsed;
       gate = enabled ? -Math.expm1(-restart / referenceTime) : 0;
       if (!evolve) return enabled;
-      transport(elapsed, geometry && values);
-      diffuse(elapsed);
+      if (mac) mac.evolve(elapsed, Boolean(geometry));
+      else {
+        transport(elapsed, geometry && values);
+        diffuse(elapsed);
+      }
       if (angularVelocity) stir(elapsed, angularVelocity);
       project();
     }
@@ -308,22 +321,28 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
       }
     }
 
+    function apply(dt, impulses) {
+      elapsed = dt;
+      // The projection is orthogonal in the proper-volume inner product.
+      project(impulses);
+    }
+
     function commit(dt) {
       refresh();
+      apply(dt, delta);
       for (let k = 0; k < 3; k++) {
-        for (let i = 0; i < size; i++) velocity[k][i] += delta[k][i];
         load[k].fill(0);
         delta[k].fill(0);
       }
       peak = 0;
-      elapsed = dt;
-      // The projection is orthogonal in the proper-volume inner product.
-      project();
     }
 
+    // The batched free-fall exchange reads the same frozen field and
+    // returns one complete pressure-projected reaction per substep.
+    const grid = mac && { velocity, get volume() { return geometry?.volume ?? null; }, commit: apply };
     // The sum of each row of the face drag operator is its load. Bound
     // the explicit fluid step even when many particles occupy one cell.
-    return { place, gather, react, commit, get limit() { refresh(); return 1 / peak; } };
+    return { grid, place, gather, react, commit, get limit() { refresh(); return 1 / peak; } };
   }
 
   function diagnostics() {
@@ -345,5 +364,6 @@ export function createFluid({ cells: n = 16, viscosity = referenceViscosity, spi
     return { before, after, energy: energy / (2 * volume),
       rmsPressure: Math.sqrt(pressure / size), rmsProjectionPressure: Math.sqrt(combined / size) };
   }
-  return { step, stop, sample, exchange, diagnostics, viscosity, gravity, spacing: h, maxStep: limit };
+  return { step, stop, sample, exchange, diagnostics, viscosity, gravity, spacing: h, maxStep: limit,
+    faces: mac?.faces };
 }

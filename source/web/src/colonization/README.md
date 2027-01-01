@@ -1767,18 +1767,26 @@ running. A pause stops both the metric history and the surface solve.
 
 #### Where the frame runs
 
-The [build](../../scripts/build-kernels.mjs) embeds four Rust WebAssembly
+The [build](../../scripts/build-kernels.mjs) embeds eight Rust WebAssembly
 modules in both the live and offline drawings. The [loader](kernels.js)
-compiles each once and gives every solver its own memory. JavaScript
-coordinates the simulation and handles input, camera fitting, fluid
-transport, the metric history and curve construction. It also supplies
-fallbacks on devices without WebAssembly or SIMD support.
+compiles each once per thread and gives each solver its own memory.
+JavaScript coordinates input, camera fitting, simulation steps, curve
+construction and WebGL submission. It provides the scalar fallback
+on devices without WebAssembly or SIMD support.
 
-The [gravity solver](../../kernels/gravity.rs) builds the mutual tree and
-resolves contacts. The [pressure solver](../../kernels/fluid.rs) applies
-the periodic inverse on the production 16³ grid. It runs independent rows
-in parallel with the same double-precision summation order. Other grid
-sizes use the general transform.
+The live 16³ [staggered grid](../../kernels/mac.rs) uses double precision
+for metric coefficients, advection, viscosity, pressure projection,
+residuals and velocity samples. The [pressure inverse](../../kernels/fluid.rs)
+computes pairs of independent Hartley modes with SIMD while retaining
+the summation order. Other grid sizes use the general transform.
+The [bud exchange](../../kernels/exchange.rs) gathers face velocities,
+computes drag and curved transport, returns impulses to the grid,
+advances positions and solves for branch junctions. The
+[gravity solver](../../kernels/gravity.rs) builds the mutual tree and
+resolves contacts. The [metric kernel](../../kernels/history.rs) uses
+the same deposits for instantaneous and delayed density, computes
+the gradient and integrates the lens. The [surface kernel](../../kernels/surface.rs)
+transports the roots using the same fluid and local clock.
 
 The [direct light pass](../../kernels/receivers.rs) bins receivers at the
 mean emitter diameter and reuses shared wire joints. The
@@ -1794,7 +1802,19 @@ grid across the empty space back to the disk.
 On WebGL2 with linear float filtering, the [bridge vertex shader](bridge-light.js)
 samples the spatial field with eight trilinear reads per vertex. Curves
 that can receive exterior light, Canvas and devices without float
-filtering use CPU light profiles.
+filtering use [batched light profiles](../../kernels/diffusion.rs).
+
+On WebGL2 devices with linear float filtering and at least four logical
+processors, a [bounded worker pool](frame-pool.js) prepares geometry,
+interference and lighting in parallel. Each worker receives a snapshot
+of a single completed step. The camera matrices, deflection field,
+point colors and active light fronts travel with that frame. The GPU
+draws the results in simulation order. A worker cannot advance the
+fluid or write into the solver's memory. The maximum number of pending
+frames is the smaller of seven and the processor count minus two.
+Pause, replay, resize and reduced motion clear pending work and draw
+synchronously. Canvas and browsers without workers use the synchronous
+renderer throughout.
 
 #### Frame pacing
 
@@ -1808,7 +1828,14 @@ These are estimates of rendering opportunities and throughput. Browser
 timers cannot establish the panel's native refresh rate or the
 processor's peak capacity.
 
-An embedded WebAssembly module budgets whole refresh intervals,
+In parallel mode the gate aims for 60 frames per second, carrying
+fractional refresh intervals on panels such as 90 Hz. The gate checks
+for a free worker and polls the older of two GPU submissions. It skips
+a busy slot before starting another simulation step. Submitting the
+oldest ready image first lets WebGL run during the next solver tick.
+
+For synchronous rendering an embedded WebAssembly module budgets whole
+refresh intervals,
 
 $$
 B=P\max(1,\lceil W/P\rceil,\operatorname{round}(L/P)).
@@ -1829,11 +1856,13 @@ For example, orbit and growth are shared across the motion and rendering
 passes. The motion pass reads the growth cut and simulation time.
 Predictions and projected contacts affect only the rendering pass.
 
-The [clock](drive.js) takes the target frame rate $f=1/B$ for $B$ in
-seconds. At that rate one frame advances one reference fluid interval
-$\delta=1/60$ model second. Thus $\lambda=f\delta$ converts wall seconds
-to model seconds. Each step uses $\min(0.1,\lambda\Delta t)$ model
-seconds. In model units light crosses one scene unit per reference
+The [clock](drive.js) advances one reference fluid interval
+$\delta=1/60$ model second per admitted parallel frame. Rounding a browser
+timestamp to 16.7 ms therefore cannot split a single tick into two solves.
+A frozen clock advances by zero. For conversion to wall time the parallel
+path uses the observed admission rate $f$ capped at the target. The
+synchronous path uses $f=1/B$ for $B$ in seconds and advances by
+$\min(0.1,\lambda\Delta t)$ model seconds, where $\lambda=f\delta$. In model units light crosses one scene unit per reference
 relaxation time $\tau_0=0.08$ second. In wall time the effective speed is
 
 $$
@@ -1841,8 +1870,8 @@ c_\ast=1/\tau_0=12.5,\qquad c_{\rm wall}=\lambda c_\ast .
 $$
 
 For example, a display delivering a sustainable 30 frames per second
-gives $6.25$ scene units per wall second. At 120 frames per second
-the value is $25$. The conversion leaves dimensionless quantities
+gives $6.25$ scene units per wall second. At 60 frames per second
+the value is $12.5$. The conversion leaves dimensionless quantities
 such as $\Phi/c_\ast^2$ unchanged. Exposure in memory uses wall seconds,
 so viscosity and slip are multiplied by $\lambda$ and the release time
 is divided by $\lambda$. Gesture timing remains in wall time.

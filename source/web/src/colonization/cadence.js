@@ -75,30 +75,32 @@ export function createCadence() {
   const kernel = compile(), refresh = history(32), work = history(16), delay = history(16);
   const spans = new Float64Array(16);
   let index, samples, windowMs;
-  let last, submitted, cost, period, budget, stride, recording, pending;
+  let last, submitted, cost, period, budget, stride, recording, pending, pipelined, deadline;
 
   function reset() {
     refresh.clear();
     work.clear();
     delay.clear();
-    last = submitted = cost = undefined;
+    last = submitted = cost = deadline = undefined;
     spans.fill(0);
     index = samples = windowMs = 0;
     period = budget = 1000 * fluidStep; // Bootstrap only, until rAF reports intervals.
     stride = 1;
-    pending = recording = false;
+    pipelined = pending = recording = false;
   }
   reset();
 
-  function accept(time, force = false, gpuBusy = false) {
+  function accept(time, force = false, gpuBusy = false, parallel = false) {
     if (!Number.isFinite(time)) return false;
     if (time < last) reset();
+    if (!parallel) deadline = undefined;
+    pipelined = parallel;
     const dt = time - last;
     last = time;
     // At startup, a busy callback can mask two or more refreshes.
     // Leave one slot free to observe an unblocked interval. No second
     // timer, polling loop or GPU workload is needed for calibration.
-    const probe = !refresh.count && dt > 0 && cost > dt / 2;
+    const probe = !pipelined && !refresh.count && dt > 0 && cost > dt / 2;
     if (dt > 0) {
       if (cost !== undefined) work.push(cost);
       // The first callback whose fence is clear bounds GPU latency.
@@ -129,13 +131,23 @@ export function createCadence() {
     // Repeated callbacks may share a quantized timestamp. Never erase
     // the previous real submission before the clock has advanced.
     if (dt > 0) cost = undefined;
-    budget = stride * period;
+    // In parallel mode the bounded worker queue and the oldest GPU fence
+    // directly signal capacity. A single late result need not lock a 60 Hz
+    // display to 30 Hz while other frames are already ready to present.
+    budget = pipelined ? Math.max(period, 1000 * fluidStep) : stride * period;
     // Forced controls and redraws at a frozen clock still need a paint.
     // Never bank missed frames or issue several submissions to catch up.
-    const elapsed = submitted === undefined || dt === 0 ? budget : time - submitted;
+    // Carry the fractional display slot on panels such as 90 or 144 Hz.
+    // Discard the phase when a blocked frame misses its whole slot.
+    const elapsed = submitted === undefined || dt === 0 ? budget :
+      deadline === undefined ? time - submitted : time - deadline + budget;
     const draw = !!kernel.due(elapsed, period, probe ? dt + period : budget, !!force, !!gpuBusy);
     recording = draw && time !== submitted;
     if (recording) {
+      if (pipelined && period < 0.95 * budget) {
+        const onTime = Math.abs(time - deadline) <= period / 2 + 0.15;
+        deadline = (onTime ? deadline : time) + budget;
+      } else deadline = undefined;
       pending = false;
       if (time > submitted) {
         const span = time - submitted;
@@ -159,6 +171,7 @@ export function createCadence() {
 
   return {
     accept, finish, reset,
+    get pipelined() { return pipelined; },
     get wasm() { return kernel !== fallback; },
     get calibration() {
       return refresh.count ? Math.min(samples, work.count, calibrationFrames) / calibrationFrames : 0;

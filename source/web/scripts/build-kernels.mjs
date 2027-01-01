@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 // Keep the scene self-contained, including the offline HTML export.
 const web = fileURLToPath(new URL('../', import.meta.url));
-const names = ['fluid', 'gravity', 'lighting', 'receivers'];
+const names = ['fluid', 'gravity', 'lighting', 'receivers', 'exchange', 'surface', 'history', 'diffusion'];
 const output = process.argv[2] ?? join(web, '.generated');
 mkdirSync(output, { recursive: true });
 const stage = mkdtempSync(join(output, '.kernels-'));

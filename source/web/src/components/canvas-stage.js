@@ -43,7 +43,7 @@ export function canvasStage({ signal, label, setup, cadence }) {
     frame = null;
     if (signal.aborted || document.hidden) return pause();
     const urgent = forced || last === null || reduced.matches;
-    if (cadence && !cadence.accept(time, urgent, renderer.busy?.())) {
+    if (cadence && !cadence.accept(time, urgent, renderer.busy?.(), renderer.pipelined)) {
       invalidate();
       return;
     }

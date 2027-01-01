@@ -1,4 +1,6 @@
 import { sphereDirections } from './circle.js';
+import { lightSpeed } from './dynamics.js';
+import { createKernel } from './kernels.js';
 
 const unitRate = () => 1;
 
@@ -46,11 +48,36 @@ function kernel(t, degree, out) {
   out[1] = radial;
 }
 
+function surfaceStep(positions, grid, degree) {
+  const size = 4096, n = positions.length;
+  const length = 4 * size + n + 5 * grid.length + degree - 1;
+  const wasm = createKernel('surface', 8 * length, { math: Math });
+  if (!wasm) return null;
+  const buffer = new Float64Array(wasm.memory.buffer, wasm.base, length);
+  const potential = buffer.subarray(3 * size, 4 * size);
+  const roots = buffer.subarray(4 * size, 4 * size + n);
+  let j = 4 * size + n;
+  for (const { x, y, z, weight } of grid) {
+    buffer.set([x, y, z, weight], j);
+    j += 5;
+  }
+  for (let l = 2; l <= degree; l++) buffer[j++] = (2 * l + 1) / (l * (l + 1));
+  return (dt, fluid, rate, radius) => {
+    buffer.set(fluid.faces);
+    if (rate === unitRate) potential.fill(0);
+    else potential.set(rate.potential);
+    roots.set(positions);
+    if (!wasm.exports.sphere(wasm.base, roots.byteOffset, n / 3, degree, radius, dt,
+      fluid.spacing, 1 / (lightSpeed * lightSpeed))) throw new RangeError('Expected a positive local clock rate');
+    positions.set(roots);
+  };
+}
+
 export function createSphereFlow(marks) {
   const positions = Float64Array.from(sphereDirections(marks).flat());
   const probe = [0, 0, 0], low = [0, 0, 0], high = [0, 0, 0];
   const weights = [0, 0], curl = [0, 0, 0], midpoint = [0, 0, 0];
-  let radius = 1, degree, grid;
+  let radius = 1, degree, grid, step;
 
   // Resizing changes the radial scale without resetting the trajectory.
   function at(next) {
@@ -70,13 +97,6 @@ export function createSphereFlow(marks) {
   // divergence-free part of the surface flow via a stream function.
   function project(fluid) {
     const h = fluid.spacing;
-    // Resolve wavelengths of at least two grid spacings around a
-    // great circle, retaining the rigid rotation mode on small spheres.
-    const limit = Math.max(1, Math.floor(Math.PI * radius / h));
-    if (degree !== limit) {
-      degree = limit;
-      grid = quadrature(degree);
-    }
     for (const node of grid) {
       probe[0] = radius * node.x;
       probe[1] = radius * node.y;
@@ -145,6 +165,18 @@ export function createSphereFlow(marks) {
     if (!Number.isFinite(dt) || dt < 0) throw new RangeError('Expected a nonnegative sphere step');
     if (!dt) return;
     if (!(fluid.spacing > 0 && Number.isFinite(fluid.spacing))) throw new RangeError('Invalid fluid spacing');
+    // Resolve wavelengths of at least two grid spacings around a
+    // great circle, retaining the rigid rotation mode on small spheres.
+    const limit = Math.max(1, Math.floor(Math.PI * radius / fluid.spacing));
+    if (degree !== limit) {
+      degree = limit;
+      grid = quadrature(degree);
+      step = undefined;
+    }
+    if (fluid.faces?.length === 3 * 4096 && (rate === unitRate || rate.potential?.length === 4096)) {
+      if (step === undefined) step = surfaceStep(positions, grid, degree);
+      if (step) return step(dt, fluid, rate, radius);
+    }
     project(fluid);
     for (let i = 0; i < positions.length; i += 3) {
       const x = positions[i], y = positions[i + 1], z = positions[i + 2];

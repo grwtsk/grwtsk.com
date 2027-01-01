@@ -1,5 +1,16 @@
 import { lightSpeed } from './dynamics.js';
+import { fieldSampler } from './gravity.js';
 import { metricSources } from './metric-sources.js';
+
+// Keep one reader for successive render snapshots, with no access to
+// writable solver state or to the delay history.
+export function metricView(snapshot) {
+  const { value, sample } = fieldSampler(snapshot.cells, snapshot.spacing);
+  const invC2 = 1 / (lightSpeed * lightSpeed);
+  snapshot.sample = (x, y, z, out) => sample(x, y, z, out, snapshot.acceleration);
+  snapshot.lapse = (x, y, z) => Math.sqrt(1 + 2 * (value(x, y, z, snapshot.potential) * invC2));
+  return snapshot;
+}
 
 // Quasi-static weak field in (ct,x,y,z). Keep the instantaneous Poisson
 // solution for momentum exchange. Only the metric has a response history.
@@ -61,6 +72,8 @@ export function createSpacetime(field, responses) {
     tensor(x, y, z, diagonal);
     return Math.sqrt(-diagonal[0] / diagonal[1]);
   }
+  // Let the surface solver sample the same frozen clock in bulk.
+  rate.potential = potential;
 
   // Linearized covariant R_abcd for h_ab = -2 psi delta_ab.
   // Sample only when requested. Spatial stencils use one mesh spacing.
@@ -96,7 +109,7 @@ export function createSpacetime(field, responses) {
   }
 
   reset();
-  return { cells, width, spacing, strength, potential, sample, tensor, curvature, lapse, rate,
-    begin, deposit, advance, reset,
+  return { cells, width, spacing, strength, potential, acceleration, sample, tensor, curvature, lapse, rate,
+    begin, deposit, cloud: sources?.cloud, advance, reset,
     get mass() { return mass; } };
 }

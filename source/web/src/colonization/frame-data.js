@@ -1,0 +1,85 @@
+import { textureExtent, writeTexture } from './bridge-light.js';
+
+// Only transfer storage owned by the frame. Solver memory, Three.js buffers
+// and the lens backing the live contact test must remain attached.
+function copy(buffers, key, source, length = source.length) {
+  let data = buffers[key];
+  if (!data || data.length < length) data = buffers[key] = new source.constructor(length);
+  data.set(source.subarray(0, length));
+}
+
+export function snapshot(drawing, frame, camera, cut, flow, settings, buffers = {}) {
+  const { cells, width, spacing, potential } = settings.metric;
+  copy(buffers, 'potential', potential);
+  copy(buffers, 'deflection', drawing.projection.lens.data);
+  copy(buffers, 'offsets', flow.offsets);
+  buffers.fronts = drawing.light.snapshot(buffers.fronts);
+  for (const key of ['color', 'priority']) copy(buffers, key, drawing.points.attributes[key].array);
+  return {
+    buffers, cut, width: frame.width, height: frame.height, dark: frame.dark,
+    scale: settings.scale, wireWidth: settings.wireWidth, radius: drawing.projection.triggerRadius,
+    metric: { cells, width, spacing }, fronts: buffers.fronts.subarray(0, 5 * drawing.light.lights.size),
+    projection: camera.projectionMatrix.elements, inverse: camera.matrixWorldInverse.elements,
+  };
+}
+
+export function project(drawing, camera, metric, packet) {
+  drawing.projection.frame(packet.width, packet.height, camera, packet.scale, metric,
+    packet.radius, packet.wireWidth, packet.buffers.deflection);
+}
+
+function attributes(drawing, { counts, lattice }, visit) {
+  const { points, quads, links } = drawing;
+  for (const key of ['position', 'diameter', 'emission', 'radiance', 'ambient'])
+    visit(key, points.attributes[key], points.attributes[key].array.length);
+  const meshes = [quads, links?.quads, links?.spans];
+  for (let i = 0; i < meshes.length; i++) {
+    if (!counts[i]) continue;
+    for (const key of ['branchStart', 'control1', 'color', 'ambientStart']) {
+      if (key === 'ambientStart' && i && lattice?.interior === Infinity) continue;
+      const buffer = meshes[i].attributes[key].data;
+      visit(i + key, buffer, counts[i] * buffer.stride);
+    }
+  }
+}
+
+export function pack(drawing, packet, field) {
+  const { points, quads, links } = drawing;
+  packet.counts = [quads.instanceCount, links?.quads.instanceCount, links?.spans.instanceCount];
+  packet.range = points.drawRange;
+  if (field) {
+    const { nx, ny, nz, ox, oy, oz, scale, interior, size } = field;
+    const width = textureExtent(nx), height = textureExtent(ny);
+    packet.lattice = { nx, ny, nz, ox, oy, oz, scale, interior, size, width, height };
+    const length = 4 * width * height * textureExtent(nz);
+    let rgba = packet.buffers.rgba;
+    if (!rgba || rgba.length < length) rgba = packet.buffers.rgba = new Float32Array(length);
+    writeTexture(field, rgba, width, height);
+  }
+  attributes(drawing, packet, (key, buffer, length) => copy(packet.buffers, key, buffer.array, length));
+  return packet;
+}
+
+export function unpack(drawing, packet, grid) {
+  const { counts, range, buffers, lattice } = packet;
+  const { points, quads, links } = drawing;
+  points.setDrawRange(range.start, range.count);
+  quads.instanceCount = counts[0];
+  if (links) {
+    links.quads.instanceCount = counts[1];
+    links.resize(counts[2]);
+  }
+  function upload(key, buffer, length) {
+    buffer.array.set(buffers[key].subarray(0, length));
+    buffer.needsUpdate = true;
+  }
+  for (const key of ['color', 'priority']) upload(key, points.attributes[key], buffers[key].length);
+  attributes(drawing, packet, upload);
+  if (lattice?.interior !== Infinity && links) {
+    links.quads.userData.profile.needsUpdate = true;
+    if (counts[2]) links.spans.userData.profile.needsUpdate = true;
+  }
+  grid.update(lattice && { ...lattice, rgba: buffers.rgba });
+}
+
+export const transfers = ({ buffers }) => Object.values(buffers).map(array => array.buffer);

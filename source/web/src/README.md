@@ -76,7 +76,8 @@ approximate ordinates and projects them into the
 [growth inputs](colonization/README.md), [local curvature responses](colonization/bud-spectrum.js)
 and [light from shared zeros](colonization/README.md#light-from-shared-zeros).
 The drawing is silent. The pitch weights, raw heights, reference bank,
-helix, piano recordings, helix styles and workers stay separate. The [local MIDI monitor](../monitor/README.md)
+helix, piano recordings, helix styles and helix workers stay separate.
+The drawing uses its own [frame workers](colonization/frame-worker.js). The [local MIDI monitor](../monitor/README.md)
 has its own entry and output. Browser tests cover the
 [bare host](../test/layout.browser.mjs) and
 [active presentation](../test/colonization.browser.mjs).

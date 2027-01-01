@@ -33,7 +33,7 @@ function keepCanvasFocus(canvas, signal) {
   schedule();
 }
 
-export function presentColony(host, state, { stylesheet, focusPrime, field = bankField, ...settings } = {}) {
+export function presentColony(host, state, { stylesheet, focusPrime, FrameWorker, field = bankField, ...settings } = {}) {
   host.present(signal => {
     const input = field(state, settings);
     const history = growthTrace(input);
@@ -69,9 +69,9 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
         let flow = startFlow(), reduced = false;
         const win = canvas.ownerDocument.defaultView;
         const active = new Map(), illuminated = [];
-        const renderer = createRenderer(canvas, trace, focusPrime);
+        const renderer = createRenderer(canvas, trace, focusPrime, FrameWorker);
         const display = new PerspectiveCamera(), follow = createDiskFraming();
-        const fence = gpuFence(renderer.gl);
+        const fence = gpuFence(renderer.gl, 2);
         let paused = false, inspecting = false, rate = 1, projection, viewport;
         const now = () => win.performance.now() / 1000;
         // Evidence is timestamped in wall seconds. Transform rates into
@@ -142,7 +142,13 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
           },
           submit(frame, read) {
             const { camera, scale, moving } = read('orbit');
-            const cut = read('growth'), settling = read('motion');
+            const cut = read('growth');
+            const parallel = renderer.begin?.(frame, cut, flow, paused);
+            if (parallel && renderer.submitted) {
+              fence.submit();
+              renderer.gl.flush();
+            }
+            const settling = read('motion');
             // The root geometry always sees the original reference camera.
             // Only the display copy follows the cloud after the physics step.
             frame.follow = follow;
@@ -162,15 +168,16 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
               const forecast = recall.advance(clock, illuminated, flow.activity);
               if (forecast?.due) recall.acknowledge(clock);
               return forecast;
-            }, paused);
+            }, paused, parallel);
             projection = frame;
             if (paused || reduced) fence.clear();
-            else fence.submit();
+            else if (!parallel && renderer.submitted) fence.submit();
             return moving || settling || tweening;
           },
         }, 'submit');
         return {
-          draw, busy: fence.busy,
+          draw, busy: () => fence.busy() || renderer.busy?.(),
+          get pipelined() { return renderer.pipelined; },
           dispose() {
             recall.stop();
             fence.clear();

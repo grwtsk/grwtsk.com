@@ -1,3 +1,23 @@
+import { createKernel } from './kernels.js';
+
+// One batch for the full corner lattice. Retain a transferable Float32
+// result for the renderer, independent of the solver's linear memory.
+function lensKernel(field, data, factor) {
+  const length = 16 + 3 * 4096;
+  const wasm = createKernel('history', length * 8 + data.byteLength);
+  if (!wasm) return;
+  const state = new Float64Array(wasm.memory.buffer, wasm.base, length);
+  const result = new Float32Array(wasm.memory.buffer, wasm.base + state.byteLength, data.length);
+  return (m, ortho, axis) => {
+    state.set(m);
+    for (let k = 0; k < 3; k++) state.set(field.acceleration[k], 16 + k * 4096);
+    result.fill(0);
+    wasm.exports.lens(wasm.base, ortho, axis, field.spacing, field.width / 2, factor);
+    data.set(result);
+    return data;
+  };
+}
+
 // In the Born approximation the unperturbed ray runs from the source x
 // toward the eye along the unit vector n. With g = -grad Phi, the apparent
 // displacement in the source plane is -2/c² times the integral of
@@ -10,17 +30,19 @@ export function createLens(field, lightSpeed) {
   const side = cells + 1, radius = width / 2;
   const data = new Float32Array(4 * side ** 3);
   const g = [0, 0, 0], factor = -2 / (lightSpeed * lightSpeed);
+  const fast = cells === 16 && field.acceleration && lensKernel(field, data, factor);
 
   // Trace through only the observed box. The periodic gravity solve
   // supplies boundary conditions, not additional foreground copies.
   const exit = (x, n) => n > 0 ? (radius - x) / n : n < 0 ? (-radius - x) / n : Infinity;
   function update(camera) {
-    data.fill(0);
-    if (field.mass === 0 || field.strength === 0) return data;
+    if (field.mass === 0 || field.strength === 0) return data.fill(0);
     camera.updateWorldMatrix(true, false);
     const m = camera.matrixWorld.elements;
     const ortho = camera.isOrthographicCamera;
     const axis = 1 / Math.hypot(m[8], m[9], m[10]);
+    if (fast) return fast(m, ortho, axis);
+    data.fill(0);
     let at = 0;
     for (let k = 0; k < side; k++) {
       const z = k * spacing - radius;

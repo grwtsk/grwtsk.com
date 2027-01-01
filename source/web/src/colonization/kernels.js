@@ -3,7 +3,7 @@ import binaries from '../../.generated/kernels.js';
 // Compile once. Each solver owns its memory so concurrent scenes, replays
 // and tests cannot write into one another's scratch buffers.
 const modules = new Map();
-export function createKernel(name, bytes) {
+export function createKernel(name, bytes, imports) {
   if (typeof WebAssembly === 'undefined') return null;
   let module = modules.get(name);
   if (module === undefined) {
@@ -19,7 +19,7 @@ export function createKernel(name, bytes) {
     modules.set(name, module);
   }
   if (!module) return null;
-  const { exports } = new WebAssembly.Instance(module);
+  const { exports } = new WebAssembly.Instance(module, imports);
   const { memory, __heap_base } = exports;
   const base = Math.ceil(__heap_base.value / 16) * 16;
   const pages = Math.ceil((base + bytes - memory.buffer.byteLength) / 65536);

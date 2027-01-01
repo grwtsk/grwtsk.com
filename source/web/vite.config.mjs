@@ -72,7 +72,10 @@ export default defineConfig(({ mode }) => {
     // Keep the full spectral bank and local fixtures out of development and production.
     publicDir: false,
     esbuild: { legalComments: 'inline' },
-    resolve: { alias: { '/src': src } },
+    resolve: { alias: {
+      '/src': src,
+      'colony-frame-worker': join(src, 'colonization/frame-worker.js') + (base === './' ? '?worker&inline' : '?worker'),
+    } },
     // Serve only the defined spectrum paths and return 404 elsewhere.
     appType: 'mpa',
     server: {
@@ -99,6 +102,7 @@ export default defineConfig(({ mode }) => {
         output: view?.licenses && base === '/' ? {
           banner: chunk => chunk.isEntry ? notices(view.licenses) : '',
           manualChunks: {
+            kernels: [join(root, 'kernels.js')],
             curvature: [join(root, 'bud-responses.js'), join(src, 'colonization/bud-spectrum.js'),
               join(src, 'colonization/spacetime.js'),
               join(src, 'colonization/drive.js'), join(src, 'colonization/fluid.js'),

@@ -13,12 +13,13 @@ export function terminalDirection({ nodes, limbs, roots }, i, out, j = 0) {
 // A tree admits exact elimination in reverse birth order and a forward
 // substitution. Root and bud positions are boundary data. The topology
 // never changes, so the diagonal factors only need to be computed once.
-export function junctions({ nodes, roots }) {
+export function junctions({ nodes, roots }, prepare) {
   const inverse = new Float64Array(nodes.length);
   for (let i = nodes.length - 1; i >= roots; i--) {
     if (inverse[i]) inverse[i] = 1 / (1 + inverse[i]);
     inverse[nodes[i].parent] += 1 - inverse[i];
   }
+  if (prepare) return prepare(nodes, roots, inverse);
   return offsets => {
     for (let i = roots; i < nodes.length; i++) {
       if (inverse[i]) offsets.fill(0, 3 * i, 3 * i + 3);

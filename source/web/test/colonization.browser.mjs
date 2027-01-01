@@ -72,6 +72,10 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       if (solve) solvers.add(contacts ? 'gravity' : 'fluid');
       if (integrate) solvers.add('lighting');
       if (receive) solvers.add('receivers');
+      if (instance.exports.react) solvers.add('exchange');
+      if (instance.exports.sphere) solvers.add('surface');
+      if (instance.exports.history) solvers.add('history');
+      if (instance.exports.shade) solvers.add('diffusion');
       return instance;
     },
   });
@@ -1049,7 +1053,7 @@ async function verifyPresentation(browser, force2D) {
   assert.equal(context, force2D ? '2d' : 'webgl2');
   assert.ok(await page.evaluate(() => window.probe.paced()), 'WASM pacing active under the site policy');
   assert.deepEqual(await page.evaluate(() => window.probe.solvers()),
-    ['fluid', 'gravity', 'lighting', 'receivers'], 'WebAssembly solvers active under the site policy');
+    ['diffusion', 'exchange', 'fluid', 'gravity', 'history', 'lighting', 'receivers', 'surface'], 'WebAssembly solvers active under the site policy');
   // Sample the same 200 ms of motion on both renderers. The fainter
   // wires give moving buds more weight in the ink comparison, so check
   // continuity every 50 ms while keeping the same 60 Hz simulation steps.

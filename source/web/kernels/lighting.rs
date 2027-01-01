@@ -1,5 +1,6 @@
 //! Signed RGB interference, in world coordinates. The JS side supplies the
 //! normalized quadrature table and a zero-padded lattice for this frame.
+use std::arch::wasm32::*;
 use std::slice;
 
 type Rgb = [f64; 3];
@@ -16,6 +17,25 @@ impl Lamp {
     fn left(&self) -> f64 {
         self.position[0] - self.radius
     }
+}
+
+// Each mask records which members of an x-sorted 64-lamp group
+// start at or below a given bin along y, -y, z or -z. Opposite
+// directions give both ends of the interval test. Clamping outliers
+// into the edge bins only introduces extra candidates, never a cutoff.
+const BINS: usize = 64;
+fn bounds(lamp: &Lamp, scale: f64, upper: bool) -> [usize; 4] {
+    let [_, y, z] = lamp.position;
+    // Round the test outwards even when two surfaces almost touch.
+    let r = lamp.radius * (1. + 4. * f64::EPSILON);
+    let shift = if upper { r } else { -r };
+    let bin = |x: f64| (((x + shift) * scale + (BINS / 2) as f64) as usize).min(BINS - 1);
+    [
+        bin(y),
+        BINS + bin(-y),
+        2 * BINS + bin(z),
+        3 * BINS + bin(-z),
+    ]
 }
 
 // Four-point Lagrange interpolation. Slide the stencil at the edge rather
@@ -52,16 +72,18 @@ impl Table<'_> {
         };
         let (i, u) = stencil(a / b, self.n);
         let (j, v) = stencil(t, self.n);
-        let mut sum = [0.; 2];
+        // Interpolate real and imaginary parts together in the same order.
+        let mut sum = f64x2_splat(0.);
+        let v = v.map(|x| f64x2_splat(x));
         for (k, weight) in u.into_iter().enumerate() {
             let index = (chart + i + k) * (self.n + 1) + j;
             let row = &self.pairs[index..index + 4];
-            for c in 0..2 {
-                sum[c] += weight
-                    * (v[0] * row[0][c] + v[1] * row[1][c] + v[2] * row[2][c] + v[3] * row[3][c]);
-            }
+            let term = |k: usize| f64x2_mul(v[k], f64x2(row[k][0], row[k][1]));
+            let dot = f64x2_add(f64x2_add(f64x2_add(term(0), term(1)), term(2)), term(3));
+            sum = f64x2_add(sum, f64x2_mul(f64x2_splat(weight), dot));
         }
-        sum.map(|x| x * (a * a * a))
+        let z = f64x2_mul(sum, f64x2_splat(a * a * a));
+        [f64x2_extract_lane::<0>(z), f64x2_extract_lane::<1>(z)]
     }
 }
 
@@ -100,16 +122,27 @@ impl Field<'_> {
         }
         let [x, y, z] = std::array::from_fn(|c| (xyz[c].floor() - self.origin[c] - 1.) as usize);
         let [wx, wy, wz] = xyz.map(|q| basis(q - q.floor()));
+        // Pair adjacent components in the interleaved RGB row. Four
+        // cells pack as RG BR GB RG BR GB. Keep (wz * wy) * wx
+        // ahead of multiplication by the color, as in the scalar path.
+        let [r, g, b] = rgb;
+        let channels = [f64x2(r, g), f64x2(b, r), f64x2(g, b)];
+        let wx = std::array::from_fn::<_, 6, _>(|i| f64x2(wx[2 * i / 3], wx[(2 * i + 1) / 3]));
         let first = z * self.plane + y * self.line + x;
         for (k, wk) in wz.into_iter().enumerate() {
             for (j, wj) in wy.into_iter().enumerate() {
                 let start = first + k * self.plane + j * self.line;
                 let yz = wk * wj;
                 let row = &mut self.grid[start..start + 4];
-                for i in 0..4 {
-                    let w = yz * wx[i];
-                    for c in 0..3 {
-                        row[i][c] += w * rgb[c];
+                let ptr = row.as_mut_ptr().cast::<v128>();
+                for i in 0..6 {
+                    let w = f64x2_mul(f64x2_splat(yz), wx[i]);
+                    let delta = f64x2_mul(w, channels[i % 3]);
+                    // SAFETY: The checked row is exactly six 16-byte pairs.
+                    // Wasm v128 loads and stores permit unaligned addresses.
+                    unsafe {
+                        let p = ptr.add(i);
+                        v128_store(p, f64x2_add(v128_load(p), delta));
                     }
                 }
             }
@@ -133,7 +166,8 @@ fn heat(src: &[f64], dst: &mut [f64], stride: usize) {
 
 /// # Safety
 /// The caller reserves two (n+1)² complex charts, one RGB result, count
-/// packed lamps, count RGB deposits, two grids of nx*ny*nz RGB cells and room for
+/// packed lamps, count RGB deposits, one grid of nx*ny*nz RGB cells,
+/// scratch for a second grid or the sweep masks (whichever is larger), then
 /// capacity exterior contributions (position and signed RGB) in that order.
 #[no_mangle]
 pub unsafe extern "C" fn integrate(
@@ -162,7 +196,11 @@ pub unsafe extern "C" fn integrate(
     let deposits = input.add(count).cast::<Rgb>();
     let local = slice::from_raw_parts_mut(deposits, count);
     let grid = slice::from_raw_parts_mut(deposits.add(count), nx * ny * nz);
-    let outer = slice::from_raw_parts_mut(deposits.add(count + 2 * nx * ny * nz).cast(), capacity);
+    let words = count.div_ceil(64);
+    let scratch = deposits.add(count + nx * ny * nz).cast::<f64>();
+    let masks = 4 * BINS * words;
+    let outer =
+        slice::from_raw_parts_mut(scratch.add((3 * grid.len()).max(masks)).cast(), capacity);
     grid.fill([0.; 3]);
     let mut field = Field {
         grid,
@@ -190,47 +228,78 @@ pub unsafe extern "C" fn integrate(
             power[c] += local[i][c];
         }
     }
+
+    // Reuse the heat scratch until all pair deposits are complete.
+    // One bin per eighth of a lattice cell resolves the dense core.
+    let flags = slice::from_raw_parts_mut(scratch.cast::<u64>(), masks);
+    flags.fill(0);
+    let resolution = 8. * scale;
+    for (j, lamp) in lamps.iter().enumerate() {
+        for idx in bounds(lamp, resolution, false) {
+            flags[idx * words + j / 64] |= 1u64 << (j % 64);
+        }
+    }
+    for block in flags.chunks_exact_mut(BINS * words) {
+        for i in words..block.len() {
+            block[i] |= block[i - words];
+        }
+    }
     for (i, lamp) in lamps.iter().enumerate() {
+        let [a, b, c, d] = bounds(lamp, resolution, true).map(|idx| idx * words);
         let end = lamp.position[0] + lamp.radius;
         let [x, y, z] = lamp.position;
-        for j in i + 1..count {
-            let other = &lamps[j];
-            if other.left() >= end {
+
+        // Visit surviving bits strictly in the original j = i+1..count order.
+        let mut from = !0u64 << ((i + 1) % 64);
+        'pairs: for w in (i + 1) / 64..words {
+            if lamps[w * 64].left() >= end {
                 break;
             }
-            let dx = x - other.position[0];
-            let dy = y - other.position[1];
-            let dz = z - other.position[2];
-            let square = dx * dx + dy * dy + dz * dz;
-            let limit = lamp.radius + other.radius;
-            if square >= limit * limit {
-                continue;
-            }
-            let (a, b, small) = if lamp.radius <= other.radius {
-                (lamp, other, i)
-            } else {
-                (other, lamp, j)
-            };
-            let d = square.sqrt();
-            let [re, im] = table.overlap(a.radius, b.radius, d);
-            let rgb = std::array::from_fn(|c| {
-                let ([ar, ai], [br, bi]) = (a.wave[c], b.wave[c]);
-                2. * ((ar * br + ai * bi) * re - (ai * br - ar * bi) * im)
-            });
-            for c in 0..3 {
-                power[c] += rgb[c];
-            }
-            if d <= b.radius - a.radius {
-                // Containment deposits at the smaller lamp's center. Sum
-                // those signed terms before applying its spline just once.
-                for c in 0..3 {
-                    local[small][c] += rgb[c];
+            let mut mask = from & flags[a + w] & flags[b + w] & flags[c + w] & flags[d + w];
+            from = !0;
+            while mask != 0 {
+                let j = w * 64 + mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+
+                let other = &lamps[j];
+                if other.left() >= end {
+                    break 'pairs;
                 }
-            } else {
-                let t = (d - b.radius + a.radius) / (2. * d);
-                let p =
-                    std::array::from_fn(|c| a.position[c] + t * (b.position[c] - a.position[c]));
-                field.add(p, rgb);
+                let dx = x - other.position[0];
+                let dy = y - other.position[1];
+                let dz = z - other.position[2];
+                let square = dx * dx + dy * dy + dz * dz;
+                let limit = lamp.radius + other.radius;
+                if square >= limit * limit {
+                    continue;
+                }
+                let (a, b, small) = if lamp.radius <= other.radius {
+                    (lamp, other, i)
+                } else {
+                    (other, lamp, j)
+                };
+                let d = square.sqrt();
+                let [re, im] = table.overlap(a.radius, b.radius, d);
+                let rgb = std::array::from_fn(|c| {
+                    let ([ar, ai], [br, bi]) = (a.wave[c], b.wave[c]);
+                    2. * ((ar * br + ai * bi) * re - (ai * br - ar * bi) * im)
+                });
+                for c in 0..3 {
+                    power[c] += rgb[c];
+                }
+                if d <= b.radius - a.radius {
+                    // Containment deposits at the smaller lamp's center. Sum
+                    // those signed terms before applying its spline just once.
+                    for c in 0..3 {
+                        local[small][c] += rgb[c];
+                    }
+                } else {
+                    let t = (d - b.radius + a.radius) / (2. * d);
+                    let p = std::array::from_fn(|c| {
+                        a.position[c] + t * (b.position[c] - a.position[c])
+                    });
+                    field.add(p, rgb);
+                }
             }
         }
     }
@@ -240,7 +309,7 @@ pub unsafe extern "C" fn integrate(
     result.cast::<Rgb>().write(power.map(|x| x.max(0.)));
     let used = field.used;
     let flat = grid.as_flattened_mut();
-    let work = slice::from_raw_parts_mut(deposits.add(count + nx * ny * nz).cast(), flat.len());
+    let work = slice::from_raw_parts_mut(scratch, flat.len());
     for stride in [3, 3 * nx, 3 * nx * ny] {
         for _ in 0..2 {
             heat(flat, work, stride);

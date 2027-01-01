@@ -110,7 +110,11 @@ function volumeKernel() {
     if (kernel === null || !lattice?.size || count < 128) return false;
     const { grid, nx, ny, nz, ox, oy, oz, scale, size, pad, add } = lattice;
     const length = 4 * (intervals + 1) ** 2;
-    const required = length + 3 + 13 * count + 2 * size + 6 * count;
+    // The second heat grid doubles as four 64-bin tables of u64 masks
+    // during the overlap sweep. Both u64 and f64 occupy one slot here.
+    const scratch = Math.max(size, 4 * 64 * Math.ceil(count / 64));
+    const exterior = length + 3 + 13 * count + size + scratch;
+    const required = exterior + 6 * count;
     if (required > capacity) {
       capacity = Math.max(required, capacity * 2);
       kernel = createKernel('lighting', capacity * 8);
@@ -128,14 +132,14 @@ function volumeKernel() {
       packed[j + 3] = distance;
       packed.set(userData.wave, j + 4);
     }
-    const room = Math.floor((capacity - length - 3 - 13 * count - 2 * size) / 6);
+    const room = Math.floor((capacity - exterior) / 6);
     const used = exports.integrate(base, intervals, count, unitEnergy, scale, nx, ny, nz, ox, oy, oz, pad, room);
     // If even the overlap midpoints lie mostly outside the grid, fall
     // back to the streaming integrator before publishing any deposits.
     if (used > room) return false;
     power.set(new Float64Array(memory.buffer, start, 3));
     grid.set(new Float64Array(memory.buffer, start + 24 + 8 * 13 * count, size));
-    const out = new Float64Array(memory.buffer, start + 24 + 8 * (13 * count + 2 * size), 6 * used);
+    const out = new Float64Array(memory.buffer, base + 8 * exterior, 6 * used);
     for (let i = 0; i < out.length; i += 6)
       add(out[i], out[i + 1], out[i + 2], out[i + 3], out[i + 4], out[i + 5]);
     return true;

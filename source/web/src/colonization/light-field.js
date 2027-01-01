@@ -23,7 +23,7 @@ export function receivers() {
     if (kernel && xyz instanceof Float32Array && rgb instanceof Float32Array) {
       const { memory, base } = kernel;
       // Packed lamps, receiver scratch, then the 32³ grid's prefix table.
-      const bytes = base + 88 * (count + visible) + 4 * (32 ** 3 + 1);
+      const bytes = base + 88 * count + 104 * visible + 4 * (32 ** 3 + 1);
       if (bytes > memory.buffer.byteLength) memory.grow(Math.ceil((bytes - memory.buffer.byteLength) / 65536));
       const sources = new Float64Array(memory.buffer, base, 11 * count);
       for (let i = 0; i < count; i++) {
@@ -33,7 +33,15 @@ export function receivers() {
         sources[j + 2] = position.z;
         sources[j + 3] = distance;
         sources[j + 4] = buds ? userData.slot - start : -1;
-        sources.set(userData.wave, j + 5);
+        // Each source has three fixed complex channels. Pack them with
+        // the coordinates to avoid one typed-array call per lamp.
+        const wave = userData.wave;
+        sources[j + 5] = wave[0];
+        sources[j + 6] = wave[1];
+        sources[j + 7] = wave[2];
+        sources[j + 8] = wave[3];
+        sources[j + 9] = wave[4];
+        sources[j + 10] = wave[5];
       }
       const positions = new Float32Array(memory.buffer, base + sources.byteLength, 3 * visible);
       positions.set(xyz.subarray(3 * start, 3 * end));

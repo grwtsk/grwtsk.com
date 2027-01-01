@@ -1,4 +1,5 @@
 import { unitEnergy } from './light-volume.js';
+import { diffusionSampler } from './diffusion-sampler.js';
 
 // Use the complete resting tree to set the diffusion scale. Scott's
 // bandwidth in three dimensions is σ_axis * N_eff^(-1/7). Weight each
@@ -75,12 +76,15 @@ export function diffuseField(emitters, xyz) {
   const wx = new Float64Array(4), wy = new Float64Array(4), wz = new Float64Array(4);
   const rgb = new Float64Array(3);
   const outer = new Map();
+  const deposits = [], prepare = diffusionSampler();
+  let indexed = 0;
   // The closest exterior deposit can reach seven cells into the box.
   const interior = Math.fround((half - pad - reach - 0.01) / scale);
   let grid, work, ox, oy, oz, nx, ny, nz, line, plane, size, reference = 1;
 
   function begin(lamps, count) {
     outer.clear();
+    indexed = deposits.length = 0;
     if (!count) { size = 0; return; }
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < count; i++) {
@@ -123,15 +127,7 @@ export function diffuseField(emitters, xyz) {
     if (i < ox + pad || j < oy + pad || k < oz + pad ||
         i >= ox + nx - pad - 1 || j >= oy + ny - pad - 1 || k >= oz + nz - pad - 1) {
       const deposit = { i, j, k, red, green, blue, x: spread(x - i), y: spread(y - j), z: spread(z - k) };
-      // Index only the eight-cell blocks that can see this contribution.
-      for (let a = Math.floor((i - reach) / 8); a <= Math.floor((i + reach) / 8); a++)
-        for (let b = Math.floor((j - reach) / 8); b <= Math.floor((j + reach) / 8); b++)
-          for (let c = Math.floor((k - reach) / 8); c <= Math.floor((k + reach) / 8); c++) {
-            const key = block(a, b, c);
-            let list = outer.get(key);
-            if (!list) outer.set(key, list = []);
-            list.push(deposit);
-          }
+      deposits.push(deposit);
       return;
     }
     basis(wx, x - i);
@@ -166,6 +162,24 @@ export function diffuseField(emitters, xyz) {
     }
   }
 
+  // Batch sampling builds its own block index in Wasm. Keep the scalar
+  // index lazy for callers that need individual receivers.
+  function exterior(key) {
+    while (indexed < deposits.length) {
+      const deposit = deposits[indexed++], { i, j, k } = deposit;
+      // Index only the eight-cell blocks that can see this contribution.
+      for (let a = Math.floor((i - reach) / 8); a <= Math.floor((i + reach) / 8); a++)
+        for (let b = Math.floor((j - reach) / 8); b <= Math.floor((j + reach) / 8); b++)
+          for (let c = Math.floor((k - reach) / 8); c <= Math.floor((k + reach) / 8); c++) {
+            const key = block(a, b, c);
+            let list = outer.get(key);
+            if (!list) outer.set(key, list = []);
+            list.push(deposit);
+          }
+    }
+    return outer.get(key);
+  }
+
   function sampleRGB(x, y, z, out, offset = 0) {
     x *= scale;
     y *= scale;
@@ -173,8 +187,8 @@ export function diffuseField(emitters, xyz) {
     const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
     const x0 = i - ox - 1, y0 = j - oy - 1, z0 = k - oz - 1;
     const outside = x0 < -3 || x0 >= nx || y0 < -3 || y0 >= ny || z0 < -3 || z0 >= nz;
-    const nearby = outer.size && Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) >= half - pad - reach &&
-      outer.get(block(Math.floor(i / 8), Math.floor(j / 8), Math.floor(k / 8)));
+    const nearby = deposits.length && Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) >= half - pad - reach &&
+      exterior(block(Math.floor(i / 8), Math.floor(j / 8), Math.floor(k / 8)));
     if (!size || (outside && !nearby)) {
       out[offset] = out[offset + 1] = out[offset + 2] = 0;
       return out;
@@ -233,6 +247,7 @@ export function diffuseField(emitters, xyz) {
   diffuse();
   reference = rest.reduce((sum, { p }) => sum + sample(p[0], p[1], p[2]), 0) / rest.length;
   return { begin, add, diffuse, sample, sampleRGB, sigma,
+    profiles() { return prepare(this.lattice, deposits); },
     get lattice() { return { grid, nx, ny, nz, ox, oy, oz, scale, reference, size, pad, add,
-      interior: outer.size ? interior : Infinity }; } };
+      interior: deposits.length ? interior : Infinity }; } };
 }

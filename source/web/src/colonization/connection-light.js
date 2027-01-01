@@ -131,8 +131,23 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
     }
   }
 
-  function update(levels, hue, themeChanged, delta, count, reproject) {
-    let changed = themeChanged, animating = false;
+  // A lighting worker may receive nonconsecutive frames. Send the fronts
+  // in summation order, including the decay of contacts already released.
+  function snapshot(data) {
+    const length = 5 * lights.size;
+    if (!data || data.length < length) data = new Float64Array(Math.max(length, 2 * (data?.length ?? 0)));
+    let i = 0;
+    for (const source of lights.values()) {
+      data[i++] = source.slot;
+      data[i++] = source.level;
+      data[i++] = source.progress;
+      data[i++] = source.revision;
+      data[i++] = source.power;
+    }
+    return data;
+  }
+
+  function palette(hue, themeChanged) {
     if (themeChanged) {
       rest.set(rgba);
       for (let slot = roots; slot < emitters.length; slot++) {
@@ -140,6 +155,37 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
         if (emitter) emitter.color = hue(indices[slot]);
       }
     }
+  }
+
+  const cached = [];
+  function restore(data, hue, themeChanged) {
+    palette(hue, themeChanged);
+    if (themeChanged) cached.length = 0;
+    for (const { slot } of lights.values()) {
+      const emitter = emitters[slot];
+      if (emitter) emitter.power = emitter.steady;
+    }
+    lights.clear();
+    for (let i = 0; i < data.length; i += 5) {
+      const slot = data[i], tip = indices[slot];
+      const light = cached[slot] ??= { slot, field: fields[slot], color: hue(tip) };
+      light.level = data[i + 1];
+      light.progress = data[i + 2];
+      light.revision = data[i + 3];
+      light.power = data[i + 4];
+      lights.set(tip, light);
+      const emitter = emitters[slot];
+      if (emitter) emitter.power = emitter.steady + light.power;
+    }
+    paint();
+    return { changed: true };
+  }
+
+  let deferred = false;
+  function update(levels, hue, themeChanged, delta, count, reproject, defer = false) {
+    let changed = themeChanged || deferred, animating = false;
+    deferred = defer;
+    palette(hue, themeChanged);
     for (let slot = roots; slot < count; slot++) {
       const tip = indices[slot];
       if (!levels[slot] || lights.has(tip)) continue;
@@ -170,6 +216,7 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
       if (f && light.level > 0) light.power = exposure(light.level * (f[0] ** 2 + f[1] ** 2));
       if (emitter) emitter.power = emitter.steady + (lights.has(tip) ? light.power : 0);
     }
+    if (defer) return { changed, animating };
     // Restore the unmixed wire colors before a new camera-space mask,
     // even if the front itself has stopped moving.
     if (changed) {
@@ -178,5 +225,5 @@ export function connectionLight({ nodes, roots, votes }, indices, rgba) {
     } else if (reproject && lit.size) rgba.set(painted);
     return { changed, animating };
   }
-  return { lights, rest, lit, fields, emitters, restingVolume, update };
+  return { lights, rest, lit, fields, emitters, restingVolume, update, snapshot, restore };
 }

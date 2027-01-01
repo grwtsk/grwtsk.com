@@ -66,8 +66,8 @@ The camera can orbit without changing the cloud's size or stirring the fluid.
 
 The [frame controller](src/colonization/README.md#frame-pacing) estimates
 the sustainable frame rate from browser callbacks, rendering time and
-GPU readiness. Its embedded WebAssembly module skips frames before
-simulation and submission. The simulation's light speed scales with
+GPU readiness. With parallel rendering it targets 60 FPS, starting a
+step only when the queue has space. The simulation's light speed scales with
 that target rate. Tap with four fingers or press Space to pause.
 Lift all fingers before tapping with four again. Both controls preserve
 the momentum of the buds and fluid.
@@ -190,6 +190,16 @@ compact growth inputs, the frame controller and the drawing's
 `node source/web/scripts/build-kernels.mjs` from the repository root
 to refresh just those modules in the development tree. The affine Wasm
 module and raw heights stay out of the public bundle.
+
+The [live renderer](src/colonization/README.md#where-the-frame-runs)
+uses double-precision WebAssembly for the fluid step and WebGL2 shaders
+for drawing. To measure throughput, build the production site, set
+`PLAYWRIGHT_MODULE` to the absolute path to `playwright-core/index.mjs`
+and run `node source/web/test/colonization-performance.browser.mjs`.
+The benchmark counts full 1,890-bud WebGL draws for 15 seconds at each
+of two viewport sizes. It leaves the browser clock untouched. The result
+measures draw submissions. The browser cannot confirm physical panel scanout.
+
 Keep generated binaries out of Git. Open the
 address Vite prints in the terminal (normally http://localhost:5173/).
 Press Ctrl+C to stop it.
@@ -384,9 +394,10 @@ does not display or request this report.
    Waiting through more crossings should add no new transitions.
    Pause with Space. Hovering, clicking or tapping alone should leave
    the drawing silent. Check that no requests go to `/api/memory`.
-   The frame controller runs from the bundle. There should be no requests
-   for audio files, analytics, spectrum data, workers, external WebAssembly
-   modules or the monitor.
+   The frame controller runs from the bundle. The only worker script
+   should be the same-origin frame renderer. There should be no requests
+   for audio files, analytics, spectrum data, external WebAssembly modules
+   or the monitor.
 4. Compare the served HTML with the tested build. Check the canonical route, individual primes, composite rejection,
    successful health and traffic responses, and a 404 for unknown paths.
 

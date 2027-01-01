@@ -6,13 +6,13 @@ export const width = 2.5;
 // Diagonalize the discrete periodic Laplacian in a real Fourier basis.
 // Each normalized Hartley matrix is its own inverse. A pass transforms
 // contiguous rows and cycles the axes so three passes restore xyz order.
-export function poisson(n, h, filter) {
+export function poisson(n, h, filter, workspace) {
   const plane = n * n, size = plane * n;
   // The live 16³ solve runs all six transforms in one Wasm call. Match
   // Solver in kernels/fluid.rs: values, inverse, basis, then a temporary
   // grid. JS solves in place and uses the first grid as its scratch space.
   const length = 3 * size + plane;
-  const kernel = n === 16 && createKernel('fluid', length * Float64Array.BYTES_PER_ELEMENT);
+  const kernel = n === 16 && (workspace ?? createKernel('fluid', length * Float64Array.BYTES_PER_ELEMENT));
   const buffer = kernel ? new Float64Array(kernel.memory.buffer, kernel.base, length)
     : new Float64Array(2 * size + plane);
   const work = buffer.subarray(0, size), inverse = buffer.subarray(size, 2 * size);
