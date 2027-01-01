@@ -65,16 +65,29 @@ test('expansion fits immediately, contraction eases, and inspecting freezes the 
   assert.equal(follow(camera, close, { ...frame, modeChanged: true }), tight);
 });
 
-test('an escaping bud still contributes to the center without dominating the framing', () => {
+test('the farthest escaping bud stays in frame as it recedes and the camera orbits', () => {
   const camera = new PerspectiveCamera(), follow = createDiskFraming();
   const points = cloud([-0.9, 0, 0, 2], [0.9, 0, 0, 2], [0, 0.1, 0, 2], [0, -0.1, 0, 2],
-    [0, 0, 0.2, 2], [0, 0, -0.2, 2], [18, 0, 0, 1]);
-  follow(camera, points, { width: 600, height: 600 });
-  centered(camera, new Vector3(18 / 49, 0, 0));
-  const left = new Vector3(-0.9, 0, 0).project(camera).x;
-  const right = new Vector3(0.9, 0, 0).project(camera).x;
-  assert.ok(left > -1 && right < 1 && right - left > 0.75);
-  assert.ok(new Vector3(18, 0, 0).project(camera).x > 1);
+    [0, 0, 0.2, 2], [0, 0, -0.2, 2], [1, 0, 0, 1]);
+  const { position } = points.attributes;
+  let previous = Infinity;
+  for (const distance of [1, 18, 120, 10000]) {
+    position.setX(6, distance);
+    const center = new Vector3(distance / 49, 0, 0);
+    for (const [width, height, yaw] of [[320, 780, 0], [780, 320, Math.PI / 2], [320, 320, -Math.PI / 2]]) {
+      frameCamera(camera, width, height, yaw, 0);
+      const scale = follow(camera, points, { width, height, delta: 1 / 60 });
+      centered(camera, center);
+      if (yaw === 0) {
+        assert.ok(scale < previous);
+        previous = scale;
+      }
+      for (let i = 0; i < position.count; ++i) {
+        const { x, y, z } = new Vector3().fromBufferAttribute(position, i).project(camera);
+        assert.ok(Math.hypot(x, y) <= 0.84 + 1e-8 && Math.abs(z) < 1);
+      }
+    }
+  }
 });
 
 test('tracking follows the simulated masses and leaves trajectories and the metric identical', () => {

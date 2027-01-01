@@ -143,7 +143,8 @@ Chromium exercises two builds through the same HTTP server.
   and preservation of momentum through a pause. At equal simulation
   times all 58 roots and 1,890 buds must follow the same paths with
   and without steering. The mass center must stay on the optical axis
-  and all resting bud silhouettes must fit inside the canvas.
+  and every bud must fit inside the canvas. The framing tests also
+  follow an escaping bud out to 10,000 world units during orbit.
   The root sphere, grid and center circle stay invisible in both themes.
   Buds touching the circle emit light that can reach geometry beyond
   the contact region. The projected bud silhouette after gravitational deflection

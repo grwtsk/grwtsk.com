@@ -68,15 +68,13 @@ to the page restores canvas focus.
 
 The [camera](camera.js) orbits the center of mass of the revealed buds.
 After each simulation step, [automatic framing](framing.js) weights each
-moving tip by its volume, including partially grown tips and buds beyond
-the canvas. It fits a sphere around this center to 84% of the shorter
-canvas dimension. The camera pulls back immediately when the disk expands
-and eases closer as it contracts. Pausing freezes the zoom.
-
-To keep distant ejecta from shrinking the disk to a point, the fit extends
-to the farthest bud up to the greater of half the field width and four
-times the median bud distance from the center. This limit affects only
-the view. Every bud keeps its mass and trajectory.
+moving tip by its volume, including partially grown tips. The distance
+to the farthest bud sets the radius of a sphere around this center,
+with a minimum radius of 0.5. The camera fits the sphere to 84% of the
+shorter canvas dimension, leaving room for silhouettes and light bending.
+It pulls back immediately when a bud moves farther away, even after it
+escapes the disk. It eases closer as the cloud contracts. Pausing freezes
+the zoom. Framing changes only the view and preserves every trajectory.
 
 The main view opens 74% of the way through the recorded
 generations. The remaining growth takes 12 seconds of animation time.

@@ -52,7 +52,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, field = ban
           'Buds touching the invisible central circle cast light on nearby buds and branches.',
           'The phases of shared zeros determine where the light brightens or dims along their connections.',
           'Zero phases set the initial spin. Gravity drives accretion. Steering changes only the view.',
-          'The camera follows the buds’ center of mass and adjusts to keep the disk in view.',
+          'The camera follows the buds’ center of mass and keeps every bud in view, even after it escapes the disk.',
           'Use one finger or the primary mouse button to pause. Drag to orbit, then release to resume.',
           'Hold an arrow key or slide and hold two fingers to turn the camera at a steady speed.',
           'Hold a third finger or Shift to reverse the turn. Return to one finger to pause and orbit.',
