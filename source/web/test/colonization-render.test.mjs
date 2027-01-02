@@ -283,6 +283,34 @@ test('red zeros draw separately from buds and leave overlapping buds visible', (
   renderer.dispose();
 });
 
+test('a root limb joins the fixed red marker to the bud as the camera tracks and zooms', t => {
+  const field = singleCurve([0.1, 0, 0], [0.05, 0, 0], [-0.1, 0, 0], [-0.15, 0, 0]);
+  const dots = [], segments = [];
+  const ctx = {
+    setTransform() {}, clearRect() {}, beginPath() {}, stroke() {}, ellipse() {}, fill() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+    moveTo(x, y) { this.start = [x, y]; },
+    bezierCurveTo(bx, by, cx, cy, x, y) { segments.push([this.start, [x, y]]); },
+    arc(x, y) { dots.push([x, y]); },
+  };
+  const renderer = projectedRenderer({ getContext: () => ctx }, field);
+  t.after(renderer.dispose);
+  const camera = new PerspectiveCamera();
+  const scale = frameCamera(camera, 400, 400, 0, 0);
+  const frame = { width: 400, height: 400, ratio: 1, dark: true, focusCircle: { radius: 0.1, pixels: 50 } };
+  for (const zoom of [0.4, 1.2]) {
+    camera.zoom = zoom;
+    camera.position.x += 0.01;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    renderer.draw(frame, camera, visibleAt(field, 1), scale);
+  }
+  assert.equal(dots.length, 4);
+  assert.deepEqual(segments, [dots.slice(0, 2), dots.slice(2)]);
+  assert.deepEqual(dots[0], dots[2]);
+  assert.notDeepEqual(dots[1], dots[3]);
+});
+
 test('a constant branch weight gives half opacity without dimming the logo ink', () => {
   const drawing = drawingGeometry(trace);
   const { edges, points } = drawing;
@@ -435,7 +463,7 @@ test('flow transports a shared fork tangent and attached buds from the original 
     assert.deepEqual(view(control1, i).sub(joint), tangent);
     assert.deepEqual(view(branchEnd, i), view(position, i));
   }
-  assert.deepEqual(Array.from(diameter.array), [1.5, 1.5, 3]);
+  assert.deepEqual(Array.from(diameter.array), [0, 1.5, 3]);
   const count = calls;
   drawing.update(full, false, flow);
   assert.equal(calls, count);
@@ -488,7 +516,7 @@ test('bud volume follows collision weight and growth while forks inherit collisi
       drawing.update(cut, dark);
       const expected = rgb => displayColor({ rgb }, dark).toArray().map(Math.fround);
       assert.deepEqual(Array.from(points.attributes.color.array.slice(0, 3)), expected([5, 1, 1]));
-      assert.equal(points.attributes.diameter.getX(0), 1.5);
+      assert.equal(points.attributes.diameter.getX(0), 0);
       let index = 1;
       for (const i of leaves) {
         if (i > cut.edges) continue;

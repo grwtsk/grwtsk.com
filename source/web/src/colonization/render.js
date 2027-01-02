@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferGeometry,
+  BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry,
   InstancedInterleavedBuffer, InterleavedBufferAttribute,
   Matrix4, Mesh, Points, Scene, ShaderMaterial, Vector2, Vector4, WebGLRenderer,
 } from 'three';
@@ -13,7 +13,7 @@ import { connectionLight } from './connection-light.js';
 import { budVolume, lightSpeed } from './dynamics.js';
 import { createLens } from './lensing.js';
 import { lensMaterial, lensVertex } from './lens-material.js';
-import { paintSurfaces, paintZeros, sphereLayers, sphereSilhouettes } from './spheres.js';
+import { paintSurfaces, paintZeros, projectZero, sphereLayers, sphereSilhouettes, zeroVertex } from './spheres.js';
 import { pointLights } from './point-lights.js';
 import { exposure } from './interference.js';
 import { mappedCurves, writeCurve } from './curves.js';
@@ -277,7 +277,10 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
   const edgeColors = new BufferAttribute(new Float32Array(8 * trace.limbs.length), 4);
   const colors = new InstancedInterleavedBuffer(edgeColors.array, 8).setUsage(DynamicDrawUsage);
   const quads = branchQuads(wires, colors);
+  const rootStart = new Uint8Array(trace.limbs.length);
+  quads.setAttribute('rootStart', new InstancedBufferAttribute(rootStart, 1));
   for (let i = 0; i < trace.limbs.length; i++) {
+    rootStart[i] = Number(trace.nodes[trace.roots + i].parent < trace.roots);
     const fraction = maxWeight === minWeight ? 0.5
       : (signals[trace.roots + i].weight - minWeight) / (maxWeight - minWeight);
     const alpha = 0.13 + 0.74 * fraction;
@@ -297,7 +300,8 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
   points.setAttribute('priority', priority);
   const projection = budProjection(points, indices);
   // A sphere's volume is proportional to the cube of its diameter.
-  const size = (i, growth = 1) => i < trace.roots ? referenceDiameter
+  // Root markers have a screen glyph but no volume in the physical model.
+  const size = (i, growth = 1) => i < trace.roots ? 0
     : referenceDiameter * Math.cbrt(budVolume(trace, signals[i].weight, growth));
   indices.forEach((i, j) => {
     slots[i] = j;
@@ -575,7 +579,7 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
     const wireWidth = 1 / Math.max(2, frame.devicePixelRatio ?? frame.ratio ?? 1);
     const wireOpacity = (frame.wireOpacity ?? 0.5) * (frame.diskThickness ?? 1);
     const unit = projection.frame(frame.width, frame.height, camera, scale, metric, frame.focusCircle?.pixels, wireWidth);
-    const surfaces = sphereSilhouettes(camera, frame.width, frame.height, frame.focusCircle);
+    const surfaces = sphereSilhouettes(frame);
     return { metric, scale, unit, wireWidth, wireOpacity, surfaces };
   }
   return { edges, quads, links, points, light, prepare, update, illuminate, casts, projection, position: budPosition,
@@ -605,6 +609,8 @@ function branchMaterial(viewportPixels, optics, bridge) {
         uniform highp sampler2D profile;
         ${bridgeVertex}
       #else
+        ${zeroVertex}
+        attribute float rootStart;
         attribute vec4 ambientStart, ambientEnd;
       #endif
       varying vec4 ink;
@@ -629,7 +635,22 @@ function branchMaterial(viewportPixels, optics, bridge) {
         vec3 vertex = apparent(world, tangent);
         vec4 clip = projectionMatrix * modelViewMatrix * vec4(vertex, 1.0);
         vec4 delta = projectionMatrix * modelViewMatrix * vec4(tangent, 0.0);
-        vec2 axis = (delta.xy * clip.w - clip.xy * delta.w) * viewportPixels;
+        vec2 axis = delta.xy * clip.w - clip.xy * delta.w;
+        #ifndef BRIDGE
+          // Move the projected start and its first handle together.
+          // The cubic weight has zero slope at both joints. The tangent
+          // above is one third of the derivative, hence 2t(t-1) below.
+          if (rootStart > 0.5 && zeroView.z > 0.0 && t < 1.0) {
+            vec3 unused = vec3(0.);
+            vec3 root = apparent(branchStart, unused);
+            vec4 start = projectionMatrix * modelViewMatrix * vec4(root, 1.);
+            vec2 anchor = zeroPosition(root);
+            vec2 shift = anchor - start.xy / start.w;
+            axis += shift * (2. * t * (t - 1.) * clip.w * clip.w);
+            clip.xy = t == 0. ? anchor * clip.w : clip.xy + shift * (1. - smoothstep(0., 1., t)) * clip.w;
+          }
+        #endif
+        axis *= viewportPixels;
         vec2 side = vec2(-axis.y, axis.x) / max(length(axis), 1e-7);
         wireDistance = position.y * .5 * (wireWidth + 1.) * clip.w;
         clip.xy += 2. * wireDistance * side / viewportPixels;
@@ -703,7 +724,7 @@ function budProjection(points, indices) {
   const matrix = new Matrix4(), point = new Vector4();
   const dots = [], pool = [];
   let width, height, unit, wireRadius, triggerRadius, contacts, changed = false;
-  let field, lens;
+  let field, lens, view;
   const shift = [0, 0, 0];
   function frame(w, h, camera, scale, gravity, radius, wireWidth = 0.5, deflection) {
     if (field !== gravity) {
@@ -720,16 +741,18 @@ function budProjection(points, indices) {
     // Keep the opening view's approximate size (3 CSS pixels for a
     // mean bud on a 520px canvas). Only a resize changes this scale.
     unit = Math.max(2, Math.min(3.4, Math.min(width, height) / 260));
-    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    view = camera.matrixWorldInverse;
+    matrix.multiplyMatrices(camera.projectionMatrix, view);
     changed = true;
     return unit;
   }
-  function project(out, array, offset) {
+  function project(out, array, offset, zero) {
     const x = array[offset], y = array[offset + 1], z = array[offset + 2];
     if (lens) {
       lens.offset(x, y, z, shift);
       out.set(x + shift[0], y + shift[1], z + shift[2], 1);
     } else out.set(x, y, z, 1);
+    if (zero) return projectZero(out, view, zero);
     out.applyMatrix4(matrix);
     out.x = (1 + out.x / out.w) * width / 2;
     out.y = (1 - out.y / out.w) * height / 2;
@@ -1009,7 +1032,10 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         project(d, xyz, offset + 3);
         // Canvas takes an ordinary cubic. Scale its handles by the
         // clip-weight ratios to match both projected endpoint tangents.
-        const bx = a.x + (b.x - a.x) * b.w / a.w, by = a.y + (b.y - a.y) * b.w / a.w;
+        const dx = (b.x - a.x) * b.w / a.w, dy = (b.y - a.y) * b.w / a.w;
+        if (surfaces && mesh === quads && quads.attributes.rootStart.getX(offset / 6))
+          project(a, xyz, offset, surfaces.zero);
+        const bx = a.x + dx, by = a.y + dy;
         const cx = d.x + (c.x - d.x) * c.w / d.w, cy = d.y + (c.y - d.y) * c.w / d.w;
         if (Math.max(a.x, bx, cx, d.x) < -pad || Math.min(a.x, bx, cx, d.x) > width + pad ||
             Math.max(a.y, by, cy, d.y) < -pad || Math.min(a.y, by, cy, d.y) > height + pad) return false;
@@ -1110,7 +1136,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         if (curve(xyz, handles, i * 6)) paintLight(i, edges.attributes.color.array, quads);
       }
       ctx.globalAlpha = 1;
-      if (surfaces) paintZeros(ctx, drawing, a);
+      if (surfaces) paintZeros(ctx, drawing, a, surfaces.zero);
       for (const { i, x, y, radius } of visible().sort((a, b) => depth(b) - depth(a))) {
         if (peak > 0) {
           const diameter = points.attributes.diameter.getX(i);

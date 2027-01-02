@@ -28,13 +28,17 @@ arc participate. The observed sizes range from 2 to 23. Two distinct
 zeros selecting the same prime collide there. When the same pair of
 zeros shares two primes, it links those primes.
 
-The [zero phases](source/web/src/colonization/README.md#how-the-zeros-drive-the-vortex)
-place the branch starts on a translucent red [sphere](source/web/src/colonization/README.md#from-the-shadow-to-the-tree)
-centered at $(0)$ in Spec ℤ. For each prime, phase concentration sets
+The translucent red [sphere](source/web/src/colonization/README.md#from-the-shadow-to-the-tree)
+represents the generic point $(0)$ in Spec ℤ. Each of the 58 red points
+marks a selected closed point $(p)$ and has zero physical volume.
+The [phases of the zeros](source/web/src/colonization/README.md#how-the-zeros-drive-the-vortex)
+that select each prime place its branch start. Phase concentration sets
 the initial latitude and the mean phase rotates the
 [all-prime mark](source/web/src/colonization/README.md#angular-distribution-of-the-roots).
 The [rotational flow on the sphere](source/web/src/colonization/README.md#vortex-time-and-spherical-motion)
-carries the 58 red points marking the zero roots in both latitude and longitude.
+carries the points in both latitude and longitude. The red sphere stays
+centered on the canvas through automatic and manual zoom. Its full silhouette
+occupies $1/\varphi$ (about 61.8034%) of the viewport area before clipping.
 All 3,306 targets resolve in 45 generations.
 
 The 58 trees form one visible network. A red [shared-zero connection](source/web/src/colonization/README.md#connections-between-trees)

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { PerspectiveCamera, Raycaster, Vector3, Vector4 } from 'three';
 import { frameCamera } from '../src/colonization/camera.js';
-import { focusCircle, shadowRadius, sphereAnchors } from '../src/colonization/circle.js';
+import { focusCircle, shadowRadius, sphereAnchors, zeroDisplayRadius } from '../src/colonization/circle.js';
 import { circleContacts, circleRadius } from '../src/colonization/circular-contact.js';
 import { gravityStrength } from '../src/colonization/dynamics.js';
 import { treeField } from '../src/colonization/field.js';
 import { rotationFlow } from '../src/colonization/flow.js';
 import { focusAmount, focusBounds } from '../src/colonization/focus.js';
 import { drawingGeometry, projectedRenderer } from '../src/colonization/render.js';
-import { sphereSilhouettes } from '../src/colonization/spheres.js';
+import { projectZero, sphereSilhouettes } from '../src/colonization/spheres.js';
 import { spatialTrace } from '../src/colonization/spatial.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 
@@ -138,28 +138,35 @@ test('both spheres match perspective tangencies across resize, camera orbit and 
   }
 });
 
-test('the zero surface stays at world origin while the focal surface follows the mass center', () => {
-  const width = 910, height = 640, center = new Vector3(0.5, -0.8, 0.3);
+test('the red disk holds 1/φ of the full viewport while the blue disk follows the bud camera', () => {
+  const center = new Vector3(0.5, -0.8, 0.3);
   const camera = new PerspectiveCamera(), ray = new Raycaster();
-  for (const [yaw, tilt, zoom] of [[0, 0, 1], [1.2, 0.6, 8], [-2, 1.8, 0.25]]) {
-    camera.zoom = zoom;
-    const scale = frameCamera(camera, width, height, yaw, tilt);
-    const circle = focusCircle({ width, height }, camera, scale);
-    circle.pixels *= zoom;
-    camera.position.add(center);
-    camera.updateMatrixWorld();
-    const { zero, focal } = sphereSilhouettes(camera, width, height, circle);
-    assert.ok(zero.rx > zero.ry);
-    assert.deepEqual([focal.x, focal.y, focal.rx, focal.ry], [width / 2, height / 2, circle.pixels, circle.pixels]);
-    for (const [ellipse, origin, radius] of [[zero, new Vector3(), Math.SQRT2 * circle.radius],
-      [focal, center, circle.radius]]) {
-      const { x, y, rx, ry, angle } = ellipse;
+  const phi = (1 + Math.sqrt(5)) / 2;
+  for (const [width, height, footer] of [[910, 640, 80], [390, 782, 62], [1440, 490, 80]]) {
+    const viewport = { width, height: height + footer };
+    const zeroPixels = zeroDisplayRadius(width, viewport.height);
+    for (const [yaw, tilt, zoom] of [[0, 0, 1], [1.2, 0.6, 8], [-2, 1.8, 0.25]]) {
+      camera.zoom = zoom;
+      const scale = frameCamera(camera, width, height, yaw, tilt);
+      const circle = focusCircle(viewport, camera, scale);
+      circle.pixels *= zoom;
+      camera.position.add(center);
+      camera.updateMatrixWorld();
+      const { zero, focal } = sphereSilhouettes({ width, height, focusCircle: circle, zeroPixels });
+      assert.deepEqual([zero.x, zero.y, zero.rx, zero.ry], [width / 2, height / 2, zeroPixels, zeroPixels]);
+      near(Math.PI * zero.rx * zero.ry / (width * viewport.height), 1 / phi);
+      assert.deepEqual([focal.x, focal.y, focal.rx, focal.ry], [width / 2, height / 2, circle.pixels, circle.pixels]);
       for (let i = 0; i < 12; i++) {
-        const u = rx * Math.cos(Math.PI * i / 6), v = ry * Math.sin(Math.PI * i / 6);
-        const px = x + u * Math.cos(angle) - v * Math.sin(angle);
-        const py = y + u * Math.sin(angle) + v * Math.cos(angle);
-        ray.setFromCamera({ x: 2 * px / width - 1, y: 1 - 2 * py / height }, camera);
-        near(ray.ray.distanceToPoint(origin), radius);
+        const x = Math.cos(Math.PI * i / 6), y = Math.sin(Math.PI * i / 6);
+        ray.setFromCamera({ x: 2 * x * focal.rx / width, y: 2 * y * focal.ry / height }, camera);
+        near(ray.ray.distanceToPoint(center), circle.radius);
+        // A transported direction tangent to the reference sphere lands
+        // on the red rim even after translating and zooming the bud camera.
+        const r = Math.sqrt(1 - zero.k ** 2);
+        const p = new Vector4(r * x, r * y, zero.k, 0).applyMatrix4(camera.matrixWorld);
+        projectZero(p, camera.matrixWorldInverse, zero);
+        near((p.x - zero.x) / zeroPixels, x);
+        near((p.y - zero.y) / zeroPixels, -y);
       }
     }
   }

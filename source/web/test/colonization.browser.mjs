@@ -112,7 +112,20 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
   // Roots and buds share world positions but draw in separate point passes.
   const draws = new WeakMap(), wires = new WeakMap();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const silhouette = () => Math.sqrt(0.6118 * innerWidth * innerHeight / Math.PI);
+  const goldenArea = (Math.sqrt(5) - 1) / 2;
+  function zeroSurface(width, height, x, y, rx, ry) {
+    const area = Math.PI * rx * ry / (innerWidth * innerHeight);
+    if (!(Math.abs(area - goldenArea) < 1e-6 && Math.abs(rx - ry) < 1e-4 &&
+        Math.abs(x - width / 2) < 1e-4 && Math.abs(y - height / 2) < 1e-4))
+      throw new Error('The centered zero sphere must cover 1/φ of the full viewport before clipping');
+    return { x, y, rx, ry };
+  }
+  // The physical roots and blue contact region retain their original calibration.
+  function worldRadius(width, height) {
+    const d = 5.8, r = Math.sqrt(0.6118 * innerWidth * innerHeight / Math.PI);
+    const scale = 0.5 * Math.min(0.77 * height, 0.72 * width) * 3.6 * Math.sqrt(1 - 1 / d ** 2);
+    return d * r / Math.hypot(r, d * scale);
+  }
   // Sample an unobstructed patch of the two translucent surfaces. WebGL
   // returns premultiplied colors, Canvas returns unpremultiplied colors.
   const half = Math.ceil(squareRadius);
@@ -170,9 +183,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     const modelView = uniform('modelViewMatrix'), projection = uniform('projectionMatrix');
     const { clientWidth: width, clientHeight: height } = gl.canvas;
     // The root sphere retains the reference scale, independent of the fitted view.
-    const d = 5.8, r = silhouette();
-    const scale = 0.5 * Math.min(0.77 * height, 0.72 * width) * 3.6 * Math.sqrt(1 - 1 / d ** 2);
-    const radius = d * r / Math.hypot(r, d * scale);
+    const radius = worldRadius(width, height);
     const angle = Math.atan2(xyz[1], xyz[0]) - Math.atan2(unitRoots[0][1], unitRoots[0][0]);
     const cos = Math.cos(angle), sin = Math.sin(angle);
     let error = 0, radialError = 0;
@@ -188,6 +199,8 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     }
     // Measure the physical center before lensing, using only drawn buds.
     const diameter = floats(gl, 'diameter', xyz.length / 3), unit = uniform('unit');
+    if (!diameter.subarray(0, rootCount).every(value => value === 0))
+      throw new Error('A red zero marker must have zero physical diameter and volume');
     const cssUnit = unit * width / gl.drawingBufferWidth;
     let total = 0, mx = 0, my = 0, inFrame = true;
     for (let i = rootCount; i < diameter.length; ++i) {
@@ -222,6 +235,12 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     if (!gl.isEnabled(gl.BLEND) || gl.getParameter(gl.DEPTH_WRITEMASK) || draw.wireOpacity !== undefined ||
         Math.abs(alpha - 0.13) > 1e-6 || green !== 0 || red !== (draw.surfaces ? 0 : 1) || blue !== 1 - red)
       throw new Error('Expected translucent red and blue surfaces before the wires');
+    if (red) {
+      const uniform = name => gl.getUniform(program, gl.getUniformLocation(program, name));
+      const { clientWidth: w, clientHeight: h } = gl.canvas;
+      const model = uniform('modelMatrix'), [rx, ry] = uniform('radii'), [sx, sy] = uniform('toClip');
+      draw.zero = zeroSurface(w, h, w / 2 + model[12], h / 2 - model[13], rx * sx * w / 2, ry * sy * h / 2);
+    }
     draw.surfaces = (draw.surfaces ?? 0) + 1;
     wires.set(gl.canvas, draw);
   }
@@ -256,6 +275,12 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
         if (!diameter || count !== rootCount || frame?.surfaces !== 2 || frame.zeros ||
             Math.abs(this.getUniform(program, diameter) - 4 * Math.min(devicePixelRatio, 2)) > 1e-6)
           throw new Error('Expected one four-pixel red point for each zero');
+        const { clientWidth: w, clientHeight: h } = this.canvas;
+        const k = worldRadius(w, h) / 5.8;
+        const span = 2 * Math.sqrt(goldenArea * innerWidth * innerHeight / Math.PI) * Math.sqrt(1 - k * k);
+        const view = this.getUniform(program, this.getUniformLocation(program, 'zeroView'));
+        if (!view || ![span / w, span / h, k].every((v, i) => Math.abs(view[i] - v) < 1e-6))
+          throw new Error('The red points must share the fixed sphere projection');
         checkLens(this, program);
         frame.zeros = count;
         frame.roots = floats(this, 'position', 3 * count);
@@ -358,10 +383,18 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       const result = instanced.apply(this, arguments);
       const all = squarePixels(this);
       for (let i = 0; i < all.length; i += 4) {
-        if (bridges[i + 3] > draw.underlay[i + 3] + 12 && bridges[i] > bridges[i + 1] + 5) draw.redBridges = true;
-        if (bridges[i + 3] === 0 && all[i + 3] > 12) {
-          if (all[i] !== all[i + 1] || all[i] !== all[i + 2]) throw new Error('Expected gray neighborhood links');
-          draw.grayLimbs = true;
+        // Recover each pass's premultiplied ink over the tinted background.
+        // A source-over draw retains (1 - newAlpha) / (1 - oldAlpha) of it.
+        if (bridges[i + 3] > draw.underlay[i + 3] + 12) {
+          const keep = (255 - bridges[i + 3]) / (255 - draw.underlay[i + 3]);
+          if (bridges[i] - bridges[i + 1] > keep * (draw.underlay[i] - draw.underlay[i + 1]) + 5)
+            draw.redBridges = true;
+        }
+        if (all[i + 3] > bridges[i + 3] + 12) {
+          const keep = (255 - all[i + 3]) / (255 - bridges[i + 3]);
+          const red = all[i] - keep * bridges[i], green = all[i + 1] - keep * bridges[i + 1];
+          const blue = all[i + 2] - keep * bridges[i + 2];
+          if (Math.max(red, green, blue) - Math.min(red, green, blue) <= 2) draw.grayLimbs = true;
         }
       }
       delete draw.underlay;
@@ -391,8 +424,10 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     const draw = draws.get(this.canvas);
     if (draw && reduced.matches) {
       if (this.fillStyle === '#ff0000') {
-        if (this.globalAlpha !== 1 || radius !== 2 || draw.dots)
-          throw new Error('Expected four-pixel red zero markers before the buds');
+        const zero = draw.zero;
+        if (this.globalAlpha !== 1 || radius !== 2 || draw.dots || !zero ||
+            !(Math.hypot(x - zero.x, y - zero.y) <= zero.rx + 1e-5))
+          throw new Error('Expected four-pixel red markers on the zero sphere before the buds');
         draw.zeros++;
         return arc.apply(this, arguments);
       }
@@ -446,6 +481,10 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
         if (this.fillStyle !== (frame.surfaces ? '#0000ff' : '#ff0000') || Math.abs(this.globalAlpha - 0.13) > 1e-6)
           throw new Error('Expected 13% red and blue sphere fills');
         if (frame.surfaces) frame.focal = frame.surface;
+        else {
+          const { x, y, rx, ry } = frame.surface;
+          frame.zero = zeroSurface(frame.width, frame.height, x, y, rx, ry);
+        }
         frame.surfaces++;
         delete frame.surface;
       }
@@ -570,6 +609,7 @@ async function capture(page, dark, moving = false) {
     const tiles = new Float64Array(columns * (Math.ceil(height / 32) + 1));
     const shades = new Set();
     const quadrants = [0, 0, 0, 0];
+    const zeroRadius = Math.sqrt((Math.sqrt(5) - 1) / 2 * innerWidth * innerHeight / Math.PI);
     let red = 0, blue = 0, markers = 0, offPalette = 0, distant = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
@@ -582,12 +622,15 @@ async function capture(page, dark, moving = false) {
         else if (r > 245 && g < 10 && b < 10) markers++;
         else if (b > g + 25) blue++;
         else if (r > Math.max(g, b) + 5) red++;
-        else if (r === g && g === b && Math.abs(r - paper) > 12) shades.add(r);
+        else if (Math.max(r, g, b) - Math.min(r, g, b) <= 2 && Math.abs(g - paper) > 12) shades.add(g);
+        // Do not count the fixed red wash itself as growth or movement.
+        const tint = distance < zeroRadius ? 0.13 : 0;
+        const base = paper * (1 - tint);
+        const ink = (Math.abs(r - base - 255 * tint) + Math.abs(g - base) + Math.abs(b - base)) / 3;
         if (r === paper && g === paper && b === paper) background++;
-        else if (distance > radius && Math.abs(r - paper) > 6) distant++;
+        else if (distance > radius && Math.abs(distance - zeroRadius) > 1 && ink > 6) distant++;
         if (x < width / 4 || x >= 3 * width / 4 || y < height / 6 || y >= 5 * height / 6) continue;
         center++;
-        const ink = (Math.abs(r - paper) + Math.abs(g - paper) + Math.abs(b - paper)) / 3;
         const tile = (y >> 5) * columns + (x >> 5);
         const u = ((x & 31) + 0.5) / 32, v = ((y & 31) + 0.5) / 32;
         tiles[tile] += ink * (1 - u) * (1 - v);
@@ -648,8 +691,8 @@ function verifyFraming(draw, previous) {
     'tracking and orbit must preserve the CSS diameter per point unit');
 }
 
-// Recover the fixed sphere from the viewport area, including the footer.
-// Only its apparent radius changes when fitting the mature disk.
+// Recover the physical reference sphere for the contact test. The viewport
+// lock affects only the display of the red surface and its root markers.
 function stationaryCamera(geometry, width, height, yaw) {
   const camera = new PerspectiveCamera();
   const scale = frameCamera(camera, width, height, yaw, 0.075), d = camera.position.length();
@@ -1107,7 +1150,21 @@ async function verifyPresentation(browser, force2D) {
   assert.equal(baseline.pending, 0);
   for (const observer of baseline.observers) assert.deepEqual(observer, ['MutationObserver', '#document']);
   control = false;
+  // Leave enough time for the browser to attempt a first paint while
+  // the shadow stylesheet is in flight. The intrinsic canvas dimensions
+  // must never become the reference frame for the red sphere.
+  let earlyDraw;
+  await page.route('**/view-*.css', async route => {
+    earlyDraw = await page.evaluate(async () => {
+      await window.probe.frames(2);
+      const host = document.querySelector('spec-z-app');
+      const canvas = host.firstElementChild.shadowRoot.querySelector('canvas');
+      return !!window.probe.points(canvas).zero;
+    });
+    await route.continue();
+  }, { times: 1 });
   await page.reload();
+  assert.equal(earlyDraw, false, 'wait for CSS sizing before the first projection');
   await verifyLayout(page, false);
   const canvas = page.locator('spec-z-app canvas');
   await verifyKeyboardFocus(canvas);
@@ -1220,8 +1277,9 @@ async function verifyPresentation(browser, force2D) {
           await page.evaluate(() => window.probe.frames(6));
           assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
           assert.ok(!still.png.equals(await page.screenshot({ clip })), 'zoom should redraw a still frame');
+          const current = await canvas.evaluate(el => window.probe.points(el));
+          assert.deepEqual(current.zero, draw.zero, 'manual zoom must leave the zero sphere fixed');
           if (!force2D) {
-            const current = await canvas.evaluate(el => window.probe.points(el));
             const ratio = current.projectionX / draw.projectionX;
             assert.ok(gesture.ctrlKey ? ratio < 0.4 : ratio > 6, 'manual zoom passes the old limits');
             assert.equal(current.cssUnit, draw.cssUnit);

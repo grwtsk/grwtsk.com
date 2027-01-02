@@ -3,7 +3,7 @@ import { canvasStage } from '../components/canvas-stage.js';
 import { bankField } from './field.js';
 import { growthTrace, visibleAt } from './trace.js';
 import { spatialTrace } from './spatial.js';
-import { focusCircle, zeroSphereRadius } from './circle.js';
+import { focusCircle, zeroDisplayRadius, zeroSphereRadius } from './circle.js';
 import { gravityStrength } from './dynamics.js';
 import { rotationFlow } from './flow.js';
 import { createCadence } from './cadence.js';
@@ -44,12 +44,17 @@ export function presentColony(host, state, { stylesheet, focusPrime, FrameWorker
       label: 'Space colonization in three dimensions',
       signal,
       setup(canvas, invalidate) {
+        // While the shadow stylesheet loads, an intrinsic 300×150 canvas
+        // would feed its pixel buffer size back into the first projection.
+        // The stage waits for ResizeObserver to report the CSS dimensions.
+        if (stylesheet) canvas.width = canvas.height = 0;
         keepCanvasFocus(canvas, signal);
         canvas.setAttribute('aria-description', [
           'Red lines connect associated zeros. Grey lines connect zeros to their neighborhoods.',
           'Each bud gains mass in whole collision pairs. Its gravity bends light and changes the surrounding flow.',
           'Buds fall freely, exchange momentum on contact and stir the fluid. Branches trace their motion.',
-          'Red points mark the zeros on the translucent red sphere. The blue focal sphere follows the center of mass.',
+          'Red points mark source primes positioned by the phases of their associated zeta zeros.',
+          'The red sphere stays fixed in the viewport. The blue focal sphere follows the center of mass.',
           'Buds touching the blue region cast light on nearby buds and branches.',
           'The phases of shared zeros determine where the light brightens or dims along their connections.',
           'Zero phases set the initial spin. Gravity drives accretion. Steering changes only the view.',
@@ -131,8 +136,10 @@ export function presentColony(host, state, { stylesheet, focusPrime, FrameWorker
                 viewport = { width, height, scale };
                 viewport.circle = focusCircle(viewport, camera, scale);
                 viewport.radius = zeroSphereRadius(viewport, camera, scale);
+                viewport.zeroPixels = zeroDisplayRadius(width, height);
               }
               frame.focusCircle = viewport.circle;
+              frame.zeroPixels = viewport.zeroPixels;
               flow.setSphere(viewport.radius);
             }
             return visibleAt(trace, time);

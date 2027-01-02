@@ -13,7 +13,7 @@ starts relative to the [all-prime marks](#angular-distribution-of-the-roots)
 and set the buds' [initial angular momentum](#initial-angular-momentum).
 Gravity draws the buds together. Their drag sets the surrounding fluid
 in motion. [Local rotation](#vortex-time-and-spherical-motion)
-carries the red zero points over a translucent red [sphere](#from-the-shadow-to-the-tree) centered at $(0)$.
+carries the 58 red prime markers over a translucent red [sphere](#from-the-shadow-to-the-tree) representing $(0)$.
 Orbiting reveals the depth of the tree on both sides of its surface.
 
 Grey cubic Bézier curves connect neighboring nodes within a tree.
@@ -594,11 +594,12 @@ the smallest balanced arc.
 
 The [test](../../test/prime-ordinates.test.mjs) compares the generated
 heights by rank with the [reference bank](../chamber/README.md#numerical-score).
-In the six-million-row run, 5,811,755 rounded heights agreed exactly.
+In the six-million-row comparison, more than 5.81 million rounded heights agreed exactly.
 The largest discrepancy was eight ticks at rank 2,163,216. The smallest
 reference gap was 1,551 ticks, so the neighborhoods of radius eight
 ticks around different reference heights are disjoint. This gives a
-unique numerical match at every rank.
+unique numerical match at every rank. This comparison checks numerical
+agreement with the catalogue. It does not certify the zeros.
 
 The [gap calculation](zero-gaps.js) unfolds the generated heights by
 $N(t)=x(\log x-1)$ with $x=t/(2\pi)$. Divide the 5,999,999 consecutive
@@ -900,7 +901,10 @@ and branch directions use the individual phases before binning.
 #### From the shadow to the tree
 
 The [sphere](circle.js) represents the generic point $(0)$ of Spec ℤ
-in this visualization. The reference growth calculation retains the
+in this visualization. Each red marker represents one of the 58 closed
+points $(p)$ in the selected prime range. Its initial direction summarizes
+the phases of all the zeta zeros that select $p$. One zero can contribute
+to several markers. The reference growth calculation retains the
 planar marks so that a change of view preserves all branch histories,
 prime identities and collision weights.
 
@@ -918,15 +922,21 @@ $$
 The latitude rule initializes the display. [Surface transport](#vortex-time-and-spherical-motion)
 then changes both angular coordinates in world space. The camera can orbit independently. The sphere
 constrains the branch starts in three dimensions. Both renderers show
-the 58 zero roots as red points four CSS pixels across.
+the 58 roots as red points four CSS pixels across.
 
-For viewport dimensions $W,H$, let $r=\sqrt{0.6118\,WH/\pi}$ be the
-reference radius in CSS pixels. The ray through the silhouette touches
-the sphere tangentially. At camera distance $d$ and focal length $f$
-in pixels, its resting world radius is $R_0=dr/\sqrt{r^2+f^2}$. The
-reference projection at 3.6× magnification covers 61.18% of the viewport
-before light deflection and clipping. Only the display copy of the camera
-tracks the mass center and adjusts its zoom.
+**Display.** For full viewport dimensions $W,H$ in CSS pixels, including
+the footer, [both renderers](spheres.js) draw a circle of radius
+$r_{\rm display}=\sqrt{WH/(\pi\varphi)}$, where $\varphi=(1+\sqrt{5})/2$.
+Its area before clipping is $WH/\varphi$. The circle stays centered on
+the canvas during mass tracking and zoom. On wide or narrow screens
+part of the circle can extend beyond the canvas.
+
+**Physical model.** The original growth calibration uses
+$r=\sqrt{0.6118\,WH/\pi}$ at 3.6× magnification. The ray through this
+reference silhouette touches the sphere tangentially. At camera distance
+$d$ and focal length $f$ in pixels, the resting world radius is
+$R_0=dr/\sqrt{r^2+f^2}$. Changing the displayed area leaves the growth
+trace, the 1,890 bud identities and their trajectories intact.
 
 For a fixed viewport, [orbit controls](#manual-orbit) preserve the
 radius $R_0$. Resizing changes the radius while preserving each
@@ -1239,8 +1249,9 @@ $$
 
 Thus the volume $\pi D_v^3/6$ grows in whole collision units.
 Doubling the occupied count multiplies the diameter
-by $\sqrt[3]{2}$. The red zero points use a separate draw pass.
-They contribute no bud mass and leave picking and contact unchanged.
+by $\sqrt[3]{2}$. The red root markers have zero physical diameter,
+volume and bud mass. A separate draw pass gives them visible size
+without affecting picking, lighting or contact.
 
 Visit the nodes in reverse birth order. A single child passes its
 counts straight through. At a fork, sum the children's integer vectors
@@ -1282,9 +1293,12 @@ can move a stationary bud across the circle while preserving its
 distance $d$ from the origin.
 
 Both renderers draw the [two sphere surfaces](spheres.js) once each at
-13% opacity, behind the branches and points. The red sphere stays at the
-world origin. Its silhouette becomes an ellipse when the mass center moves
-off the origin. The blue sphere stays aligned with the contact circle.
+13% opacity, behind the branches and points. The blue sphere stays aligned
+with the contact circle. The red sphere uses the [fixed projection](#from-the-shadow-to-the-tree).
+Both renderers project each root's direction with the current orbit and
+light deflection, independently of camera translation and zoom. They move
+the start and first handle of the adjoining curve together on screen.
+The next joint keeps its position and tangent in the bud camera.
 
 WebGL draws wires and bud silhouettes directly into the canvas. Canvas
 2D paints the same geometry without a filtering pass. In both cases,

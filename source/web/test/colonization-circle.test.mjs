@@ -10,6 +10,7 @@ import { drawingGeometry } from '../src/colonization/render.js';
 import { spatialTrace } from '../src/colonization/spatial.js';
 import { growthTrace, visibleAt } from '../src/colonization/trace.js';
 import { primesThrough } from '../src/k-theory/k0.js';
+import { specZ } from '../src/k-theory/spec-z.js';
 
 test('regular polygon fixtures close after one turn at every order', () => {
   for (const order of [1, 2, 14, 193, 294, 501]) {
@@ -26,7 +27,7 @@ test('regular polygon fixtures close after one turn at every order', () => {
   assert.throws(() => circlePoint(0, 0, 1), RangeError);
 });
 
-test('the roots follow a sphere whose silhouette covers 61.18% of the viewport through orbit and resize', () => {
+test('the physical root sphere retains the original 61.18% reference calibration through orbit and resize', () => {
   const count = 501;
   const roots = Array.from({ length: count }, (_, i) => circlePoint(i, count, referenceRadius));
   const attractors = roots.map(([x, y], i) => ({ position: [x, y, 0.12], eligible: [i] }));
@@ -77,7 +78,25 @@ test('the roots follow a sphere whose silhouette covers 61.18% of the viewport t
   }
 });
 
-test('the prime roots turn at the vortex rate about the origin with playable buds on both sides', t => {
+test('root markers group zero phases by closed point in the selected Spec Z window', () => {
+  const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
+  const { closedPoints } = specZ(primesThrough(state.range.lastPrime));
+  const { roots, zeros } = state.vortex;
+  assert.deepEqual(roots.map(mark => mark.prime), closedPoints);
+  assert.deepEqual(treeField(state).rootLabels, closedPoints.map(prime => [prime]));
+  assert.equal(zeros.count, state.ordinates);
+  // A single ordinate can select multiple primes. Each marker carries
+  // the circular moment of its group of incidences.
+  assert.equal(roots.reduce((sum, mark) => sum + mark.count, 0), state.incidences);
+  for (const [i, { prime, sumX, sumY, count }] of roots.entries()) {
+    assert.deepEqual([prime, count], state.primes[i].slice(0, 2));
+    assert.ok(count > 1 && count <= zeros.count);
+    const resultant = Math.hypot(sumX, sumY);
+    assert.ok(resultant > 0 && resultant <= count);
+  }
+});
+
+test('zero-volume prime markers turn with the vortex while buds remain pickable on both sides', t => {
   const state = JSON.parse(readFileSync(new URL('../.generated/colony.json', import.meta.url), 'utf8'));
   const field = treeField(state);
   const trace = spatialTrace(growthTrace(field));
@@ -88,7 +107,8 @@ test('the prime roots turn at the vortex rate about the origin with playable bud
   t.after(drawing.dispose);
   const camera = new PerspectiveCamera(24, 1, 0.1, 16), point = new Vector3();
   const cut = visibleAt(trace, trace.duration);
-  const { position } = drawing.points.attributes;
+  const { position, diameter } = drawing.points.attributes;
+  const sample = new Float64Array(6);
   const { frame, visible, pick } = drawing.projection;
   for (const [width, height, yaw, tilt, seconds] of [
     [900, 900, 0, 0, 0], [1280, 720, 0.22, 0.075, 1], [390, 780, Math.PI / 2, 0, 10],
@@ -108,6 +128,10 @@ test('the prime roots turn at the vortex rate about the origin with playable bud
     assert.ok(roots.some((_, i) => Math.abs(start(i).sub(a).dot(plane)) > radius / 2));
     const depths = [];
     for (let i = 0; i < trace.roots; i++) {
+      assert.equal(diameter.getX(i), 0);
+      assert.equal(flow.readOrbit(i, sample, cut), 0);
+      assert.equal(drawing.light.emitters[i], undefined);
+      assert.equal(drawing.position(i, point), undefined);
       point.fromBufferAttribute(position, i);
       depths.push(point.dot(normal));
       assert.ok(Math.abs(point.length() - radius) < 1e-7);

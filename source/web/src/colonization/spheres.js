@@ -1,35 +1,47 @@
-import { BufferGeometry, Mesh, PlaneGeometry, Points, ShaderMaterial, Vector2, Vector4 } from 'three';
+import { BufferGeometry, Mesh, PlaneGeometry, Points, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
+import { orbitDistance } from './camera.js';
+import { zeroDisplayRadius } from './circle.js';
 import { lensVertex } from './lens-material.js';
 
 const opacity = 0.13;
 const zeroDiameter = 4; // CSS pixels
 
-// The zero sphere stays at world origin while the camera tracks the mass
-// center. Its tangent cone cuts the image plane in an off-axis ellipse.
-// The focal sphere is on axis, with the exact silhouette used for contact.
-export function sphereSilhouettes(camera, width, height, focusCircle) {
+// The red surface uses the reference orbit's perspective, independent of
+// bud framing. The blue surface always matches the live contact test.
+export function sphereSilhouettes({ width, height, focusCircle, zeroPixels }) {
   // A pixel-only contact test has no physical sphere to project.
   if (!(focusCircle?.radius > 0)) return;
   const focal = { x: width / 2, y: height / 2, rx: focusCircle.pixels, ry: focusCircle.pixels, angle: 0 };
-  const m = camera.matrixWorldInverse.elements;
-  const x = m[12], y = -m[13], depth = -m[14];
-  const radius = focusCircle.radius * Math.SQRT2;
-  if (depth <= radius || depth - radius >= camera.far) return { focal };
-  const q = depth * depth - radius * radius;
-  const f = camera.projectionMatrix.elements[5] * height / 2;
-  const offset = f * depth / q;
-  const zero = {
-    x: focal.x + offset * x, y: focal.y + offset * y,
-    rx: f * radius * Math.sqrt(q + x * x + y * y) / q,
-    ry: f * radius / Math.sqrt(q), angle: Math.atan2(y, x),
-  };
+  const r = zeroPixels ?? zeroDisplayRadius(width, height);
+  const k = focusCircle.radius * Math.SQRT2 / orbitDistance;
+  const zero = { x: focal.x, y: focal.y, rx: r, ry: r, angle: 0, k, scale: r * Math.sqrt(1 - k * k) };
   return { zero, focal };
+}
+
+// Project the transported direction onto the fixed sphere. Keep the
+// tangential light deflection, but remove camera translation and zoom.
+// Both the marker and the first limb use this same tangent projection.
+export const zeroVertex = `
+  uniform vec3 zeroView;
+  vec2 zeroPosition(vec3 vertex) {
+    vec3 p = mat3(modelViewMatrix) * vertex;
+    return zeroView.xy * p.xy / max(length(p) - zeroView.z * p.z, 1.e-12);
+  }
+`;
+
+export function projectZero(out, view, zero) {
+  out.w = 0;
+  out.applyMatrix4(view);
+  const scale = zero.scale / Math.max(Math.hypot(out.x, out.y, out.z) - zero.k * out.z, 1e-12);
+  out.set(zero.x + scale * out.x, zero.y - scale * out.y, 0, 1);
 }
 
 // Shade one tangent silhouette per sphere. Blending both sides of a
 // transparent mesh would accumulate the requested opacity twice.
 export function sphereLayers(scene, optics, roots) {
   const plane = new PlaneGeometry(2, 2);
+  const zeroView = new Vector3();
+  optics.uniforms.zeroView = { value: zeroView };
   const toClip = new Vector2();
   function surface(red, blue, order) {
     const material = new ShaderMaterial({
@@ -67,10 +79,11 @@ export function sphereLayers(scene, optics, roots) {
     uniforms: { ...optics.uniforms, zeroDiameter: { value: zeroDiameter } },
     vertexShader: `
       ${lensVertex}
+      ${zeroVertex}
       uniform float zeroDiameter;
       void main() {
         vec3 tangent = vec3(0.);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(apparent(position, tangent), 1.);
+        gl_Position = vec4(zeroPosition(apparent(position, tangent)), 0., 1.);
         gl_PointSize = zeroDiameter + 1.;
       }`,
     fragmentShader: `
@@ -98,6 +111,9 @@ export function sphereLayers(scene, optics, roots) {
       place(outer, surfaces?.zero, width, height);
       place(inner, surfaces?.focal, width, height);
       markers.visible = !!surfaces;
+      const zero = surfaces?.zero;
+      if (zero) zeroView.set(2 * zero.scale / width, 2 * zero.scale / height, zero.k);
+      else zeroView.set(0, 0, 0);
       // Share this frame's uploaded positions, including on worker frames.
       markers.geometry.setAttribute('position', points.attributes.position);
       markers.material.uniforms.zeroDiameter.value = zeroDiameter * ratio;
@@ -123,13 +139,12 @@ export function paintSurfaces(ctx, { zero, focal }) {
   ctx.globalAlpha = 1;
 }
 
-export function paintZeros(ctx, drawing, point) {
+export function paintZeros(ctx, drawing, point, zero) {
   const { attributes, drawRange } = drawing.points;
   ctx.fillStyle = '#ff0000';
   ctx.beginPath();
   for (let i = 0; i < drawRange.start; i++) {
-    drawing.projection.project(point, attributes.position.array, 3 * i);
-    if (point.w <= 0 || Math.abs(point.z) > point.w) continue;
+    drawing.projection.project(point, attributes.position.array, 3 * i, zero);
     ctx.moveTo(point.x + zeroDiameter / 2, point.y);
     ctx.arc(point.x, point.y, zeroDiameter / 2, 0, 2 * Math.PI);
   }

@@ -8,10 +8,17 @@ export function circlePoint(index, count, radius) {
   return [radius * Math.sin(angle), radius * Math.cos(angle), 0];
 }
 
+// The planar seeds and physical root constraint belong to the original
+// growth trace. Changing these would reassign terminal prime identities.
 export const referenceRadius = Math.sqrt(0.6118 / Math.PI);
 
 // Size the full disk by viewport area. Clip at the canvas without stretching.
 export const shadowRadius = (width, height) => referenceRadius * Math.sqrt(width * height);
+
+// The visible zero sphere has an independent projection. Its full disk
+// occupies 1/φ of the CSS viewport, including the footer, before clipping.
+const inversePhi = (Math.sqrt(5) - 1) / 2;
+export const zeroDisplayRadius = (width, height) => Math.sqrt(inversePhi * width * height / Math.PI);
 
 // A perspective ray through the silhouette is tangent to the sphere.
 // At the origin the focal length is the camera distance times the scale.

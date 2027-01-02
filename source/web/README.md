@@ -10,11 +10,12 @@ The [all-prime circulation](src/colonization/README.md#angular-distribution-of-t
 sets the reference marks.
 The [zero phases](src/colonization/README.md#how-the-zeros-drive-the-vortex)
 position the roots. Sorting by height
-makes the result independent of row order. Red points mark the zero roots
-on a red sphere centered at $(0)$. [Local vorticity](src/colonization/README.md#vortex-time-and-spherical-motion)
-carries the roots over its surface. The sphere’s
-reference projection covers 61.18% of the CSS viewport area before
-clipping. After each simulation step, the [display camera](src/colonization/framing.js)
+makes the result independent of row order. Each red point marks a source
+prime $(p)$ and has zero physical volume. [Local vorticity](src/colonization/README.md#vortex-time-and-spherical-motion)
+carries the roots over the red sphere representing $(0)$. Its circular
+projection stays centered on the canvas and covers $1/\varphi$ of the
+full CSS viewport area before clipping, including during manual zoom.
+After each simulation step, the [display camera](src/colonization/framing.js)
 tracks the buds' center of mass. Automatic zoom fits even the farthest bud on the canvas.
 Tracking leaves the physical radius fixed. The blue contact circle is the
 projected silhouette of the focal sphere. Its radius is the outer radius
@@ -388,7 +389,9 @@ does not display or request this report.
 3. Inspect the built files and network requests. Expect the document, shell
    and view stylesheets, logo and bundled module. The growth inputs are
    embedded. Check that the red points follow the translucent red sphere
-   through orbit and resize. With automatic zoom enabled, check that escaping buds stay in view
+   through orbit and resize. Zoom manually and press 0 to restore automatic
+   zoom. The red circle should keep the same center and radius throughout.
+   With automatic zoom enabled, check that escaping buds stay in view
    and the contact circle stays centered while turning. Pause and orbit to
    compare buds near the origin with those beyond the sphere. Both should
    stay sharp. Resume and use the arrow
