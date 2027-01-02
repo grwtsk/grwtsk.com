@@ -43,9 +43,23 @@ try {
     let workers = 0;
     page.on('worker', () => workers++);
     page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => {
+      if (message.text().startsWith('WebGPU lighting')) console.warn(message.text());
+    });
     await page.addInitScript(() => {
       const gl = WebGL2RenderingContext.prototype, draw = gl.drawArrays;
       const times = [];
+      // Worker completion and presentation are separate events. An
+      // already queued frame can be drawn during the measurement window.
+      window.lightPackets = [];
+      window.Worker = class extends Worker {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener('message', ({ data }) => {
+            if (data?.range?.count === 1890) window.lightPackets.push([performance.now(), data.gpuLight]);
+          });
+        }
+      };
       window.callbacks = [];
       requestAnimationFrame(function tick() {
         window.callbacks.push(performance.now());
@@ -82,8 +96,10 @@ try {
       await new Promise(resolve => setTimeout(resolve, 15000));
       const end = performance.now();
       const frames = window.fullFrames.filter(t => t >= start && t < end);
+      const packets = window.lightPackets.filter(([t]) => t >= start && t < end);
       const gaps = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
       return {
+        lightPackets: packets.length, webgpu: packets.filter(([, gpu]) => gpu).length,
         callbacks: window.callbacks.filter(t => t >= start && t < end).length,
         shaded: window.shadedFrames.filter(t => t >= start && t < end).length,
         gapsOver25ms: gaps.filter(ms => ms > 25).length,
@@ -95,6 +111,10 @@ try {
     assert.deepEqual(errors, []);
     assert.ok(result.frames > 1, 'Expected an animated, fully grown WebGL scene');
     if (workers) assert.equal(result.shaded, result.frames, 'Full frames must use the wire shader');
+    if (process.argv.includes('--require-webgpu')) {
+      assert.ok(result.webgpu > 0, 'WebGPU compute lighting did not run');
+      assert.equal(result.webgpu, result.lightPackets, 'Lighting fell back to CPU during measurement');
+    }
     console.log(JSON.stringify({ width, height, deviceScaleFactor: 2, workers, loadThreads: load.length, ...result }));
     await page.close();
   }

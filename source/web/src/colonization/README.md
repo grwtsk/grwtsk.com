@@ -1791,7 +1791,7 @@ fixed offsets. SIMD evaluates the first two components together with
 the same eight weights and addition order. The [surface kernel](../../kernels/surface.rs)
 transports the roots using the same fluid and local clock.
 
-The [direct light pass](../../kernels/receivers.rs) bins receivers at the
+The synchronous [direct light pass](../../kernels/receivers.rs) bins receivers at the
 mean emitter diameter and reuses shared wire joints. The
 [ambient pass](../../kernels/lighting.rs) evaluates every overlapping
 pair. For 128 or more sources it interpolates a table of the original
@@ -1804,8 +1804,9 @@ grid across the empty space back to the disk.
 
 On WebGL2 with linear float filtering, the [bridge vertex shader](bridge-light.js)
 samples the spatial field with eight trilinear reads per vertex. Curves
-that can receive exterior light, Canvas and devices without float
-filtering use [batched light profiles](../../kernels/diffusion.rs).
+that can receive exterior light use batched profiles. The
+[Wasm sampler](../../kernels/diffusion.rs) handles synchronous frames,
+Canvas and devices without float filtering.
 When the lattice is available, only curves whose control hulls reach
 the exterior need [profile texture rows](bridge-profiles.js). An instance
 attribute maps each curve to its row without reordering translucent lines.
@@ -1821,6 +1822,30 @@ frames is the smaller of seven and the processor count minus two.
 Pause, replay, resize and reduced motion clear pending work and draw
 synchronously. Canvas and browsers without workers use the synchronous
 renderer throughout.
+
+On devices with hardware WebGPU, each worker prepares the source
+geometry, contact flags and signed fronts in double precision. The
+[pair sweep](gpu-pairs.js) uses the same Wasm support tests as the
+synchronous integrator. It assigns every overlapping pair and single
+source to a lattice cell or the exterior list. The [compute passes](gpu-lighting.js)
+then run asynchronously on the GPU.
+
+* [Emission and transport](gpu-light.js) apply the local clock rate and
+  phase. Bit masks reject disjoint support intervals before direct
+  receivers sum the surviving sources in lamp order.
+* [Interference](gpu-interference.js) uses the same two overlap charts.
+  Each workgroup spreads up to 64 signed terms onto 64 neighboring
+  voxels. A second pass sums the blocks in a fixed order.
+* [Diffusion](gpu-diffusion.js) applies four heat steps along each axis.
+  [Exterior terms](gpu-exterior.js) use the equivalent separate stencils.
+  The GPU samples the field at each receiver and bridge subdivision
+  and reduces the visible buds to a single white point.
+
+The worker maps one completed result for transfer to WebGL2. Display
+buffers use floating-point shader arithmetic and can round differently
+from the double-precision reference. A missing adapter, device loss,
+unsupported buffer sizes or fewer than 128 lamps select the CPU path.
+Both paths use the same completed simulation state.
 
 In the worker path, [wire shading](wire-shading.js) runs in the WebGL2
 vertex shader. Workers sum signed waves in double precision and send

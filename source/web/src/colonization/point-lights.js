@@ -1,4 +1,4 @@
-import { AmbientLight, Group, PointLight, Vector3 } from 'three';
+import { AmbientLight, Color, Group, PointLight, Vector3 } from 'three';
 import { diffuseField } from './diffuse-field.js';
 import { receivers } from './light-field.js';
 import { channelPower, lightVolume, unitEnergy } from './light-volume.js';
@@ -46,7 +46,7 @@ function setWave(lamp, metric, power, colored, phase, offset = 0) {
   }
 }
 
-export function pointLights() {
+export function pointLights({ worker = false } = {}) {
   const group = new Group(), lamps = [], illuminate = receivers();
   const integrate = lightVolume(), projected = new Vector3(), shift = [0, 0, 0];
   const ambient = new AmbientLight(0xffffff, 0);
@@ -58,10 +58,12 @@ export function pointLights() {
 
   function source(radius, slot) {
     if (count === lamps.length) {
-      const lamp = new PointLight();
+      // A worker never traverses a scene graph. Avoid a transform,
+      // shadow camera and event dispatcher for every bridge peak.
+      const lamp = worker ? { position: new Vector3(), color: new Color(), userData: {} } : new PointLight();
       lamp.userData.wave = new Float64Array(6);
       lamps.push(lamp);
-      group.add(lamp);
+      if (!worker) group.add(lamp);
     }
     const lamp = lamps[count++];
     lamp.visible = true;
@@ -70,7 +72,18 @@ export function pointLights() {
     return lamp;
   }
 
-  function update(drawing, _dark, width, height, camera, metric) {
+  // Keep the lens and contact tests in the same coordinates and
+  // precision on both paths. The compute pass constructs the complex waves.
+  function opticalSource(lamp, _metric, power, colored, phase, offset = 0) {
+    const data = lamp.userData;
+    data.power = power;
+    data.colored = colored;
+    data.phase = phase;
+    data.offset = offset;
+  }
+
+  function update(drawing, _dark, width, height, camera, metric, compute = false) {
+    const waveAt = compute ? opticalSource : setWave;
     const { light, points, links, contacts } = drawing;
     const previous = count;
     count = 0;
@@ -88,8 +101,8 @@ export function pointLights() {
       const lamp = source(emitter.radius, slot);
       lamp.position.fromBufferAttribute(points.attributes.position, slot);
       lamp.color.copy(emitter.color);
-      setWave(lamp, metric, emitter.power, !contacts || contacts.has(slot), emitter.phase);
-      if (emission) {
+      waveAt(lamp, metric, emitter.power, !contacts || contacts.has(slot), emitter.phase);
+      if (emission && !compute) {
         const { wave } = lamp.userData;
         for (let c = 0; c < 3; c++) emission.array[3 * slot + c] = channelPower(wave, c);
       }
@@ -129,7 +142,7 @@ export function pointLights() {
           const colored = !contacts || (depth > 0 && Math.abs(projected.z) <= 1 &&
             touches(projected.x * width / 2, projected.y * height / 2,
               radius * camera.projectionMatrix.elements[5] * height / (2 * depth), triggerRadius));
-          setWave(lamp, metric, power, colored, phases?.[i], j);
+          waveAt(lamp, metric, power, colored, phases?.[i], j);
         }
       }
     }
@@ -146,6 +159,10 @@ export function pointLights() {
       ambient.userData.sample = field?.sample;
       ambient.userData.sampleRGB = field?.sampleRGB;
     }
+    if (compute) {
+      field?.begin(lamps, count);
+      return { lamps, count, field };
+    }
     const energy = integrate(lamps, count, field);
     const white = light.restingVolume ? unitEnergy * light.restingVolume : 1;
     ambient.intensity = (0.2126 * energy[0] + 0.7152 * energy[1] + 0.0722 * energy[2]) / white;
@@ -157,7 +174,7 @@ export function pointLights() {
   }
 
   function dispose() {
-    for (const lamp of lamps) lamp.dispose();
+    if (!worker) for (const lamp of lamps) lamp.dispose();
     ambient.dispose();
     group.clear();
     group.removeFromParent();

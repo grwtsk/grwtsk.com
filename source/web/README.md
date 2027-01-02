@@ -192,11 +192,16 @@ to refresh just those modules in the development tree. The affine Wasm
 module and raw heights stay out of the public bundle.
 
 The [live renderer](src/colonization/README.md#where-the-frame-runs)
-uses double-precision WebAssembly for the fluid step and WebGL2 shaders
-for drawing. To measure throughput, build the production site, set
+uses double-precision WebAssembly for the fluid step, WebGPU compute
+for lighting on supported devices and WebGL2 shaders for drawing.
+To measure throughput, build the production site, set
 `PLAYWRIGHT_MODULE` to the absolute path to `playwright-core/index.mjs`
 and run `node source/web/test/colonization-performance.browser.mjs`.
 Add `--stress` to run four competing CPU threads for the duration of the test.
+Use `--require-webgpu` to check that every measured lighting packet used
+the compute shaders. To compare the same production worker inputs with
+the Wasm renderer, run `node source/web/test/colonization-lighting.browser.mjs`
+separately. That comparison makes extra copies and is unsuitable for timing.
 The benchmark counts full 1,890-bud WebGL draws for 15 seconds at each
 of two viewport sizes. It reports how many use the wire shader, the median
 and 95th percentile frame intervals and gaps over 25 ms. It leaves the

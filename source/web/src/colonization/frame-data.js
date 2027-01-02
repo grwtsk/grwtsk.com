@@ -64,7 +64,8 @@ export function pack(drawing, packet, field) {
     const length = 4 * width * height * textureExtent(nz);
     let rgba = packet.buffers.rgba;
     if (!rgba || rgba.length < length) rgba = packet.buffers.rgba = new Float32Array(length);
-    writeTexture(field, rgba, width, height);
+    // WebGPU maps the padded texture directly into the transfer buffer.
+    if (field.rgba !== rgba) writeTexture(field, rgba, width, height);
   }
   attributes(drawing, packet, (key, buffer, length) => copy(packet.buffers, key, buffer.array, length));
   return packet;

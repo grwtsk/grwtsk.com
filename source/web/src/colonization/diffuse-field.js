@@ -246,7 +246,7 @@ export function diffuseField(emitters, xyz) {
   for (const { p, weight } of rest) add(p[0], p[1], p[2], unitEnergy * weight);
   diffuse();
   reference = rest.reduce((sum, { p }) => sum + sample(p[0], p[1], p[2]), 0) / rest.length;
-  return { begin, add, diffuse, sample, sampleRGB, sigma,
+  return { begin, add, diffuse, sample, sampleRGB, sigma, interior,
     profiles() { return prepare(this.lattice, deposits); },
     get lattice() { return { grid, nx, ny, nz, ox, oy, oz, scale, reference, size, pad, add,
       interior: deposits.length ? interior : Infinity }; } };

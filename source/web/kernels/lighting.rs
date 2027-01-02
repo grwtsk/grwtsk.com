@@ -164,6 +164,80 @@ fn heat(src: &[f64], dst: &mut [f64], stride: usize) {
     }
 }
 
+fn sort_lamps(lamps: &mut [Lamp]) {
+    lamps.sort_unstable_by(|a, b| a.left().total_cmp(&b.left()));
+}
+
+// Both paths share the ordered mask sweep. Inline the consumer so the
+// CPU integrator never needs to materialize an intermediate pair list.
+#[inline]
+fn visit_pairs<const INCLUSIVE_EDGE: bool>(
+    lamps: &[Lamp],
+    scale: f64,
+    flags: &mut [u64],
+    mut emit: impl FnMut(usize, usize, f64),
+) {
+    if lamps.len() < 2 {
+        return;
+    }
+    let words = lamps.len().div_ceil(64);
+    // At very large coordinates x +/- radius can round back to x. Let
+    // the GPU prepass use the exact squared-distance test for ties while
+    // preserving the original early exit of the volume integrator.
+    let past = |left: f64, end: f64| {
+        if INCLUSIVE_EDGE {
+            left > end
+        } else {
+            left >= end
+        }
+    };
+    flags.fill(0);
+    let resolution = 8. * scale;
+    for (j, lamp) in lamps.iter().enumerate() {
+        for idx in bounds(lamp, resolution, false) {
+            flags[idx * words + j / 64] |= 1u64 << (j % 64);
+        }
+    }
+    for block in flags.chunks_exact_mut(BINS * words) {
+        for i in words..block.len() {
+            block[i] |= block[i - words];
+        }
+    }
+    for (i, lamp) in lamps.iter().enumerate() {
+        let [a, b, c, d] = bounds(lamp, resolution, true).map(|idx| idx * words);
+        let end = lamp.position[0] + lamp.radius;
+        let [x, y, z] = lamp.position;
+
+        // Visit surviving bits strictly in the original j = i+1..count order.
+        let mut from = !0u64 << ((i + 1) % 64);
+        'pairs: for w in (i + 1) / 64..words {
+            if past(lamps[w * 64].left(), end) {
+                break;
+            }
+            let mut mask = from & flags[a + w] & flags[b + w] & flags[c + w] & flags[d + w];
+            from = !0;
+            while mask != 0 {
+                let j = w * 64 + mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+
+                let other = &lamps[j];
+                if past(other.left(), end) {
+                    break 'pairs;
+                }
+                let dx = x - other.position[0];
+                let dy = y - other.position[1];
+                let dz = z - other.position[2];
+                let square = dx * dx + dy * dy + dz * dz;
+                let limit = lamp.radius + other.radius;
+                if square >= limit * limit {
+                    continue;
+                }
+                emit(i, j, square);
+            }
+        }
+    }
+}
+
 /// # Safety
 /// The caller reserves two (n+1)² complex charts, one RGB result, count
 /// packed lamps, count RGB deposits, one grid of nx*ny*nz RGB cells,
@@ -217,7 +291,7 @@ pub unsafe extern "C" fn integrate(
         outer,
         used: 0,
     };
-    lamps.sort_unstable_by(|a, b| a.left().total_cmp(&b.left()));
+    sort_lamps(lamps);
     let mut power = [0.; 3];
     for (i, lamp) in lamps.iter().enumerate() {
         let r = lamp.radius;
@@ -232,77 +306,34 @@ pub unsafe extern "C" fn integrate(
     // Reuse the heat scratch until all pair deposits are complete.
     // One bin per eighth of a lattice cell resolves the dense core.
     let flags = slice::from_raw_parts_mut(scratch.cast::<u64>(), masks);
-    flags.fill(0);
-    let resolution = 8. * scale;
-    for (j, lamp) in lamps.iter().enumerate() {
-        for idx in bounds(lamp, resolution, false) {
-            flags[idx * words + j / 64] |= 1u64 << (j % 64);
+    visit_pairs::<false>(lamps, scale, flags, |i, j, square| {
+        let (lamp, other) = (&lamps[i], &lamps[j]);
+        let (a, b, small) = if lamp.radius <= other.radius {
+            (lamp, other, i)
+        } else {
+            (other, lamp, j)
+        };
+        let d = square.sqrt();
+        let [re, im] = table.overlap(a.radius, b.radius, d);
+        let rgb = std::array::from_fn(|c| {
+            let ([ar, ai], [br, bi]) = (a.wave[c], b.wave[c]);
+            2. * ((ar * br + ai * bi) * re - (ai * br - ar * bi) * im)
+        });
+        for c in 0..3 {
+            power[c] += rgb[c];
         }
-    }
-    for block in flags.chunks_exact_mut(BINS * words) {
-        for i in words..block.len() {
-            block[i] |= block[i - words];
-        }
-    }
-    for (i, lamp) in lamps.iter().enumerate() {
-        let [a, b, c, d] = bounds(lamp, resolution, true).map(|idx| idx * words);
-        let end = lamp.position[0] + lamp.radius;
-        let [x, y, z] = lamp.position;
-
-        // Visit surviving bits strictly in the original j = i+1..count order.
-        let mut from = !0u64 << ((i + 1) % 64);
-        'pairs: for w in (i + 1) / 64..words {
-            if lamps[w * 64].left() >= end {
-                break;
+        if d <= b.radius - a.radius {
+            // Containment deposits at the smaller lamp's center. Sum
+            // those signed terms before applying its spline just once.
+            for c in 0..3 {
+                local[small][c] += rgb[c];
             }
-            let mut mask = from & flags[a + w] & flags[b + w] & flags[c + w] & flags[d + w];
-            from = !0;
-            while mask != 0 {
-                let j = w * 64 + mask.trailing_zeros() as usize;
-                mask &= mask - 1;
-
-                let other = &lamps[j];
-                if other.left() >= end {
-                    break 'pairs;
-                }
-                let dx = x - other.position[0];
-                let dy = y - other.position[1];
-                let dz = z - other.position[2];
-                let square = dx * dx + dy * dy + dz * dz;
-                let limit = lamp.radius + other.radius;
-                if square >= limit * limit {
-                    continue;
-                }
-                let (a, b, small) = if lamp.radius <= other.radius {
-                    (lamp, other, i)
-                } else {
-                    (other, lamp, j)
-                };
-                let d = square.sqrt();
-                let [re, im] = table.overlap(a.radius, b.radius, d);
-                let rgb = std::array::from_fn(|c| {
-                    let ([ar, ai], [br, bi]) = (a.wave[c], b.wave[c]);
-                    2. * ((ar * br + ai * bi) * re - (ai * br - ar * bi) * im)
-                });
-                for c in 0..3 {
-                    power[c] += rgb[c];
-                }
-                if d <= b.radius - a.radius {
-                    // Containment deposits at the smaller lamp's center. Sum
-                    // those signed terms before applying its spline just once.
-                    for c in 0..3 {
-                        local[small][c] += rgb[c];
-                    }
-                } else {
-                    let t = (d - b.radius + a.radius) / (2. * d);
-                    let p = std::array::from_fn(|c| {
-                        a.position[c] + t * (b.position[c] - a.position[c])
-                    });
-                    field.add(p, rgb);
-                }
-            }
+        } else {
+            let t = (d - b.radius + a.radius) / (2. * d);
+            let p = std::array::from_fn(|c| a.position[c] + t * (b.position[c] - a.position[c]));
+            field.add(p, rgb);
         }
-    }
+    });
     for (lamp, rgb) in lamps.iter().zip(local) {
         field.add(lamp.position, *rgb);
     }
@@ -315,6 +346,124 @@ pub unsafe extern "C" fn integrate(
             heat(flat, work, stride);
             heat(work, flat, stride);
         }
+    }
+    used
+}
+
+// Two vec4<f32> values per GPU invocation. The first padding word holds
+// the bucket until the stable scatter, then both padding words are zero.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Term {
+    coordinate: [f32; 3],
+    distance: f32,
+    indices: [f32; 2],
+    cell: usize,
+    padding: u32,
+}
+
+const _: () = assert!(size_of::<Term>() == 32 && size_of::<Lamp>() == 80);
+
+/// Enumerate the same support intersections without quadrature or deposition.
+/// The first wave component stores the index in the original lamp buffer.
+/// Returns the required term count even if capacity was insufficient.
+///
+/// # Safety
+/// The caller reserves count lamps, 256 u64 masks per group of 64 lamps,
+/// nx*ny*nz+1 u32 prefix offsets, then two capacity-sized Term buffers.
+#[no_mangle]
+pub unsafe extern "C" fn gpu_pairs(
+    base: *mut f64,
+    count: usize,
+    scale: f64,
+    nx: usize,
+    ny: usize,
+    nz: usize,
+    ox: f64,
+    oy: f64,
+    oz: f64,
+    pad: f64,
+    capacity: usize,
+) -> usize {
+    let input = base.cast::<Lamp>();
+    let lamps = slice::from_raw_parts_mut(input, count);
+    let masks = 4 * BINS * count.div_ceil(64);
+    let bits = input.add(count).cast::<u64>();
+    let flags = slice::from_raw_parts_mut(bits, masks);
+    let cells = nx * ny * nz;
+    let prefix = bits.add(masks).cast::<usize>();
+    let starts = slice::from_raw_parts_mut(prefix, cells + 1);
+    let work = prefix.add(cells + 1).cast::<Term>();
+    let staged = slice::from_raw_parts_mut(work, capacity);
+    let output = slice::from_raw_parts_mut(work.add(capacity), capacity);
+
+    sort_lamps(lamps);
+    starts.fill(0);
+    let origin = [ox, oy, oz];
+    let high = [
+        ox + nx as f64 - pad - 1.,
+        oy + ny as f64 - pad - 1.,
+        oz + nz as f64 - pad - 1.,
+    ];
+    let mut used = 0usize;
+    let mut record = |a: &Lamp, b: &Lamp, square: f64| {
+        let index = used;
+        used = used.saturating_add(1);
+        if index >= capacity {
+            return;
+        }
+        let distance = square.sqrt();
+        let point = if distance <= b.radius - a.radius {
+            a.position
+        } else {
+            let t = (distance - b.radius + a.radius) / (2. * distance);
+            std::array::from_fn(|k| a.position[k] + t * (b.position[k] - a.position[k]))
+        };
+        let xyz = point.map(|v| v * scale);
+        // Keep the entire classification in f64. A rounded f32 coordinate
+        // close to a face must not move a contribution to its neighbor.
+        let (cell, coordinate) = if (0..3).any(|k| xyz[k] < origin[k] + pad || xyz[k] >= high[k]) {
+            (cells, xyz.map(|v| v as f32))
+        } else {
+            let [x, y, z] = std::array::from_fn(|k| (xyz[k].floor() - origin[k]) as usize);
+            (x + nx * (y + ny * z), xyz.map(|v| (v - v.floor()) as f32))
+        };
+        starts[cell] += 1;
+        staged[index] = Term {
+            coordinate,
+            distance: distance as f32,
+            indices: [a.wave[0][0] as f32, b.wave[0][0] as f32],
+            cell,
+            padding: 0,
+        };
+    };
+    visit_pairs::<true>(lamps, scale, flags, |i, j, square| {
+        let (a, b) = (&lamps[i], &lamps[j]);
+        if a.radius <= b.radius {
+            record(a, b, square);
+        } else {
+            record(b, a, square);
+        }
+    });
+    for lamp in lamps.iter() {
+        record(lamp, lamp, 0.);
+    }
+    if used > capacity {
+        return used;
+    }
+
+    // Inclusive ends become exclusive starts during reverse scatter. The
+    // final bucket holds all exterior terms in the original visit order,
+    // making its start the sentinel for the dense GPU dispatches.
+    let mut end = 0;
+    for offset in starts.iter_mut() {
+        end += *offset;
+        *offset = end;
+    }
+    for &term in staged[..used].iter().rev() {
+        let offset = &mut starts[term.cell];
+        *offset -= 1;
+        output[*offset] = Term { cell: 0, ..term };
     }
     used
 }

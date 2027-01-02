@@ -86,7 +86,7 @@ function overlap(out, a, b, d) {
 // grazing region occupies an entire table, however small a / b becomes.
 const intervals = 96;
 let table;
-function overlapTable() {
+export function overlapTable() {
   if (table) return table;
   const values = new Float64Array(4 * (intervals + 1) ** 2), pair = new Float64Array(2);
   let at = 0;
