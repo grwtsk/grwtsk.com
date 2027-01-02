@@ -106,7 +106,7 @@ test('trackpad scroll and pinch change only the display zoom, even while paused'
   const { event, tick, press, life } = controls();
   press(' ');
   const fit = tick(0);
-  assert.equal(fit.zoom, 1);
+  assert.equal(fit.zoom, null);
   assert.ok(event('wheel', { deltaY: 0, deltaX: 20 }));
   assert.ok(event('wheel', { deltaY: 20, metaKey: true }));
   assert.equal(event('wheel', { deltaY: -200 }), false);
@@ -115,10 +115,10 @@ test('trackpad scroll and pinch change only the display zoom, even while paused'
   near(tick(1).zoom, 1);
   event('wheel', { deltaY: 2, deltaMode: 1 });
   near(tick(1).zoom, Math.exp(-0.07));
-  for (const [deltaY, zoom] of [[-2000, 3.6], [2000, 0.62]]) {
-    event('wheel', { deltaY });
-    assert.deepEqual(tick(1), { ...fit, zoom });
-  }
+  event('wheel', { deltaY: -2000 });
+  near(tick(1).zoom, Math.exp(2.93));
+  event('wheel', { deltaY: 4000 });
+  near(tick(1).zoom, Math.exp(-3.07));
   press('0');
   assert.deepEqual(tick(1), fit);
   life.abort();
@@ -126,10 +126,24 @@ test('trackpad scroll and pinch change only the display zoom, even while paused'
   assert.deepEqual(tick(1), fit);
 });
 
+test('reversing a large scroll keeps manual zoom until 0, including through replay', () => {
+  const { event, tick, press } = controls();
+  for (const [deltaY, exponent] of [[-10000, 15], [20000, -15], [-10000, 0]]) {
+    event('wheel', { deltaY });
+    assert.equal(tick(0).zoom, Math.exp(exponent));
+  }
+  press('r');
+  assert.equal(tick(0.5).zoom, 1);
+  press('0');
+  assert.equal(tick(0).zoom, null);
+});
+
 test('Safari pinch scales from the start of each gesture and ignores duplicate wheel samples', () => {
-  const { event, tick, doc } = controls();
+  const { event, tick, doc, press } = controls();
   const fit = tick(0, true);
   assert.equal(event('gesturestart'), false);
+  event('gesturechange', { scale: 1 });
+  assert.deepEqual(tick(0, true), fit);
   event('gesturechange', { scale: 1.2 });
   event('gesturechange', { scale: 1.5 });
   event('wheel', { deltaY: -10, ctrlKey: true });
@@ -140,6 +154,13 @@ test('Safari pinch scales from the start of each gesture and ignores duplicate w
   doc.defaultView.dispatchEvent(new Event('blur'));
   assert.ok(event('gesturechange', { scale: 3 }));
   assert.deepEqual(tick(1, true), { ...fit, zoom: 0.75 });
+  event('gesturestart');
+  event('gesturechange', { scale: 12 });
+  near(tick(1, true).zoom, 9);
+  press('0');
+  event('gesturechange', { scale: 13 });
+  event('gestureend');
+  assert.deepEqual(tick(1, true), fit);
 });
 
 test('drag, release and keyboard orbit integrate equally at 30 and 120 Hz', () => {

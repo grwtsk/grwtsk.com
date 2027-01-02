@@ -100,8 +100,9 @@ changes its brightness.
 
 The camera follows the buds' center of mass. By default it fits every
 bud in view, including those that escape the disk. Scroll with two fingers
-or pinch on a trackpad to zoom. Press **0** to fit all buds again. Each bud keeps its
-on-screen size as the camera moves. Its diameter still reflects its mass
+or pinch on a trackpad to take over zoom. The camera keeps following the
+center at your chosen zoom until you press **0** to resume automatic zoom.
+Each bud keeps its on-screen size as the camera moves. Its diameter still reflects its mass
 and growth. Press with one finger or the primary mouse button to pause
 motion, then drag to orbit. A faster
 flick carries the view farther after release. Hold an arrow key or

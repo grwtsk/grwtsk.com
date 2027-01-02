@@ -65,6 +65,53 @@ test('expansion fits immediately, contraction eases, and inspecting freezes the 
   assert.equal(follow(camera, close, { ...frame, modeChanged: true }), tight);
 });
 
+test('manual zoom holds the last fit through expansion and contraction while tracking the mass center', () => {
+  const camera = new PerspectiveCamera(), follow = createDiskFraming();
+  const frame = { width: 800, height: 600, delta: 1 };
+  const compact = cloud([-1, 0, 0, 1], [1, 0, 0, 1]);
+  const escaped = cloud([0, 2, 0, 1], [90, 2, 0, 2]);
+  const fit = follow(camera, compact, frame);
+  const distance = camera.position.z;
+  // The escaping bud moves on the same step as the first gesture.
+  frame.zoom = 8;
+  assert.equal(follow(camera, escaped, frame), 8 * fit);
+  centered(camera, new Vector3(80, 2, 0));
+  assert.equal(camera.position.z, distance);
+  assert.equal(follow(camera, compact, frame), 8 * fit);
+  centered(camera, new Vector3());
+  frame.zoom = 1;
+  assert.equal(follow(camera, escaped, frame), fit);
+  frame.zoom = null;
+  const wide = follow(camera, escaped, frame);
+  assert.equal(wide, createDiskFraming()(camera, escaped, frame));
+  assert.ok(wide < fit);
+  frame.zoom = 0.25;
+  assert.equal(follow(camera, compact, frame), wide / 4);
+  frame.paused = true;
+  frame.zoom = null;
+  assert.equal(follow(camera, compact, frame), fit);
+  assert.equal(follow(camera, escaped, frame), wide);
+});
+
+test('wide manual views can recover distant buds and extreme input keeps the display matrices finite', () => {
+  const camera = new PerspectiveCamera(), follow = createDiskFraming();
+  const frame = { width: 800, height: 600, focusCircle: { radius: 0.5 } };
+  const fit = follow(camera, cloud([0, 0, 0, 1]), frame);
+  const far = cloud([0, 0, -10000, 1], [0, 0, 10000, 1]);
+  for (const zoom of [1e-6, 1e6, Math.exp(-1000), Math.exp(1000)]) {
+    frame.zoom = zoom;
+    const scale = follow(camera, far, frame);
+    if (zoom === 1e-6 || zoom === 1e6) assert.equal(scale, fit * zoom);
+    if (zoom === 1e-6) for (const z of [-10000, 10000]) centered(camera, new Vector3(0, 0, z));
+    assert.ok(scale > 0 && Number.isFinite(scale));
+    assert.ok(frame.focusCircle.pixels > 0 && Number.isFinite(frame.focusCircle.pixels));
+    for (const matrix of [camera.projectionMatrix, camera.projectionMatrixInverse, camera.matrixWorldInverse])
+      assert.ok(matrix.elements.every(value => Number.isFinite(Math.fround(value))));
+  }
+  frame.zoom = null;
+  assert.equal(follow(camera, far, frame), createDiskFraming()(camera, far, frame));
+});
+
 test('automatic pullback fades connections equally at every angle and stops fading on pause', () => {
   const follow = createDiskFraming(), camera = new PerspectiveCamera();
   const frame = { width: 900, height: 600, delta: 0.1 };

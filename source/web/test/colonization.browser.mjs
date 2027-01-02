@@ -203,7 +203,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
         Math.abs(y * projection[5] / depth) + diameter[i] * unit / gl.drawingBufferHeight < 1;
     }
     // Only the orientation stays fixed while the camera tracks moving buds.
-    return { width, height, angle, error, radialError, positions: [...xyz],
+    return { width, height, angle, error, radialError, positions: [...xyz], projectionX: projection[0],
       offset: Math.hypot(mx, my) / total, cssUnit, inFrame, view: [...modelView.slice(0, 12)] };
   }
   // A crisp frame is drawn directly from points and instanced curves.
@@ -1150,13 +1150,19 @@ async function verifyPresentation(browser, force2D) {
       await page.evaluate(() => window.probe.frames(6));
       assert.ok(still.png.equals((await capture(page, dark)).png), name + ' reduced motion should be still');
       if (name === 'square') {
-        for (const gesture of [{ deltaY: -200 }, { deltaY: 30, ctrlKey: true }]) {
+        for (const gesture of [{ deltaY: -1200 }, { deltaY: 115, ctrlKey: true }]) {
           const handled = await canvas.evaluate((el, init) =>
             !el.dispatchEvent(new WheelEvent('wheel', { ...init, cancelable: true })), gesture);
           assert.ok(handled, 'trackpad zoom should consume the gesture over the canvas');
           await page.evaluate(() => window.probe.frames(6));
           assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
           assert.ok(!still.png.equals(await page.screenshot({ clip })), 'zoom should redraw a still frame');
+          if (!force2D) {
+            const current = await canvas.evaluate(el => window.probe.points(el));
+            const ratio = current.projectionX / draw.projectionX;
+            assert.ok(gesture.ctrlKey ? ratio < 0.4 : ratio > 6, 'manual zoom passes the old limits');
+            assert.equal(current.cssUnit, draw.cssUnit);
+          }
           await page.keyboard.press('0');
           await page.evaluate(() => window.probe.frames(6));
           // Canvas can blend overlapping translucent strokes in a different

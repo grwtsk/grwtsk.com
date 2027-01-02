@@ -15,7 +15,7 @@ on an invisible 3D sphere centered at $(0)$. [Local vorticity](src/colonization/
 carries the roots over its surface. The sphere’s
 reference projection covers 61.18% of the CSS viewport area before
 clipping. After each simulation step, the [display camera](src/colonization/framing.js)
-tracks the buds' center of mass and fits even the farthest bud on the canvas.
+tracks the buds' center of mass. Automatic zoom fits even the farthest bud on the canvas.
 Tracking leaves the physical radius fixed. The invisible contact
 circle is the projected silhouette of an inner sphere whose radius
 is the outer radius divided by the square root of two.
@@ -58,8 +58,9 @@ The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
 As the glow reaches each peak, it illuminates nearby buds and branches.
 
-Scroll with two fingers or pinch on a trackpad over the drawing to zoom.
-Press **0** to restore the automatic fit around all buds.
+Scroll with two fingers or pinch on a trackpad over the drawing to take
+over zoom. The camera follows the center of mass at your chosen zoom
+until you press **0** to resume automatic zoom.
 Press with the primary mouse button, one finger or a pen to pause
 motion. Drag to orbit and release to resume. Hold an arrow key or slide and hold
 two fingers to turn the camera at constant speed. Shift or a third finger

@@ -53,7 +53,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, FrameWorker
           'The phases of shared zeros determine where the light brightens or dims along their connections.',
           'Zero phases set the initial spin. Gravity drives accretion. Steering changes only the view.',
           'The camera follows the buds’ center of mass. By default it fits every bud, even after it escapes the disk.',
-          'Scroll with two fingers or pinch on a trackpad to zoom. Press 0 to fit all buds again.',
+          'Scroll with two fingers or pinch on a trackpad to take over zoom. Press 0 to resume automatic zoom.',
           'Use one finger or the primary mouse button to pause. Drag to orbit, then release to resume.',
           'Hold an arrow key or slide and hold two fingers to turn the camera at a steady speed.',
           'Hold a third finger or Shift to reverse the turn. Return to one finger to pause and orbit.',

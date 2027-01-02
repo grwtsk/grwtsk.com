@@ -103,7 +103,7 @@ export function orbit(canvas, signal, invalidate, duration, {
   let shifted = false;
   const heading = new Vector2();
   const pointers = new Map();
-  let zoom = 1, pinchStart = null;
+  let logZoom = null, pinchStart = null;
   let fourFingerHold = false;
   let pair = null, paused = false, manualPause = false;
   // A third touch is a held Shift key. Its position never steers.
@@ -263,12 +263,12 @@ export function orbit(canvas, signal, invalidate, duration, {
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     canvas.addEventListener(type, release, options);
 
-  // Zoom is relative to the all-bud fit. Leave the simulation's reference
-  // camera untouched, even when inspecting a paused frame.
-  function setZoom(value) {
-    const next = Math.max(0.62, Math.min(3.6, value));
-    if (next === zoom) return;
-    zoom = next;
+  // Only null selects automatic framing. Reversing a gesture back to
+  // unit magnification still holds the view. Log steps remain reversible
+  // even when their exponential exceeds the renderer's numeric range.
+  function setLogZoom(value) {
+    if (value === logZoom) return;
+    logZoom = value;
     invalidate();
   }
   const gestureOptions = { signal, passive: false };
@@ -278,19 +278,20 @@ export function orbit(canvas, signal, invalidate, duration, {
     if (pinchStart !== null) return;
     // Chromium and Firefox report trackpad pinches as Ctrl+wheel.
     const sensitivity = e.ctrlKey ? 0.01 : e.deltaMode ? 0.035 : 0.0015;
-    setZoom(zoom * Math.exp(-e.deltaY * sensitivity));
+    setLogZoom((logZoom ?? 0) - e.deltaY * sensitivity);
   }, gestureOptions);
   // Safari reports cumulative scale from gesturestart. Direct touches
   // already steer the orbit via the pointer handlers above.
   canvas.addEventListener('gesturestart', e => {
     if (pointers.size > 1) return;
     e.preventDefault();
-    pinchStart = zoom;
+    pinchStart = logZoom ?? 0;
   }, gestureOptions);
   canvas.addEventListener('gesturechange', e => {
     if (pinchStart === null) return;
     e.preventDefault();
-    if (Number.isFinite(e.scale) && e.scale > 0) setZoom(pinchStart * e.scale);
+    if (Number.isFinite(e.scale) && e.scale > 0 && (e.scale !== 1 || logZoom !== null))
+      setLogZoom(pinchStart + Math.log(e.scale));
   }, gestureOptions);
   canvas.addEventListener('gestureend', e => {
     if (pinchStart === null) return;
@@ -329,7 +330,8 @@ export function orbit(canvas, signal, invalidate, duration, {
     switch (event.key) {
       case '0':
         event.preventDefault();
-        setZoom(1);
+        pinchStart = null;
+        setLogZoom(null);
         return;
       case ' ':
         event.preventDefault();
@@ -398,6 +400,7 @@ export function orbit(canvas, signal, invalidate, duration, {
     steer(dt);
     const scale = frameCamera(camera, width, height, pose.x, pose.y);
     const moving = running || held.size > 0 || pointer.remaining(drag?.quiet) > 0;
+    const zoom = logZoom === null ? null : Math.exp(logZoom);
     return { camera, scale, zoom, time, moving, paused, running };
   };
 }
