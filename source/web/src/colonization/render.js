@@ -13,6 +13,7 @@ import { connectionLight } from './connection-light.js';
 import { budVolume, lightSpeed } from './dynamics.js';
 import { createLens } from './lensing.js';
 import { lensMaterial, lensVertex } from './lens-material.js';
+import { paintSurfaces, paintZeros, sphereLayers, sphereSilhouettes } from './spheres.js';
 import { pointLights } from './point-lights.js';
 import { exposure } from './interference.js';
 import { mappedCurves, writeCurve } from './curves.js';
@@ -251,8 +252,8 @@ function strikeColor({ rgb }, range, dark, out) {
 }
 
 // The same buffers drive both projections. An edge carries its child's
-// accumulated signal. The first slots retain root positions and signals
-// for geometry checks, but only terminal buds enter the draw range.
+// accumulated signal. The zero markers share the first position slots,
+// but only terminal buds enter the mass, contact and picking range.
 export function drawingGeometry(trace, focusPrime, bridgeGrid) {
   const signals = branchSignals(trace);
   const wires = wireGeometry(trace.limbs);
@@ -555,7 +556,7 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
     }
     if (last) for (let j = last.begin; j < last.end; j++) diameter.setX(j, size(indices[j]));
     for (let j = current.begin; j < current.end; j++) diameter.setX(j, size(indices[j], cut.growth));
-    // Skipping roots entirely keeps them transparent in both color and depth.
+    // The zero markers have their own draw range.
     points.setDrawRange(trace.roots, current.end - trace.roots);
     markChanges(position, 3, last, current, changed);
     markChanges(diameter, 1, last, current, last?.defer && !defer);
@@ -574,7 +575,8 @@ export function drawingGeometry(trace, focusPrime, bridgeGrid) {
     const wireWidth = 1 / Math.max(2, frame.devicePixelRatio ?? frame.ratio ?? 1);
     const wireOpacity = (frame.wireOpacity ?? 0.5) * (frame.diskThickness ?? 1);
     const unit = projection.frame(frame.width, frame.height, camera, scale, metric, frame.focusCircle?.pixels, wireWidth);
-    return { metric, scale, unit, wireWidth, wireOpacity };
+    const surfaces = sphereSilhouettes(camera, frame.width, frame.height, frame.focusCircle);
+    return { metric, scale, unit, wireWidth, wireOpacity, surfaces };
   }
   return { edges, quads, links, points, light, prepare, update, illuminate, casts, projection, position: budPosition,
     get contacts() { return projection.contacts; },
@@ -801,6 +803,7 @@ function wireRenderer(canvas, context, trace, focusPrime, FrameWorker) {
   // Use straight vertex alpha. A translucent wire must not occlude
   // the other wires passing behind it.
   const viewportPixels = new Vector2(), optics = lensMaterial();
+  const spheres = sphereLayers(scene, optics, trace.roots);
   // Both geometry buffers share the immutable pigment for the current theme.
   const pigment = new InstancedInterleavedBuffer(drawing.light.rest, 8);
   const baseInk = new InterleavedBufferAttribute(pigment, 4, 0);
@@ -836,10 +839,11 @@ function wireRenderer(canvas, context, trace, focusPrime, FrameWorker) {
     pool = framePool(FrameWorker, count, { focusPrime, limit: grid.limit,
       trace: { nodes, limbs, votes, bridges, roots, weightUnit, quantizedMass, colorRange, buds, positions } });
   }
-  function present(model, camera, { unit, wireWidth, wireOpacity }, peak) {
+  function present(model, camera, { unit, wireWidth, wireOpacity, surfaces }, peak) {
     displayed = model;
     edges.geometry = model.quads;
     buds.geometry = model.points;
+    spheres.update(model.points, surfaces, width, height, ratio);
     optics.uniforms.wireOpacity.value = wireOpacity;
     optics.uniforms.wireWidth.value = wireWidth * ratio;
     const radius = model.projection.triggerRadius;
@@ -921,6 +925,7 @@ function wireRenderer(canvas, context, trace, focusPrime, FrameWorker) {
     },
     dispose() {
       pool?.dispose();
+      spheres.dispose();
       output?.dispose();
       emitters.dispose();
       drawing.dispose();
@@ -971,7 +976,8 @@ export function projectedRenderer(canvas, trace, focusPrime) {
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      const { metric, wireWidth, wireOpacity } = drawing.prepare(frame, camera, cut, scale, flow);
+      const { metric, wireWidth, wireOpacity, surfaces } = drawing.prepare(frame, camera, cut, scale, flow);
+      if (surfaces) paintSurfaces(ctx, surfaces);
       const animating = drawing.update(cut, dark, flow, active, onProject, reduced || paused, frame.delta);
       emitters.update(drawing, dark, width, height, camera, metric);
       const spatial = drawing.light.restingVolume > 0;
@@ -1104,6 +1110,7 @@ export function projectedRenderer(canvas, trace, focusPrime) {
         if (curve(xyz, handles, i * 6)) paintLight(i, edges.attributes.color.array, quads);
       }
       ctx.globalAlpha = 1;
+      if (surfaces) paintZeros(ctx, drawing, a);
       for (const { i, x, y, radius } of visible().sort((a, b) => depth(b) - depth(a))) {
         if (peak > 0) {
           const diameter = points.attributes.diameter.getX(i);

@@ -109,16 +109,19 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     return context;
   };
 
-  // Read world coordinates directly, even though the point pass skips all roots.
+  // Roots and buds share world positions but draw in separate point passes.
   const draws = new WeakMap(), wires = new WeakMap();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const silhouette = () => Math.sqrt(0.6118 * innerWidth * innerHeight / Math.PI);
-  // Sample the unobstructed paper inside the contact circle at 800px.
+  // Sample an unobstructed patch of the two translucent surfaces. WebGL
+  // returns premultiplied colors, Canvas returns unpremultiplied colors.
   const half = Math.ceil(squareRadius);
-  function clearInCircle(data) {
+  function translucentCenter(data) {
+    const alpha = 255 * (1 - (1 - 0.13) ** 2);
     for (let y = 400 - half; y < 400 + half; y++) for (let x = 400 - half; x < 400 + half; x++) {
       if ((x + 0.5 - 400) ** 2 + (y + 0.5 - 400) ** 2 > squareRadius ** 2) continue;
-      if (data[4 * (y * 800 + x) + 3] === 0) return true;
+      const i = 4 * (y * 800 + x);
+      if (Math.abs(data[i + 3] - alpha) <= 2 && data[i] > 20 && data[i + 1] <= 2 && data[i + 2] > 20) return true;
     }
     return false;
   }
@@ -139,7 +142,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     }
   }
   // Read the contrast component of the two endpoint attributes
-  // to share an interleaved buffer. Root slots never reach the point draw.
+  // to share an interleaved buffer. Root slots never reach the bud draw.
   function ambientValues(gl, name, first, count) {
     const location = gl.getAttribLocation(gl.getParameter(gl.CURRENT_PROGRAM), name);
     if (location < 0 || gl.getVertexAttrib(location, gl.VERTEX_ATTRIB_ARRAY_SIZE) !== 4 ||
@@ -206,12 +209,21 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     return { width, height, angle, error, radialError, positions: [...xyz], projectionX: projection[0],
       offset: Math.hypot(mx, my) / total, cssUnit, inFrame, view: [...modelView.slice(0, 12)] };
   }
-  // A crisp frame is drawn directly from points and instanced curves.
-  // Extra geometry, offscreen blur passes and image blits are never needed.
+  // Only the two translucent surfaces may draw triangles alongside the
+  // instanced curves. Neither surface may mask a wire, marker or bud.
   const overlays = new WeakSet();
   function checkTriangles(gl, mode) {
-    if (mode === gl.TRIANGLES || mode === gl.TRIANGLE_STRIP || mode === gl.TRIANGLE_FAN)
-      overlays.add(gl.canvas);
+    if (mode !== gl.TRIANGLES && mode !== gl.TRIANGLE_STRIP && mode !== gl.TRIANGLE_FAN) return;
+    const program = gl.getParameter(gl.CURRENT_PROGRAM), ink = gl.getUniformLocation(program, 'surfaceInk');
+    if (!ink || gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)) return overlays.add(gl.canvas);
+    if (!reduced.matches && !window.probe.measureRoot) return;
+    const draw = wires.get(gl.canvas) ?? {};
+    const [red, green, blue, alpha] = gl.getUniform(program, ink);
+    if (!gl.isEnabled(gl.BLEND) || gl.getParameter(gl.DEPTH_WRITEMASK) || draw.wireOpacity !== undefined ||
+        Math.abs(alpha - 0.13) > 1e-6 || green !== 0 || red !== (draw.surfaces ? 0 : 1) || blue !== 1 - red)
+      throw new Error('Expected translucent red and blue surfaces before the wires');
+    draw.surfaces = (draw.surfaces ?? 0) + 1;
+    wires.set(gl.canvas, draw);
   }
   for (const name of ['drawElements', 'drawArraysInstanced']) {
     const draw = WebGL2RenderingContext.prototype[name];
@@ -237,10 +249,25 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       overlays.add(this.canvas);
     // Read one frame at each stationary sample of the test clock.
     if (mode === this.POINTS && (reduced.matches || window.probe.measureRoot)) {
+      const frame = wires.get(this.canvas);
+      if (first === 0) {
+        const program = this.getParameter(this.CURRENT_PROGRAM);
+        const diameter = this.getUniformLocation(program, 'zeroDiameter');
+        if (!diameter || count !== rootCount || frame?.surfaces !== 2 || frame.zeros ||
+            Math.abs(this.getUniform(program, diameter) - 4 * Math.min(devicePixelRatio, 2)) > 1e-6)
+          throw new Error('Expected one four-pixel red point for each zero');
+        checkLens(this, program);
+        frame.zeros = count;
+        frame.roots = floats(this, 'position', 3 * count);
+        return drawArrays.apply(this, arguments);
+      }
       const orbit = window.probe.measureRoot === 'orbit';
       window.probe.measureRoot = false;
       const xyz = floats(this, 'position', 3 * (first + count));
-      const draw = { first, count, ...sphereRoots(this, xyz), ...wires.get(this.canvas) };
+      if (!frame?.roots?.every((value, i) => value === xyz[i]))
+        throw new Error('The zero markers must follow the live root positions');
+      delete frame.roots;
+      const draw = { first, count, ...sphereRoots(this, xyz), ...frame };
       if (!orbit) draw.positions.length = 3 * rootCount;
       wires.delete(this.canvas);
       if (reduced.matches) {
@@ -265,15 +292,19 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     if (mode === this.POINTS && reduced.matches && this.drawingBufferWidth === 800 &&
         this.drawingBufferHeight === 800) {
       // Read before the browser invalidates the default drawing buffer.
-      const ink = new Uint8Array(4 * 800 * 800);
-      this.readPixels(0, 0, 800, 800, this.RGBA, this.UNSIGNED_BYTE, ink);
+      const ink = squarePixels(this);
       const draw = draws.get(this.canvas);
-      draw.clearCenter = clearInCircle(ink);
+      draw.translucentCenter = translucentCenter(ink);
       draw.whiteCore = new Uint32Array(ink.buffer).includes(0xffffffff);
     }
     return result;
   };
   const hairline = () => Math.min(0.5, 1 / devicePixelRatio);
+  function squarePixels(gl) {
+    const pixels = new Uint8Array(4 * 800 * 800);
+    gl.readPixels(0, 0, 800, 800, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return pixels;
+  }
   const instanced = WebGL2RenderingContext.prototype.drawElementsInstanced;
   WebGL2RenderingContext.prototype.drawElementsInstanced = function (mode, count, type, offset, instances) {
     if (instances && this.getParameter(this.DRAW_FRAMEBUFFER_BINDING)) overlays.add(this.canvas);
@@ -281,6 +312,9 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     wires.set(this.canvas, draw);
     const wire = this.getAttribLocation(this.getParameter(this.CURRENT_PROGRAM), 'branchStart') >= 0;
     if (!wire && instances) checkTriangles(this, mode);
+    const square = wire && instances && reduced.matches && this.drawingBufferWidth === 800 &&
+      this.drawingBufferHeight === 800;
+    if (square && !draw.underlay) draw.underlay = squarePixels(this);
     if (wire && instances && (reduced.matches || window.probe.measureRoot)) {
       const program = this.getParameter(this.CURRENT_PROGRAM);
       if (reduced.matches) checkLens(this, program);
@@ -317,25 +351,20 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       draw.localChange = local / instances;
       draw.independentChange = squares / instances - 2 * (a / instances) * (b / instances);
     }
-    if (wire && reduced.matches && instances === limbCount && this.drawingBufferWidth === 800 &&
-        this.drawingBufferHeight === 800) {
-      // The two bridge batches precede the local limbs. Inspect exposed
-      // pixels from each class before any bud can obscure them.
-      const read = () => {
-        const pixels = new Uint8Array(4 * 800 * 800);
-        this.readPixels(0, 0, 800, 800, this.RGBA, this.UNSIGNED_BYTE, pixels);
-        return pixels;
-      };
-      const bridges = read();
+    if (square && instances === limbCount) {
+      // Compare against the surfaces alone so the red sphere cannot
+      // satisfy the red bridge check. Local limbs follow both batches.
+      const bridges = squarePixels(this);
       const result = instanced.apply(this, arguments);
-      const all = read();
+      const all = squarePixels(this);
       for (let i = 0; i < all.length; i += 4) {
-        if (bridges[i + 3] > 12 && bridges[i] > bridges[i + 1] + 5) draw.redBridges = true;
+        if (bridges[i + 3] > draw.underlay[i + 3] + 12 && bridges[i] > bridges[i + 1] + 5) draw.redBridges = true;
         if (bridges[i + 3] === 0 && all[i + 3] > 12) {
           if (all[i] !== all[i + 1] || all[i] !== all[i + 2]) throw new Error('Expected gray neighborhood links');
           draw.grayLimbs = true;
         }
       }
+      delete draw.underlay;
       return result;
     }
     return instanced.apply(this, arguments);
@@ -347,10 +376,26 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     if (reduced.matches) volumes.set(ramp, { x, y, inner, u, v, radius });
     return ramp;
   };
+  const ellipse = CanvasRenderingContext2D.prototype.ellipse;
+  CanvasRenderingContext2D.prototype.ellipse = function (x, y, rx, ry) {
+    const draw = draws.get(this.canvas);
+    if (draw && reduced.matches) {
+      if (!(rx > 0 && ry > 0) || draw.zeros || draw.dots)
+        throw new Error('Expected sphere surfaces before point markers');
+      draw.surface = { x, y, rx, ry };
+    }
+    return ellipse.apply(this, arguments);
+  };
   const arc = CanvasRenderingContext2D.prototype.arc;
   CanvasRenderingContext2D.prototype.arc = function (x, y, radius) {
     const draw = draws.get(this.canvas);
     if (draw && reduced.matches) {
+      if (this.fillStyle === '#ff0000') {
+        if (this.globalAlpha !== 1 || radius !== 2 || draw.dots)
+          throw new Error('Expected four-pixel red zero markers before the buds');
+        draw.zeros++;
+        return arc.apply(this, arguments);
+      }
       draw.dots++;
       const sphere = volumes.get(this.fillStyle);
       if (!sphere || sphere.x !== x || sphere.y !== y || sphere.inner !== 0 || sphere.radius !== radius ||
@@ -396,6 +441,14 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
         overlays.add(this.canvas);
       if (name === 'stroke' && draws.has(this.canvas) && Math.abs(this.lineWidth - hairline()) > 1e-6)
         throw new Error('Unexpected Canvas hairline width ' + this.lineWidth);
+      const frame = draws.get(this.canvas);
+      if (name === 'fill' && frame?.surface) {
+        if (this.fillStyle !== (frame.surfaces ? '#0000ff' : '#ff0000') || Math.abs(this.globalAlpha - 0.13) > 1e-6)
+          throw new Error('Expected 13% red and blue sphere fills');
+        if (frame.surfaces) frame.focal = frame.surface;
+        frame.surfaces++;
+        delete frame.surface;
+      }
       return draw.apply(this, args);
     };
   }
@@ -403,7 +456,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
   const clear = CanvasRenderingContext2D.prototype.clearRect;
   CanvasRenderingContext2D.prototype.clearRect = function (x, y, w, h) {
     if (x === 0 && y === 0 && w === this.canvas.clientWidth && h === this.canvas.clientHeight)
-      draws.set(this.canvas, { width: w, height: h, dots: 0, cores: [], radii: [], centers: [] });
+      draws.set(this.canvas, { width: w, height: h, dots: 0, zeros: 0, surfaces: 0, cores: [], radii: [], centers: [] });
     return clear.apply(this, arguments);
   };
 
@@ -450,7 +503,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
     points(canvas) {
       const draw = { ...draws.get(canvas), overlaid: overlays.has(canvas) };
       if (force2D && reduced.matches && canvas.width === 800 && canvas.height === 800)
-        draw.clearCenter = clearInCircle(contexts.get(canvas).getImageData(0, 0, 800, 800).data);
+        draw.translucentCenter = translucentCenter(contexts.get(canvas).getImageData(0, 0, 800, 800).data);
       return draw;
     },
     context(canvas) {
@@ -517,15 +570,17 @@ async function capture(page, dark, moving = false) {
     const tiles = new Float64Array(columns * (Math.ceil(height / 32) + 1));
     const shades = new Set();
     const quadrants = [0, 0, 0, 0];
-    let red = 0, offPalette = 0, distant = 0, background = 0, foreground = 0, changed = 0, center = 0;
+    let red = 0, blue = 0, markers = 0, offPalette = 0, distant = 0, background = 0, foreground = 0, changed = 0, center = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const i = 4 * (y * width + x);
         const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
         const distance = Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2);
-        // Antialiasing and translucency mix pure red with neutral ink.
-        // Allow for rounding at the edge of a pixel.
-        if (Math.abs(g - b) > 2 || r < Math.max(g, b) - 2) offPalette++;
+        // A single 13% blue layer contributes at most 33 blue levels
+        // over green. Red and neutral ink can only reduce that difference.
+        if (g > Math.min(r, b) + 2 || b - g > 36) offPalette++;
+        else if (r > 245 && g < 10 && b < 10) markers++;
+        else if (b > g + 25) blue++;
         else if (r > Math.max(g, b) + 5) red++;
         else if (r === g && g === b && Math.abs(r - paper) > 12) shades.add(r);
         if (r === paper && g === paper && b === paper) background++;
@@ -552,10 +607,11 @@ async function capture(page, dark, moving = false) {
     const drift = comparable ? tiles.reduce((sum, v, i) => sum + Math.abs(v - prior.tiles[i]), 0)
       / Math.max(1, prior.tiles.reduce((sum, v) => sum + v, 0)) : null;
     window.probe.pixels = { pixels, tiles, width, height, paper };
-    return { red, offPalette, distant, shades: shades.size, background, foreground, quadrants, changed, center, drift };
+    return { red, blue, markers, offPalette, distant, shades: shades.size, background, foreground, quadrants, changed, center, drift };
   }, { encoded: png.toString('base64'), paper: dark ? 30 : 255, radius: expectedRadius(clip.width, clip.height) });
-  assert.equal(stats.offPalette, 0, 'only red and neutral ink may appear');
-  assert.ok(stats.red > 0, 'associated zeros must have visible red connections');
+  assert.equal(stats.offPalette, 0, 'only the red and blue surfaces, red markers and links, and neutral ink may appear');
+  assert.ok(stats.red > 0 && stats.blue > 0, 'both sphere colors must be visible');
+  assert.ok(stats.markers > 0, 'the red zero points must be visible over the translucent surfaces');
   assert.ok(stats.shades >= 16, 'expected visible tonal variation');
   assert.ok(stats.background > 0, 'bare paper must retain its original color');
   assert.ok(stats.distant > 0, 'geometry beyond the circle must remain visible');
@@ -643,6 +699,8 @@ function projectedBuds(yaw, width = 800, height = 520, dark = false) {
 
 function verifyContacts(draw, dots) {
   const trigger = expectedRadius(draw.width, draw.height);
+  assert.equal(draw.surfaces, 2, 'the red zero sphere and blue focal sphere each draw once');
+  assert.equal(draw.zeros, rootCount, 'each zero must have a separate red marker');
   assert.equal(dots.length, trace.buds.size, 'the entire mature disk must be visible');
   assert.ok(dots.every(({ x, y, radius }) => x >= radius && x + radius <= draw.width &&
     y >= radius && y + radius <= draw.height), 'lensed silhouettes must fit inside the canvas');
@@ -657,7 +715,12 @@ function verifyContacts(draw, dots) {
     assert.ok(draw.white > 0 && draw.budLight.low >= 0 && draw.budLight.high > draw.budLight.low);
     assert.ok(draw.receivedColor > 0, 'non-contacting buds receive the ambient field');
   } else {
-    assert.equal(draw.dots, dots.length, 'Canvas draws only the visible terminal buds as dots');
+    const { x, y, rx, ry } = draw.focal;
+    assert.equal(x, draw.width / 2);
+    assert.equal(y, draw.height / 2);
+    assert.ok(Math.abs(rx - trigger) < 1e-5 && Math.abs(ry - trigger) < 1e-5,
+      'the blue focal surface must coincide with the contact circle');
+    assert.equal(draw.dots, dots.length, 'Canvas draws all terminal buds separately from zero markers');
     // Contacting buds take priority over other silhouettes within the same pixel.
     const depth = dot => touching(dot) ? (dot.depth - 1) / 2 : dot.depth;
     const uncast = dots.toSorted((a, b) => depth(b) - depth(a));
@@ -955,7 +1018,7 @@ async function verifyTouchCoast(page, canvas) {
     el.addEventListener('pointerup', event => {
       if (event.pointerType !== 'touch') return;
       gl.drawArrays = function (mode, ...args) {
-        if (mode === gl.POINTS) {
+        if (mode === gl.POINTS && args[0] !== 0) {
           const program = gl.getParameter(gl.CURRENT_PROGRAM);
           const view = gl.getUniform(program, gl.getUniformLocation(program, 'modelViewMatrix'));
           angles.push(Math.atan2(-view[8], view[0]));
@@ -1124,14 +1187,14 @@ async function verifyPresentation(browser, force2D) {
       assert.deepEqual([draw.width, draw.height], [clip.width, clip.height], 'expected a draw after resizing');
       await verifySilence(page);
       if (name === 'square') {
-        assert.ok(draw.clearCenter, 'expect transparency through the sphere and contact area');
+        assert.ok(draw.translucentCenter, 'two 13% surfaces should overlap at about 62/255 alpha');
         assert.ok(draw.redBridges && draw.grayLimbs, 'red shared-zero links and gray neighborhood links');
         if (dark) assert.ok(force2D ? draw.cores.includes('#ffffff') : draw.whiteCore, 'a bud core must reach #fff');
       }
       const dots = projectedBuds(0.22, clip.width, clip.height, dark);
       verifyContacts(draw, dots);
       if (!force2D) {
-        assert.equal(draw.first, rootCount, 'WebGL must skip every root in the point pass');
+        assert.equal(draw.first, rootCount, 'WebGL must skip every root in the bud pass');
         assert.equal(draw.count, trace.buds.size, 'WebGL must draw all mature terminal buds');
         assert.ok(draw.illuminated, 'other buds must illuminate WebGL cores');
         assert.ok(draw.bridgeLight, 'bridges must draw with a spatial light profile');

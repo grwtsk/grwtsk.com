@@ -109,6 +109,7 @@ export default defineConfig(({ mode }) => {
               join(src, 'colonization/pipeline.js'), join(src, 'colonization/cadence.js'),
               join(src, 'colonization/gestures.js'), join(src, 'colonization/circular-contact.js'),
               join(src, 'colonization/circle.js'), join(src, 'colonization/transfer.js'),
+              join(src, 'colonization/sphere-flow.js'), join(src, 'colonization/accretion.js'),
               join(src, 'colonization/wire-shading.js')],
             memory: [join(src, 'colonization/memory.js'), join(src, 'colonization/recall.js'), join(src, 'colonization/collective.js'),
               join(root, 'zero-light.js')],

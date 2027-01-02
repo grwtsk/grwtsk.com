@@ -29,12 +29,13 @@ zeros selecting the same prime collide there. When the same pair of
 zeros shares two primes, it links those primes.
 
 The [zero phases](source/web/src/colonization/README.md#how-the-zeros-drive-the-vortex)
-place the branch starts on an invisible [sphere](source/web/src/colonization/README.md#from-the-shadow-to-the-tree)
+place the branch starts on a translucent red [sphere](source/web/src/colonization/README.md#from-the-shadow-to-the-tree)
 centered at $(0)$ in Spec ℤ. For each prime, phase concentration sets
 the initial latitude and the mean phase rotates the
 [all-prime mark](source/web/src/colonization/README.md#angular-distribution-of-the-roots).
 The [rotational flow on the sphere](source/web/src/colonization/README.md#vortex-time-and-spherical-motion)
-carries each of the 58 transparent roots in both latitude and longitude. All 3,306 targets resolve in 45 generations.
+carries the 58 red points marking the zero roots in both latitude and longitude.
+All 3,306 targets resolve in 45 generations.
 
 The 58 trees form one visible network. A red [shared-zero connection](source/web/src/colonization/README.md#connections-between-trees)
 joins the two branches that reach the reciprocal targets of a prime pair.
@@ -59,9 +60,10 @@ the weight of the targets that drove its final step. Buds appear in shades
 of grey determined by the underlying RGB mixture. The drawing is
 silent and stays sharp at every depth.
 
-**Buds brighten as they cross the center.** The invisible
+**Buds brighten as they cross the center.** The blue
 [contact circle](source/web/src/colonization/README.md#contact-circle)
-is the silhouette of a sphere centered on the canvas. Its radius in 3D
+is the silhouette of the focal sphere centered on the canvas. Both
+spheres have 13% opacity. The focal sphere's radius in 3D
 equals the zero sphere's radius divided by the square root of two.
 When the bud leaves, the extra light fades back to its steady glow.
 Drag or use the arrow keys to turn the camera.

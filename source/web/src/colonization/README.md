@@ -13,7 +13,7 @@ starts relative to the [all-prime marks](#angular-distribution-of-the-roots)
 and set the buds' [initial angular momentum](#initial-angular-momentum).
 Gravity draws the buds together. Their drag sets the surrounding fluid
 in motion. [Local rotation](#vortex-time-and-spherical-motion)
-carries the transparent roots over an invisible [sphere](#from-the-shadow-to-the-tree) centered at $(0)$.
+carries the red zero points over a translucent red [sphere](#from-the-shadow-to-the-tree) centered at $(0)$.
 Orbiting reveals the depth of the tree on both sides of its surface.
 
 Grey cubic Bézier curves connect neighboring nodes within a tree.
@@ -23,10 +23,10 @@ they capture the two directions of a shared collision.
 volumes reflect the weights of the prime targets that drove each
 final step. Each fork adds the raw RGB counts of its children.
 The luminance of the mixture sets the grey base. Buds touching the
-invisible circle illuminate the surrounding tree. The phases of shared
+blue focal sphere's projected circle illuminate the surrounding tree. The phases of shared
 zeros determine where the light intensifies or fades. Both renderers
-compute lighting in RGB. At display time they reserve red for the
-shared-zero connections and use grey for local branches and buds.
+compute lighting in RGB. At display time they use red for the
+shared-zero connections and grey for local branches and buds.
 The drawing stays sharp at every depth and runs silently.
 
 Each target votes for the nearest node descended from its source
@@ -115,7 +115,7 @@ The resting buds still bend the view as you orbit.
 
 ### Contact circle
 
-An [invisible circle](circular-contact.js) stays at the center of the
+The [blue contact circle](circular-contact.js) stays at the center of the
 drawing above the fixed footer. Its radius $R$ in CSS pixels comes from
 the projected silhouette of the [inner sphere](#projected-radius).
 Its physical radius equals the zero sphere's radius divided by the square root of two.
@@ -917,8 +917,8 @@ $$
 
 The latitude rule initializes the display. [Surface transport](#vortex-time-and-spherical-motion)
 then changes both angular coordinates in world space. The camera can orbit independently. The sphere
-constrains the branch starts in three dimensions. Both renderers omit
-the surface, grid and root markers.
+constrains the branch starts in three dimensions. Both renderers show
+the 58 zero roots as red points four CSS pixels across.
 
 For viewport dimensions $W,H$, let $r=\sqrt{0.6118\,WH/\pi}$ be the
 reference radius in CSS pixels. The ray through the silhouette touches
@@ -1239,8 +1239,8 @@ $$
 
 Thus the volume $\pi D_v^3/6$ grows in whole collision units.
 Doubling the occupied count multiplies the diameter
-by $\sqrt[3]{2}$. Both renderers skip the roots in the point pass.
-They write neither color nor depth at those points.
+by $\sqrt[3]{2}$. The red zero points use a separate draw pass.
+They contribute no bud mass and leave picking and contact unchanged.
 
 Visit the nodes in reverse birth order. A single child passes its
 counts straight through. At a fork, sum the children's integer vectors
@@ -1280,6 +1280,11 @@ The renderer uses the display camera's distance to the mass center and
 its current focal length to center that projection on the canvas. A camera orbit
 can move a stationary bud across the circle while preserving its
 distance $d$ from the origin.
+
+Both renderers draw the [two sphere surfaces](spheres.js) once each at
+13% opacity, behind the branches and points. The red sphere stays at the
+world origin. Its silhouette becomes an ellipse when the mass center moves
+off the origin. The blue sphere stays aligned with the contact circle.
 
 WebGL draws wires and bud silhouettes directly into the canvas. Canvas
 2D paints the same geometry without a filtering pass. In both cases,
@@ -1335,7 +1340,7 @@ For a bud's hue, subtract the smallest stretched channel from all three
 and divide by the channel span. Keep luminance at least 0.18 on charcoal
 and at most 0.24 on white. A flat mixture takes the contrasting ink.
 All buds illuminate the scene. The [renderer](render.js)
-uses the [invisible circle](#contact-circle) to select which sources emit
+uses the [blue contact circle](#contact-circle) to select which sources emit
 color on each frame. A bud uses its projected disc. A connection peak uses its projected half-power radius.
 Other sources emit grey at their original linear luminance. When a
 bud leaves, its own emission immediately returns to grey. It can still

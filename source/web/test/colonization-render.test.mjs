@@ -236,7 +236,7 @@ test('the fallback projects the same growth trace and responds to pixel density'
   renderer.dispose();
 });
 
-test('the transparent zero leaves an opaque prime bud visible directly behind it', () => {
+test('red zeros draw separately from buds and leave overlapping buds visible', () => {
   const field = growthTrace({
     roots: [[0, 0, 0]], step: 0.25, kill: 0.05,
     attractors: [{ position: [0, 0, -0.25], weight: 1 }],
@@ -244,9 +244,9 @@ test('the transparent zero leaves an opaque prime bud visible directly behind it
   const drawing = drawingGeometry(field);
   const dots = [], fills = [];
   const ctx = {
-    setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, bezierCurveTo() {}, stroke() {},
+    setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, bezierCurveTo() {}, stroke() {}, ellipse() {},
     arc(x, y, r) { dots.push([x, y, r]); },
-    fill() { fills.push(this.globalAlpha); },
+    fill() { fills.push([this.fillStyle, this.globalAlpha]); },
   };
   const renderer = projectedRenderer({ getContext: () => ctx }, field);
   const camera = new PerspectiveCamera();
@@ -264,7 +264,11 @@ test('the transparent zero leaves an opaque prime bud visible directly behind it
         assert.deepEqual(new Vector3().fromBufferAttribute(drawing.quads.attributes.branchStart, 0),
           new Vector3(0, 0, 0));
       }
-      renderer.draw({ width: 400, height: 400, ratio: 1, dark }, camera, cut, scale);
+      const focusCircle = { radius: 0.1, pixels: 50 };
+      renderer.draw({ width: 400, height: 400, ratio: 1, dark, focusCircle }, camera, cut, scale);
+      assert.deepEqual(fills.splice(0, 3), [['#ff0000', 0.13], ['#0000ff', 0.13], ['#ff0000', 1]]);
+      assert.deepEqual(dots.shift(), [200, 200, 2]);
+      assert.equal(renderer.visible().length, time);
       const radius = 1.5;
       assert.equal(dots.length, time);
       if (time) {
@@ -272,7 +276,7 @@ test('the transparent zero leaves an opaque prime bud visible directly behind it
         assert.deepEqual([x, y], [200, 200]);
         assert.ok(Math.abs(actual - radius) < 1e-10);
       }
-      assert.deepEqual(fills.splice(0), time ? [1] : []);
+      assert.deepEqual(fills.splice(0).map(([, alpha]) => alpha), time ? [1] : []);
     }
   }
   drawing.dispose();

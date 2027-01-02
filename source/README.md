@@ -62,7 +62,7 @@ flowchart TD
 | [Local coefficients](web/src/k-theory/prismatic.js) | Finite residues and a capped filtration index | Exact multiplicities stay in the source class |
 | [Affine kernel](affine/README.md) | Rust point validation, membership, spectral decoding and packing | The WebAssembly adapter copies outgoing records from its own instance |
 | [Dependency space](web/src/domain/dependency-space.js) | Reachability and readiness for finite inputs | This graph has its own topology |
-| [Space colonization](web/src/colonization/README.md) | Transparent roots, directed targets, growth and wire drawing | Generated phases initialize the roots. Shared selections drive branching. Fluid rotation and local clock rates move the roots. |
+| [Space colonization](web/src/colonization/README.md) | Red zero points, directed targets, growth and wire drawing | Generated phases initialize the roots. Shared selections drive branching. Fluid rotation and local clock rates move the roots. |
 | [Presentation host](web/src/presentation.js) | One fresh shadow root and lifetime per mount | Each view owns its own inputs and cleanup |
 | [Piano and optional helix](web/src/chamber/README.md) | Numerical predictor, geometry, timing and audio | The recordings belong to the optional helix. |
 | [Local monitor](web/monitor/README.md) | MIDI projection, export, loopback transport | Separate build and process |
