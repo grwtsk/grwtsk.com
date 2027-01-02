@@ -52,7 +52,8 @@ export function presentColony(host, state, { stylesheet, focusPrime, FrameWorker
           'Buds touching the invisible central circle cast light on nearby buds and branches.',
           'The phases of shared zeros determine where the light brightens or dims along their connections.',
           'Zero phases set the initial spin. Gravity drives accretion. Steering changes only the view.',
-          'The camera follows the buds’ center of mass and keeps every bud in view, even after it escapes the disk.',
+          'The camera follows the buds’ center of mass. By default it fits every bud, even after it escapes the disk.',
+          'Scroll with two fingers or pinch on a trackpad to zoom. Press 0 to fit all buds again.',
           'Use one finger or the primary mouse button to pause. Drag to orbit, then release to resume.',
           'Hold an arrow key or slide and hold two fingers to turn the camera at a steady speed.',
           'Hold a third finger or Shift to reverse the turn. Return to one finger to pause and orbit.',
@@ -141,7 +142,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, FrameWorker
             return read('orbit').running && flow.advance(frame.delta, undefined, read('growth'));
           },
           submit(frame, read) {
-            const { camera, scale, moving } = read('orbit');
+            const { camera, scale, zoom, moving } = read('orbit');
             const cut = read('growth');
             const parallel = renderer.begin?.(frame, cut, flow, paused);
             if (parallel && renderer.submitted) {
@@ -152,6 +153,7 @@ export function presentColony(host, state, { stylesheet, focusPrime, FrameWorker
             // The root geometry always sees the original reference camera.
             // Only the display copy follows the cloud after the physics step.
             frame.follow = follow;
+            frame.zoom = zoom;
             frame.paused = paused;
             // The drawing buffer is capped at 2× even on denser screens.
             frame.devicePixelRatio = win.devicePixelRatio;

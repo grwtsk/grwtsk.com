@@ -98,8 +98,9 @@ set the strength of the bud's contribution and their spacings set its
 timing. The combined weak field steers the fluid, bends light and
 changes its brightness.
 
-The camera follows the buds' center of mass and zooms out to keep every
-bud in view, including those that escape the disk. Each bud keeps its
+The camera follows the buds' center of mass. By default it fits every
+bud in view, including those that escape the disk. Scroll with two fingers
+or pinch on a trackpad to zoom. Press **0** to fit all buds again. Each bud keeps its
 on-screen size as the camera moves. Its diameter still reflects its mass
 and growth. Press with one finger or the primary mouse button to pause
 motion, then drag to orbit. A faster

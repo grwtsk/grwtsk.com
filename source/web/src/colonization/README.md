@@ -59,6 +59,7 @@ to the page restores canvas focus.
 | Action | Pointer | Keyboard |
 | --- | --- | --- |
 | Orbit | Drag with a mouse, one finger or pen, then release to coast | Use the arrows |
+| Zoom | Scroll with two fingers or pinch on a trackpad, or use the mouse wheel | Press 0 to fit all buds |
 | Turn at constant speed | Slide two fingers in the desired direction and hold | Hold an arrow key |
 | Reverse the turn | Hold a third finger down while steering with two | Hold Shift with the arrows |
 | Pause or resume | Tap with four fingers | Press Space |
@@ -74,7 +75,10 @@ with a minimum radius of 0.5. The camera fits the sphere to 84% of the
 shorter canvas dimension, leaving room for silhouettes and light bending.
 It pulls back immediately when a bud moves farther away, even after it
 escapes the disk. It eases closer as the cloud contracts. Pausing freezes
-the zoom. Framing changes only the view and preserves every trajectory.
+the automatic fit. You can still zoom from 0.62× to 3.6× relative to that
+fit. The camera keeps following the center of mass, so zooming in can
+move distant buds off screen. Press **0** to restore the full view.
+Framing preserves every trajectory, bud diameter and line width.
 
 The main view opens 74% of the way through the recorded
 generations. The remaining growth takes 12 seconds of animation time.

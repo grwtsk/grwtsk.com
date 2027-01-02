@@ -14,7 +14,7 @@ function controls(pointerType = 'mouse', releaseTime, onPause) {
   });
   const life = new AbortController();
   const advance = orbit(canvas, life.signal, () => {}, 100, { releaseTime, onPause });
-  const event = (type, props) => canvas.dispatchEvent(Object.assign(new Event(type), props));
+  const event = (type, props) => canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), props));
   function pointer(type, seconds, clientX, clientY = 210, coalesced, pointerId = 4) {
     const sample = Object.assign(new Event(type), {
       pointerType, pointerId, isPrimary: pointerId === 4, button: 0, clientX, clientY,
@@ -24,11 +24,11 @@ function controls(pointerType = 'mouse', releaseTime, onPause) {
     canvas.dispatchEvent(sample);
   }
   function tick(delta, reduced = false, elapsed = delta) {
-    const { camera, scale, time, moving, running } = advance({ width: 800, height: 600, delta, reduced, elapsed });
+    const { camera, scale, zoom, time, moving, running } = advance({ width: 800, height: 600, delta, reduced, elapsed });
     const position = camera.position.clone();
-    return { position, yaw: Math.atan2(position.x, position.z), scale, time, moving, running };
+    return { position, yaw: Math.atan2(position.x, position.z), scale, zoom, time, moving, running };
   }
-  return { event, tick, pointer, doc,
+  return { event, tick, pointer, doc, life,
     second: (type, seconds, x, y) => pointer(type, seconds, x, y, undefined, 7),
     third: (type, seconds, x, y) => pointer(type, seconds, x, y, undefined, 9),
     press: key => event('keydown', { key }), release: key => event('keyup', { key }) };
@@ -100,6 +100,46 @@ test('wheel and keyboard preserve the reference scale, including during replay',
   assert.equal(tick(1.5).scale, scale);
   assert.equal(tick(6).scale, scale);
   assert.equal(tick(0, true).scale, scale);
+});
+
+test('trackpad scroll and pinch change only the display zoom, even while paused', () => {
+  const { event, tick, press, life } = controls();
+  press(' ');
+  const fit = tick(0);
+  assert.equal(fit.zoom, 1);
+  assert.ok(event('wheel', { deltaY: 0, deltaX: 20 }));
+  assert.ok(event('wheel', { deltaY: 20, metaKey: true }));
+  assert.equal(event('wheel', { deltaY: -200 }), false);
+  assert.deepEqual(tick(1), { ...fit, zoom: Math.exp(0.3) });
+  assert.equal(event('wheel', { deltaY: 30, ctrlKey: true }), false);
+  near(tick(1).zoom, 1);
+  event('wheel', { deltaY: 2, deltaMode: 1 });
+  near(tick(1).zoom, Math.exp(-0.07));
+  for (const [deltaY, zoom] of [[-2000, 3.6], [2000, 0.62]]) {
+    event('wheel', { deltaY });
+    assert.deepEqual(tick(1), { ...fit, zoom });
+  }
+  press('0');
+  assert.deepEqual(tick(1), fit);
+  life.abort();
+  assert.ok(event('wheel', { deltaY: -100 }));
+  assert.deepEqual(tick(1), fit);
+});
+
+test('Safari pinch scales from the start of each gesture and ignores duplicate wheel samples', () => {
+  const { event, tick, doc } = controls();
+  const fit = tick(0, true);
+  assert.equal(event('gesturestart'), false);
+  event('gesturechange', { scale: 1.2 });
+  event('gesturechange', { scale: 1.5 });
+  event('wheel', { deltaY: -10, ctrlKey: true });
+  assert.deepEqual(tick(1, true), { ...fit, zoom: 1.5 });
+  event('gestureend');
+  event('gesturestart');
+  event('gesturechange', { scale: 0.5 });
+  doc.defaultView.dispatchEvent(new Event('blur'));
+  assert.ok(event('gesturechange', { scale: 3 }));
+  assert.deepEqual(tick(1, true), { ...fit, zoom: 0.75 });
 });
 
 test('drag, release and keyboard orbit integrate equally at 30 and 120 Hz', () => {

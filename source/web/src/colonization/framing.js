@@ -41,7 +41,8 @@ export function createDiskFraming() {
     // strokes and retain a faint trace even when a bud escapes far away.
     frame.wireOpacity = 0.15 + 0.35 / pullback;
     const distance = orbitDistance * pullback;
-    const scale = 0.42 * Math.min(width, height) * Math.sqrt(1 - (envelope / distance) ** 2) / envelope;
+    const fit = 0.42 * Math.min(width, height) * Math.sqrt(1 - (envelope / distance) ** 2) / envelope;
+    const scale = fit * (frame.zoom ?? 1);
     camera.position.set(0, 0, distance).applyQuaternion(camera.quaternion).add(center);
     camera.aspect = width / height;
     camera.fov = 360 / Math.PI * Math.atan(height / (2 * scale * distance));

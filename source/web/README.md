@@ -58,6 +58,8 @@ The [shared zero phases](src/colonization/README.md#light-from-shared-zeros)
 set the position, brightness and width of each peak along a connection.
 As the glow reaches each peak, it illuminates nearby buds and branches.
 
+Scroll with two fingers or pinch on a trackpad over the drawing to zoom.
+Press **0** to restore the automatic fit around all buds.
 Press with the primary mouse button, one finger or a pen to pause
 motion. Drag to orbit and release to resume. Hold an arrow key or slide and hold
 two fingers to turn the camera at constant speed. Shift or a third finger

@@ -131,7 +131,18 @@ test('tracking follows the simulated masses and leaves trajectories and the metr
     const reference = baseline.opticalField(cut);
     frameCamera(base, 800, 520, step, -step / 2);
     const frame = { width: 800, height: 520, delta, focusCircle: circle, follow };
-    const { metric } = geometry.prepare(frame, display.copy(base), cut, scale, tracked);
+    const fit = geometry.prepare(frame, display.copy(base), cut, scale, tracked);
+    const fittedPixels = frame.focusCircle.pixels;
+    const projection = display.projectionMatrix.elements[0];
+    // Inspect the same instant without advancing the automatic fit twice.
+    frame.delta = 0;
+    frame.zoom = step % 2 ? 0.62 : 3.6;
+    const { metric, unit, wireWidth, wireOpacity } = geometry.prepare(frame, display.copy(base), cut, scale, tracked);
+    assert.ok(Math.abs(display.projectionMatrix.elements[0] / projection - frame.zoom) < 1e-9);
+    assert.ok(Math.abs(frame.focusCircle.pixels / fittedPixels - frame.zoom) < 1e-9);
+    assert.equal(unit, fit.unit);
+    assert.equal(wireWidth, fit.wireWidth);
+    assert.equal(wireOpacity, fit.wireOpacity);
     assert.notEqual(frame.focusCircle, circle);
     assert.equal(frame.focusCircle.radius, circle.radius);
     assert.equal(tracked.version, baseline.version);

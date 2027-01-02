@@ -358,6 +358,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
       const rgb = sphere.core;
       draw.cores.push(rgb);
       draw.radii.push(radius);
+      draw.centers.push(x, y);
       if (rgb.slice(1, 3) !== rgb.slice(3, 5) || rgb.slice(3, 5) !== rgb.slice(5, 7))
         throw new Error('Expected grayscale bud cores');
     }
@@ -402,7 +403,7 @@ function observePage({ force2D, rootCount, unitRoots, limbCount, squareRadius })
   const clear = CanvasRenderingContext2D.prototype.clearRect;
   CanvasRenderingContext2D.prototype.clearRect = function (x, y, w, h) {
     if (x === 0 && y === 0 && w === this.canvas.clientWidth && h === this.canvas.clientHeight)
-      draws.set(this.canvas, { width: w, height: h, dots: 0, cores: [], radii: [] });
+      draws.set(this.canvas, { width: w, height: h, dots: 0, cores: [], radii: [], centers: [] });
     return clear.apply(this, arguments);
   };
 
@@ -1145,12 +1146,25 @@ async function verifyPresentation(browser, force2D) {
         assert.ok(Math.abs(draw.angle) < 1e-6, 'the stationary sphere retains the original longitudes');
         assert.ok(draw.error < 1e-6, name + ' maximum world-space root error: ' + draw.error);
       }
-      await canvas.evaluate(el => {
-        el.dispatchEvent(new WheelEvent('wheel', { deltaY: 900 }));
-        el.dispatchEvent(new KeyboardEvent('keydown', { key: '-' }));
-      });
+      await page.keyboard.press('-');
       await page.evaluate(() => window.probe.frames(6));
       assert.ok(still.png.equals((await capture(page, dark)).png), name + ' reduced motion should be still');
+      if (name === 'square') {
+        for (const gesture of [{ deltaY: -200 }, { deltaY: 30, ctrlKey: true }]) {
+          const handled = await canvas.evaluate((el, init) =>
+            !el.dispatchEvent(new WheelEvent('wheel', { ...init, cancelable: true })), gesture);
+          assert.ok(handled, 'trackpad zoom should consume the gesture over the canvas');
+          await page.evaluate(() => window.probe.frames(6));
+          assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
+          assert.ok(!still.png.equals(await page.screenshot({ clip })), 'zoom should redraw a still frame');
+          await page.keyboard.press('0');
+          await page.evaluate(() => window.probe.frames(6));
+          // Canvas can blend overlapping translucent strokes in a different
+          // order after clipping. Compare every bud directly on that path.
+          if (force2D) assert.deepEqual(await canvas.evaluate(el => window.probe.points(el)), draw);
+          else assert.ok(still.png.equals(await page.screenshot({ clip })), '0 restores the all-bud fit');
+        }
+      }
       assert.equal(await page.evaluate(() => window.probe.resources().pending), 0);
       if (!force2D)
         await page.screenshot({ path: join(output, 'colonization-' + name + '-' + colorScheme + '.png') });
